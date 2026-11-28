@@ -256,7 +256,7 @@ ROHENDUNG = {"html": "html.txt", "htm": "html.txt", "svg": "svg.txt", "xml": "xm
 class Antwort:
     id: str
     status: int
-    ergebnis: str            # ok | kein_treffer | fehler
+    ergebnis: str            # ok | kein_treffer | fehler | nicht_ausgefuehrt (die Quelle ist ausgesetzt, es ging nichts hinaus)
     daten: Any = None        # geparstes JSON
     text: str | None = None  # Text, wenn kein JSON
     rohdaten: str | None = None
@@ -540,6 +540,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                   zeitlimit: float = 45.0, hilfe: str = "", kontingent: bool = False,
                   eigene_angaben: tuple[str, ...] = (), pfad_geheim: tuple[str, ...] = (),
                   merke_kopf: tuple[str, ...] = (), cache_leer_h: float | None = None,
+                  aussetzen: Callable[[], tuple[str, str | None] | None] | None = None,
                   deutung: Callable[[int, Any, str | None], tuple[str, str | None] | None] | None = None) -> Antwort:
     """Führt eine protokollierte Abfrage aus. ``art``: passiv | aktiv.
 
@@ -558,6 +559,11 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     ``deutung`` liest den Inhalt der Antwort, wo der HTTP-Status allein nichts sagt (manche Dienste
     melden Fehler oder «unbekannt» mit Status 200). Sie bekommt (status, daten, text) und gibt
     (ergebnis, fehlertext) zurück oder None, wenn es beim Urteil nach Status bleibt.
+    ``aussetzen`` wird unmittelbar vor dem Senden gefragt, ob die Quelle in diesem Lauf des Gateways nicht mehr gefragt
+    werden darf (sie hat zuvor abgewiesen, und der Anbieter sperrt Anschlüsse, die weiterfragen). Gibt es (Grund, Beleg der
+    Abweisung) zurück, geht nichts hinaus. Eine gültige Antwort aus dem Fall-Cache wird vorher noch bedient. Sonst entsteht
+    ein Eintrag mit dem Ergebnis «nicht_ausgefuehrt» und dem Vermerk ``ausgesetzt``: Er zählt nicht als Abfrage. Für eine
+    Pflichtquelle gilt er als gefragt und gescheitert (gateway/pflichtquellen.py), nicht als offen.
     """
     akte = fall_laden(fall_id)
     zweck = " ".join((zweck or "").split())
@@ -609,6 +615,14 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         return Antwort(e["id"], alt["status"], treffer["ergebnis"], daten, text,
                        f"faelle/{akte.id}/{alt['rohdaten']}" if alt.get("rohdaten") else None,
                        treffer["id"], None, quelle, kopf=alt.get("kopf"))
+
+    halt = aussetzen() if aussetzen is not None else None
+    if halt:
+        # Die Quelle hat in diesem Lauf schon abgewiesen. Der Eintrag hält fest, dass für dieses Ziel gefragt werden sollte und
+        # warum nichts hinausging: Sonst sähe das Protokoll aus, als wäre die Quelle für dieses Ziel nie vorgesehen gewesen.
+        e = protokollieren(akte, {**basis, "antwort": None, "ergebnis": "nicht_ausgefuehrt", "fehler": halt[0], "schluessel": key,
+                                  "ausgesetzt": {"wegen": halt[1]}})
+        return Antwort(e["id"], 0, "nicht_ausgefuehrt", fehler=halt[0], quelle=quelle)
 
     await _takt(quelle)
     kopfzeilen = {"User-Agent": einstellung("OSINT_USER_AGENT", "osint-gateway/1.0"),
@@ -666,6 +680,21 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                 if form.encode("utf-8") in inhalt:
                     inhalt = inhalt.replace(form.encode("utf-8"), b"***")
                     bereinigt.append(f"die Kennung des eigenen Kontos (Feld «{feld}»)")
+        nachher, _ = _parsen(inhalt, endung)
+        rest = _eigene_werte(nachher, eigene_angaben)
+        if rest and endung == "json":
+            # Der Wert steht noch da: Die Quelle schreibt ihn anders, als er sich im Text suchen lässt (ein Zeichen als \u-Folge).
+            # Dann wird er im gelesenen Inhalt ersetzt und die Rohdatei aus diesem Inhalt neu geschrieben.
+            werte = {wert for _, wert in rest}
+
+            def ohne(knoten: Any) -> Any:
+                if isinstance(knoten, dict):
+                    return {k: ohne(w) for k, w in knoten.items()}
+                if isinstance(knoten, list):
+                    return [ohne(w) for w in knoten]
+                return "***" if isinstance(knoten, str) and knoten in werte else knoten
+            inhalt = json.dumps(ohne(nachher), ensure_ascii=False, indent=1).encode("utf-8")
+            bereinigt.extend(f"die Kennung des eigenen Kontos (Feld «{feld}», die Rohdatei ist dafür neu geschrieben)" for feld, _ in rest)
 
     daten, text = _parsen(inhalt, endung) if inhalt else (None, None)
     if fehler:
@@ -798,6 +827,9 @@ class Vorgang:
 
     def _merken(self, a: Antwort, quelle: str, ziel: str) -> None:
         self.belege.append(a.id)
+        if a.ergebnis == "nicht_ausgefuehrt":       # die Quelle ist ausgesetzt: Es ging nichts hinaus, der Eintrag steht im Protokoll
+            self.fehlschlaege.append({"beleg": a.id, "quelle": quelle, "ziel": ziel, "fehler": a.fehler})
+            return
         if a.aus_cache:
             self.aus_cache += 1
         else:

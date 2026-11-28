@@ -224,9 +224,15 @@ def _zu_indikator(ind: dict, eintraege: list[dict], je_id: dict) -> list[dict]:
 def _nie_gesendet(e: dict) -> bool:
     """Ging diese Anfrage gar nicht hinaus? Dann wurde die Quelle nie gefragt, und die Pflicht bleibt offen.
     Robin: Stimmte der Aufruf selbst nicht (Untersuchungsbereich fehlte, Adresse zurückgewiesen), wurde nie gesucht. War nur Tor
-    noch nicht bereit, gilt der Versuch als gefragt und gescheitert: Das liegt nicht am Analysten und gehört unter Lücken."""
+    noch nicht bereit, gilt der Versuch als gefragt und gescheitert: Das liegt nicht am Analysten und gehört unter Lücken.
+    Dasselbe gilt für eine Quelle, die das Gateway nach einer Abweisung ausgesetzt hat (Vermerk ``ausgesetzt`` am Eintrag)."""
     if e.get("ergebnis") in NIE_GESENDET:
         return True
+    if e.get("ausgesetzt"):
+        # Das Gateway hat die Quelle ausgesetzt, weil sie in diesem Lauf schon abgewiesen hat (Kontingent leer, Schlüssel abgelehnt)
+        # und der Anbieter Anschlüsse sperrt, die weiterfragen. Für diesen Indikator ist das gefragt und gescheitert, nicht offen:
+        # Sonst bliebe der Rapport an einer Abfrage hängen, die sich in diesem Lauf nicht nachholen lässt.
+        return False
     return e.get("ergebnis") == "nicht_ausgefuehrt" and (e.get("robin") or {}).get("status") != "tor_bootstrapping"
 
 
