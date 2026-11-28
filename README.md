@@ -369,14 +369,16 @@ eingerichteten Arbeitsplatz «Einstellungen ändern») oder die bedienbare [Ober
 «Quellen». Von Hand in der Datei geht es genauso. Jede Quelle ist für
 sich optional: Was keinen Schlüssel hat, bleibt aus, der Rest läuft. Dreizehn Quellen brauchen gar keinen, eine
 davon (Web-Check) braucht Docker. Die Blockchain-Analyse läuft für Bitcoin, Ethereum und TRON ohne Schlüssel.
+Was jeder Schlüssel kann und kostet (Rate, Kontingent, Rücksetzung, was HTTP 429 heisst, Bedingungen), steht mit Beleg und
+Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schlüssel-und-kontingente).
 
 | Quelle | Variable in `.env` | Woher | Hinweis |
 |---|---|---|---|
-| Shodan | `SHODAN_API_KEY` | [account.shodan.io](https://account.shodan.io) | DNS-Abfragen und Trefferlisten der Suche verbrauchen Query-Credits. `shodan_dns` verlangt eine bezahlte Mitgliedschaft: Ein kostenloses Konto bekommt HTTP 403. |
-| VirusTotal | `VIRUSTOTAL_API_KEY` | [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey) | Bedingungen des öffentlichen Schlüssels prüfen. Die Drossel ist auf ihn eingestellt (`VT_INTERVALL=15.5`), mit Premium auf `0` setzen. |
-| Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst. |
-| AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | |
-| proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. |
+| Shodan | `SHODAN_API_KEY` | [account.shodan.io](https://account.shodan.io) | Eine Anfrage je Sekunde. DNS-Abfragen und Trefferlisten der Suche verbrauchen Query-Credits (Membership: 100 im Monat), `shodan_host` und das Zählen nicht. `shodan_dns` verlangt die Membership: Ein kostenloses Konto bekommt HTTP 403. Für IP-Abfragen nennt Shodan die Membership als Mindeststufe (einmalig 49 USD). Am 16.11.2026 gingen sie mit kostenlosem Konto trotzdem, zugesichert ist das nicht. |
+| VirusTotal | `VIRUSTOTAL_API_KEY` | [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey) | Öffentlicher Schlüssel: 4 Abfragen je Minute und 500 je Tag (Rücksetzung 00:00 UTC), persönlich, laut VirusTotal für nicht gewerblichen und akademischen Gebrauch. Vor echten Fällen den Zugang mit VirusTotal klären. Die Drossel ist auf ihn eingestellt (`VT_INTERVALL=15.5`). Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf. |
+| Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen mit Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher), sonst `SPUR_HISTORISCH=0`. Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. |
+| AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | Kostenlos: 1'000 Abfragen `check` und 100 Abfragen `reports` am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze mit demselben Schlüssel zusammen. Kostenlose Pläne sind laut Nutzungsbedingungen nicht für gewerbliche Zwecke: vor echten Fällen klären oder das Abo Basic lösen. |
+| proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. Im Konto keine eigenen Regeln und Listen führen (sie verändern die Antwort) und den Schalter «Dashboard API» aus lassen. |
 | ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. |
 | urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag, Suche über 365 Tage. |
 | urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | |

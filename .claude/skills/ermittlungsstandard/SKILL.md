@@ -121,9 +121,9 @@ Richtwerte für die Quellen dieses Arbeitsplatzes. Im Einzelfall begründet abwe
 | Quelle | Richtwert | Zu beachten |
 |---|---|---|
 | Shodan, Wayback Machine, DNS/RDAP über Web-Check | B | Eigene Messungen des Anbieters. Zeitstempel beachten: Der Stand kann Wochen alt sein. |
-| VirusTotal | B | Erkennungen stammen von Dritten. Wenige Treffer können Fehlalarme sein. Familiennamen sind Etiketten, keine Analyse. |
-| Spur | B | Einzelner kommerzieller Anbieter. VPN-Zuordnung gilt für den Abfragetag, IPs wechseln den Besitzer. |
-| AbuseIPDB | C | Meldungen von jedermann, ungeprüft. Der Score ist ein Hinweis. |
+| VirusTotal | B | Erkennungen stammen von Dritten. Wenige Treffer können Fehlalarme sein. Familiennamen sind Etiketten, keine Analyse. «0 Erkennungen» entlastet nie: Bei IP-Adressen und Domains kann der Eintrag erst durch die Abfrage entstanden sein (`last_analysis_date` mit der Abfragezeit vergleichen). Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf: Was nur die Ermittlung kennt, zuerst bei anderen Quellen prüfen. |
+| Spur | B | Einzelner kommerzieller Anbieter. VPN-Zuordnung gilt für den Tag der Antwort, IPs wechseln den Besitzer. Ein Tunnel mit `anonymous: false` ist ein Firmenzugang, kein Anonymisierungsdienst. Ein Eingang eines Dienstes ist kein Ausgang. `client.proxies` nennt beobachteten Verkehr, nicht den Inhaber. Der Ort ist gemessen, nicht aus dem Register. |
+| AbuseIPDB | C | Meldungen von jedermann, ungeprüft. Der Score ist ein Hinweis. Anbieter, Nutzungsart, Domain und Land bezieht AbuseIPDB laut eigener Dokumentation von IPinfo: im Befund so nennen («laut AbuseIPDB, dort von IPinfo») und nicht als eigene Bestätigung des Netzinhabers zählen. |
 | urlquery | B | Sandbox-Beobachtung zu einem Zeitpunkt. Seiten liefern je nach Besucher anderes aus. |
 | ransomware.live | C | Gibt wieder, was Tätergruppen behaupten. Opferlisten sind Täterangaben. |
 | Telegram, 4chan, Mastodon, Onion-Seiten | E–F | Anonyme Angaben. Belegen, dass etwas gesagt wurde, nicht dass es stimmt. |

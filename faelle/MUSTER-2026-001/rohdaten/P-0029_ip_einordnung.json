@@ -108,6 +108,7 @@
      ],
      "zuerst": "2026-03-02T10:15:00Z",
      "zuletzt": "2026-11-11T21:40:00Z",
+     "sichtungen": 5120,
      "heute": "geführt",
      "austrag_geplant": "2026-11-18T21:40:00Z",
      "residential": false,
@@ -144,7 +145,7 @@
     "VPN"
    ]
   },
-  "erklaerung": "Die Adresse 198.51.100.23 ist laut proxycheck.io, ipapi.is und Spur der Ausgang eines Anonymisierungsdienstes (VPN). Als Dienst genannt: Beispiel VPN, BEISPIEL_VPN. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Wer zur Tatzeit über diese Adresse kam, weiss nur der Betreiber des Dienstes, wenn überhaupt. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:31). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z): Die Adresse war zur Tatzeit geführt. Spur: Stand der Quelle am 29.09.2026 (historische Abfrage). Eine IP-Adresse identifiziert niemanden.",
+  "erklaerung": "Die Adresse 198.51.100.23 ist laut proxycheck.io, ipapi.is und Spur der Ausgang eines Anonymisierungsdienstes (VPN). Als Dienst genannt: Beispiel VPN, BEISPIEL_VPN. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Wer zur Tatzeit über diese Adresse kam, weiss nur der Betreiber des Dienstes, wenn überhaupt. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:31). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht. Spur: Stand der Quelle am 29.09.2026 (historische Abfrage). Eine IP-Adresse identifiziert niemanden.",
   "ansatzpunkt": "Zuerst an den Betreiber Beispiel VPN, BEISPIEL_VPN: Nur er kann wissen, wer zur Tatzeit über die Adresse 198.51.100.23 kam. Ein Editionsbegehren an den Netzbetreiber (BEISPIEL-TRANSIT Beispiel Transit BV) nennt nur den Kunden, dem die Adresse zugeteilt ist.",
   "quellenstand": {
    "proxycheck.io": {
@@ -197,11 +198,11 @@
     "zuletzt": "2026-11-11T21:40:00Z",
     "risiko": 66,
     "sicherheit_der_quelle": 100,
+    "sichtungen": 5120,
     "residential": false,
     "heute": "geführt",
     "austrag_geplant": "2026-11-18T21:40:00Z",
-    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z): Die Adresse war zur Tatzeit geführt.",
-    "tatzeit_gedeckt": true
+    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht."
    },
    {
     "quelle": "ipapi.is",

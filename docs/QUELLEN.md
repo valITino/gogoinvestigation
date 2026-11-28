@@ -22,14 +22,17 @@ und ihr Schlüssel bleibt stehen. Einen Schalter haben 20 der 28 Quellen. Welche
 | Quelle | Werkzeug | Abfrage | Stand |
 |---|---|---|---|
 | Shodan | `shodan_host` | `GET api.shodan.io/shodan/host/{ip}` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1) |
-| | `shodan_dns` | `GET api.shodan.io/dns/domain/{domain}` | nicht prüfbar mit einem kostenlosen Konto: HTTP 403 «Requires membership or higher to access». Die Antwortform ist nicht gesehen. |
+| | `shodan_dns` | `GET api.shodan.io/dns/domain/{domain}`, ab Seite 2 mit `page` | nicht prüfbar mit einem kostenlosen Konto: HTTP 403 «Requires membership or higher to access». Die Antwortform ist nicht gesehen, sie steht nach der Referenz in der Vorlage (Seiten zu 100 Einträgen, Feld `more`). |
 | | `shodan_suche` | `GET api.shodan.io/shodan/host/count` oder `/search` | Zählen mit Verteilung geprüft am 16.11.2026 (geht mit kostenlosem Konto). Die Trefferliste (`/search`) ist nicht geprüft, sie kostet Query-Credits. |
+| | `shodan_kontingent` | `GET api.shodan.io/api-info` | geprüft am 28.11.2026 mit dem kostenlosen Konto der Prüfumgebung: Paket «oss», 0 Query-Credits. Mit einer Membership nicht gesehen. |
 | Shodan InternetDB | `shodan_internetdb` | `GET internetdb.shodan.io/{ip}` | geprüft am 16.11.2026 |
 | VirusTotal | `virustotal_ip`, `_domain`, `_datei`, `_url` | `GET www.virustotal.com/api/v3/{ip_addresses,domains,files,urls}/{id}` | geprüft am 16.11.2026 (8.8.8.8, example.com, Hash der EICAR-Testdatei, `https://example.com/`) |
-| | `virustotal_beziehungen` | `GET …/{sammlung}/{id}/{beziehung}` | geprüft am 16.11.2026 mit `resolutions` einer Domain. Andere Beziehungen sind nicht geprüft, manche verlangen ein Premium-Abo. |
-| Spur | `spur_kontext` | `GET api.spur.us/v2/context/{ip}`, Kopfzeile `Token` | nicht geprüft, kein Schlüssel. Endpunkt nach docs.spur.us. |
-| AbuseIPDB | `abuseipdb_pruefen`, `_meldungen` | `GET api.abuseipdb.com/api/v2/check` und `/reports`, Kopfzeile `Key` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1) |
-| proxycheck.io | `ip_einordnung` | `GET proxycheck.io/v3/{ip}?key=…&tag=0`, mit Tatzeit in den letzten 60 Tagen zusätzlich `days` und `history=1` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1, ein öffentlich gelisteter Tor-Ausgang), mit und ohne Historie. Die Antwort weicht von der Dokumentation ab, siehe [Hinweise](#hinweise-je-quelle). Ein gelöschter Eintrag ohne heutige Erkennung ist nicht gesehen. |
+| | `virustotal_beziehungen` | `GET …/{sammlung}/{id}/{beziehung}` | geprüft am 16.11.2026 mit `resolutions` einer Domain. Andere Beziehungen sind nicht geprüft. Welche jeder Schlüssel bekommt, nennt die Beschreibung des Werkzeugs je Typ (Stand der Dokumentation 23.11.2026), die übrigen verlangen VT Enterprise. |
+| | `virustotal_kontingent` | `GET …/users/{Schlüssel}/overall_quotas`. Der Schlüssel steht im Pfad und im Protokoll als `***` | geprüft am 28.11.2026 mit dem öffentlichen Schlüssel: 240 je Stunde, 500 je Tag, 15'500 je Monat. |
+| Spur | `spur_kontext` | `GET api.spur.us/v2/context/{ip}`, mit Datum `?dt=JJJJMMTT`, Kopfzeile `Token` | nicht geprüft, kein Schlüssel. Endpunkt und Lesart nach docs.spur.us (gelesen am 28.11.2026). |
+| | `spur_kontingent` | `GET api.spur.us/status` | nicht geprüft, kein Schlüssel. Antwortform nach dem Beispiel der Dokumentation. |
+| AbuseIPDB | `abuseipdb_pruefen`, `_meldungen` | `GET api.abuseipdb.com/api/v2/check` (mit `verbose`) und `/reports` (`perPage=100`), Kopfzeile `Key` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1). Am 28.11.2026 gesehen: Grenze und Rest des Tageskontingents kommen bei jeder Antwort als Kopfzeilen. `/reports` ist laut Anbieter eine offene Beta, mit 100 je Seite nicht gesehen. |
+| proxycheck.io | `ip_einordnung` | `GET proxycheck.io/v3/{ip}?key=…&tag=0&ver=24-June-2026`, mit Tatzeit in den letzten 60 Tagen zusätzlich `days` und `history=1` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1, ein öffentlich gelisteter Tor-Ausgang), mit und ohne Historie. Am 28.11.2026 mit der festgelegten Fassung `ver` (8.8.8.8). Die Antwort weicht von der Dokumentation ab, siehe [Hinweise](#hinweise-je-quelle). Ein gelöschter Eintrag ohne heutige Erkennung ist nicht gesehen. |
 | ipapi.is | `ip_einordnung` | `POST api.ipapi.is` mit `{"q": ip, "key": …}` | geprüft am 16.11.2026 mit Schlüssel (dieselben drei Adressen) und einmal ohne (gekürzte Antwort). Das Objekt `vpn` trug keine der Adressen: Es steht nach der Dokumentation in der Vorlage. |
 | RIPEstat | `ip_einordnung` | `GET stat.ripe.net/data/{network-info, prefix-overview, whois, abuse-contact-finder}/data.json`, mit Tatzeit auch `routing-history` und `historical-whois` | alle sechs Aufrufe geprüft am 16.11.2026, an einem Netz der RIPE-Datenbank und an zweien bei ARIN und APNIC |
 | urlscan.io | `urlscan_suche` | `GET urlscan.io/api/v1/search/?q=…&size=`, Kopfzeile `API-Key` | geprüft am 16.11.2026: Domain, URL, IP, AS, SHA-256 (fünf Suchen) |
@@ -256,7 +259,8 @@ Passiv heisst nicht unsichtbar. Jede Abfrage hinterlässt beim Anbieter eine Spu
 
 | Quelle | Der Anbieter sieht | Das Ziel sieht |
 |---|---|---|
-| Shodan, VirusTotal, Spur, AbuseIPDB, urlquery (Suche), ransomware.live | euren Schlüssel, eure Adresse (oder die des Proxys), den Indikator | nichts |
+| Shodan, Spur, AbuseIPDB, urlquery (Suche), ransomware.live | euren Schlüssel, eure Adresse (oder die des Proxys), den Indikator | nichts |
+| VirusTotal | euren Schlüssel, eure Adresse, den Indikator. Laut VirusTotal wird jede abgefragte IP-Adresse und Domain gescannt und in den Datenbestand aufgenommen, den die Nutzer des Dienstes einsehen (Warnkasten der Referenz, gelesen am 23.11.2026). | Laut Anbieter nicht ausgeschlossen: Was «gescannt» am Ziel auslöst, sagt er nicht. Bei Datei-Hashes und URLs steht der Warnkasten nicht. |
 | Shodan InternetDB, Wayback Machine | eure Adresse, den Indikator | nichts |
 | `ip_einordnung`: proxycheck.io, ipapi.is | euren Schlüssel, eure Adresse, die IP-Adresse. proxycheck.io legt eine Adresse mit Treffer sonst 180 Tage im Konto ab: Das Gateway bittet mit `tag=0` darum, das zu lassen. Die Tatzeit erfährt proxycheck.io nur als Zahl von Tagen (`days`). | nichts |
 | `ip_einordnung`: RIPEstat | eure Adresse, die IP-Adresse oder ihr Netz, bei einer Tatzeit den Tag, und den Namen der Anwendung (`sourceapp`) | nichts |
@@ -302,14 +306,46 @@ nicht das von Robin: Robin bringt sein eigenes im Container mit und braucht `OSI
 
 ## Hinweise je Quelle
 
-**VirusTotal.** Das Gateway fragt nur ab. Es lädt keine Dateien hoch und löst keine neuen Scans aus, denn
-Hochgeladenes ist für andere Kunden des Dienstes einsehbar. Zur eigenen Drossel: `VT_INTERVALL` in Sekunden.
+**VirusTotal.** Das Gateway fragt nur ab. Es lädt keine Dateien hoch und reicht keine URL ein, denn
+Hochgeladenes ist für andere Kunden des Dienstes einsehbar. Für IP-Adressen und Domains gilt das nur halb: Laut
+VirusTotal wird jeder abgefragte Indikator dieser beiden Arten gescannt und in den Datenbestand aufgenommen. Eine
+Adresse, die nur die Ermittlung kennt, gehört deshalb zuerst zu Quellen ohne diese Folge. «0 Erkennungen» entlastet
+nie: Der Eintrag kann erst durch die Abfrage entstanden sein (`last_analysis_date` mit der Abfragezeit vergleichen).
+Ob solche Abfragen eine eigene Freigabe brauchen sollen, entscheidet der Eigentümer. Zur eigenen Drossel:
+`VT_INTERVALL` in Sekunden. Sie gilt je Gateway-Prozess, das Limit je Schlüssel: Laufen mehrere Ermittlungen
+zugleich, den Wert mit ihrer Zahl vervielfachen. Kontingent und Bedingungen: [Schlüssel und Kontingente](#schlüssel-und-kontingente).
 
-**Spur.** `datum` (JJJJMMTT) fragt den Stand an einem früheren Tag ab und braucht laut Dokumentation ein Abo mit
-historischen Abfragen. Für die Zuordnung einer IP zur Tatzeit ist das der entscheidende Parameter: Die Auskunft
-von heute beschreibt den Besitzer von heute.
+**Spur.** `datum` (JJJJMMTT) fragt den Stand an einem früheren Tag ab. Für die Zuordnung einer IP zur Tatzeit ist das
+der entscheidende Parameter: Die Auskunft von heute beschreibt den Besitzer von heute. Es braucht den Plan Pro oder
+höher (bei Enterprise als Zusatz) und am Token die Berechtigung «Context API Historical Query», die Historie reicht
+rund zwei Jahre zurück. Wer das nicht hat, setzt `SPUR_HISTORISCH=0`: Dann fragt `ip_einordnung` den heutigen Stand
+und sagt es. So liest das Gateway die Antwort (docs.spur.us, gelesen am 28.11.2026, nie am echten Dienst geprüft):
 
-**AbuseIPDB.** Meldungen stammen von jedermann. Der Score fasst zusammen, er beweist nichts.
+- **Firmenzugang ist kein Anonymisierungsdienst.** Ein Tunnel mit `anonymous: false` ist laut Spur «corporate or ZTNA
+  infrastructure». Er zählt nicht zum Wert «ja» und steht als Hinweis da. Bis zum 28.11.2026 zählte jeder Tunnel.
+  Fehlt das Feld, zählt der Tunnel weiter, mit Hinweis.
+- **Eingang und Ausgang.** Nennt ein Tunnel `exits`, ist die Adresse ein Eingang des Dienstes, nennt er `entries`,
+  ein Ausgang. Verkehr von einem Eingang stammt laut Spur nicht zwingend aus dem Dienst. Die Einordnung sagt dann
+  «Eingang» und nennt auch den Netzbetreiber als Ansatzpunkt.
+- **Der Tag der Antwort.** Spur nennt in der Kopfzeile `x-result-dt`, für welchen Tag eine Antwort gilt. Nur wenn er
+  dem verlangten Tag entspricht, heisst es «Stand der Quelle am …». Die Kopfzeile steht im Protokoll (`antwort.kopf`).
+- **HTTP 404 mit Datum** heisst «für diesen Tag kein Stand gespeichert», nicht «unauffällig».
+- **`client.proxies`** nennt Proxy-Netze, deren Verkehr Spur von der Adresse aus beobachtet hat. Das sagt nicht, wem
+  die Adresse gehört: Dieselbe Adresse kann daneben gewöhnlichen Verkehr tragen.
+- **Der Ort ist gemessen**, nicht aus dem Register. Ein anderes Land als bei RIPEstat oder AbuseIPDB ist deshalb
+  kein Fehler einer Quelle.
+- **Netz.** Die Schnittstelle läuft unter `api.spur.us` auf Port 443. Wer ausgehend nur einzelne Adressen freigeben
+  kann, findet die festen Adressen in der Dokumentation von Spur (Abschnitt «Network and firewall»).
+
+**AbuseIPDB.** Meldungen stammen von jedermann. Der Score fasst zusammen, er beweist nichts. Anbieter, Nutzungsart,
+Domain und Land bezieht AbuseIPDB laut eigener Dokumentation von IPinfo: Im Befund heisst es «laut AbuseIPDB, dort
+von IPinfo», und die Angabe zählt nicht als eigene Bestätigung des Netzinhabers. `abuseipdb_pruefen` fragt mit
+`verbose`: Die Rohdatei enthält dann alle Meldungen des Zeitraums (laut Anbieter bis 10'000) und kann gross werden.
+Der Befund zeigt die jüngsten zehn, mit `meldungen` bis 100. Für eine Zeitachse ist das der sparsame Weg:
+`abuseipdb_meldungen` kostet das knappere Kontingent (100 am Tag, je Seite eine Abfrage) und ist laut Anbieter eine
+offene Beta. «total» dort gilt für `zeitraum_tage` (Vorgabe 30), «totalReports» von `abuseipdb_pruefen` für 90 Tage.
+Jede IP kostet in `abuseipdb_pruefen` und in `ip_einordnung` je eine Abfrage `check`: Die beiden teilen den
+Fall-Cache nicht.
 
 **Einordnung einer IP (`ip_einordnung`).** Ein Werkzeug, mehrere Stimmen. Jede Teilabfrage steht einzeln im
 Protokoll (Werkzeug `ip_abruf`), die Auswertung als eigener Eintrag. Der Wert zum Anonymisierungsdienst ist «ja»
@@ -320,12 +356,35 @@ dort arbeitet. In den Rohdateien stehen sie, unverändert.
 
 **proxycheck.io.** Betreiber und Sitz nennt der Dienst auf seinen Seiten nicht (Bedingungen, Datenschutz und
 Kontakt gelesen am 16.11.2026). Server laut eigener Angabe in Kanada, Grossbritannien, Deutschland, Finnland, Polen
-und Singapur. Bedingungen vom 12.7.2026: Die Daten dürfen den eigenen Dienst anreichern, das ganze Ergebnis der
-Schnittstelle darf nicht wörtlich weitergegeben werden (der Rapport nennt deshalb nur die einschlägigen Angaben),
-ein kostenloses Konto je Kunde, der Schlüssel bleibt in der Organisation. Den Einsatz durch Behörden regeln sie
-nicht eigens, eine Nennung verlangen sie nicht. Die echte Antwort weicht von der Dokumentation ab: Das Risiko steht
+und Singapur. Bedingungen vom 22.11.2026 (gelesen am 28.11.2026, davor die Fassung vom 12.7.2026): Die Daten dürfen
+den eigenen Dienst anreichern, das ganze Ergebnis der Schnittstelle darf nicht wörtlich weitergegeben werden (der
+Rapport nennt deshalb nur die einschlägigen Angaben), ein kostenloses Konto je Kunde, der Schlüssel bleibt in der
+Organisation. Für Software, die man für andere schreibt, verlangen sie die direkte Abfrage mit dem eigenen
+Schlüssel des Nutzers und verbieten das Durchleiten über eigene Server. Das Gateway läuft am Arbeitsplatz, fragt
+direkt und nimmt den Schlüssel des Nutzers. Ein zentraler Dienst mit gemeinsamem Schlüssel für mehrere Stellen
+wäre davon nicht gedeckt. Den Einsatz durch Behörden regeln sie nicht eigens, eine Nennung verlangen sie nicht.
+Der Anbieter speichert die abfragende Adresse bis 24 Stunden und Zähler über 90 Tage. Der Schalter «Address
+Logging» im Konto ist die zweite Sicherung neben `tag=0`. Im Konto, dessen Schlüssel das Gateway nutzt, dürfen
+keine eigenen Regeln und keine Whitelist oder Blacklist aktiv sein: Sie verändern die Antwort der Schnittstelle.
+Der Schalter «Dashboard API» bleibt aus: Er gäbe dem Schlüssel auch Schreibrechte auf Listen und Regeln.
+
+Was die Antwort über die Zeit sagt: `first_seen` und `last_seen` sind die erste und die letzte Sichtung. Dazwischen
+kann ein Eintrag abgelaufen und wieder aufgenommen worden sein (Blog des Anbieters vom 10.10.2026). Liegt die Tatzeit
+zwischen beiden, schreibt das Gateway deshalb nicht mehr «war zur Tatzeit geführt» (so bis zum 28.11.2026), sondern
+nennt die beiden Zeitpunkte und sagt, dass die Quelle nicht mehr belegt. `times_seen` ist eine laufende Gesamtzahl
+ohne genannten Zeitraum. Die Fassung der Antwort ist mit `ver=24-June-2026` festgelegt: Ohne die Angabe gälte, was im
+Konto eingestellt ist. Fehlen die Erkennungen in der Antwort, gilt die Quelle als nicht befragt, nie als «kein
+Hinweis». Der Fall-Cache hält eine Stunde. Der Anbieter empfiehlt für Treffer höchstens 15 Minuten: Das Gateway
+bleibt bei der Stunde, weil sie Kontingent spart und die Tat in der Regel Tage zurückliegt.
+
+Am 28.11.2026 gesehen: Für 8.8.8.8, einen öffentlichen DNS-Dienst, antwortet die Quelle mit `anonymous: true`,
+Risiko 100, ohne Art und ohne Dienst, und nennt als erste und letzte Sichtung den Zeitpunkt der Abfrage. Was
+«anonym» dann heisst, dokumentiert der Anbieter nicht. Das Gateway gibt den Wert weiter wie geliefert («ja», mit dem
+Hinweis, dass der Eintrag nicht auf einer früheren Beobachtung beruht und ohne zweite Quelle kein Beleg ist). Ob ein
+solcher Eintrag überhaupt als «ja» zählen soll, ist eine offene Frage an den Eigentümer. Die echte Antwort weicht von der Dokumentation ab: Das Risiko steht
 unter `detections`, der Ort unter `location.country_code` und `city_name`, die Löschung unter
-`detection_history.delisted` und `delist_datetime`. Ein Feld für Residential Proxies gibt es nicht: Sie zeigen sich
+`detection_history.delisted` und `delist_datetime` (die Referenz des Anbieters nennt sie je Art unter
+`detection_history.anonymous`, das Gateway liest beide Formen). Ein Feld für Residential Proxies gibt es nicht: Sie zeigen sich
 an der Art des Netzes (`Residential`, `Wireless`) zusammen mit einer Erkennung. Der Parameter `history` steht nur im
 Blog des Dienstes vom 11.2.2026, der Dienst nimmt ihn an.
 
