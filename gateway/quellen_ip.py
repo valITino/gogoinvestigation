@@ -227,15 +227,6 @@ def pc_lesen(ip: str, daten: dict, s: dict, tat: datetime | None, im_fenster: bo
     return s
 
 
-def _abfragezeit(v: Vorgang, a: Antwort) -> datetime | None:
-    """Zeit der Abfrage, auf die eine Antwort zurückgeht: bei einer Antwort aus dem Fall-Cache die der ursprünglichen Abfrage."""
-    nummer = a.aus_cache or a.id
-    for e in reversed(kern.protokoll_lesen(v.akte.protokoll)):
-        if e.get("id") == nummer:
-            return _zeit(e.get("zeit_utc"))
-    return None
-
-
 async def _proxycheck(v: Vorgang, ip: str, tat: datetime | None, spanne: tuple[datetime, datetime] | None = None) -> dict:
     key = einstellung("PROXYCHECK_API_KEY")
     if not key:
@@ -268,7 +259,7 @@ async def _proxycheck(v: Vorgang, ip: str, tat: datetime | None, spanne: tuple[d
         return s
     if warnung:
         s.setdefault("hinweise", []).append(f"Hinweis der Quelle: «{warnung}»")
-    return pc_lesen(ip, a.daten, s, tat, im_fenster, spanne, _abfragezeit(v, a))
+    return pc_lesen(ip, a.daten, s, tat, im_fenster, spanne, _zeit(kern.stand_der_antwort(v.akte, a)))
 
 
 # --------------------------------------------------------------------------- ipapi.is

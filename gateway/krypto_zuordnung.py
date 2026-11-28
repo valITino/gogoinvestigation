@@ -30,6 +30,7 @@ from collections import Counter
 from typing import Any
 
 from . import krypto_listen
+from . import kern
 from .kern import Abbruch, Vorgang, einstellung, saeubern, schluessel_aus
 from .krypto_ketten import KETTEN, Kette, Quellfehler, gleich, tron_gesperrt
 
@@ -61,13 +62,13 @@ IKNAIO = "https://api.iknaio.com"
 
 
 def etikett(quelle: str, art: str, name: str, detail: str = "", dienst: bool = False, beleg: str = "", betreiber: str = "",
-            mischer: bool = False) -> dict:
+            mischer: bool = False, laenge: int = 260) -> dict:
     """art: sanktion | ransomware | gesperrt | meldung | name | kategorie | hinweis.
     ``dienst``: Die Adresse gehört einem Dienst mit Kunden. ``betreiber``: dessen Name, wenn die Quelle ihn nennt.
-    ``mischer``: Die Adresse gehört einem Mischdienst. Beides zugleich gibt es nicht."""
+    ``mischer``: Die Adresse gehört einem Mischdienst. Beides zugleich gibt es nicht. ``laenge``: so lang darf ``detail`` sein."""
     d: dict[str, Any] = {"quelle": quelle, "art": art, "name": saeubern(name, 90)}
     if detail:
-        d["detail"] = saeubern(detail, 260)
+        d["detail"] = saeubern(detail, laenge)
     if mischer:
         d["mischer"] = True
     elif dienst:
@@ -167,6 +168,8 @@ class Zuordner:
         self._flach: set[tuple[str, str]] = set()     # gegen Listen und Sammelabfragen geprüft
         self._tief: set[tuple[str, str]] = set()      # zusätzlich einzeln abgefragt
         self._chainabuse_aus: tuple[str, str] | None = None     # Beleg und Grund, aus dem Chainabuse in diesem Vorgang nicht mehr gefragt wird
+        self._chainabuse_alt: list[str] = []                    # Tage der Abfragen, aus denen Antworten des Fall-Caches stammen
+        self.ungeprueft: dict[str, list[str]] = {}              # je Adresse die Quellen, die für sie nicht geantwortet haben
         self.cluster: dict[str, str] = {}            # Bitcoin-Adresse -> Wallet-Kennung von WalletExplorer
         self._ofac_beleg = self._rw_beleg = self._tp_beleg = ""
         self._tp: krypto_listen.Liste | None | bool = None       # None: noch nicht versucht. False: nicht verwendbar
@@ -177,9 +180,13 @@ class Zuordner:
     def _melden(self, name: str, ergebnis: str, beleg: str = "", hinweis: str = "", **mehr: Any) -> None:
         alt = self.stand.get(name)
         if alt and alt["ergebnis"] == "fehler" and ergebnis != "fehler":
+            if ergebnis == "ok":
+                alt["teilweise"] = True           # für einen Teil der Adressen hat die Quelle geantwortet
             return                                # ein Ausfall bleibt sichtbar, auch wenn spätere Abrufe gelingen
-        self.stand[name] = {"ergebnis": ergebnis, **({"beleg": beleg} if beleg else {}),
-                            **({"hinweis": hinweis} if hinweis else {}), **mehr}
+        neu = {"ergebnis": ergebnis, **({"beleg": beleg} if beleg else {}), **({"hinweis": hinweis} if hinweis else {}), **mehr}
+        if ergebnis == "fehler" and alt and (alt["ergebnis"] == "ok" or alt.get("teilweise")):
+            neu["teilweise"] = True
+        self.stand[name] = neu
 
     # ----- Listen
 
@@ -397,23 +404,33 @@ class Zuordner:
         if not key:
             self._melden("Chainabuse", "aus", hinweis=_ohne("CHAINABUSE_API_KEY", "CHAINABUSE_API_KEY fehlt."))
             return []
-        if self._chainabuse_aus:
-            # Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. Nach einer Abweisung wird in diesem Vorgang keine
-            # weitere Adresse gefragt: Jede Anfrage wäre wieder abgewiesen. Die Adresse gilt als nicht geprüft, nicht als unauffällig
-            self._melden("Chainabuse", "fehler", *self._chainabuse_aus)
-            return []
         kopf = {"Authorization": "Basic " + base64.b64encode(f"{key}:{key}".encode()).decode()}
-        # Kein zweiter Versuch: Er kostete einen der wenigen Aufrufe. Eine Antwort gilt im Fall sieben Tage (aus_cache nennt ihren Stand)
+
+        def halt() -> tuple[str, str] | None:
+            # Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. Nach einer Abweisung wird in diesem Vorgang keine
+            # weitere Adresse gefragt: Jede Anfrage wäre wieder abgewiesen. Die Adresse gilt als nicht geprüft, nicht als unauffällig.
+            # Eine Antwort, die im Fall schon liegt, wird trotzdem bedient, und jede ausgelassene Adresse steht im Protokoll
+            return (self._chainabuse_aus[1], self._chainabuse_aus[0]) if self._chainabuse_aus else None
+        # Kein zweiter Versuch: Er kostete einen der wenigen Aufrufe. Eine Antwort gilt im Fall sieben Tage: Kommt sie aus dem
+        # Fall-Cache, nennen Quellenstand und Etikett, von wann sie stammt
         a = await self.v.hole("Chainabuse", adresse, "wallet", "https://api.chainabuse.com/v0/reports", schritt="Betrugsmeldungen zur Adresse",
-                              params={"address": adresse, "perPage": 50}, kopf=kopf, nochmal=False, cache_h=168, kontingent=True)
+                              params={"address": adresse, "perPage": 50}, kopf=kopf, nochmal=False, cache_h=168, kontingent=True, aussetzen=halt)
         meldungen = (a.daten or {}).get("reports") if isinstance(a.daten, dict) else None
         if a.ergebnis != "ok" or not isinstance(meldungen, list):
             self._melden("Chainabuse", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
-            if a.status in (401, 403, 429):
-                self._chainabuse_aus = (a.id, f"{a.fehler or f'HTTP {a.status}'} Nach dieser Abweisung wurde in diesem Vorgang keine weitere "
-                                              "Adresse bei Chainabuse gefragt: Sie sind dort nicht geprüft.")
+            self.ungeprueft.setdefault(adresse, []).append("Chainabuse")
+            if a.status in (401, 403, 429) and not self._chainabuse_aus:
+                self._chainabuse_aus = (a.id, f"{a.fehler or f'HTTP {a.status}'} Nach dieser Abweisung (Beleg {a.id}) wurde in diesem Vorgang "
+                                              "keine weitere Adresse bei Chainabuse gefragt: Sie sind dort nicht geprüft.")
             return []
-        self._melden("Chainabuse", "ok", a.id)
+        stand = ""
+        if a.aus_cache:      # der Eintrag trägt die Zeit von jetzt, die Antwort ist so alt wie die Abfrage von damals
+            zeit = kern.stand_der_antwort(self.v.akte, a)
+            stand = f"Stand der Abfrage {a.aus_cache} vom {zeit[:10] if zeit else 'unbekannten Tag'} (aus dem Fall-Cache)"
+            self._chainabuse_alt.append(zeit[:10] if zeit else "unbekannt")
+        alt = self._chainabuse_alt
+        self._melden("Chainabuse", "ok", a.id, **({"stand": (f"{len(alt)} Antwort(en) aus dem Fall-Cache, die älteste vom {min(alt)}. Eine Antwort "
+                                                              "gilt im Fall sieben Tage.")} if alt else {}))
         if not meldungen:
             return []
         arten = Counter(str(m.get("scamCategory") or "ohne Angabe") for m in meldungen if isinstance(m, dict))
@@ -424,10 +441,12 @@ class Zuordner:
         # Je Aufruf kommen höchstens 50 Meldungen. Nennt Chainabuse mehr, gelten Arten, Daten und «geprüft» nur für die gelieferten
         teil = (f"ausgewertet sind {len(meldungen)} von {gesamt} Meldungen (eine Seite, Reihenfolge von Chainabuse): "
                 if gesamt > len(meldungen) else "")
-        detail = (teil + ", ".join(f"{n}× {art}" for art, n in arten.most_common(5))
+        # Die Zahl der geprüften Meldungen steht vorn: Bei vielen Arten mit langen Namen fiele sie am Ende als Erstes weg
+        detail = (teil + f"{geprueft} davon von Chainabuse geprüft oder von anerkannten Meldern; "
+                  + ", ".join(f"{n}× {art}" for art, n in arten.most_common(5))
                   + (f"; {'früheste' if teil else 'erste'} {daten[0]}, {'späteste' if teil else 'letzte'} {daten[-1]}" if daten else "")
-                  + f"; {geprueft} davon von Chainabuse geprüft oder von anerkannten Meldern")
-        return [etikett("Chainabuse", "meldung", f"{gesamt} Betrugsmeldung(en)", detail, beleg=a.id)]
+                  + (f"; {stand}" if stand else ""))
+        return [etikett("Chainabuse", "meldung", f"{gesamt} Betrugsmeldung(en)", detail, beleg=a.id, laenge=420)]
 
     async def _iknaio(self, kette: Kette, adresse: str) -> list[dict]:
         key = einstellung("IKNAIO_API_KEY")

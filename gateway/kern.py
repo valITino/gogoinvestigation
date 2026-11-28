@@ -283,6 +283,16 @@ class Antwort:
         return d
 
 
+def stand_der_antwort(akte: Fallakte, a: Antwort) -> str | None:
+    """Zeit (UTC) der Abfrage, auf die eine Antwort zurückgeht: bei einer Antwort aus dem Fall-Cache die der ursprünglichen
+    Abfrage, sonst die der Abfrage selbst. Der neue Eintrag trägt die Zeit von jetzt, der Inhalt ist so alt wie die Abfrage von damals."""
+    nummer = a.aus_cache or a.id
+    for e in reversed(protokoll_lesen(akte.protokoll)):
+        if e.get("id") == nummer:
+            return e.get("zeit_utc")
+    return None
+
+
 def _maskiert(url: str, params: dict | None, geheim: tuple[str, ...], im_pfad: tuple[str, ...] = ()) -> str:
     for wert in im_pfad:        # ein Schlüssel als Teil des Pfads (VirusTotal: /users/<Schlüssel>/overall_quotas)
         if wert:
@@ -715,9 +725,11 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         if urteil:
             ergebnis, fehler = urteil[0], (urteil[1] if urteil[0] == "fehler" else None)
     warten, warten_unklar = _wartezeit(drossel, status)
-    if status == 429 and fehler and warten and warten > HOECHSTWARTEZEIT:
-        # Ab dieser Wartezeit fragt kein Vorgang von selbst ein zweites Mal: Dann nennt die Meldung, wie lange es dauert. Eine
-        # Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
+    if status == 429 and fehler and warten:
+        # Nennt die Quelle eine Wartezeit, steht sie in der Meldung, auch eine kurze: Ein Werkzeug, das abfrage direkt ruft, fragt
+        # nie von selbst ein zweites Mal (urlscan_suche: Das Minutenfenster endet nach höchstens 60 Sekunden). Bis zum 28.11.2026 stand
+        # sie erst ab HOECHSTWARTEZEIT da. Eine Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt»
+        # (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
         stunden = f"{warten / 3600:.1f}".replace(".", ",")
         fehler += (f" Die Quelle nennt eine Wartezeit von rund {stunden} Stunden." if warten >= 5400 else
                    f" Die Quelle nennt eine Wartezeit von rund {int(warten / 60 + 0.5)} Minuten." if warten >= 90 else

@@ -49,8 +49,11 @@ solchen Dienst ankommt. Du arbeitest nur mit passiven Abfragen und hältst dich 
   Arbeite an anderem weiter und setze später einmal fort. Bleibt es dabei, ist das eine Lücke: Nenne die
   Fortsetzungsstellen und den Schlüssel, der das Kontingent anhebt (`BLOCKSCOUT_API_KEY`, `TRONGRID_API_KEY`). Auch mit Schlüssel
   gelten Grenzen: `fall_status` nennt sie unter `haushalt`.
-- Lehnt Etherscan eine Kette ab («bietet diese Kette im Paket dieses Schlüssels nicht an»), wiederhole nicht: Das ist eine
-  Lücke, kein Ausfall. Weist Etherscan aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
+- Lehnt Etherscan eine Kette ab («bietet diese Kette im Paket dieses Schlüssels nicht an»), fragt das Gateway Etherscan für
+  diese Kette bis zum Neustart nicht mehr. Lies den Schluss der Meldung: «Über Blockscout bleibt die Kette abfragbar» heisst,
+  es ist keine Lücke (die Gegenprüfung steht dann auf «nicht möglich», und nach einem Ausfall von Blockscout lohnt ein späterer
+  Versuch). Nur «Nicht wiederholen: als Lücke melden» heisst Lücke: Die Kette gibt es dann nur über Etherscan. Weist Etherscan
+  aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
 - `krypto_zuordnung` mit `meldungen: true` fragt Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Frag nur die Adressen,
   auf die es im Rapport ankommt, nie eine ganze Liste. Nennt das Etikett «ausgewertet sind 50 von … Meldungen», gelten
   Arten und Daten nur für diese 50. Steht Chainabuse im `quellenstand` auf «fehler», sind die Adressen dort nicht geprüft.

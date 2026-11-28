@@ -242,13 +242,13 @@ async def _reihum(v: Vorgang, anbieter: list[dict], ziel: str, ziel_typ: str, sc
         letzter = i == len(kandidaten) - 1
         antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=schritt, nochmal=letzter,
                                **{**angaben, **a.get("angaben", {})})
-        if antwort.ergebnis == "fehler" and antwort.fehler == _ETHERSCAN_DROSSEL:
-            # Die Drossel kommt bei Etherscan mit HTTP 200 im Körper, der Kern sieht darin keinen Anlass für einen zweiten Versuch.
-            # Der Anbieter rät, kurz zu warten und zu wiederholen: genau einmal
+        if antwort.ergebnis == "fehler" and antwort.fehler in (_ETHERSCAN_DROSSEL, _ETHERSCAN_BESETZT):
+            # Drossel und Überlast kommen bei Etherscan mit HTTP 200 im Körper, der Kern sieht darin keinen Anlass für einen zweiten
+            # Versuch. Der Anbieter rät, kurz zu warten und zu wiederholen: genau einmal
             await kern.schlaf(1.5)
             antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=f"{schritt} (zweiter Versuch nach Drossel)", nochmal=False,
                                    **{**angaben, **a.get("angaben", {})})
-        if antwort.ergebnis != "fehler":
+        if antwort.ergebnis not in ("fehler", "nicht_ausgefuehrt"):     # nicht_ausgefuehrt: Die Quelle ist ausgesetzt, es ging nichts hinaus
             return antwort
         if len(anbieter) > 1:
             aus.add(a["quelle"])
@@ -370,12 +370,32 @@ _OHNE_PLAN: set[str] = set()
 # Etherscan meldet Fehler mit HTTP 200 im Körper: status 0, message NOTOK, die Ursache in result. Wortlaute laut Dokumentation
 # des Anbieters (docs.etherscan.io, gelesen am 28.11.2026). Gesehen ist der erste: am 16.11.2026 für Gnosis und Base, am 28.11.2026 für Optimism.
 _ETHERSCAN_PLAN = ("Etherscan bietet diese Kette im Paket dieses Schlüssels nicht an («Free API access is not supported for this "
-                   "chain»). Der kostenlose Schlüssel deckt nur einen Teil der Ketten (gesehen: Ethereum, Polygon, Arbitrum). Nicht "
-                   "wiederholen: als Lücke melden.")
+                   "chain»). Der kostenlose Schlüssel deckt nur einen Teil der Ketten (gesehen: Ethereum, Polygon, Arbitrum).")
+# Was aus der Ablehnung folgt, hängt davon ab, ob es für die Kette einen zweiten Anbieter gibt (siehe _etherscan_schluss)
+_ETHERSCAN_LUECKE = " Nicht wiederholen: als Lücke melden."
 _ETHERSCAN_DROSSEL = ("Etherscan drosselt: zu viele Anfragen je Sekunde für dieses Konto. Alle Arbeitsplätze mit demselben Schlüssel "
                       "zählen zusammen.")
-# Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat. Bis zum Neustart des Gateways wird Etherscan für sie nicht mehr gefragt
-_ETHERSCAN_OHNE_PLAN: set[str] = set()
+# Laut Anbieter die Meldung bei Überlast: «Unexpected err, timeout occurred or server too busy. Please try again later»
+_ETHERSCAN_BESETZT = "Etherscan meldet Überlast («timeout occurred or server too busy»). Später erneut versuchen."
+# Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat, je mit dem Beleg der Ablehnung. Bis zum Neustart des Gateways wird
+# Etherscan für sie nicht mehr gefragt. Wo Etherscan danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll
+_ETHERSCAN_OHNE_PLAN: dict[str, str] = {}
+
+
+def etherscan_abgelehnt(kette: "Kette") -> bool:
+    """Hat Etherscan diese Kette in diesem Lauf des Gateways schon abgelehnt (Paket des Schlüssels)?"""
+    return kette.name in _ETHERSCAN_OHNE_PLAN
+
+
+def _etherscan_halt(kette: "Kette"):
+    """Die Auskunft für kern.abfrage, ob Etherscan für diese Kette ausgesetzt ist."""
+    def halt() -> tuple[str, str] | None:
+        beleg = _ETHERSCAN_OHNE_PLAN.get(kette.name)
+        if beleg is None:
+            return None
+        return (f"{_ETHERSCAN_PLAN} Etherscan hat {kette.anzeige} in dieser Sitzung schon abgelehnt (Beleg {beleg}) und wird für diese "
+                "Kette bis zum Neustart des Gateways nicht mehr gefragt."), beleg
+    return halt
 
 
 def _plan_fehlt(status: int, daten: Any) -> bool:
@@ -430,11 +450,10 @@ def evm_anbieter(kette: Kette) -> list[dict]:
         liste.append({"quelle": "Blockscout", "art": "blockscout", "basis": f"{BLOCKSCOUT_API}/{kette.chain_id}", "apikey": schluessel})
     elif kette.blockscout:
         liste.append({"quelle": "Blockscout", "art": "blockscout", "basis": kette.blockscout})
-    if einstellung("ETHERSCAN_API_KEY") and kette.name not in _ETHERSCAN_OHNE_PLAN:
+    if einstellung("ETHERSCAN_API_KEY"):
+        # Auch für eine Kette, die Etherscan schon abgelehnt hat: Die Abfrage geht dann nicht hinaus (_etherscan_halt), steht aber
+        # im Protokoll. Bis zum 28.11.2026 fiel Etherscan hier aus der Liste, und wer nur Etherscan fragen wollte, brach ganz ab.
         liste.append({"quelle": "Etherscan", "art": "etherscan", "basis": "https://api.etherscan.io/v2/api"})
-    if not liste and kette.name in _ETHERSCAN_OHNE_PLAN:
-        raise Abbruch(f"{kette.anzeige}: {_ETHERSCAN_PLAN} Etherscan hat die Kette in dieser Sitzung schon abgelehnt und wird "
-                      "für sie bis zum Neustart des Gateways nicht mehr gefragt.")
     if not liste and schluessel_aus("ETHERSCAN_API_KEY"):
         raise Abbruch(f"{kette.anzeige} lässt sich nur über Etherscan abfragen, und Etherscan ist an diesem Arbeitsplatz ausgeschaltet "
                       "(Oberfläche, Seite «Quellen»). Abfrage nicht ausgeführt: als Lücke melden.")
@@ -477,10 +496,12 @@ def etherscan_deutung(status: int, daten: Any, text: str | None) -> tuple[str, s
     if status == 200 and isinstance(daten, dict) and "jsonrpc" not in daten and str(daten.get("status")) != "1" \
             and isinstance(daten.get("result"), str):
         grund = daten["result"].lower()
-        if "not supported for this chain" in grund:
-            return "fehler", _ETHERSCAN_PLAN
+        if "free api access is not supported for this chain" in grund:      # der ganze belegte Satzanfang: Ein anderer Satz mit
+            return "fehler", _ETHERSCAN_PLAN                                # «not supported for this chain» sperrt die Kette nicht
         if "max rate limit reached" in grund:
             return "fehler", _ETHERSCAN_DROSSEL
+        if "server too busy" in grund:
+            return "fehler", _ETHERSCAN_BESETZT
         if "community free api limit" in grund:
             # seit 1.11.2026 teilen sich laut Anbieter alle kostenlosen Schlüssel auf Arbitrum einen Topf je Kette. Die Meldung nennt, wann er neu gefüllt wird
             return "fehler", ("Etherscan: Der gemeinsame Topf der kostenlosen Schlüssel für diese Kette ist leer. Die Quelle meldet: "
@@ -511,7 +532,8 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
         if a["art"] == "etherscan":
             anbieter.append({"quelle": a["quelle"], "url": a["basis"], "angaben": {
                 "params": {"chainid": kette.chain_id, "module": modul, "action": aktion, **params,
-                           "apikey": einstellung("ETHERSCAN_API_KEY")}, "geheim": ("apikey",), "deutung": etherscan_deutung}})
+                           "apikey": einstellung("ETHERSCAN_API_KEY")}, "geheim": ("apikey",), "deutung": etherscan_deutung,
+                "aussetzen": _etherscan_halt(kette)}})
         else:
             anbieter.append({"quelle": a["quelle"], "url": a["basis"] + "/api", "angaben": {
                 "params": {"module": modul, "action": aktion, **params, **({"apikey": a["apikey"]} if a.get("apikey") else {})},
@@ -520,20 +542,45 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
                 **({"geheim": ("apikey",), "kontingent": True} if a.get("apikey") else {})}})
     if not anbieter:
         raise Abbruch(f"Für {kette.anzeige} ist kein passender Anbieter eingerichtet.")
+    if etherscan_abgelehnt(kette) and len(anbieter) > 1:
+        # Etherscan hat die Kette abgelehnt und ist hier nur der Ersatz: gar nicht erst in die Reihe nehmen. Sonst gälte der
+        # andere Anbieter nach einem einzigen Stolpern für den Rest des Vorgangs als ausgefallen, ohne dass ein Ersatz da ist.
+        anbieter = [x for x in anbieter if x["quelle"] != "Etherscan"]
     vorher = len(v.fehlschlaege)
     a = await _reihum(v, anbieter, ziel, ziel_typ, schritt, cache_h=cache_h, deutung=_liste_deutung)
-    if any(f["quelle"] == "Etherscan" and f["fehler"] == _ETHERSCAN_PLAN for f in v.fehlschlaege[vorher:]):
-        _ETHERSCAN_OHNE_PLAN.add(kette.name)        # die Antwort bliebe dieselbe: für diese Kette nicht noch einmal fragen
+    abgelehnt = next((f for f in v.fehlschlaege[vorher:] if f["quelle"] == "Etherscan" and f["fehler"] == _ETHERSCAN_PLAN), None)
+    if abgelehnt and not etherscan_abgelehnt(kette):
+        _ETHERSCAN_OHNE_PLAN[kette.name] = abgelehnt["beleg"]       # die Antwort bliebe dieselbe: für diese Kette nicht noch einmal fragen
+        _gesperrt(v).discard("Blockscout")      # Etherscan fällt als Ersatz weg: Blockscout bleibt der Weg, auch nach einem Stolpern
     if (kette.name not in _OHNE_PLAN and kette.blockscout
             and any(f["quelle"] == "Blockscout" and f["fehler"] == _BLOCKSCOUT_PLAN for f in v.fehlschlaege[vorher:])):
         _OHNE_PLAN.add(kette.name)       # das Paket des Schlüssels deckt die Kette nicht: einmal über die öffentliche Instanz
         _gesperrt(v).discard("Blockscout")
         if a.ergebnis == "fehler":
             return await _evm_liste(v, kette, modul, aktion, ziel, ziel_typ, schritt, cache_h, nur, **params)
-    if a.ergebnis == "fehler":
-        raise Quellfehler(a, aktion)
+    if a.ergebnis in ("fehler", "nicht_ausgefuehrt"):
+        raise Quellfehler(_etherscan_schluss(v, kette, a, vorher), aktion)
     ergebnis = (a.daten or {}).get("result") if isinstance(a.daten, dict) else None
     return a, ergebnis
+
+
+def _etherscan_schluss(v: Vorgang, kette: Kette, a: Antwort, vorher: int) -> Antwort:
+    """Scheitert eine Abfrage zuletzt daran, dass Etherscan die Kette nicht anbietet, sagt die Meldung, was daraus folgt. Gibt es
+    für die Kette Blockscout, ist das keine Lücke: Dann nennt sie, ob Blockscout bei dieser Abfrage ausgefallen ist. Nur wo
+    Etherscan der einzige Weg ist, heisst es «als Lücke melden»."""
+    if a.quelle != "Etherscan" or not (a.fehler or "").startswith(_ETHERSCAN_PLAN):
+        return a
+    # Im ganzen Vorgang gesucht, nicht nur in diesem Abruf: Blockscout fällt meist einen Schritt früher aus (eigene Schnittstelle v2),
+    # und erst danach wird Etherscan gefragt
+    davor = [f for f in v.fehlschlaege if f["quelle"].startswith("Blockscout")]
+    if davor:
+        zusatz = (f" Zuvor ist Blockscout in diesem Vorgang ausgefallen (Beleg {davor[-1]['beleg']}): {davor[-1]['fehler']} Über Blockscout "
+                  "bleibt die Kette abfragbar: Ein späterer Versuch ist möglich.")
+    elif any(x["art"] == "blockscout" for x in evm_anbieter(kette)):
+        zusatz = " Über Blockscout bleibt die Kette abfragbar."
+    else:
+        zusatz = _ETHERSCAN_LUECKE
+    return replace(a, fehler=(a.fehler or "") + zusatz)
 
 
 async def _evm_v2(v: Vorgang, kette: Kette, pfad: str, ziel: str, ziel_typ: str, schritt: str,
@@ -543,7 +590,9 @@ async def _evm_v2(v: Vorgang, kette: Kette, pfad: str, ziel: str, ziel_typ: str,
     bs = [a for a in evm_anbieter(kette) if a["art"] == "blockscout"]
     if not bs or bs[0]["quelle"] in _gesperrt(v):
         return None
-    hat_ersatz = len(evm_anbieter(kette)) > 1
+    # Ein Etherscan, das die Kette abgelehnt hat, ist kein Ersatz: Blockscout bekommt dann seinen zweiten Versuch und wird nicht
+    # für den Rest des Vorgangs übersprungen
+    hat_ersatz = len([x for x in evm_anbieter(kette) if not (x["art"] == "etherscan" and etherscan_abgelehnt(kette))]) > 1
     zugang: dict[str, Any] = {"params": dict(params)} if params else {}
     if bs[0].get("apikey"):
         zugang = {"params": {**(params or {}), "apikey": bs[0]["apikey"]}, "geheim": ("apikey",), "kontingent": True}

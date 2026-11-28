@@ -5740,7 +5740,8 @@ def _():
         if weg == "/api/v1/search/":
             if "(" in frage["q"]:       # Wortlaut der echten Antwort vom 28.11.2026, gekürzt
                 return httpx.Response(400, json={"message": 'Expected "!", "&&", "(" or whitespace but end of input found.', "status": 400})
-            zahl, mehr = {"q:viele": (397, False), "q:gekappt": (10000, True)}.get(frage["q"], (1, False))
+            zahl, mehr = {"q:viele": (397, False), "q:gekappt": (10000, True), "q:ohnezahl": (None, False), "q:zahltext": ("397", False),
+                          "q:zuklein": (0, False), "q:ohnezahl-mehr": (None, True)}.get(frage["q"], (1, False))
             return httpx.Response(200, json={"results": einer, "total": zahl, "took": 62, "has_more": mehr, "search_date_limit_days": 365})
         if weg.startswith("/api/v1/result/"):
             if lage["drossel"]:
@@ -5778,10 +5779,20 @@ def _():
         # ---- alles gezeigt: nichts fehlt
         b = suche("q:einer")["befund"]
         assert b["gesamt"] == 1 and b["anzahl"] == 1 and b["weitere_vorhanden"] is False, b
+        # ---- Ohne brauchbare Gesamtzahl (fehlt, ist ein Text, oder kleiner als das Gelieferte) ist nicht bekannt, ob Treffer fehlen:
+        # kein festes «nein», und nie «gesamt: 0» neben einem gelieferten Treffer
+        for text in ("q:ohnezahl", "q:zahltext", "q:zuklein"):
+            b = suche(text)["befund"]
+            assert b["gesamt"] is None and b["anzahl"] == 1 and b["weitere_vorhanden"] is None and "gesamt_ist_untergrenze" not in b, (text, b)
+            assert "keine brauchbare Gesamtzahl" in b["hinweis"] and "Mit weiteren ist zu rechnen" in b["hinweis"] and "letzten 365 Tage" in b["hinweis"], b["hinweis"]
+        b = suche("q:ohnezahl-mehr")["befund"]
+        assert b["gesamt"] is None and b["weitere_vorhanden"] is True and "has_more" in b["hinweis"] and "None" not in b["hinweis"], b
 
         # ---- Ein Suchausdruck, den urlscan.io nicht lesen kann, ist keine Störung der Quelle
         r = suche("page.domain:(")
-        assert r["ergebnis"] == "fehler" and "kann den Suchausdruck nicht lesen (HTTP 400)" in r["fehler"] and "berichtigen" in r["fehler"], r
+        assert r["ergebnis"] == "fehler" and "weist die Suchanfrage zurück (HTTP 400)" in r["fehler"] and "berichtigen" in r["fehler"], r
+        # HTTP 400 kommt laut Anbieter auch aus anderem Grund: Die Meldung legt sich nicht auf den Suchausdruck fest
+        assert "Meist kann die Quelle den Suchausdruck nicht lesen" in r["fehler"] and "kann den Suchausdruck nicht lesen (HTTP 400)" not in r["fehler"], r["fehler"]
         assert "end of input found" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r["fehler"]
         # Dasselbe bei der Einreichung: «message» und «description» der Quelle stehen in der Meldung (Form laut Dokumentation)
         urteil = us._einreichen_deutung(400, {"message": "DNS Error - Could not resolve domain", "status": 400,
@@ -5791,7 +5802,9 @@ def _():
 
         # ---- Der Scan läuft noch: «kein Treffer», mit dem Hinweis, was das heisst. Die Absage wird nicht gespeichert
         r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
-        assert r["ergebnis"] == "kein_treffer" and "noch nicht fertig" in r["hinweis"] and "nicht gespeichert" in r["hinweis"] and abrufe() == 1, r
+        assert r["ergebnis"] == "kein_treffer" and "noch nicht fertig" in r["hinweis"] and abrufe() == 1, r
+        # Die Absage ist gesichert (Protokoll und Rohdatei), sie gilt nur nicht für spätere Abrufe. «Nicht gespeichert» hiesse etwas anderes
+        assert "steht im Protokoll, gilt aber nicht für spätere Abrufe" in r["hinweis"] and "nicht gespeichert" not in r["hinweis"] and r["rohdaten"], r
         lage["scan"] = "fertig"
         r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
         assert r["ergebnis"] == "ok" and r["befund"]["uuid"] and abrufe() == 2, "die Absage von vorhin kam aus dem Fall-Cache: Der Scan wäre 30 Tage unlesbar"
@@ -6317,6 +6330,9 @@ def _():
         if lage["art"] == "drossel":        # Wortlaut laut Dokumentation des Anbieters
             lage["art"] = "gut"
             return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Max rate limit reached, please use API Key for higher rate limit"})
+        if lage["art"] == "besetzt":        # ebenfalls laut Dokumentation des Anbieters
+            lage["art"] = "gut"
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Unexpected err, timeout occurred or server too busy. Please try again later"})
         if frage["module"] == "proxy":
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "0x"})
         if frage["action"] == "balance":
@@ -6331,11 +6347,21 @@ def _():
         # ---- BNB Smart Chain mit dem kostenlosen Schlüssel: Etherscan lehnt ab. Die Meldung sagt, woran es liegt
         r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
         assert r["ergebnis"] == "fehler" and "bietet diese Kette im Paket dieses Schlüssels nicht an" in json.dumps(r, ensure_ascii=False), r
-        assert krypto_ketten._ETHERSCAN_OHNE_PLAN == {"bsc"} and pausen == [], (krypto_ketten._ETHERSCAN_OHNE_PLAN, pausen)
-        # Die Antwort bliebe dieselbe: Ein zweiter Aufruf fragt Etherscan für diese Kette nicht mehr
+        erste = r["protokoll_id"]
+        assert dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"bsc": erste} and pausen == [], (dict(krypto_ketten._ETHERSCAN_OHNE_PLAN), pausen)
+        # BNB Smart Chain gibt es nur über Etherscan: Das ist eine Lücke, und die Meldung sagt es
+        assert r["fehler"].endswith("Nicht wiederholen: als Lücke melden."), r["fehler"]
+        # Die Antwort bliebe dieselbe: Ein zweiter Aufruf fragt Etherscan für diese Kette nicht mehr. Er steht trotzdem im Protokoll,
+        # mit Verweis auf die Ablehnung: Sonst gälte eine Pflichtquelle Etherscan für diese Adresse als nie gefragt
         gefragt = len(rufe)
         r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
         assert r["ergebnis"] == "nicht_ausgefuehrt" and "schon abgelehnt" in r["fehler"] and len(rufe) == gefragt, (r, len(rufe), gefragt)
+        e = kprotokoll()[r["protokoll_id"]]
+        assert e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"] == {"wegen": erste} and e["quelle"] == "Etherscan" and e["antwort"] is None, e
+        assert f"(Beleg {erste})" in r["fehler"] and r["fehler"].endswith("Nicht wiederholen: als Lücke melden."), r["fehler"]
+        # Nur der belegte Satz sperrt die Kette: Ein anderer Satz mit «not supported for this chain» ist ein gewöhnlicher Fehler
+        urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": "Error! This endpoint is not supported for this chain"}, None)
+        assert urteil[0] == "fehler" and urteil[1] != krypto_ketten._ETHERSCAN_PLAN, urteil
         assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Etherscan-Schlüssel steht im Protokoll"
 
         # ---- Drossel im Antwortkörper (HTTP 200): einmal 1,5 Sekunden warten, dann derselbe Abruf noch einmal
@@ -6346,6 +6372,11 @@ def _():
         assert rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], "nach der Drossel wird derselbe Abruf wiederholt"
         zweiter = [e for e in kprotokoll().values() if "zweiter Versuch nach Drossel" in e["zweck"]]
         assert len(zweiter) == 1 and zweiter[0]["ergebnis"] != "fehler", zweiter
+        # Der zweite Wortlaut des Anbieters für Überlast («server too busy») bekommt denselben einen zweiten Versuch
+        pausen.clear()
+        lage["art"], gefragt = "besetzt", len(rufe)
+        r = kruf(krypto.krypto_adresse, "0x21a31Ee1afC51d94C2eFcCAa2092aD1028285549", kette="bsc")
+        assert r["ergebnis"] == "ok" and pausen == [1.5] and rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], (r.get("fehler"), pausen)
         # Die übrigen Wortlaute des Anbieters: gemeinsamer Topf der kostenlosen Schlüssel, Schlüssel ungültig
         urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": "Community Free API limit reached. Resets 00:00 UTC."}, None)
         assert urteil[0] == "fehler" and "gemeinsame Topf" in urteil[1] and "Resets 00:00 UTC." in urteil[1] and "Nicht wiederholen" in urteil[1], urteil
@@ -6370,6 +6401,157 @@ def _():
         kern.schlaf = alt
         os.environ.pop("ETHERSCAN_API_KEY", None)
         krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+
+
+@test("Etherscan neben Blockscout: Lehnt Etherscan die Kette ab, bleibt Blockscout der Weg. Die Gegenprüfung heisst «nicht möglich», ein zweiter "
+      "Aufruf bricht nicht ab, ein Stolpern von Blockscout macht daraus keine Lücke, und die ausgelassene Abfrage steht im Protokoll und "
+      "zählt für die Pflichtquelle als gefragt und gescheitert")
+def _():
+    from gateway import pflichtquellen as pq
+    welt = kwelt()
+    os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-02"
+    tx1 = welt.evm_zahlung("o1", "opfer", "taeter", 2 * 10**18, T0, 19_000_001)
+    tx2 = welt.evm_zahlung("o2", "opfer", "taeter", 3 * 10**18, T0 + 600, 19_000_051)
+    for name in ("opfer", "taeter"):
+        welt.evm_konto(name, wei=10**18)
+    rufe: list[dict] = []
+    pausen: list[float] = []
+    lage = {"stolpern": 0}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":      # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
+            rufe.append(dict(anfrage.url.params))
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                             "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+        if lage["stolpern"] and anfrage.url.host == "optimism.blockscout.com":
+            lage["stolpern"] -= 1
+            return httpx.Response(500, json={"message": "Internal server error"})
+        return welt.antwort(anfrage)
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    alt = kern.schlaf
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Erste Gegenprüfung: Etherscan lehnt die Kette ab. Das ist «nicht möglich» mit Grund, kein Ausfall und keine Lücke
+        r = kruf(krypto.krypto_transaktion, tx1, kette="optimism", gegenpruefen=True)
+        assert r["ergebnis"] == "ok", r
+        gp = r["befund"]["gegenpruefung"]
+        assert r["ergebnis"] == "ok" and gp["ergebnis"] == "nicht möglich" and gp["quelle"] == "Etherscan" and gp["beleg"], gp
+        assert "bietet diese Kette im Paket dieses Schlüssels nicht an" in gp["grund"] and gp["grund"].endswith("Über Blockscout bleibt die Kette abfragbar."), gp
+        assert "als Lücke melden" not in gp["grund"] and dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism": gp["beleg"]}, gp
+        # ---- Zweite Gegenprüfung auf derselben Kette (bis zum 28.11.2026: «kein passender Anbieter», ohne Ergebnis): Die Transaktion
+        # kommt weiter von Blockscout, an Etherscan geht nichts mehr, und der Eintrag dazu verweist auf die Ablehnung
+        gefragt = len(rufe)
+        r2 = kruf(krypto.krypto_transaktion, tx2, kette="optimism", gegenpruefen=True)
+        assert r2["ergebnis"] == "ok", r2
+        gp2 = r2["befund"]["gegenpruefung"]
+        assert r2["ergebnis"] == "ok" and len(rufe) == gefragt and gp2["ergebnis"] == "nicht möglich" and "schon abgelehnt" in gp2["grund"], r2
+        e = kprotokoll()[gp2["beleg"]]
+        assert e["ergebnis"] == "nicht_ausgefuehrt" and e["quelle"] == "Etherscan" and e["ausgesetzt"] == {"wegen": gp["beleg"]} and e["ziel"].lower().endswith(kw.txid("o2")), e
+        # ---- Pflichtquelle Etherscan: beide Transaktionen gelten als gefragt und gescheitert. Ohne den Vermerk bliebe die zweite offen,
+        # und nachholen liesse sie sich im laufenden Gateway nicht
+        ind = [{"id": f"I-0{n}", "typ": "transaktion", "wert": tx, "herkunft": "Rapport Ziff. 4"} for n, tx in ((1, tx1), (2, tx2))]
+        fall = {"pflichtquellen": {"quellen": ["Etherscan"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        eintraege = list(kprotokoll().values())
+        z = pq.stand(fall, ind, eintraege)["zeilen"][0]
+        assert z["stand"] == "fehlgeschlagen" and sorted(z["fehlgeschlagen"]) == ["I-01", "I-02"] and z["offen"] == [], z
+        ohne = pq.stand(fall, ind, [{k: w for k, w in x.items() if k != "ausgesetzt"} for x in eintraege])["zeilen"][0]
+        assert ohne["offen"] == ["I-02"], ohne
+        # ---- Blockscout stolpert einmal (HTTP 500). Etherscan ist für die Kette kein Ersatz mehr: Blockscout bekommt seinen zweiten
+        # Versuch, und der Aufruf gelingt
+        lage["stolpern"], gefragt = 1, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="optimism")
+        assert r["ergebnis"] == "ok" and pausen == [2.0] and len(rufe) == gefragt, (r.get("fehler"), pausen, len(rufe) - gefragt)
+        # ---- Dasselbe Stolpern, bevor Etherscan die Kette abgelehnt hat: Die Meldung nennt den Ausfall von Blockscout und sagt, dass ein
+        # späterer Versuch möglich ist. «Als Lücke melden» stünde hier falsch: Der nächste Aufruf gelingt
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        pausen.clear()
+        lage["stolpern"] = 1
+        r = kruf(krypto.krypto_adresse, kw.evm("opfer"), kette="optimism")
+        assert r["ergebnis"] == "fehler" and "Zuvor ist Blockscout in diesem Vorgang ausgefallen" in r["fehler"] and "HTTP 500" in r["fehler"], r
+        assert "Ein späterer Versuch ist möglich" in r["fehler"] and "als Lücke melden" not in r["fehler"] and set(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism"}, r["fehler"]
+        r = kruf(krypto.krypto_adresse, kw.evm("opfer"), kette="optimism")
+        assert r["ergebnis"] == "ok", r.get("fehler")
+        assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl")
+    finally:
+        kern.schlaf = alt
+        os.environ.pop("ETHERSCAN_API_KEY", None)
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+
+
+@test("Chainabuse nach einer Abweisung: Jede ausgelassene Adresse steht im Protokoll und gilt für die Pflichtquelle als gefragt und gescheitert. "
+      "Eine Antwort, die im Fall schon liegt, wird trotzdem bedient, und ihr Alter steht im Etikett und im Quellenstand. Die Zahl der "
+      "geprüften Meldungen fällt auch bei langen Namen der Arten nicht weg")
+def _():
+    from gateway import pflichtquellen as pq
+    welt = kwelt()
+    os.environ["CHAINABUSE_API_KEY"] = "CA-TESTSCHLUESSEL-0002"
+    rufe: list[str] = []
+    lage = {"ca": "gut"}
+    arten = ("OTHER_INVESTMENT_SCAM", "IMPERSONATION_OF_AUTHORITY", "PIGBUTCHERING", "FAKE_PROJECT_OR_TOKEN", "RANSOMWARE_PAYMENT", "SEXTORTION")
+    meldungen = [{"scamCategory": arten[i % 6], "createdAt": f"2026-{1 + i % 9:02d}-{10 + i % 9}T08:00:00Z", "checked": i < 3} for i in range(50)]
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.chainabuse.com":
+            rufe.append(anfrage.url.params["address"])
+            if lage["ca"] == "leer":
+                return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
+            return httpx.Response(200, json={"count": 137, "reports": meldungen})
+        return welt.antwort(anfrage)
+
+    def frage(*namen: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(n) for n in namen], meldungen=True, quellen=["chainabuse"])
+    uhr = kern.uhr
+    jetzt = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+    kern.transport, kern.uhr = httpx.MockTransport(gegenstelle), lambda: jetzt
+    try:
+        # ---- Sechs Arten mit langen Namen, 137 Meldungen: Die Zahl der geprüften steht vorn und bleibt, das Etikett ist nicht gekappt
+        r = frage("alt-a", "alt-c")
+        e = next(x for x in r["befund"]["adressen"][0]["etiketten"] if x["quelle"] == "Chainabuse")
+        assert "3 davon von Chainabuse geprüft oder von anerkannten Meldern" in e["detail"] and "späteste 2026-09-18" in e["detail"] and len(e["detail"]) <= 420, e["detail"]
+        assert e["detail"].startswith("ausgewertet sind 50 von 137 Meldungen (eine Seite, Reihenfolge von Chainabuse): 3 davon"), e["detail"]
+        assert "stand" not in r["befund"]["quellenstand"]["Chainabuse"] and "Fall-Cache" not in e["detail"], r["befund"]["quellenstand"]
+        erste = {x["ziel"]: x["id"] for x in kprotokoll().values() if x["quelle"] == "Chainabuse"}
+        # ---- Sechs Tage später ist das Kontingent leer. Gefragt werden A (im Fall), B (neu, abgewiesen), C (im Fall), D (neu)
+        kern.uhr = lambda: jetzt + timedelta(days=6)
+        lage["ca"], gefragt = "leer", len(rufe)
+        r = frage("alt-a", "neu-b", "alt-c", "neu-d")
+        assert rufe[gefragt:] == [kw.btc("neu-b")], f"an Chainabuse ging: {rufe[gefragt:]}"
+        # Gefragt war nur Chainabuse, und für zwei der vier Adressen liegt eine Antwort im Fall: Das Ergebnis ist kein blosser Fehlschlag
+        assert r["ergebnis"] == "ok" and "befund" in r, r
+        zeilen = {a["adresse"]: a for a in r["befund"]["adressen"]}
+        je = {adr: [x for x in a["etiketten"] if x["quelle"] == "Chainabuse"] for adr, a in zeilen.items()}
+        assert len(je[kw.btc("alt-a")]) == 1 and len(je[kw.btc("alt-c")]) == 1, "die gespeicherten Antworten zu A und C fehlen im Ergebnis"
+        assert je[kw.btc("neu-b")] == [] and je[kw.btc("neu-d")] == [], je
+        # Bei welchen Adressen die Auskunft fehlt, steht an der Adresse: Ihr fehlendes Etikett ist keine Aussage
+        assert zeilen[kw.btc("neu-b")]["nicht_geprueft"] == ["Chainabuse"] == zeilen[kw.btc("neu-d")]["nicht_geprueft"], zeilen
+        assert "nicht_geprueft" not in zeilen[kw.btc("alt-a")] and "nicht_geprueft" not in zeilen[kw.btc("alt-c")], zeilen
+        assert any("Nur für einen Teil der Adressen geprüft: Chainabuse" in h for h in r["befund"]["hinweise"]), r["befund"]["hinweise"]
+        assert kprotokoll()[r["protokoll_id"]]["quellen"] == ["Chainabuse"], "von Chainabuse stehen Etiketten im Ergebnis: Sie ist Quelle der Auswertung"
+        # Das Etikett einer Antwort aus dem Fall-Cache nennt, von wann sie stammt: Der neue Eintrag trägt das Datum von heute
+        assert f"Stand der Abfrage {erste[kw.btc('alt-c')]} vom 2026-11-20 (aus dem Fall-Cache)" in je[kw.btc("alt-c")][0]["detail"], je[kw.btc("alt-c")][0]["detail"]
+        stand = r["befund"]["quellenstand"]["Chainabuse"]
+        assert stand["ergebnis"] == "fehler" and stand["teilweise"] is True and "You have exceeded your rate limit." in stand["hinweis"], stand
+        assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"], stand
+        # ---- Im Protokoll: B abgewiesen, D ausgelassen mit Verweis auf B. Für die Pflichtquelle gelten beide als gefragt und gescheitert
+        eintraege = list(kprotokoll().values())
+        b = next(x for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-b"))
+        d = next(x for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-d"))
+        assert b["ergebnis"] == "fehler" and d["ergebnis"] == "nicht_ausgefuehrt" and d["ausgesetzt"] == {"wegen": b["id"]} and d["antwort"] is None, (b["ergebnis"], d)
+        assert "CA-TESTSCHLUESSEL" not in json.dumps(eintraege)
+        ind = [{"id": f"I-0{n}", "typ": "wallet", "wert": kw.btc(name), "herkunft": "Rapport Ziff. 4"} for n, name in enumerate(("alt-a", "neu-b", "alt-c", "neu-d"), 1)]
+        fall = {"pflichtquellen": {"quellen": ["Chainabuse"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        z = pq.stand(fall, ind, eintraege)["zeilen"][0]
+        assert sorted(z["erfuellt"]) == ["I-01", "I-03"] and sorted(z["fehlgeschlagen"]) == ["I-02", "I-04"] and z["offen"] == [], z
+        # ---- Ohne Abweisung, alles aus dem Fall-Cache: Der Quellenstand sagt, dass die Antworten nicht von heute sind
+        lage["ca"] = "gut"
+        r = frage("alt-a", "alt-c")
+        stand = r["befund"]["quellenstand"]["Chainabuse"]
+        assert stand["ergebnis"] == "ok" and stand["stand"].startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand
+    finally:
+        kern.uhr = uhr
+        os.environ.pop("CHAINABUSE_API_KEY", None)
 
 
 @test("Chainabuse: Nach einer Abweisung wird keine weitere Adresse gefragt, es gibt keinen zweiten Versuch, und eine Antwort gilt sieben Tage. "

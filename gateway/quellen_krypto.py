@@ -22,6 +22,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from .kern import FREMD, Abbruch, Fall, Vorgang, Zweck, abfrage, einstellung, nimm, schluessel, schluessel_aus, werkzeug
+from . import krypto_ketten
 from .krypto_adressen import erkennen
 from .krypto_fluss import Graf, Grenzen, btc_fluss, btc_start, ergebnis as fluss_ergebnis, konto_fluss, muster, nacharbeit
 from .krypto_ketten import (BEGEHRT, BEKANNT, KETTEN, Kette, Quellfehler, Wert, adresse_normal, btc_adresse, btc_tx, btc_txs,
@@ -637,7 +638,10 @@ async def _transaktion_konto(v: Vorgang, z: Zuordner, k: Kette, t: dict, quelle:
                     else:
                         hinweise.append("Die zweite Quelle zeigt andere Angaben. Beide Rohdateien vergleichen, bevor die Transaktion verwendet wird.")
             except Quellfehler as e:
-                befund["gegenpruefung"] = {"quelle": "Etherscan", "ergebnis": "nicht erreichbar", "beleg": e.antwort.id}
+                grund = e.antwort.fehler or ""
+                # Bietet Etherscan die Kette mit diesem Schlüssel nicht an, ist die Gegenprüfung nicht möglich, nicht «nicht erreichbar»
+                befund["gegenpruefung"] = {"quelle": "Etherscan", "beleg": e.antwort.id, **({"grund": grund} if grund else {}),
+                                           "ergebnis": "nicht möglich" if grund.startswith(krypto_ketten._ETHERSCAN_PLAN) else "nicht erreichbar"}
     if hinweise:
         befund["hinweise"] = hinweise
     return v.abschluss(t["tx"], "transaktion", befund, quellen=quellen,
@@ -822,18 +826,28 @@ async def _zuordnung(v: Vorgang, adressen: list[str], kette: str | None, meldung
             m = marken.get(adr) or []
             zeilen.append({"adresse": adr, "kette": name, "etiketten": _etiketten(m),
                            **({"dienst": dienst(m)} if dienst(m) else {}), **({"mischer": mischer(m)} if mischer(m) else {}),
-                           **({"auffaellig": _auffaellig(m)} if _auffaellig(m) else {})})
+                           **({"auffaellig": _auffaellig(m)} if _auffaellig(m) else {}),
+                           # eine Quelle, die für genau diese Adresse nicht geantwortet hat: Ihr fehlendes Etikett ist keine Aussage
+                           **({"nicht_geprueft": sorted(set(z.ungeprueft[adr]))} if z.ungeprueft.get(adr) else {})})
     geprueft = [n for n, s in z.stand.items() if s["ergebnis"] == "ok"]
-    if not geprueft:
+    # Eine Quelle, die für einen Teil der Adressen geantwortet hat (auch aus dem Fall-Cache) und für den Rest ausfiel
+    teilweise = [n for n, s in z.stand.items() if s["ergebnis"] == "fehler" and s.get("teilweise")]
+    if not geprueft and not teilweise:
         return {"ergebnis": "fehler", "belege": list(v.belege), "quellenstand": z.stand,
                 "fehler": "Keine der Quellen konnte geprüft werden. Das ist kein «kein Eintrag»: Zuordnung später wiederholen."}
-    ausgefallen = [n for n, s in z.stand.items() if s["ergebnis"] == "fehler"]
+    ausgefallen = [n for n, s in z.stand.items() if s["ergebnis"] == "fehler" and n not in teilweise]
     if ausgefallen:
         hinweise.append(f"Nicht geprüft werden konnte: {', '.join(ausgefallen)}. Für diese Quellen gibt es keine Aussage.")
+    if teilweise:
+        hinweise.append(f"Nur für einen Teil der Adressen geprüft: {', '.join(teilweise)}. Bei welchen Adressen die Auskunft fehlt, steht dort "
+                        "unter nicht_geprueft oder im Quellenstand: Ein fehlendes Etikett ist dort keine Aussage.")
     befund = {"adressen": zeilen, "quellenstand": z.stand, "geprueft": sorted(geprueft)}
     if hinweise:
         befund["hinweise"] = hinweise
     treffer = any(zeile["etiketten"] for zeile in zeilen)
+    # Als Quelle der Auswertung zählt eine nur teilweise geprüfte Quelle, wenn von ihr ein Etikett im Ergebnis steht
+    geliefert = [n for n in teilweise if any(e.get("quelle") == n for zeile in zeilen for e in zeile["etiketten"])]
+    geprueft = geprueft + geliefert
     return v.abschluss(", ".join(a for liste in gruppen.values() for a in liste)[:200], "wallet", befund, quellen=geprueft,
                        parameter={"adressen": adressen, "kette": kette, "meldungen": meldungen, "quellen": quellen},
                        ergebnis="ok" if treffer else "kein_treffer", hinweis=FREMD)

@@ -123,9 +123,12 @@ def _kontingent_aus_kopf(a: Antwort) -> dict | None:
 def _suche_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
     if status == 200 and isinstance(daten, dict) and not daten.get("results"):
         return "kein_treffer", None
-    if status == 400:       # so antwortet urlscan.io auf einen Suchausdruck, den es nicht lesen kann (gesehen am 28.11.2026)
-        return "fehler", ("urlscan.io kann den Suchausdruck nicht lesen (HTTP 400). Den Ausdruck berichtigen, nicht unverändert wiederholen."
-                          + quelle_sagt(daten, text))
+    if status == 400:
+        # Gesehen am 28.11.2026 für einen Suchausdruck, den urlscan.io nicht lesen kann. Laut Anbieter kommt HTTP 400 auch aus
+        # anderen Gründen (ein Parameter ausserhalb des Erlaubten): Die Meldung nennt deshalb den Status, den häufigsten Anlass
+        # und den Wortlaut der Quelle, und legt sich nicht auf den Ausdruck fest
+        return "fehler", ("urlscan.io weist die Suchanfrage zurück (HTTP 400). Meist kann die Quelle den Suchausdruck nicht lesen: Dann "
+                          "den Ausdruck berichtigen, nicht unverändert wiederholen." + quelle_sagt(daten, text))
     return None
 
 
@@ -164,10 +167,12 @@ async def urlscan_suche(fall: Fall, zweck: Zweck, suchtext: str,
     # «has_more» sagt nicht, ob es weitere Seiten gibt: Am 28.11.2026 meldete urlscan.io bei 397 Treffern und einem gezeigten
     # «has_more: false», am 16.11.2026 bei total 10000 «has_more: true». Ob Treffer fehlen, sagt der Vergleich mit der Zahl.
     gesamt, gekappt = a.daten.get("total"), bool(a.daten.get("has_more"))
-    befund = {"gesamt": gesamt, "anzahl": len(treffer),
-              "weitere_vorhanden": gekappt or (isinstance(gesamt, int) and gesamt > len(treffer)),
-              "art": art, "abfrage": frage, "scans": treffer}
-    if gekappt:
+    if not isinstance(gesamt, int) or isinstance(gesamt, bool) or gesamt < len(treffer):
+        gesamt = None           # ohne brauchbare Zahl (fehlt, ist ein Text, oder kleiner als das Gelieferte) gibt es keine Gesamtzahl
+    # Ohne Gesamtzahl ist nicht bekannt, ob Treffer fehlen. Kamen so viele wie verlangt, ist damit zu rechnen
+    weitere = True if gekappt or (gesamt is not None and gesamt > len(treffer)) else (None if gesamt is None else False)
+    befund = {"gesamt": gesamt, "anzahl": len(treffer), "weitere_vorhanden": weitere, "art": art, "abfrage": frage, "scans": treffer}
+    if gekappt and gesamt is not None:
         befund["gesamt_ist_untergrenze"] = True
     if a.daten.get("search_date_limit_days"):       # das Konto sieht nur Scans der letzten Tage: Ältere gibt es, sie fehlen hier
         befund["suchfenster_tage"] = a.daten["search_date_limit_days"]
@@ -177,9 +182,13 @@ async def urlscan_suche(fall: Fall, zweck: Zweck, suchtext: str,
         befund.setdefault("hinweis", "")
         befund["hinweis"] = (befund["hinweis"] + " Gefunden werden auch Scans, in denen die Domain nur nachgeladen oder verlinkt wurde: "
                              "Feld 'domain' des Treffers nennt die Seite, die tatsächlich gescannt wurde.").strip()
+    if weitere is None:
+        befund["hinweis"] = (befund.get("hinweis", "") + " urlscan.io nennt keine brauchbare Gesamtzahl der Treffer: Ob es weitere gibt, ist nicht "
+                             "bekannt." + (" Es kamen so viele, wie verlangt waren: Mit weiteren ist zu rechnen." if len(treffer) >= anzahl else "")).strip()
     if gekappt:
-        befund["hinweis"] = (befund.get("hinweis", "") + f" Es gibt mehr Treffer, als «gesamt» nennt: urlscan.io zählt nur bis {gesamt}. "
-                             "Die Zahl ist eine Untergrenze.").strip()
+        befund["hinweis"] = (befund.get("hinweis", "") + (f" Es gibt mehr Treffer, als «gesamt» nennt: urlscan.io zählt nur bis {gesamt}. "
+                                                          "Die Zahl ist eine Untergrenze." if gesamt is not None else
+                                                          " urlscan.io meldet weitere Treffer (has_more).")).strip()
     kontingent = _kontingent_aus_kopf(a)
     return a.als_dict(befund, hinweis=FREMD, **({"kontingent": kontingent} if kontingent else {}))
 
@@ -264,8 +273,8 @@ async def urlscan_ergebnis(fall: Fall, zweck: Zweck,
         if a.ergebnis == "kein_treffer":
             zusatz["hinweis"] = ("urlscan.io meldet HTTP 410: Den Scan gibt es dort nicht mehr (gelöscht)." if a.status == 410 else
                                  "urlscan.io hat unter dieser Kennung kein Ergebnis (HTTP 404). Das heisst: Den Scan gibt es nicht, oder er ist "
-                                 "noch nicht fertig. Nach einer Einreichung etwas später erneut abrufen: Diese Antwort wird nicht gespeichert, "
-                                 "der nächste Abruf fragt wieder bei urlscan.io nach.")
+                                 "noch nicht fertig. Nach einer Einreichung etwas später erneut abrufen: Diese Absage steht im Protokoll, "
+                                 "gilt aber nicht für spätere Abrufe. Der nächste Abruf fragt wieder bei urlscan.io nach.")
         return v.fehlschlag(a, **zusatz)
     befund = ergebnis_lesen(a.daten)
     if seitentext:
