@@ -28,7 +28,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from .kern import (DOMAIN_RE, FREMD, Abbruch, Antwort, Fall, Vorgang, Zweck, abfrage, entschaerfen, fall_laden, html_text, pruef_muster,
-                   pruef_url, saeubern, schluessel, werkzeug)
+                   pruef_url, quelle_sagt, saeubern, schluessel, werkzeug)
 
 US = "https://urlscan.io"
 QUELLE = "urlscan.io"
@@ -123,7 +123,21 @@ def _kontingent_aus_kopf(a: Antwort) -> dict | None:
 def _suche_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
     if status == 200 and isinstance(daten, dict) and not daten.get("results"):
         return "kein_treffer", None
+    if status == 400:       # so antwortet urlscan.io auf einen Suchausdruck, den es nicht lesen kann (gesehen am 28.11.2026)
+        return "fehler", ("urlscan.io kann den Suchausdruck nicht lesen (HTTP 400). Den Ausdruck berichtigen, nicht unverändert wiederholen."
+                          + quelle_sagt(daten, text))
     return None
+
+
+def _einreichen_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
+    """HTTP 400 ist bei einer Einreichung keine Störung: urlscan.io nimmt die Adresse nicht an und sagt in ``message`` und
+    ``description``, warum (laut Dokumentation des Anbieters, zum Beispiel weil der Name nicht auflöst. Am echten Dienst nie gesehen:
+    Eingereicht wurde in der Prüfung nie)."""
+    if status != 400:
+        return None
+    grund = " ".join(saeubern(str(daten[f]), 240) for f in ("message", "description") if isinstance(daten, dict) and daten.get(f))
+    return "fehler", ("urlscan.io nimmt die Einreichung nicht an (HTTP 400)." + (f" Die Quelle meldet: «{grund}»" if grund else "")
+                      + " Nicht unverändert wiederholen.")
 
 
 @werkzeug
@@ -147,8 +161,14 @@ async def urlscan_suche(fall: Fall, zweck: Zweck, suchtext: str,
                            "hinweis": (f"Kein öffentlicher Scan in den letzten {tage} Tagen (so weit sieht dieses Konto zurück)." if tage
                                        else "Kein öffentlicher Scan gefunden.") + " Das sagt nichts darüber, ob die Seite harmlos ist."})
     treffer = [_treffer(r) for r in a.daten.get("results") or [] if isinstance(r, dict)]
-    befund = {"gesamt": a.daten.get("total"), "anzahl": len(treffer), "weitere_vorhanden": bool(a.daten.get("has_more")),
+    # «has_more» sagt nicht, ob es weitere Seiten gibt: Am 28.11.2026 meldete urlscan.io bei 397 Treffern und einem gezeigten
+    # «has_more: false», am 16.11.2026 bei total 10000 «has_more: true». Ob Treffer fehlen, sagt der Vergleich mit der Zahl.
+    gesamt, gekappt = a.daten.get("total"), bool(a.daten.get("has_more"))
+    befund = {"gesamt": gesamt, "anzahl": len(treffer),
+              "weitere_vorhanden": gekappt or (isinstance(gesamt, int) and gesamt > len(treffer)),
               "art": art, "abfrage": frage, "scans": treffer}
+    if gekappt:
+        befund["gesamt_ist_untergrenze"] = True
     if a.daten.get("search_date_limit_days"):       # das Konto sieht nur Scans der letzten Tage: Ältere gibt es, sie fehlen hier
         befund["suchfenster_tage"] = a.daten["search_date_limit_days"]
         befund["hinweis"] = (f"Mit diesem Konto durchsucht urlscan.io nur die letzten {a.daten['search_date_limit_days']} Tage. "
@@ -157,6 +177,9 @@ async def urlscan_suche(fall: Fall, zweck: Zweck, suchtext: str,
         befund.setdefault("hinweis", "")
         befund["hinweis"] = (befund["hinweis"] + " Gefunden werden auch Scans, in denen die Domain nur nachgeladen oder verlinkt wurde: "
                              "Feld 'domain' des Treffers nennt die Seite, die tatsächlich gescannt wurde.").strip()
+    if gekappt:
+        befund["hinweis"] = (befund.get("hinweis", "") + f" Es gibt mehr Treffer, als «gesamt» nennt: urlscan.io zählt nur bis {gesamt}. "
+                             "Die Zahl ist eine Untergrenze.").strip()
     kontingent = _kontingent_aus_kopf(a)
     return a.als_dict(befund, hinweis=FREMD, **({"kontingent": kontingent} if kontingent else {}))
 
@@ -172,8 +195,12 @@ def _urteil(v: dict) -> dict:
         if t.get("brands"):
             d["brands"] = [saeubern(str(x.get("name") or x.get("key")) if isinstance(x, dict) else str(x), 60) for x in t["brands"][:10]]
         return d
-    return {k: w for k, w in {"gesamt": teil("overall"), "urlscan": teil("urlscan"),
-                              "pruefdienste": teil("engines", "enginesTotal", "maliciousTotal", "benignTotal"),
+    pruefdienste = teil("engines", "enginesTotal", "maliciousTotal", "benignTotal")
+    if pruefdienste and not pruefdienste.get("enginesTotal"):
+        # So kam das Feld am 16. und 28.11.2026: enginesTotal 0, dazu eine Punktzahl (-99) und Etiketten «urlscan-ml». Ohne den
+        # Hinweis liest sich die Zeile, als hätten Prüfdienste Dritter die Seite für unbedenklich erklärt
+        pruefdienste["hinweis"] = "Kein angeschlossener Prüfdienst hat geurteilt (enginesTotal 0). Die Zeile entlastet die Seite nicht."
+    return {k: w for k, w in {"gesamt": teil("overall"), "urlscan": teil("urlscan"), "pruefdienste": pruefdienste,
                               "gemeinschaft": teil("community", "votesTotal", "votesMalicious", "votesBenign")}.items() if w}
 
 
@@ -228,10 +255,17 @@ async def urlscan_ergebnis(fall: Fall, zweck: Zweck,
     Abrufe: 'protokoll_id' belegt die Auswertung."""
     kennung = pruef_muster(uuid, _UUID, "uuid").lower()
     v = Vorgang(fall, zweck, "urlscan_ergebnis", abruf=ABRUF)
+    # Ein fertiges Ergebnis ändert sich nicht mehr und gilt 30 Tage. Ein «kein Treffer» wird nie aus dem Fall-Cache beantwortet:
+    # Solange ein Scan läuft, gibt es sein Ergebnis noch nicht, und eine gespeicherte Absage machte ihn 30 Tage lang unlesbar.
     a = await v.hole(QUELLE, kennung, "scan", f"{US}/api/v1/result/{kennung}/", schritt="Ergebnis des Scans", kopf=_kopf(),
-                     kein_treffer=(404, 410), cache_h=720, kontingent=True)
+                     kein_treffer=(404, 410), cache_h=720, cache_leer_h=0, kontingent=True)
     if a.ergebnis != "ok" or not isinstance(a.daten, dict):
-        zusatz = {"hinweis": "Den Scan gibt es nicht, er ist noch nicht fertig (dann später erneut abrufen) oder er wurde gelöscht."} if a.ergebnis == "kein_treffer" else {}
+        zusatz = {}
+        if a.ergebnis == "kein_treffer":
+            zusatz["hinweis"] = ("urlscan.io meldet HTTP 410: Den Scan gibt es dort nicht mehr (gelöscht)." if a.status == 410 else
+                                 "urlscan.io hat unter dieser Kennung kein Ergebnis (HTTP 404). Das heisst: Den Scan gibt es nicht, oder er ist "
+                                 "noch nicht fertig. Nach einer Einreichung etwas später erneut abrufen: Diese Antwort wird nicht gespeichert, "
+                                 "der nächste Abruf fragt wieder bei urlscan.io nach.")
         return v.fehlschlag(a, **zusatz)
     befund = ergebnis_lesen(a.daten)
     if seitentext:
@@ -252,12 +286,15 @@ async def urlscan_ergebnis(fall: Fall, zweck: Zweck,
 
 
 def kontingent_lesen(daten: dict) -> dict:
-    """Liest die Antwort von /api/v1/quotas: je Aktion und Zeitfenster Grenze, Verbrauch und Rest."""
+    """Liest die Antwort von /api/v1/quotas: je Aktion und Zeitfenster Grenze, Verbrauch und Rest, dazu ``neu_ab``: wann das
+    Fenster endet. «heute» ist der Tag nach Weltzeit: Das Tagesfenster endete am 28.11.2026 um 00:00 UTC des Folgetags."""
     grenzen = daten.get("limits") if isinstance(daten.get("limits"), dict) else {}
     stand: dict[str, dict] = {}
     for aktion, name in AKTIONEN:
         fenster = grenzen.get(aktion) if isinstance(grenzen.get(aktion), dict) else {}
-        je = {wort: {k: fenster[f][k] for k in ("limit", "used", "remaining") if isinstance(fenster[f].get(k), (int, float))}
+        je = {wort: {**{k: fenster[f][k] for k in ("limit", "used", "remaining") if isinstance(fenster[f].get(k), (int, float))},
+                     # «reset» nennt urlscan.io nur für ein Fenster, in dem schon etwas verbraucht ist (gesehen am 28.11.2026)
+                     **({"neu_ab": fenster[f]["reset"]} if isinstance(fenster[f].get("reset"), str) else {})}
               for f, wort in FENSTER if isinstance(fenster.get(f), dict)}
         if je:
             stand[name] = je
@@ -272,7 +309,8 @@ def private_frei(stand: dict) -> tuple[bool, str]:
         return False, "urlscan.io nennt kein Kontingent für private Scans. Ohne diese Angabe wird nicht eingereicht."
     for wort, werte in private.items():
         if not isinstance(werte.get("remaining"), (int, float)) or werte["remaining"] < 1:
-            return False, (f"Das Kontingent für private Scans ist für {wort} aufgebraucht ({werte.get('used', '?')} von {werte.get('limit', '?')}). "
+            return False, (f"Das Kontingent für private Scans ist für {wort} aufgebraucht ({werte.get('used', '?')} von {werte.get('limit', '?')}"
+                           + (f", neu ab {werte['neu_ab']}" if werte.get("neu_ab") else "") + "). "
                            "Öffentlich oder nicht gelistet reicht das Gateway nie ein.")
     return True, ""
 
@@ -312,7 +350,8 @@ async def urlscan_einreichen(fall: Fall, zweck: Zweck, url: str,
 
     async def senden() -> Antwort:
         return await abfrage(fall, zweck, werkzeug="urlscan_einreichen", quelle=QUELLE, ziel=u, ziel_typ="url", url=f"{US}/api/v1/scan/",
-                             methode="POST", json_koerper=koerper, kopf=_kopf(), art="aktiv", freigabe="aktiv", cache_h=0, kontingent=True)
+                             methode="POST", json_koerper=koerper, kopf=_kopf(), art="aktiv", freigabe="aktiv", cache_h=0, kontingent=True,
+                             deutung=_einreichen_deutung)
     if not fall_laden(fall).freigabe("aktiv"):
         await senden()          # ohne Freigabe: Die Abfrage wird abgelehnt und der Versuch protokolliert, bevor irgendetwas hinausgeht
     v = Vorgang(fall, zweck, "urlscan_einreichen", abruf=ABRUF)
@@ -339,7 +378,8 @@ async def urlscan_einreichen(fall: Fall, zweck: Zweck, url: str,
                            quellen=[], ergebnis="fehler")
     befund = {"eingereicht": True, "uuid": a.daten.get("uuid"), "sichtbarkeit": a.daten.get("visibility"),
               "meldung": saeubern(a.daten.get("message"), 160), "land_des_scanners": a.daten.get("country"),
-              "naechster_schritt": "Der Scan dauert in der Regel unter einer Minute. Ergebnis mit urlscan_ergebnis und dieser uuid holen."}
+              "naechster_schritt": ("Ergebnis mit urlscan_ergebnis und dieser uuid holen. Solange der Scan läuft, meldet urlscan_ergebnis "
+                                    "«kein Treffer» (HTTP 404): dann etwas später erneut abrufen.")}
     if a.daten.get("visibility") != SICHTBARKEIT:
         # Verlangt war «private». Meldet der Dienst etwas anderes zurück, gehört das sofort auf den Tisch des Sachbearbeiters
         befund["warnung"] = (f"urlscan.io meldet für den Scan die Sichtbarkeit «{a.daten.get('visibility')}», verlangt war «{SICHTBARKEIT}». "

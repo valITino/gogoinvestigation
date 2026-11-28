@@ -562,7 +562,7 @@ _D = (
     Darsteller("urlquery_status", "urlquery: Stand einer Einreichung", ("url",), (
         A("Stand", (F("Kennung der Einreichung", "queue_id"), F("Status", "status"), F("Bericht", "report_id"), F("Adresse", "url.addr"))),)),
     Darsteller("urlscan_suche", "urlscan.io: vorhandene Scans", ("domain", "url", "ip", "hash"), (
-        A("Treffer", (F("Zahl der Treffer", "total", "zahl"), F("Dauer", "took", "zahl", e="ms"), F("Weitere Treffer vorhanden", "has_more", "ja_nein"),
+        A("Treffer", (F("Zahl der Treffer", "total", "zahl"), F("Dauer", "took", "zahl", e="ms"), F("Mehr Treffer, als gezählt sind", "has_more", "ja_nein", h="«Ja» heisst: Die Zahl der Treffer ist eine Untergrenze. «Nein» sagt nicht, dass alle Treffer gezeigt sind: Das sagt der Vergleich mit der Zahl der Treffer."),
                       F("Durchsuchter Zeitraum", "search_date_limit_days", "zahl", e="Tage"),
                       T("Scans", "results", (F("Scan", "_id"), F("Zeit", "task.time", "zeit"), F("Adresse", "page.url"), F("Domain", "page.domain"), F("IP-Adresse", "page.ip"),
                                              F("AS", "page.asnname"), F("Land", "page.country"), F("Server", "page.server"), F("Titel", "page.title"), F("Status", "page.status"),
@@ -590,9 +590,9 @@ _D = (
                                          F("Zahl der Domains", "kontaktiert.domains_anzahl", "zahl"), T("Zähler", "zaehler", (F("Angabe", "#"), F("Wert", ""))))),
     ), wurzel="befund"),
     Darsteller("urlscan_kontingent", "urlscan.io: Kontingent", ("sonstiges",), (
-        A("Kontingent", (F("Geltung", "geltung"), F("Kurz", "kurz"), T("Stand", "stand", (F("Aktion", "#"), F("Heute verbraucht", "heute.used", "zahl"), F("Heute Grenze", "heute.limit", "zahl"), F("Heute übrig", "heute.remaining", "zahl"),
+        A("Kontingent", (F("Geltung", "geltung"), F("Kurz", "kurz"), T("Stand", "stand", (F("Aktion", "#"), F("Heute verbraucht", "heute.used", "zahl"), F("Heute Grenze", "heute.limit", "zahl"), F("Heute übrig", "heute.remaining", "zahl"), F("Heute neu ab", "heute.neu_ab", "zeit"),
                                                F("Stunde verbraucht", "diese Stunde.used", "zahl"), F("Stunde Grenze", "diese Stunde.limit", "zahl"),
-                                               F("Stunde übrig", "diese Stunde.remaining", "zahl"), F("Minute verbraucht", "diese Minute.used", "zahl"),
+                                               F("Stunde übrig", "diese Stunde.remaining", "zahl"), F("Stunde neu ab", "diese Stunde.neu_ab", "zeit"), F("Minute verbraucht", "diese Minute.used", "zahl"),
                                                F("Minute Grenze", "diese Minute.limit", "zahl"), F("Minute übrig", "diese Minute.remaining", "zahl")),
                            h="Wie viele Suchen, Abrufe und Scans das Konto bei urlscan.io noch frei hat."))),), wurzel="befund"),
     Darsteller("urlscan_einreichen", "urlscan.io: Einreichung (aktiv)", ("url",), (

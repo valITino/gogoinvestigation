@@ -35,9 +35,9 @@ und ihr Schlüssel bleibt stehen. Einen Schalter haben 20 der 28 Quellen. Welche
 | proxycheck.io | `ip_einordnung` | `GET proxycheck.io/v3/{ip}?key=…&tag=0&ver=24-June-2026`, mit Tatzeit in den letzten 60 Tagen zusätzlich `days` und `history=1` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1, ein öffentlich gelisteter Tor-Ausgang), mit und ohne Historie. Am 28.11.2026 mit der festgelegten Fassung `ver` (8.8.8.8). Die Antwort weicht von der Dokumentation ab, siehe [Hinweise](#hinweise-je-quelle). Ein gelöschter Eintrag ohne heutige Erkennung ist nicht gesehen. |
 | ipapi.is | `ip_einordnung` | `POST api.ipapi.is` mit `{"q": ip, "key": …}` | geprüft am 16.11.2026 mit Schlüssel (dieselben drei Adressen) und einmal ohne (gekürzte Antwort). Das Objekt `vpn` trug keine der Adressen: Es steht nach der Dokumentation in der Vorlage. |
 | RIPEstat | `ip_einordnung` | `GET stat.ripe.net/data/{network-info, prefix-overview, whois, abuse-contact-finder}/data.json`, mit Tatzeit auch `routing-history` und `historical-whois` | alle sechs Aufrufe geprüft am 16.11.2026, an einem Netz der RIPE-Datenbank und an zweien bei ARIN und APNIC |
-| urlscan.io | `urlscan_suche` | `GET urlscan.io/api/v1/search/?q=…&size=`, Kopfzeile `API-Key` | geprüft am 16.11.2026: Domain, URL, IP, AS, SHA-256 (fünf Suchen) |
-| | `urlscan_ergebnis` | `GET urlscan.io/api/v1/result/{uuid}/`, `/dom/{uuid}/`, `/screenshots/{uuid}.png` | geprüft am 16.11.2026 an einem öffentlichen Scan von example.com: Ergebnis, Seitentext, Bildschirmfoto (PNG, 1600 × 1200). Ein Scan mit Urteil «bösartig» und einer, der noch läuft (HTTP 404), sind nicht gesehen. |
-| | `urlscan_kontingent` | `GET urlscan.io/api/v1/quotas/` | geprüft am 16.11.2026 |
+| urlscan.io | `urlscan_suche` | `GET urlscan.io/api/v1/search/?q=…&size=`, Kopfzeile `API-Key` | geprüft am 16.11.2026: Domain, URL, IP, AS, SHA-256 (fünf Suchen). Am 28.11.2026: 397 Treffer, einer gezeigt, `has_more: false`; ein unlesbarer Suchausdruck (HTTP 400, zählt nicht zum Kontingent) |
+| | `urlscan_ergebnis` | `GET urlscan.io/api/v1/result/{uuid}/`, `/dom/{uuid}/`, `/screenshots/{uuid}.png` | geprüft am 16.11.2026 an einem öffentlichen Scan von example.com: Ergebnis, Seitentext, Bildschirmfoto (PNG, 1600 × 1200). Am 28.11.2026 an einem öffentlichen Scan von iana.org: Der Abruf kostet 1 «retrieve», Seitentext und Bildschirmfoto zählen nicht. Ein Scan mit Urteil «bösartig», einer, der noch läuft (HTTP 404), und ein gelöschter (HTTP 410) sind nicht gesehen. |
+| | `urlscan_kontingent` | `GET urlscan.io/api/v1/quotas/` | geprüft am 16. und 28.11.2026: kostet nichts, nennt je Fenster das Ende (`reset`), sobald darin etwas verbraucht ist |
 | | `urlscan_einreichen` | `POST urlscan.io/api/v1/scan/` mit `{"url": …, "visibility": "private"}` | nicht geprüft (aktive Massnahme). Antwortform nach der Dokumentation. |
 | urlquery | `urlquery_suche`, `_reputation` | `GET api.urlquery.net/public/v1/search/reports/`, `/reputation/check/`, Kopfzeile `x-apikey` | geprüft am 16.11.2026. Die Suche fragt Felder ab, siehe [Hinweise](#hinweise-je-quelle). |
 | | `urlquery_bericht` | `GET …/report/{id}` | geprüft am 16.11.2026 an einem öffentlichen Bericht: Alarme, Aufrufe, Hosts. Ein Bericht mit heruntergeladenen Dateien (`artifacts.files`) kam nicht vor. |
@@ -251,6 +251,20 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 | HTTP 429 heisst | Tageskontingent leer («1,000 Free queries exhausted») oder harte Rate. Das Gateway wiederholt nicht. |
 | Bedingungen des Anbieters | Bedingungen vom 22.11.2026: Abgefragt wird direkt und mit dem eigenen Schlüssel des Nutzers. Ein zentraler Dienst mit gemeinsamem Schlüssel für mehrere Stellen ist davon nicht gedeckt. Ein Gratiskonto je Kunde. Der Anbieter speichert die abfragende Adresse bis 24 Stunden und Zähler über 90 Tage. Das Gateway bittet mit tag=0 darum, die abgefragte Adresse nicht im Konto abzulegen. |
 | Beleg | proxycheck.io/api, /pricing, /terms, /gdpr, /privacy, Blog vom 11.2., 1.9. und 10.10.2026: gelesen am 28.11.2026. Die festgelegte Fassung der Antwort (ver=24-June-2026) am 28.11.2026 am echten Dienst gesehen. |
+
+### urlscan.io (`URLSCAN_API_KEY`)
+
+Werkzeuge: `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent`, `urlscan_einreichen`. Für die Ermittlung in einem Satz: urlscan.io: 1'000 Suchen und 10'000 Abrufe am Tag. Zeigt eine Suche weniger Treffer als «gesamt», gibt es weitere: enger suchen. Ein Ergebnis gleich nach der Einreichung fehlt noch (kein Treffer): später erneut abrufen.
+
+| | |
+|---|---|
+| Rate | Je Aktion feste Fenster je Minute, Stunde und Tag. Kostenloses Konto: 120 Suchen, 120 Abrufe und 5 private Scans je Minute. Das Gateway hält 1,1 Sekunden Abstand. |
+| Kontingent | Kostenloses Konto: 1'000 Suchen, 10'000 Abrufe und 50 private Scans je Tag (je Stunde 1'000, 5'000 und 50). Das Tagesfenster endet um 00:00 UTC, das Stundenfenster zur vollen Stunde. Oberfläche und API zählen zusammen. |
+| Kosten je Abfrage | urlscan_suche: 1 Suche. urlscan_ergebnis: 1 Abruf, Seitentext und Bildschirmfoto zählen nicht. urlscan_kontingent: nichts. urlscan_einreichen: 1 Suche und 1 privater Scan. Eine abgelehnte Suche (HTTP 400) zählt nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts (Suche 6 Stunden, fertiges Ergebnis 30 Tage). |
+| Stand sehen | urlscan_kontingent: je Aktion und Fenster Grenze, Verbrauch, Rest und Ende des Fensters. Dazu steht bei jeder Suche und jedem Abruf das knappste Fenster im Protokoll (Kopfzeilen X-Rate-Limit-…). |
+| HTTP 429 heisst | Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach, sonst nennt die Meldung die Wartezeit. Eine Antwort 429 war in der Prüfung nie zu sehen. |
+| Bedingungen des Anbieters | Die Nutzungsbedingungen vom 22.7.2020 erlauben nur «personal, non-commercial use» und verbieten Weitergabe und systematisches Sammeln. Die Hilfeseite nennt Untersuchungen und Berichte im Allgemeinen in Ordnung. Zu Behörden steht nichts. Der Anbieter sieht je Schlüssel Zahl der Aufrufe, letzte IP-Adresse und letzten User-Agent. Eine private Einreichung sehen nur das eigene Konto und sein Team. |
+| Beleg | docs.urlscan.io (api-rate-limits, quickstart, error-codes, visibility), urlscan.io/pricing, /terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 16. und 28.11.2026: Fenster und Grenzen des Kontos, Kopfzeilen, «has_more» (397 Treffer, einer gezeigt: false; total 10000: true), HTTP 400 auf einen unlesbaren Suchausdruck, Verbrauch vor und nach Suche, Abruf und Kontingentabfrage. Nicht geprüft: Einreichung, HTTP 429, HTTP 410. |
 <!-- kontingente:ende -->
 
 ## Was der Anbieter erfährt
@@ -408,7 +422,14 @@ RIPE-Datenbank: Für ARIN, APNIC, LACNIC und AFRINIC sagt das Ergebnis, dass nur
 
 **urlscan.io.** Betreiber ist die urlscan GmbH in Deutschland. Die Suche findet öffentliche Scans, mit dem
 kostenlosen Konto die der letzten 365 Tage. Eine Suche nach einer Domain findet auch Scans, in denen die Domain nur
-nachgeladen wurde. Der Seitentext (`/dom/`) ist Fremdinhalt: Das Werkzeug gibt ihn als Text zurück, gekürzt und
+nachgeladen wurde. Wie viele Treffer es gibt, sagt `gesamt`. Zeigt das Ergebnis weniger, steht `weitere_vorhanden: true`
+da. Das Gateway rechnet das selbst aus: Das Feld `has_more` der Quelle sagt etwas anderes, nämlich dass die Zählung
+gekappt ist (am 16.11.2026 bei 10'000). Dann ist `gesamt` eine Untergrenze (`gesamt_ist_untergrenze`). Im Urteil eines
+Scans steht die Zeile «Prüfdienste» auch dann, wenn kein Prüfdienst geurteilt hat (`enginesTotal: 0`, so am 16. und
+28.11.2026 gesehen, mit einer Punktzahl von -99): Das Gateway schreibt das dazu, die Zeile entlastet nichts. Ein
+fertiges Ergebnis gilt im Fall 30 Tage. Ein «kein Treffer» beim Ergebnis wird nie gespeichert: Solange ein Scan läuft,
+gibt es sein Ergebnis noch nicht, der nächste Abruf fragt wieder nach. Lehnt urlscan.io eine Suche oder Einreichung ab
+(HTTP 400), steht der Wortlaut der Quelle in der Meldung. Der Seitentext (`/dom/`) ist Fremdinhalt: Das Werkzeug gibt ihn als Text zurück, gekürzt und
 gekennzeichnet, nie als HTML. Das Bildschirmfoto liegt als PNG in den Rohdaten. Einreichen: nur mit Freigabe
 `aktiv`, nach einer Suche nach vorhandenen Scans, nach einem Blick aufs Kontingent, und immer mit
 `visibility: private`. Dafür gibt es keinen Parameter, und im Kern des Gateways sitzt eine Schranke: Eine

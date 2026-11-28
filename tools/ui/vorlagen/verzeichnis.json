@@ -518,7 +518,7 @@
   "quelle": "Gateway",
   "ziel": "Kontingent",
   "datei": "urlscan_kontingent.json",
-  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
   "art": "echt"
  },
  {

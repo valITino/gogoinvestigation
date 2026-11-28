@@ -521,7 +521,8 @@ def _us_seite(nr: int, ziel: str = "kundenportal.example.org") -> dict:
 
 
 def us_suche(frage: str, anzahl: int) -> dict:
-    """GET /api/v1/search/. Zähler: total (bei sehr vielen Treffern auf 10000 begrenzt), has_more. Das kostenlose Konto sieht 365 Tage weit."""
+    """GET /api/v1/search/. Zähler: total (bei sehr vielen Treffern auf 10000 begrenzt). has_more ist nur dann wahr, nicht schon,
+    wenn weitere Seiten folgen (am 28.11.2026: 397 Treffer, einer gezeigt, has_more false). Das kostenlose Konto sieht 365 Tage weit."""
     if "ohne-treffer" in frage or "neu-" in frage:
         return {"results": [], "total": 0, "took": 3, "has_more": False, "search_date_limit_days": 365}
     treffer = [{"canonical": {"task": {"url": "https://kundenportal.example.org/login"}, "page": {"url": "https://kundenportal.example.org/login"}},
@@ -532,7 +533,7 @@ def us_suche(frage: str, anzahl: int) -> dict:
                 "page": _us_seite(nr), "labels": [], "_id": US_UUID if nr == 0 else f"01a1e41f-0000-7000-8000-{nr:012d}", "_score": None,
                 "sort": [1794828730568 - nr, "x"], "result": f"https://urlscan.io/api/v1/result/{US_UUID}/",
                 "screenshot": f"https://urlscan.io/screenshots/{US_UUID}.png"} for nr in range(min(anzahl, 12))]
-    return {"results": treffer, "total": 446, "took": 55, "has_more": anzahl < 446, "search_date_limit_days": 365}
+    return {"results": treffer, "total": 446, "took": 55, "has_more": False, "search_date_limit_days": 365}
 
 
 def us_ergebnis(uuid: str) -> dict:

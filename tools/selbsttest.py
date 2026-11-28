@@ -5274,6 +5274,114 @@ def _():
         os.environ.pop("URLSCAN_API_KEY", None)
 
 
+@test("urlscan.io: «has_more» sagt nicht, ob Treffer fehlen. Ein laufender Scan wird nicht 30 Tage als «kein Treffer» gespeichert, "
+      "HTTP 400 heisst «berichtigen», das Kontingent nennt, wann es neu beginnt, und bei HTTP 429 gilt die Wartezeit der Quelle")
+def _():
+    import inspect
+    alt = (kern.transport, kern.schlaf, os.environ.get("URLSCAN_API_KEY"))
+    os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL
+    rufe: list[str] = []
+    pausen: list[float] = []
+    lage = {"scan": "laeuft", "drossel": 0}
+    einer = vorlagen.us_suche("kundenportal.example.org", 1)["results"]
+    laufend, weg_damit = "01a2aaaa-0000-7000-8000-000000000001", "01a2aaaa-0000-7000-8000-000000000002"
+    eng = {"X-Rate-Limit-Limit": "120", "X-Rate-Limit-Remaining": "0", "X-Rate-Limit-Action": "retrieve", "X-Rate-Limit-Window": "minute"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        weg, frage = anfrage.url.path, anfrage.url.params
+        rufe.append(weg)
+        if weg == "/api/v1/search/":
+            if "(" in frage["q"]:       # Wortlaut der echten Antwort vom 28.11.2026, gekürzt
+                return httpx.Response(400, json={"message": 'Expected "!", "&&", "(" or whitespace but end of input found.', "status": 400})
+            zahl, mehr = {"q:viele": (397, False), "q:gekappt": (10000, True)}.get(frage["q"], (1, False))
+            return httpx.Response(200, json={"results": einer, "total": zahl, "took": 62, "has_more": mehr, "search_date_limit_days": 365})
+        if weg.startswith("/api/v1/result/"):
+            if lage["drossel"]:
+                return httpx.Response(429, json={"message": "Zu viele Abrufe (Attrappe).", "status": 429},
+                                      headers={**eng, "X-Rate-Limit-Reset-After": str(lage["drossel"])})
+            if weg_damit in weg:
+                return httpx.Response(410, json={"message": "Gone", "status": 410})
+            if lage["scan"] == "laeuft":
+                return httpx.Response(404, json={"message": "Not Found", "status": 404})
+            return httpx.Response(200, json=vorlagen.us_ergebnis(weg.strip("/").rsplit("/", 1)[1]))
+        if weg == "/api/v1/quotas/":
+            stand = vorlagen.us_kontingent(50)
+            for aktion in ("private", "search"):        # «reset» steht nur an einem Fenster, in dem schon etwas verbraucht ist
+                stand["limits"][aktion]["day"]["reset"] = "2026-11-29T00:00:00.000Z"
+            return httpx.Response(200, json=stand)
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def abrufe() -> int:
+        return sum(1 for weg in rufe if weg.startswith("/api/v1/result/"))
+
+    def suche(text: str) -> dict:
+        return aufruf(us.urlscan_suche, zweck=ZWECK, suchtext=text, art="abfrage", anzahl=1)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- 397 Treffer, einer gezeigt, «has_more: false» (so gesehen am 28.11.2026): Es fehlen 396, und das steht da
+        b = suche("q:viele")["befund"]
+        assert b["gesamt"] == 397 and b["anzahl"] == 1 and b["weitere_vorhanden"] is True and "gesamt_ist_untergrenze" not in b, b
+        # ---- «has_more: true» heisst: Die Zählung ist gekappt, «gesamt» ist eine Untergrenze
+        b = suche("q:gekappt")["befund"]
+        assert b["gesamt"] == 10000 and b["weitere_vorhanden"] is True and b["gesamt_ist_untergrenze"] is True, b
+        assert "zählt nur bis 10000" in b["hinweis"] and "Untergrenze" in b["hinweis"], b["hinweis"]
+        # ---- alles gezeigt: nichts fehlt
+        b = suche("q:einer")["befund"]
+        assert b["gesamt"] == 1 and b["anzahl"] == 1 and b["weitere_vorhanden"] is False, b
+
+        # ---- Ein Suchausdruck, den urlscan.io nicht lesen kann, ist keine Störung der Quelle
+        r = suche("page.domain:(")
+        assert r["ergebnis"] == "fehler" and "kann den Suchausdruck nicht lesen (HTTP 400)" in r["fehler"] and "berichtigen" in r["fehler"], r
+        assert "end of input found" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r["fehler"]
+        # Dasselbe bei der Einreichung: «message» und «description» der Quelle stehen in der Meldung (Form laut Dokumentation)
+        urteil = us._einreichen_deutung(400, {"message": "DNS Error - Could not resolve domain", "status": 400,
+                                              "description": "The domain could not be resolved to a valid IPv4/IPv6 address."}, None)
+        assert urteil[0] == "fehler" and "nimmt die Einreichung nicht an (HTTP 400)" in urteil[1], urteil
+        assert "DNS Error - Could not resolve domain The domain could not be resolved" in urteil[1] and us._einreichen_deutung(200, {}, None) is None
+
+        # ---- Der Scan läuft noch: «kein Treffer», mit dem Hinweis, was das heisst. Die Absage wird nicht gespeichert
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "kein_treffer" and "noch nicht fertig" in r["hinweis"] and "nicht gespeichert" in r["hinweis"] and abrufe() == 1, r
+        lage["scan"] = "fertig"
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "ok" and r["befund"]["uuid"] and abrufe() == 2, "die Absage von vorhin kam aus dem Fall-Cache: Der Scan wäre 30 Tage unlesbar"
+        # Das fertige Ergebnis ändert sich nicht mehr: Der dritte Aufruf kommt aus dem Fall-Cache
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "ok" and abrufe() == 2, rufe
+        # Allgemein: Ohne die Angabe gilt ein «kein Treffer» so lange wie ein Treffer
+        assert inspect.signature(kern.abfrage).parameters["cache_leer_h"].default is None
+        # ---- HTTP 410: Den Scan gibt es nicht mehr
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=weg_damit, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "kein_treffer" and "HTTP 410" in r["hinweis"] and "gelöscht" in r["hinweis"], r
+
+        # ---- Kontingent: Wann das Fenster neu beginnt, steht dabei, auch in der Absage vor einer Einreichung
+        b = aufruf(us.urlscan_kontingent, zweck=ZWECK)["befund"]
+        assert b["stand"]["private Scans"]["heute"] == {"limit": 50, "used": 50, "remaining": 0, "neu_ab": "2026-11-29T00:00:00.000Z"}, b["stand"]
+        assert "neu_ab" not in b["stand"]["Abrufe"]["heute"] and b["stand"]["Suchen"]["heute"]["neu_ab"] == "2026-11-29T00:00:00.000Z", b["stand"]
+        frei, grund = us.private_frei(b)
+        assert frei is False and "50 von 50, neu ab 2026-11-29T00:00:00.000Z" in grund, grund
+
+        # ---- HTTP 429: urlscan.io nennt die Sekunden bis zum Ende des Fensters. Kurze Wartezeit: ein zweiter Versuch nach genau dieser Zeit
+        neu = "01a2aaaa-0000-7000-8000-000000000003"
+        lage["drossel"], vorher = 5, abrufe()
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=neu, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "fehler" and pausen == [5.0] and abrufe() == vorher + 2, (r, pausen)
+        # Lange Wartezeit: kein zweiter Versuch, und die Meldung nennt die Zeit
+        lage["drossel"], vorher = 43, abrufe()
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=neu, seitentext=False, bildschirmfoto=False)
+        assert pausen == [5.0] and abrufe() == vorher + 1, "bei 43 Sekunden bis zum Ende des Fensters käme der zweite Versuch zu früh"
+        assert "Wartezeit von 43 Sekunden" in r["fehler"] and "Zu viele Abrufe" in r["fehler"], r["fehler"]
+        e = next(x for x in reversed(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")) if x["quelle"] == "urlscan.io")
+        assert e["antwort"]["drossel"]["x-rate-limit-reset-after"] == "43" and e["antwort"]["drossel"]["x-rate-limit-window"] == "minute", e["antwort"]
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        kern.transport, kern.schlaf = alt[0], alt[1]
+        os.environ.pop("URLSCAN_API_KEY", None) if alt[2] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[2])
+
+
 @test("urlscan.io: Eingereicht wird nur mit Freigabe, erst nach Suche und Kontingent, und ohne «private» verlässt nichts das Gateway")
 def _():
     gesehen = us_welt()

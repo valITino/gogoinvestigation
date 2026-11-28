@@ -220,9 +220,33 @@ QUELLEN: tuple[Quelle, ...] = (
            ("urlscan_suche", "urlscan_ergebnis", "urlscan_kontingent", "urlscan_einreichen"),
            "Vorhandene Scans von Websites: Was lud die Seite, wohin verband sie sich, wie sah sie aus? Suche nach Domain, IP, URL, Hash, AS.",
            ("urlscan_kontingent", {}),
-           "Betreiber urlscan GmbH, Deutschland. Die Testabfrage liest nur das Kontingent. Eingereicht wird ausschliesslich mit der "
-           "Sichtbarkeit «private». Das kostenlose Konto durchsucht die Scans der letzten 365 Tage.",
-           freigabe={"urlscan_einreichen": "aktiv"}),
+           "Betreiber urlscan GmbH, Deutschland. Die Testabfrage liest nur das Kontingent und kostet nichts. Eingereicht wird "
+           "ausschliesslich mit der Sichtbarkeit «private». Das kostenlose Konto durchsucht die Scans der letzten 365 Tage. Die "
+           "Nutzungsbedingungen vom 22.7.2020 nennen nur «personal, non-commercial use»: vor echten Fällen beim Anbieter klären.",
+           freigabe={"urlscan_einreichen": "aktiv"},
+           grenzen=Grenzen(
+               rate="Je Aktion feste Fenster je Minute, Stunde und Tag. Kostenloses Konto: 120 Suchen, 120 Abrufe und 5 private "
+                    "Scans je Minute. Das Gateway hält 1,1 Sekunden Abstand.",
+               kontingent="Kostenloses Konto: 1'000 Suchen, 10'000 Abrufe und 50 private Scans je Tag (je Stunde 1'000, 5'000 und 50). "
+                          "Das Tagesfenster endet um 00:00 UTC, das Stundenfenster zur vollen Stunde. Oberfläche und API zählen zusammen.",
+               kosten="urlscan_suche: 1 Suche. urlscan_ergebnis: 1 Abruf, Seitentext und Bildschirmfoto zählen nicht. "
+                      "urlscan_kontingent: nichts. urlscan_einreichen: 1 Suche und 1 privater Scan. Eine abgelehnte Suche (HTTP 400) "
+                      "zählt nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts (Suche 6 Stunden, fertiges Ergebnis 30 Tage).",
+               stand="urlscan_kontingent: je Aktion und Fenster Grenze, Verbrauch, Rest und Ende des Fensters. Dazu steht bei jeder "
+                     "Suche und jedem Abruf das knappste Fenster im Protokoll (Kopfzeilen X-Rate-Limit-…).",
+               bei_429="Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. "
+                       "urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach, sonst nennt die Meldung die Wartezeit. Eine "
+                       "Antwort 429 war in der Prüfung nie zu sehen.",
+               bedingungen="Die Nutzungsbedingungen vom 22.7.2020 erlauben nur «personal, non-commercial use» und verbieten Weitergabe "
+                           "und systematisches Sammeln. Die Hilfeseite nennt Untersuchungen und Berichte im Allgemeinen in Ordnung. Zu "
+                           "Behörden steht nichts. Der Anbieter sieht je Schlüssel Zahl der Aufrufe, letzte IP-Adresse und letzten "
+                           "User-Agent. Eine private Einreichung sehen nur das eigene Konto und sein Team.",
+               beleg="docs.urlscan.io (api-rate-limits, quickstart, error-codes, visibility), urlscan.io/pricing, /terms: gelesen am "
+                     "23.11.2026. Am echten Dienst gesehen am 16. und 28.11.2026: Fenster und Grenzen des Kontos, Kopfzeilen, "
+                     "«has_more» (397 Treffer, einer gezeigt: false; total 10000: true), HTTP 400 auf einen unlesbaren Suchausdruck, "
+                     "Verbrauch vor und nach Suche, Abruf und Kontingentabfrage. Nicht geprüft: Einreichung, HTTP 429, HTTP 410.",
+               kurz="urlscan.io: 1'000 Suchen und 10'000 Abrufe am Tag. Zeigt eine Suche weniger Treffer als «gesamt», gibt es "
+                    "weitere: enger suchen. Ein Ergebnis gleich nach der Einreichung fehlt noch (kein Treffer): später erneut abrufen.")),
     Quelle("Wayback Machine", None, "kein Schlüssel nötig",
            ("wayback_verlauf", "wayback_abruf", "wayback_sichern"),
            "Frühere Stände von Webseiten: Seit wann gibt es die Seite, was stand dort?",

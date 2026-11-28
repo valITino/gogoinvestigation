@@ -300,7 +300,7 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `urlscan_abruf (urlscan.io)` | nein (allgemeiner) | 506 | 0 | 506 | echte Antwort |
 | `urlscan_einreichen` | ja | 10 | 6 | 4 | erfunden nach Dokumentation |
 | `urlscan_ergebnis` | ja | 77 | 56 | 21 | echte Antwort |
-| `urlscan_kontingent` | ja | 50 | 47 | 3 | echte Antwort |
+| `urlscan_kontingent` | ja | 52 | 49 | 3 | echte Antwort |
 | `urlscan_suche` | ja | 83 | 28 | 55 | echte Antwort |
 | `virustotal_beziehungen` | ja | 38 | 14 | 24 | echte Antwort |
 | `virustotal_datei` | ja | 156 | 56 | 100 | echte Antwort |

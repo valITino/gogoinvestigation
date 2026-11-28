@@ -153,7 +153,7 @@ INTERVALL = {
     "proxycheck.io": 0.3,       # Gratis-Paket: 1'000 Abfragen am Tag
     "ipapi.is": 0.3,            # Gratis-Paket: 1'000 Abfragen am Tag
     "RIPEstat": 0.25,           # höchstens acht gleichzeitige Anfragen je Anschluss. Das Gateway fragt nacheinander
-    "urlscan.io": 1.1,          # Gratis-Paket: 60 Suchen und 120 Abrufe je Minute. Das Gateway bleibt deutlich darunter
+    "urlscan.io": 1.1,          # kostenloses Konto: 120 Suchen und 120 Abrufe je Minute (gesehen am 28.11.2026). Das Gateway bleibt darunter
 }
 # Wartezeit vor dem zweiten Versuch eines Vorgangs. Austauschbar, damit Tests nicht warten.
 schlaf: Callable[[float], Any] = asyncio.sleep
@@ -259,7 +259,7 @@ class Antwort:
     aus_cache: str | None = None
     fehler: str | None = None
     quelle: str | None = None
-    warten: float | None = None   # Sekunden, die die Quelle bei Überlast zu warten bittet (Kopfzeile Retry-After)
+    warten: float | None = None   # Sekunden, die die Quelle bei Überlast zu warten bittet (Retry-After, bei urlscan.io X-Rate-Limit-Reset-After)
     drossel: dict | None = None   # Kopfzeilen der Quelle zu Drossel und Kontingent, wenn sie welche schickte (nicht aus dem Cache)
     kopf: dict | None = None      # Kopfzeilen, die das Werkzeug zum Verständnis der Antwort braucht (merke_kopf), auch aus dem Cache
 
@@ -399,17 +399,20 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
 ohne_fall_cache = False
 
 
-def _aus_cache(akte: Fallakte, key: str, stunden: float) -> dict | None:
+def _aus_cache(akte: Fallakte, key: str, stunden: float, leer: float | None = None) -> dict | None:
+    """Die jüngste gespeicherte Antwort auf dieselbe Abfrage, wenn sie noch gilt. ``leer``: so lange gilt ein gespeichertes
+    «kein Treffer» (ohne Angabe wie ``stunden``, 0 = nie). Ein «kein Treffer» kann vorläufig sein: Ein Scan, der noch läuft,
+    ist eine Minute später da."""
     if stunden <= 0 or ohne_fall_cache:
         return None
-    grenze = uhr() - timedelta(hours=stunden)
     for e in reversed(protokoll_lesen(akte.protokoll)):
         if e.get("schluessel") != key or e.get("ergebnis") not in ("ok", "kein_treffer"):
             continue
         if (e.get("antwort") or {}).get("aus_cache"):
             continue
+        gilt = stunden if e["ergebnis"] == "ok" or leer is None else leer
         zeit = datetime.strptime(e["zeit_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return e if zeit >= grenze else None
+        return e if gilt > 0 and zeit >= uhr() - timedelta(hours=gilt) else None
     return None
 
 
@@ -477,7 +480,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                   endung: str = "json", kein_treffer: tuple[int, ...] = (404,),
                   zeitlimit: float = 45.0, hilfe: str = "", kontingent: bool = False,
                   eigene_angaben: tuple[str, ...] = (), pfad_geheim: tuple[str, ...] = (),
-                  merke_kopf: tuple[str, ...] = (),
+                  merke_kopf: tuple[str, ...] = (), cache_leer_h: float | None = None,
                   deutung: Callable[[int, Any, str | None], tuple[str, str | None] | None] | None = None) -> Antwort:
     """Führt eine protokollierte Abfrage aus. ``art``: passiv | aktiv.
 
@@ -530,7 +533,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
             f"{akte.id} {freigabe} --durch … --vermerk …), nicht vom Agenten. Der Versuch ist protokolliert.",
             e["id"])
 
-    treffer = _aus_cache(akte, key, cache_h)
+    treffer = _aus_cache(akte, key, cache_h, cache_leer_h)
     if treffer:
         alt = treffer["antwort"]
         inhalt = (akte.pfad / alt["rohdaten"]).read_bytes() if alt.get("rohdaten") else b""
@@ -623,13 +626,17 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         if urteil:
             ergebnis, fehler = urteil[0], (urteil[1] if urteil[0] == "fehler" else None)
     try:
-        warten = float(drossel["retry-after"]) if "retry-after" in drossel else None
+        # urlscan.io nennt die Sekunden bis zum Ende des Fensters in X-Rate-Limit-Reset-After (an Antworten gesehen am 28.11.2026)
+        warten = (float(drossel["retry-after"]) if "retry-after" in drossel else
+                  float(drossel["x-rate-limit-reset-after"]) if status == 429 and "x-rate-limit-reset-after" in drossel else None)
     except ValueError:
         warten = None
-    if status == 429 and fehler and warten and warten > 60:
-        # Eine Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt hier die Zeit bis zur Rücksetzung)
+    if status == 429 and fehler and warten and warten > HOECHSTWARTEZEIT:
+        # Ab dieser Wartezeit fragt kein Vorgang von selbst ein zweites Mal: Dann nennt die Meldung, wie lange es dauert. Eine
+        # Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
         fehler += (f" Die Quelle nennt eine Wartezeit von rund {warten / 3600:.1f} Stunden." if warten >= 5400 else
-                   f" Die Quelle nennt eine Wartezeit von rund {round(warten / 60)} Minuten.")
+                   f" Die Quelle nennt eine Wartezeit von rund {round(warten / 60)} Minuten." if warten >= 90 else
+                   f" Die Quelle nennt eine Wartezeit von {round(warten)} Sekunden.")
     antwort = {"status": status, "bytes": len(inhalt),
                "sha256": hashlib.sha256(inhalt).hexdigest() if inhalt else None,
                "rohdaten": None, "dauer_ms": dauer, "aus_cache": None}
