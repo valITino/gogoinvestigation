@@ -242,6 +242,10 @@ td .marke{vertical-align:top}
 td time{white-space:nowrap}
 /* Liste der Indikatoren: Die Spalte «Wert» ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach wenigen Zeichen um */
 table[data-name="Indikatoren"] td:nth-child(3){min-width:28ch}
+/* Suche: «Treffer» und «Auszug» sind roher Text aus Protokoll und Rohdaten, oft ohne Umbruchstelle (Prüfsumme, JSON in einer Zeile).
+   Sie brechen notfalls mitten im Wort um. Sonst wird die Tabelle breiter als die Mitte, und die ganze Ansicht rollt quer */
+table[data-name="Suche"] td:nth-child(2),table[data-name="Suche"] td:nth-child(3){overflow-wrap:anywhere}
+table[data-name="Suche"] td:nth-child(2){min-width:28ch}
 /* Breite Tabellen rollen seitlich: die Abdeckung immer, unter 1100 px alle. Sonst rollt nur die Mitte, und der Tabellenkopf klebt oben */
 .tabelle-breit{overflow-x:visible}
 .tabelle-breit:has(table.abdeckung){overflow-x:auto;--kleb-oben:0px}
@@ -351,6 +355,9 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
   body{background:#fff}
   a{color:inherit;text-decoration:none}
   th{position:static}
+  /* Der Tabellenkopf steht auf jeder Folgeseite nochmals (/basis.css). Den Text im Sortierknopf liess Chromium dabei weg: ein graues Band
+     ohne Beschriftung. Ohne eigene Schachtel steht der Text unmittelbar in der Kopfzelle und wird mitgedruckt */
+  th .sortieren{display:contents}
   tr:hover>td{background:none}
   table.abdeckung td:first-child,table.abdeckung th:first-child{position:static}
   table.abdeckung th .hoch{writing-mode:horizontal-tb;transform:none}
