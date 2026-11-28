@@ -153,6 +153,8 @@ INTERVALL = {
     "proxycheck.io": 0.3,       # Gratis-Paket: 1'000 Abfragen am Tag
     "ipapi.is": 0.3,            # Gratis-Paket: 1'000 Abfragen am Tag
     "RIPEstat": 0.25,           # höchstens acht gleichzeitige Anfragen je Anschluss. Das Gateway fragt nacheinander
+    "ransomware.live": 1.0,     # 60 Anfragen je Minute und Schlüssel (Kopfzeile X-RateLimit-Limit: 60, gesehen am 28.11.2026)
+    "urlquery": 1.3,            # 50 Anfragen je Minute, 500 je Stunde und Tag (Kopfzeilen des kostenlosen Kontos, gesehen am 28.11.2026)
     "urlscan.io": 1.1,          # kostenloses Konto: 120 Suchen und 120 Abrufe je Minute (gesehen am 28.11.2026). Das Gateway bleibt darunter
 }
 # Wartezeit vor dem zweiten Versuch eines Vorgangs. Austauschbar, damit Tests nicht warten.
@@ -376,7 +378,7 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
     """Was die Quelle selbst zu einer Ablehnung sagt («Requires membership or higher to access»). Oft steht dort
     der eigentliche Grund. Fremdtext: gesäubert und gekürzt."""
     if isinstance(daten, dict):
-        for feld in ("error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description"):
+        for feld in ("error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description", "reason"):
             wert = daten.get(feld)
             if isinstance(wert, dict):
                 wert = wert.get("message") or wert.get("detail") or wert.get("code")
@@ -665,7 +667,16 @@ _DROSSEL_KOPF = ("retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x
                  "x-balance-remaining",
                  # urlscan.io schreibt die Namen mit Bindestrich und nennt dazu Aktion, Fenster und Geltungsbereich
                  "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset", "x-rate-limit-reset-after",
-                 "x-rate-limit-action", "x-rate-limit-window", "x-rate-limit-scope")
+                 "x-rate-limit-action", "x-rate-limit-window", "x-rate-limit-scope",
+                 # Blockscout nennt mit Schlüssel bei jeder Antwort den Rest der Credits (gesehen am 28.11.2026)
+                 "x-credits-remaining",
+                 # urlquery, Schnittstelle v2: Namen ohne «x-». RateLimit-Policy nennt alle Fenster («50;w=60, 500;w=3600, 500;w=86400»)
+                 "ratelimit-policy", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
+                 # urlquery, Schnittstelle v1: je Fenster eigene Namen (gesehen am 28.11.2026)
+                 "x-ratelimit-limit-minute", "x-ratelimit-remaining-minute", "x-ratelimit-limit-hour", "x-ratelimit-remaining-hour",
+                 "x-ratelimit-limit-day", "x-ratelimit-remaining-day", "x-ratelimit-reset-day",
+                 # RapidAPI laut Dokumentation des Marktplatzes (nicht gesehen: kein Schlüssel in der Prüfung)
+                 "x-ratelimit-requests-limit", "x-ratelimit-requests-remaining", "x-ratelimit-requests-reset")
 
 
 def _http_fehler(quelle: str, status: int) -> str:

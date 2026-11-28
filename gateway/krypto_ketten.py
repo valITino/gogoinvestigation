@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any
 
+from . import kern
 from .kern import Abbruch, Antwort, Vorgang, einstellung, saeubern, schluessel_aus
 from .krypto_adressen import eip55, tron_aus_hex, tron_zu_hex
 
@@ -241,6 +242,12 @@ async def _reihum(v: Vorgang, anbieter: list[dict], ziel: str, ziel_typ: str, sc
         letzter = i == len(kandidaten) - 1
         antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=schritt, nochmal=letzter,
                                **{**angaben, **a.get("angaben", {})})
+        if antwort.ergebnis == "fehler" and antwort.fehler == _ETHERSCAN_DROSSEL:
+            # Die Drossel kommt bei Etherscan mit HTTP 200 im Körper, der Kern sieht darin keinen Anlass für einen zweiten Versuch.
+            # Der Anbieter rät, kurz zu warten und zu wiederholen: genau einmal
+            await kern.schlaf(1.5)
+            antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=f"{schritt} (zweiter Versuch nach Drossel)", nochmal=False,
+                                   **{**angaben, **a.get("angaben", {})})
         if antwort.ergebnis != "fehler":
             return antwort
         if len(anbieter) > 1:
@@ -350,6 +357,15 @@ _BLOCKSCOUT_PLAN = ("Blockscout bietet diese Kette im Paket dieses Schlüssels n
 # Ketten, die der Zugang mit Schlüssel abgewiesen hat, weil das Paket sie nicht deckt. Für sie gilt bis zum
 # Neustart des Gateways der Weg ohne Schlüssel (öffentliche Instanz der Kette).
 _OHNE_PLAN: set[str] = set()
+# Etherscan meldet Fehler mit HTTP 200 im Körper: status 0, message NOTOK, die Ursache in result. Wortlaute laut Dokumentation
+# des Anbieters (docs.etherscan.io, gelesen am 28.11.2026). Gesehen ist der erste: am 16.11.2026 für Gnosis und Base, am 28.11.2026 für Optimism.
+_ETHERSCAN_PLAN = ("Etherscan bietet diese Kette im Paket dieses Schlüssels nicht an («Free API access is not supported for this "
+                   "chain»). Der kostenlose Schlüssel deckt nur einen Teil der Ketten (gesehen: Ethereum, Polygon, Arbitrum). Nicht "
+                   "wiederholen: als Lücke melden.")
+_ETHERSCAN_DROSSEL = ("Etherscan drosselt: zu viele Anfragen je Sekunde für dieses Konto. Alle Arbeitsplätze mit demselben Schlüssel "
+                      "zählen zusammen.")
+# Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat. Bis zum Neustart des Gateways wird Etherscan für sie nicht mehr gefragt
+_ETHERSCAN_OHNE_PLAN: set[str] = set()
 
 
 def _plan_fehlt(status: int, daten: Any) -> bool:
@@ -387,8 +403,11 @@ def evm_anbieter(kette: Kette) -> list[dict]:
         liste.append({"quelle": "Blockscout", "art": "blockscout", "basis": f"{BLOCKSCOUT_API}/{kette.chain_id}", "apikey": schluessel})
     elif kette.blockscout:
         liste.append({"quelle": "Blockscout", "art": "blockscout", "basis": kette.blockscout})
-    if einstellung("ETHERSCAN_API_KEY"):
+    if einstellung("ETHERSCAN_API_KEY") and kette.name not in _ETHERSCAN_OHNE_PLAN:
         liste.append({"quelle": "Etherscan", "art": "etherscan", "basis": "https://api.etherscan.io/v2/api"})
+    if not liste and kette.name in _ETHERSCAN_OHNE_PLAN:
+        raise Abbruch(f"{kette.anzeige}: {_ETHERSCAN_PLAN} Etherscan hat die Kette in dieser Sitzung schon abgelehnt und wird "
+                      "für sie bis zum Neustart des Gateways nicht mehr gefragt.")
     if not liste and schluessel_aus("ETHERSCAN_API_KEY"):
         raise Abbruch(f"{kette.anzeige} lässt sich nur über Etherscan abfragen, und Etherscan ist an diesem Arbeitsplatz ausgeschaltet "
                       "(Oberfläche, Seite «Quellen»). Abfrage nicht ausgeführt: als Lücke melden.")
@@ -426,6 +445,24 @@ def _etherscan_form(status: int, daten: Any, text: str | None) -> tuple[str, str
     return "fehler", f"Die Quelle meldet: {saeubern(str(ergebnis or daten.get('message')), 240)}"
 
 
+def etherscan_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
+    """Etherscan selbst: zuerst die Ablehnungen, die am Paket, am Kontingent oder an der Rate liegen, dann der Inhalt."""
+    if status == 200 and isinstance(daten, dict) and "jsonrpc" not in daten and str(daten.get("status")) != "1" \
+            and isinstance(daten.get("result"), str):
+        grund = daten["result"].lower()
+        if "not supported for this chain" in grund:
+            return "fehler", _ETHERSCAN_PLAN
+        if "max rate limit reached" in grund:
+            return "fehler", _ETHERSCAN_DROSSEL
+        if "community free api limit" in grund:
+            # seit 1.11.2026 teilen sich laut Anbieter alle kostenlosen Schlüssel auf Arbitrum einen Topf je Kette. Die Meldung nennt, wann er neu gefüllt wird
+            return "fehler", ("Etherscan: Der gemeinsame Topf der kostenlosen Schlüssel für diese Kette ist leer. Die Quelle meldet: "
+                              f"«{saeubern(daten['result'], 160)}» Nicht wiederholen: bis dahin als Lücke melden.")
+        if "invalid api key" in grund:
+            return "fehler", f"Etherscan nimmt den Schlüssel nicht an (ETHERSCAN_API_KEY prüfen). Die Quelle meldet: «{saeubern(daten['result'], 160)}»"
+    return _etherscan_form(status, daten, text)
+
+
 def _v2_deutung(status: int, daten: Any, text: str | None, mit_schluessel: bool | None = None) -> tuple[str, str | None] | None:
     fehler = _blockscout_fehler(status, daten, mit_schluessel)
     if fehler:
@@ -447,16 +484,19 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
         if a["art"] == "etherscan":
             anbieter.append({"quelle": a["quelle"], "url": a["basis"], "angaben": {
                 "params": {"chainid": kette.chain_id, "module": modul, "action": aktion, **params,
-                           "apikey": einstellung("ETHERSCAN_API_KEY")}, "geheim": ("apikey",), "deutung": _etherscan_form}})
+                           "apikey": einstellung("ETHERSCAN_API_KEY")}, "geheim": ("apikey",), "deutung": etherscan_deutung}})
         else:
             anbieter.append({"quelle": a["quelle"], "url": a["basis"] + "/api", "angaben": {
                 "params": {"module": modul, "action": aktion, **params, **({"apikey": a["apikey"]} if a.get("apikey") else {})},
                 "deutung": partial(_liste_deutung, mit_schluessel=bool(a.get("apikey"))),
-                **({"geheim": ("apikey",)} if a.get("apikey") else {})}})
+                # mit Schlüssel nennt Blockscout den Rest der Credits (X-Credits-Remaining): Er gehört ins Protokoll
+                **({"geheim": ("apikey",), "kontingent": True} if a.get("apikey") else {})}})
     if not anbieter:
         raise Abbruch(f"Für {kette.anzeige} ist kein passender Anbieter eingerichtet.")
     vorher = len(v.fehlschlaege)
     a = await _reihum(v, anbieter, ziel, ziel_typ, schritt, cache_h=cache_h, deutung=_liste_deutung)
+    if any(f["quelle"] == "Etherscan" and f["fehler"] == _ETHERSCAN_PLAN for f in v.fehlschlaege[vorher:]):
+        _ETHERSCAN_OHNE_PLAN.add(kette.name)        # die Antwort bliebe dieselbe: für diese Kette nicht noch einmal fragen
     if (kette.name not in _OHNE_PLAN and kette.blockscout
             and any(f["quelle"] == "Blockscout" and f["fehler"] == _BLOCKSCOUT_PLAN for f in v.fehlschlaege[vorher:])):
         _OHNE_PLAN.add(kette.name)       # das Paket des Schlüssels deckt die Kette nicht: einmal über die öffentliche Instanz
@@ -479,7 +519,7 @@ async def _evm_v2(v: Vorgang, kette: Kette, pfad: str, ziel: str, ziel_typ: str,
     hat_ersatz = len(evm_anbieter(kette)) > 1
     zugang: dict[str, Any] = {"params": dict(params)} if params else {}
     if bs[0].get("apikey"):
-        zugang = {"params": {**(params or {}), "apikey": bs[0]["apikey"]}, "geheim": ("apikey",)}
+        zugang = {"params": {**(params or {}), "apikey": bs[0]["apikey"]}, "geheim": ("apikey",), "kontingent": True}
     if not geduld:               # für Abfragen, die einen zweiten Weg haben: kurz warten, nicht wiederholen
         zugang["zeitlimit"] = 25.0
     a = await v.hole(bs[0]["quelle"], ziel, ziel_typ, bs[0]["basis"] + "/api/v2" + pfad, schritt=schritt, cache_h=cache_h,

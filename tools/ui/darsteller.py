@@ -589,6 +589,19 @@ _D = (
                                          F("Domains der Verweise", "kontaktiert.linkDomains", "liste"), F("Zahl der IP-Adressen", "kontaktiert.ips_anzahl", "zahl"),
                                          F("Zahl der Domains", "kontaktiert.domains_anzahl", "zahl"), T("Zähler", "zaehler", (F("Angabe", "#"), F("Wert", ""))))),
     ), wurzel="befund"),
+    Darsteller("ipapi_kontingent", "ipapi.is: Kontingent", ("sonstiges",), (
+        A("Kontingent des Schlüssels", (F("Paket", "plan"), F("Paket laut Anbieter", "planName"), F("Grenze je Tag", "dailyLimit", "zahl"),
+                                        F("Heute verbraucht", "usedToday", "zahl", h="Die Kontoabfrage selbst zählt nicht dazu."),
+                                        F("Guthaben", "credits", "zahl"), F("Guthaben verbraucht", "creditsUsed", "zahl"),
+                                        F("Konto ausgesetzt", "suspended", "ja_nein"), F("Konto", "email"),
+                                        F("Freigeschaltete Datenbanken", "databases", "liste"),
+                                        T("Verbrauch je Tag", "dailyUsage", (F("Tag", "day"), F("Abfragen", "requests", "zahl"))))),)),
+    Darsteller("etherscan_kontingent", "Etherscan: Kontingent", ("sonstiges",), (
+        A("Kontingent des Schlüssels", (F("Status", "status"), F("Meldung", "message"), F("Credits verbraucht", "result.creditsUsed", "zahl",
+                                                                                         h="Die Abfrage des Kontingents kostet selbst einen Credit."),
+                                        F("Credits frei", "result.creditsAvailable", "zahl"), F("Obergrenze", "result.creditLimit", "zahl"),
+                                        F("Zeitraum", "result.limitInterval"),
+                                        F("Rücksetzung in", "result.intervalExpiryTimespan", h="Stunden:Minuten:Sekunden bis zum Ende des Zeitraums."))),)),
     Darsteller("urlscan_kontingent", "urlscan.io: Kontingent", ("sonstiges",), (
         A("Kontingent", (F("Geltung", "geltung"), F("Kurz", "kurz"), T("Stand", "stand", (F("Aktion", "#"), F("Heute verbraucht", "heute.used", "zahl"), F("Heute Grenze", "heute.limit", "zahl"), F("Heute übrig", "heute.remaining", "zahl"), F("Heute neu ab", "heute.neu_ab", "zeit"),
                                                F("Stunde verbraucht", "diese Stunde.used", "zahl"), F("Stunde Grenze", "diese Stunde.limit", "zahl"),

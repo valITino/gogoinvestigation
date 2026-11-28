@@ -21,7 +21,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from .kern import FREMD, Abbruch, Fall, Vorgang, Zweck, einstellung, schluessel_aus, werkzeug
+from .kern import FREMD, Abbruch, Fall, Vorgang, Zweck, abfrage, einstellung, nimm, schluessel, schluessel_aus, werkzeug
 from .krypto_adressen import erkennen
 from .krypto_fluss import Graf, Grenzen, btc_fluss, btc_start, ergebnis as fluss_ergebnis, konto_fluss, muster, nacharbeit
 from .krypto_ketten import (BEGEHRT, BEKANNT, KETTEN, Kette, Quellfehler, Wert, adresse_normal, btc_adresse, btc_tx, btc_txs,
@@ -837,6 +837,27 @@ async def _zuordnung(v: Vorgang, adressen: list[str], kette: str | None, meldung
     return v.abschluss(", ".join(a for liste in gruppen.values() for a in liste)[:200], "wallet", befund, quellen=geprueft,
                        parameter={"adressen": adressen, "kette": kette, "meldungen": meldungen, "quellen": quellen},
                        ergebnis="ok" if treffer else "kein_treffer", hinweis=FREMD)
+
+
+# --------------------------------------------------------------------------- Kontingent von Etherscan
+
+@werkzeug
+async def etherscan_kontingent(fall: Fall, zweck: Zweck) -> dict:
+    """Etherscan: Kontingent des eigenen Schlüssels lesen (Endpunkt getapilimit): verbrauchte und freie Credits, Obergrenze und
+    Zeit bis zur Rücksetzung. Sinnvoll, wenn Etherscan Abfragen abweist: Der Stand zeigt, ob das Tageskontingent leer ist oder die
+    Quelle gestört. Die Abfrage kostet selbst einen Credit (gesehen am 28.11.2026). Die Felder kommen unverändert von Etherscan. Passiv."""
+    from .krypto_ketten import etherscan_deutung
+    a = await abfrage(fall, zweck, werkzeug="etherscan_kontingent", quelle="Etherscan", ziel="Kontingent", ziel_typ="konto",
+                      url="https://api.etherscan.io/v2/api",
+                      params={"chainid": 1, "module": "getapilimit", "action": "getapilimit", "apikey": schluessel("ETHERSCAN_API_KEY", "Etherscan")},
+                      geheim=("apikey",), cache_h=0, kein_treffer=(), deutung=etherscan_deutung)
+    stand = a.daten.get("result") if a.ergebnis == "ok" and isinstance(a.daten, dict) else None
+    if not isinstance(stand, dict):
+        return a.als_dict()
+    felder = nimm(stand, "creditsUsed", "creditsAvailable", "creditLimit", "limitInterval", "intervalExpiryTimespan")
+    return a.als_dict({**felder, "kurz": f"Credits verbraucht: {felder.get('creditsUsed')} von {felder.get('creditLimit')} "
+                                         f"({felder.get('limitInterval')}), Rücksetzung in {felder.get('intervalExpiryTimespan')} "
+                                         "(Stunden:Minuten:Sekunden, Angaben von Etherscan)"})
 
 
 # --------------------------------------------------------------------------- Kurs

@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import plattform  # noqa: E402
+from gateway import plattform, quellen as quellenverzeichnis  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -74,6 +74,7 @@ def bauen(fall_id: str) -> str:
            f"<tbody>{inhalt}</tbody></table>" if indikatoren else "<p class='klein'>Der Fall hat noch keine Indikatoren.</p>")
         + f"<h2>Abschnitte je Art des Indikators</h2><table><thead><tr><th>Art</th><th>Abschnitte in dieser Reihenfolge</th></tr></thead><tbody>{abschnitte}</tbody></table>")
     fuss = (f"<h2>Begriffe</h2>{seiten.begriffe()}"
+            + quellenverzeichnis.nennungen_html(e.get("quelle") for e in fall.eintraege()) +
             f"<div class='fuss'>Stand der Daten: {len(fall.eintraege())} Protokolleinträge, Protokollkette {'unversehrt' if kette['ok'] else 'NICHT unversehrt'}. "
             f"Letzter Kettenwert: <span class='mono'>{esc(kette.get('letzter_hash') or '–')}</span><br>"
             f"Prüfsumme befunde.json: <span class='mono'>{esc(b.get('_sha256') or '–')}</span><br>"

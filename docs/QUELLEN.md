@@ -34,6 +34,7 @@ und ihr Schlüssel bleibt stehen. Einen Schalter haben 20 der 28 Quellen. Welche
 | AbuseIPDB | `abuseipdb_pruefen`, `_meldungen` | `GET api.abuseipdb.com/api/v2/check` (mit `verbose`) und `/reports` (`perPage=100`), Kopfzeile `Key` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1). Am 28.11.2026 gesehen: Grenze und Rest des Tageskontingents kommen bei jeder Antwort als Kopfzeilen. `/reports` ist laut Anbieter eine offene Beta, mit 100 je Seite nicht gesehen. |
 | proxycheck.io | `ip_einordnung` | `GET proxycheck.io/v3/{ip}?key=…&tag=0&ver=24-June-2026`, mit Tatzeit in den letzten 60 Tagen zusätzlich `days` und `history=1` | geprüft am 16.11.2026 (8.8.8.8, 1.1.1.1, ein öffentlich gelisteter Tor-Ausgang), mit und ohne Historie. Am 28.11.2026 mit der festgelegten Fassung `ver` (8.8.8.8). Die Antwort weicht von der Dokumentation ab, siehe [Hinweise](#hinweise-je-quelle). Ein gelöschter Eintrag ohne heutige Erkennung ist nicht gesehen. |
 | ipapi.is | `ip_einordnung` | `POST api.ipapi.is` mit `{"q": ip, "key": …}` | geprüft am 16.11.2026 mit Schlüssel (dieselben drei Adressen) und einmal ohne (gekürzte Antwort). Das Objekt `vpn` trug keine der Adressen: Es steht nach der Dokumentation in der Vorlage. |
+| | `ipapi_kontingent` | `GET ipapi.is/app/api/account?key=…` | geprüft am 28.11.2026: Paket, Grenze je Tag (1'000), Verbrauch von heute. Zwei Abfragen hintereinander änderten den Verbrauch nicht. Der Schlüssel steht hier in der Adresse und die Antwort nennt die E-Mail-Adresse des Kontos: Im Protokoll und in der Rohdatei steht dafür `***`. |
 | RIPEstat | `ip_einordnung` | `GET stat.ripe.net/data/{network-info, prefix-overview, whois, abuse-contact-finder}/data.json`, mit Tatzeit auch `routing-history` und `historical-whois` | alle sechs Aufrufe geprüft am 16.11.2026, an einem Netz der RIPE-Datenbank und an zweien bei ARIN und APNIC |
 | urlscan.io | `urlscan_suche` | `GET urlscan.io/api/v1/search/?q=…&size=`, Kopfzeile `API-Key` | geprüft am 16.11.2026: Domain, URL, IP, AS, SHA-256 (fünf Suchen). Am 28.11.2026: 397 Treffer, einer gezeigt, `has_more: false`; ein unlesbarer Suchausdruck (HTTP 400, zählt nicht zum Kontingent) |
 | | `urlscan_ergebnis` | `GET urlscan.io/api/v1/result/{uuid}/`, `/dom/{uuid}/`, `/screenshots/{uuid}.png` | geprüft am 16.11.2026 an einem öffentlichen Scan von example.com: Ergebnis, Seitentext, Bildschirmfoto (PNG, 1600 × 1200). Am 28.11.2026 an einem öffentlichen Scan von iana.org: Der Abruf kostet 1 «retrieve», Seitentext und Bildschirmfoto zählen nicht. Ein Scan mit Urteil «bösartig», einer, der noch läuft (HTTP 404), und ein gelöschter (HTTP 410) sind nicht gesehen. |
@@ -93,7 +94,8 @@ Etherscan, Tronscan, Chainabuse) sind am 16.11.2026 mit kostenlosen Schlüsseln 
 | | Polygon, Arbitrum, Gnosis, Base | dieselben Pfade auf `{kette}.blockscout.com` | Aus dem Rechenzentrum der Prüfung mit HTTP 403 abgewiesen. Nicht geprüft. |
 | | Zugang mit `BLOCKSCOUT_API_KEY` | dieselben Pfade auf `api.blockscout.com/{chain_id}/api/v2/…` und `api.blockscout.com/{chain_id}/api?module=…`, Schlüssel als `apikey`. Frei: 100'000 Credits am Tag, 20 bis 30 je Abfrage. | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Ethereum, Optimism, Arbitrum und Gnosis antworten. Polygon und Base weist der Dienst mit HTTP 402 ab («Featured chain 137 requires one of the following plans: Builder, Business, Pro»). Das Gateway nennt den Grund und fragt für diese Ketten die öffentliche Instanz der Kette, danach Etherscan. Ohne Schlüssel antwortet der Zugang mit HTTP 402 und der Aufforderung, einen anzugeben. |
 | | Drossel | Antwort HTTP 429. Das Gateway wartet einmal (Kopfzeile `Retry-After`, sonst sechs Sekunden) und schreibt die Angaben der Quelle zur Drossel ins Protokoll. Laut Anbieter wird der Zugang je Kette ohne Schlüssel eingestellt. | live gesehen |
-| Etherscan | Ketten der Ethereum-Familie, Gegenprüfung | `GET api.etherscan.io/v2/api?chainid=…&module=…&action=…`, dazu `module=proxy` für Transaktion, Quittung und Blockzeit | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Gegenprüfung einer Ethereum-Transaktion («stimmt überein»), Adresse und Token-Guthaben auf Polygon und Arbitrum. Gnosis und Base lehnt der Dienst im kostenlosen Paket ab («Free API access is not supported for this chain», mit HTTP 200). BNB Smart Chain und Optimism sind nicht geprüft. |
+| Etherscan | Ketten der Ethereum-Familie, Gegenprüfung | `GET api.etherscan.io/v2/api?chainid=…&module=…&action=…`, dazu `module=proxy` für Transaktion, Quittung und Blockzeit | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Gegenprüfung einer Ethereum-Transaktion («stimmt überein»), Adresse und Token-Guthaben auf Polygon und Arbitrum. Gnosis und Base lehnt der Dienst im kostenlosen Paket ab («Free API access is not supported for this chain», mit HTTP 200), am 28.11.2026 ebenso Optimism. Das Gateway nennt den Grund und fragt Etherscan für eine abgelehnte Kette bis zum Neustart nicht mehr. BNB Smart Chain ist nicht geprüft. |
+| | Kontingent des Schlüssels (`etherscan_kontingent`) | `GET api.etherscan.io/v2/api?chainid=1&module=getapilimit&action=getapilimit` | Geprüft am 28.11.2026: 100'000 Credits je Tag, Rücksetzung um 00:00 UTC. Die Abfrage kostet selbst einen Credit (zwei Abfragen hintereinander: 1, dann 2 verbraucht). |
 | TronGrid | TRON: Konto, Zahlungen in TRX und Token | `GET api.trongrid.io/v1/accounts/{a}`, `/transactions`, `/transactions/trc20` | live geprüft, ohne Schlüssel am 13.11.2026 und mit Schlüssel am 16.11.2026 |
 | | Transaktion, Leseaufrufe an Verträge (Sperrliste von Tether, Kürzel und Dezimalstellen fremder Token) | `POST /wallet/gettransactionbyid`, `/wallet/gettransactioninfobyid`, `/wallet/triggerconstantcontract` | live geprüft |
 | OFAC | Sanktionsliste SDN mit Krypto-Adressen | `GET sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV` und `SDN_COMMENTS.CSV`, Ausweichadresse `www.treasury.gov/ofac/downloads/` | live geprüft |
@@ -101,7 +103,7 @@ Etherscan, Tronscan, Chainabuse) sind am 16.11.2026 mit kostenlosen Schlüsseln 
 | Ransomwhere | bekannte Lösegeld-Adressen (Bitcoin) | `GET api.ransomwhe.re/export` | live geprüft |
 | WalletExplorer | Bitcoin: Zuordnung zu benannten Diensten | `GET www.walletexplorer.com/api/1/address-lookup` | live geprüft |
 | Tronscan | TRON: Etiketten, Risikohinweise | `GET apilist.tronscanapi.com/api/accountv2`, `/api/security/account/data`, Kopfzeile `TRON-PRO-API-KEY` | Geprüft am 16.11.2026: Für die Adresse einer Börse stehen `publicTag` und `addressTag` in der Antwort («Binance-Hot 2»). Ohne Etikett fehlen beide Felder ganz. Das Feld `name` ist der Name, den sich der Inhaber selbst gegeben hat, und wird nicht als Etikett gewertet. Ein Geldfluss, der bei einem so benannten Dienst endet, ist in der Prüfung nicht vorgekommen. |
-| Chainabuse | Betrugsmeldungen | `GET api.chainabuse.com/v0/reports?address=`, Basic-Anmeldung mit dem Schlüssel | Geprüft am 16.11.2026 mit einer Abfrage: `count`, je Meldung `scamCategory`, `createdAt`, `checked`, `trusted`. |
+| Chainabuse | Betrugsmeldungen | `GET api.chainabuse.com/v0/reports?address=`, Basic-Anmeldung mit dem Schlüssel | Geprüft am 16.11.2026 mit einer Abfrage: `count`, je Meldung `scamCategory`, `createdAt`, `checked`, `trusted`. Am 28.11.2026 nicht abgefragt: Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. |
 | Iknaio | GraphSense: Etiketten, Cluster | `GET api.ikna.io/{btc,eth,trx}/addresses/{a}/tag_summary`, `/entity`, Kopfzeile `Authorization` | nicht geprüft, kein Schlüssel. Endpunkte nach der Dokumentation von GraphSense. |
 | DefiLlama | Kurs in US-Dollar, aktuell und am Stichtag | `GET coins.llama.fi/prices/{current,historical/{zeit}}/{kennung}` | live geprüft |
 | Europäische Zentralbank | Referenzkurse USD und CHF je EUR | `GET data-api.ecb.europa.eu/service/data/EXR/D.USD+CHF.EUR.SP00.A` | live geprüft |
@@ -252,6 +254,34 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 | Bedingungen des Anbieters | Bedingungen vom 22.11.2026: Abgefragt wird direkt und mit dem eigenen Schlüssel des Nutzers. Ein zentraler Dienst mit gemeinsamem Schlüssel für mehrere Stellen ist davon nicht gedeckt. Ein Gratiskonto je Kunde. Der Anbieter speichert die abfragende Adresse bis 24 Stunden und Zähler über 90 Tage. Das Gateway bittet mit tag=0 darum, die abgefragte Adresse nicht im Konto abzulegen. |
 | Beleg | proxycheck.io/api, /pricing, /terms, /gdpr, /privacy, Blog vom 11.2., 1.9. und 10.10.2026: gelesen am 28.11.2026. Die festgelegte Fassung der Antwort (ver=24-June-2026) am 28.11.2026 am echten Dienst gesehen. |
 
+### ipapi.is (`IPAPI_API_KEY`)
+
+Werkzeuge: `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen Adressen ipapi_kontingent ansehen (kostet nichts).
+
+| | |
+|---|---|
+| Rate | Für Abfragen mit Schlüssel nennt der Anbieter keine Grenze je Sekunde oder Minute (nicht belegt). Das Gateway hält 0,3 Sekunden Abstand. |
+| Kontingent | Kostenloses Konto: 1'000 Abfragen je Tag. Bezahlt: 20'000 bis 2'000'000 je Tag oder Guthaben. Wann der Tageszähler eines Kontos zurückgesetzt wird, ist nicht belegt. |
+| Kosten je Abfrage | ip_einordnung: 1 Abfrage je IP-Adresse (Fall-Cache eine Stunde). ipapi_kontingent: nichts. Abgewiesene Anfragen zählen laut Anbieter nicht. |
+| Stand sehen | ipapi_kontingent: Paket, Grenze je Tag und Verbrauch von heute. |
+| HTTP 429 heisst | Tageskontingent aufgebraucht (error_code ERR_QUOTA_EXCEEDED). HTTP 403 heisst Schlüssel ungültig oder Konto gesperrt, HTTP 403 ohne Inhalt eine Sperre des Anschlusses an der Firewall des Anbieters. Das Gateway wiederholt nie und fragt ipapi.is nach einer Abweisung bis zum Neustart nicht mehr. |
+| Bedingungen des Anbieters | Bedingungen vom 3.10.2026: nur interner Gebrauch, keine Weitergabe der Daten an Dritte, Berichte nach aussen müssen die Daten mit anderen Quellen verbinden, kein alleiniges Beweismittel. Keine eigene Regel für Behörden. Ohne anderen Rechnernamen kann die Abfrage ausserhalb des EWR verarbeitet werden. |
+| Beleg | ipapi.is/developers.html, /pricing.html, /terms.html, /dpa.html: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kontoabfrage (Felder, Verbrauch vor und nach zwei Kontoabfragen unverändert), eine Abfrage zu 8.8.8.8. Nicht gesehen: jede Abweisung (403, 429). |
+
+### urlquery (`URLQUERY_API_KEY`)
+
+Werkzeuge: `urlquery_suche`, `urlquery_bericht`, `urlquery_reputation`, `urlquery_einreichen`, `urlquery_status`. Für die Ermittlung in einem Satz: urlquery: 500 Anfragen am Tag für alle Werkzeuge zusammen. Erst suchen, dann nur die Berichte holen, die den Fall betreffen.
+
+| | |
+|---|---|
+| Rate | Kostenloses Konto: 50 Anfragen je Minute. Das Gateway hält 1,3 Sekunden Abstand. |
+| Kontingent | Kostenloses Konto: 500 Anfragen je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Das Tagesfenster endete am 28.11.2026 um 00:00 UTC des Folgetags. Ein Team teilt sich ein Kontingent. |
+| Kosten je Abfrage | Jeder angenommene Aufruf kostet 1 Anfrage: Suche, Bericht, Reputation, Einreichen, Stand der Einreichung. Die Zahl der Treffer ändert nichts. Auch Anfragen mit Fehler (400, 404) zählen laut Anbieter, abgewiesene (429, 503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts. |
+| Stand sehen | Kein eigener Endpunkt. Grenze und Rest stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit-… und X-RateLimit-Remaining-… je Minute, Stunde und Tag). |
+| HTTP 429 heisst | Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll. |
+| Bedingungen des Anbieters | Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise agreed with us in writing». Behörden sind nicht erwähnt. Wiedergabe und Weitergabe von Daten nur mit schriftlicher Erlaubnis. Die Dokumentation beschreibt nur noch die Fassung v2 der Schnittstelle und nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1. |
+| Beleg | docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»). Nicht gesehen: HTTP 429, Einreichung. |
+
 ### urlscan.io (`URLSCAN_API_KEY`)
 
 Werkzeuge: `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent`, `urlscan_einreichen`. Für die Ermittlung in einem Satz: urlscan.io: 1'000 Suchen und 10'000 Abrufe am Tag. Zeigt eine Suche weniger Treffer als «gesamt», gibt es weitere: enger suchen. Ein Ergebnis gleich nach der Einreichung fehlt noch (kein Treffer): später erneut abrufen.
@@ -265,6 +295,76 @@ Werkzeuge: `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent`, `urlscan_e
 | HTTP 429 heisst | Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach, sonst nennt die Meldung die Wartezeit. Eine Antwort 429 war in der Prüfung nie zu sehen. |
 | Bedingungen des Anbieters | Die Nutzungsbedingungen vom 22.7.2020 erlauben nur «personal, non-commercial use» und verbieten Weitergabe und systematisches Sammeln. Die Hilfeseite nennt Untersuchungen und Berichte im Allgemeinen in Ordnung. Zu Behörden steht nichts. Der Anbieter sieht je Schlüssel Zahl der Aufrufe, letzte IP-Adresse und letzten User-Agent. Eine private Einreichung sehen nur das eigene Konto und sein Team. |
 | Beleg | docs.urlscan.io (api-rate-limits, quickstart, error-codes, visibility), urlscan.io/pricing, /terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 16. und 28.11.2026: Fenster und Grenzen des Kontos, Kopfzeilen, «has_more» (397 Treffer, einer gezeigt: false; total 10000: true), HTTP 400 auf einen unlesbaren Suchausdruck, Verbrauch vor und nach Suche, Abruf und Kontingentabfrage. Nicht geprüft: Einreichung, HTTP 429, HTTP 410. |
+
+### ransomware.live (`RANSOMWARE_LIVE_API_KEY`)
+
+Werkzeuge: `ransomware_opfer`, `ransomware_gruppe`, `ransomware_iocs`, `ransomware_aktuell`. Für die Ermittlung in einem Satz: ransomware.live: 60 Anfragen je Minute. Im Rapport steht die Quelle mit Verweis auf ransomware.live.
+
+| | |
+|---|---|
+| Rate | 60 Anfragen je Minute und Schlüssel. Das Gateway hält 1 Sekunde Abstand. |
+| Kontingent | Laut Anbieter 500'000 Anfragen je Monat und Schlüssel. Wann zurückgesetzt wird, ist nicht belegt. |
+| Kosten je Abfrage | Jeder Aufruf von ransomware_opfer, ransomware_gruppe und ransomware_aktuell: 1 Anfrage. ransomware_iocs ist laut Anbieter nicht ratenbegrenzt. Ein Ergebnis aus dem Fall-Cache kostet nichts (6 Stunden, neueste Opfer 1 Stunde). |
+| Stand sehen | Kein Endpunkt für den Monatsstand. Grenze und Rest der laufenden Minute stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset). |
+| HTTP 429 heisst | Mehr als 60 Anfragen in der Minute oder Monatskontingent aufgebraucht: Der Anbieter antwortet in beiden Fällen mit 429. Retry-After nennt 60 Sekunden. Das Gateway wiederholt nicht und nennt die Wartezeit. |
+| Bedingungen des Anbieters | Bedingungen vom 19.8.2026: Behörden und Strafverfolgung sind als nichtgewerblicher Gebrauch zugelassen, sofern die Quelle genannt wird («Ransomware.live must be clearly named as the source, linking back to ransomware.live») und der Gebrauch massvoll bleibt. Rohdaten dürfen nicht veröffentlicht oder als eigener Feed weitergegeben werden. Mehrere Schlüssel zum Umgehen der Grenzen sind untersagt. |
+| Beleg | api-pro.ransomware.live (Referenz), www.ransomware.live/api, Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: Schlüsselprüfung (GET /validate) mit den Kopfzeilen X-RateLimit-Limit 60, X-RateLimit-Remaining 59, Rücksetzung nach 60 Sekunden, Retry-After 60. Nicht gesehen: HTTP 429. |
+
+### RapidAPI Telegram (`RAPIDAPI_KEY`)
+
+Werkzeuge: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Für die Ermittlung in einem Satz: RapidAPI Telegram: Kontingent je Schnittstelle unbekannt und möglicherweise klein. Nur gezielt fragen, jede Antwort gilt im Fall 24 Stunden.
+
+| | |
+|---|---|
+| Rate | Legt der Anbieter jeder Schnittstelle je Plan fest. Für die beiden Schnittstellen nicht belegt. Kostenlose Pläne deckelt RapidAPI laut eigener Dokumentation bei 1'000 Anfragen je Stunde. Das Gateway hält 0,3 Sekunden Abstand. |
+| Kontingent | Je Abo, also getrennt je Schnittstelle und Plan, je Tag oder Monat. Zahlen der beiden Schnittstellen: nicht belegt (die Preisseiten liessen sich nicht lesen). |
+| Kosten je Abfrage | Jeder Aufruf von telegram_kanalinfo, telegram_entitaet und telegram_suche: 1 Anfrage bei der jeweiligen Schnittstelle. Bei einem Plan mit weicher Grenze laufen Aufrufe über dem Kontingent weiter und werden einzeln verrechnet. |
+| Stand sehen | Kein eigener Endpunkt belegt. Laut Dokumentation trägt jede Antwort die Kopfzeilen x-ratelimit-requests-limit, -remaining und -reset: Das Gateway schreibt sie ins Protokoll. |
+| HTTP 429 heisst | Rate oder harte Grenze des Plans überschritten. Das Gateway wiederholt nicht. Bei weicher Grenze gibt es keinen Fehler: Die Aufrufe kosten dann Geld. |
+| Bedingungen des Anbieters | Bedingungen von RapidAPI und der beiden Anbieter: nicht belegt (nicht lesbar). Belegt ist: Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos, den Namen des Plans und die Absenderadresse. Bei «Freemium» braucht schon der kostenlose Plan eine Kreditkarte. |
+| Beleg | docs.rapidapi.com (response-headers, additional-request-headers, api-pricing): gelesen am 28.11.2026. Am echten Dienst nicht geprüft: kein Schlüssel in der Prüfumgebung. |
+
+### Etherscan (`ETHERSCAN_API_KEY`)
+
+Werkzeuge: `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, nicht wiederholen.
+
+| | |
+|---|---|
+| Rate | Kostenloser Schlüssel laut Anbieter: 3 Anfragen je Sekunde, je Konto über alle seine Schlüssel. Das Gateway hält 0,4 Sekunden Abstand. |
+| Kontingent | Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Seit 3.11.2026 sperrt der Anbieter laut eigener Angabe Anfragen über dem Tageskontingent. Auf Arbitrum teilen sich laut Anbieter alle kostenlosen Schlüssel einen gemeinsamen Topf. |
+| Kosten je Abfrage | Jede Abfrage 1 Credit, auch etherscan_kontingent. Eine Adresse oder Transaktion braucht mehrere Abfragen. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Stand sehen | etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung. |
+| HTTP 429 heisst | Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die Kette ist nicht im Paket, das Gateway fragt für sie nicht mehr. «Community Free API limit reached»: gemeinsamer Topf leer, nicht wiederholen. |
+| Bedingungen des Anbieters | API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» Pflicht. Rohdaten dürfen nicht weiterverteilt werden. |
+| Beleg | docs.etherscan.io (rate-limits, getapilimit, common-error-messages, changelog), etherscan.io/api/pricing, API-Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: getapilimit (100'000 Credits je Tag, die Abfrage selbst kostet 1 Credit, Rücksetzung um 00:00 UTC), die Ablehnung für Optimism im Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, leerer Topf, leeres Tageskontingent. |
+
+### Tronscan (`TRONSCAN_API_KEY`)
+
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Tronscan: Grenzen unbekannt. Je TRON-Adresse zwei Abfragen, ein Etikett ist eine Angabe ohne Gewähr.
+
+| | |
+|---|---|
+| Rate | Nicht belegt: Die Seiten des Anbieters zur Schnittstelle liessen sich nicht lesen. Das Gateway hält 0,3 Sekunden Abstand. |
+| Kontingent | Nicht belegt. |
+| Kosten je Abfrage | krypto_zuordnung und krypto_geldfluss: 2 Abfragen je neue TRON-Adresse (Name, Risikohinweise). Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). |
+| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antworten vom 28.11.2026 tragen keine Angabe zu Grenze oder Rest. |
+| HTTP 429 heisst | Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. Fallen die Risikohinweise aus, steht das im Quellenstand («Tronscan (Risikohinweise)»). |
+| Bedingungen des Anbieters | Einzige lesbare Fassung: Terms of Service vom 4.1.2022. Sie verlangt für fremde Anwendungen eine vorgängige schriftliche Zustimmung, erlaubt Auszüge nur mit Quellenangabe und Verweis auf das Original und gibt keine Gewähr für die Angaben, also auch nicht für Etiketten. Keine Regel für Behörden. |
+| Beleg | static.tronscan.org (Terms of Service als PDF): gelesen am 28.11.2026. Nicht lesbar: docs.tronscan.org, support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16. und 28.11.2026: Beide Endpunkte antworten mit dem kostenlosen Schlüssel, ohne Kopfzeilen zu Drossel oder Kontingent. |
+
+### Chainabuse (`CHAINABUSE_API_KEY`)
+
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Nur die wichtigsten Adressen fragen, nie eine ganze Liste.
+
+| | |
+|---|---|
+| Rate | Für den Schlüssel aus dem Profil nicht belegt. Das Gateway hält 1 Sekunde Abstand. |
+| Kontingent | Schlüssel aus dem Profil: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wann zurückgesetzt wird, ist nicht belegt. |
+| Kosten je Abfrage | krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in dieser Zeit nichts. Ob abgewiesene Aufrufe zählen, ist nicht belegt. |
+| Stand sehen | Kein Endpunkt, keine Kopfzeilen belegt. Den Verbrauch zeigt nur das eigene Protokoll. |
+| HTTP 429 heisst | Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft. |
+| Bedingungen des Anbieters | Nutzungsbedingungen vom 20.1.2025: Lizenz «solely for your personal, non-commercial use», keine Gewähr für die Richtigkeit. Für Strafverfolgung nennt der Anbieter einen eigenen Zugang auf Anfrage. Betreiber ist TRM Labs. |
+| Beleg | chainabuse.readme.io (getting-started, error handling), Nutzungsbedingungen, Datenschutzerklärung: gelesen am 28.11.2026. Am echten Dienst in dieser Prüfung nicht abgefragt: Das Kontingent ist zu klein. |
 <!-- kontingente:ende -->
 
 ## Was der Anbieter erfährt
@@ -276,7 +376,7 @@ Passiv heisst nicht unsichtbar. Jede Abfrage hinterlässt beim Anbieter eine Spu
 | Shodan, Spur, AbuseIPDB, urlquery (Suche), ransomware.live | euren Schlüssel, eure Adresse (oder die des Proxys), den Indikator | nichts |
 | VirusTotal | euren Schlüssel, eure Adresse, den Indikator. Laut VirusTotal wird jede abgefragte IP-Adresse und Domain gescannt und in den Datenbestand aufgenommen, den die Nutzer des Dienstes einsehen (Warnkasten der Referenz, gelesen am 23.11.2026). | Laut Anbieter nicht ausgeschlossen: Was «gescannt» am Ziel auslöst, sagt er nicht. Bei Datei-Hashes und URLs steht der Warnkasten nicht. |
 | Shodan InternetDB, Wayback Machine | eure Adresse, den Indikator | nichts |
-| `ip_einordnung`: proxycheck.io, ipapi.is | euren Schlüssel, eure Adresse, die IP-Adresse. proxycheck.io legt eine Adresse mit Treffer sonst 180 Tage im Konto ab: Das Gateway bittet mit `tag=0` darum, das zu lassen. Die Tatzeit erfährt proxycheck.io nur als Zahl von Tagen (`days`). | nichts |
+| `ip_einordnung`: proxycheck.io, ipapi.is; `ipapi_kontingent` | euren Schlüssel, eure Adresse, die IP-Adresse (bei `ipapi_kontingent` nur Schlüssel und Adresse). proxycheck.io legt eine Adresse mit Treffer sonst 180 Tage im Konto ab: Das Gateway bittet mit `tag=0` darum, das zu lassen. Die Tatzeit erfährt proxycheck.io nur als Zahl von Tagen (`days`). | nichts |
 | `ip_einordnung`: RIPEstat | eure Adresse, die IP-Adresse oder ihr Netz, bei einer Tatzeit den Tag, und den Namen der Anwendung (`sourceapp`) | nichts |
 | `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent` | urlscan.io: euren Schlüssel, eure Adresse, den Suchbegriff oder die Kennung des Scans | nichts |
 | `urlscan_einreichen` | urlscan.io: die URL. Der Scan ist «private»: sichtbar für das eigene Konto und für urlscan.io, nicht in der öffentlichen Suche. | einen Besuch von einem Server von urlscan.io |
@@ -286,11 +386,11 @@ Passiv heisst nicht unsichtbar. Jede Abfrage hinterlässt beim Anbieter eine Spu
 | `wayback_sichern` | archive.org: die URL | einen Besuch von archive.org. Die Aufnahme ist öffentlich und bleibt. |
 | `onion_sperrliste` | Ahmia: dass jemand die Liste lädt. **Nicht** die geprüfte Adresse. | nichts |
 | `telegram_kanal`, `chan_*` | Telegram oder 4chan: eure Adresse, Kanal oder Board. **Nicht** das Stichwort, es wird lokal gefiltert. | nichts |
-| `telegram_kanalinfo`, `_entitaet`, `_suche` | RapidAPI und den Betreiber der jeweiligen API: Schlüssel, Adresse, Kanal- oder Benutzername | nichts Bekanntes. Wie der Betreiber die Daten beschafft, ist nicht dokumentiert. |
+| `telegram_kanalinfo`, `_entitaet`, `_suche` | RapidAPI: Schlüssel, Adresse, Kanal- oder Benutzername. Der Betreiber der jeweiligen API erhält laut Dokumentation von RapidAPI dazu den Benutzernamen eures RapidAPI-Kontos, den Namen des Plans und die Absenderadresse (gelesen am 28.11.2026): ein neutrales Konto verwenden. | nichts Bekanntes. Wie der Betreiber die Daten beschafft, ist nicht dokumentiert. |
 | `mastodon_*` | die abgefragte Instanz: eure Adresse, den Suchbegriff | Betreibt das Ziel die Instanz selbst, sieht es die Abfrage. |
 | Robin | Tor-Ausgangsknoten sehen nichts Zuordenbares. Die Onion-Suchmaschinen sehen den Suchbegriff. | Aufruf über Tor |
 | Block-Explorer (mempool.space, Blockstream, Blockscout, Etherscan, TronGrid) | eure Adresse, bei Blockscout, Etherscan und TronGrid den Schlüssel, soweit eingetragen, und jede abgefragte Wallet-Adresse und Transaktion. Bei einem Geldfluss also die ganze Kette der Stationen. | nichts. Eine Blockchain lässt sich lesen, ohne dass der Inhaber einer Adresse es merkt. |
-| WalletExplorer, Tronscan, Chainabuse, Iknaio, Blockscout-Etiketten | eure Adresse, die abgefragten Wallet-Adressen | nichts |
+| WalletExplorer, Tronscan, Chainabuse, Iknaio, Blockscout-Etiketten | eure Adresse, die abgefragten Wallet-Adressen, bei Tronscan, Chainabuse und Iknaio dazu euren Schlüssel und damit das Konto, zu dem er gehört | nichts |
 | TRM Labs | eure Adresse und alle Wallet-Adressen eines Laufs, in Sammelabfragen | nichts |
 | OFAC, Ransomwhere | dass jemand die Liste lädt. **Nicht** die geprüfte Adresse, der Vergleich läuft lokal. | nichts |
 | Etikettenliste (GraphSense TagPacks) | niemand etwas: Die Liste liegt im Repo. Nur wer mit `tools/listen.py laden` die Massenlisten holt, zeigt GitHub, dass dieser Rechner die öffentlichen TagPacks abruft. **Nie** eine geprüfte Adresse. | nichts |
@@ -461,6 +561,11 @@ Bericht. Dessen Form weicht von dem ab, was beim Bau angenommen war: Alarme steh
 Die Nutzungsbedingungen von urlquery sprechen von «lawful, personal, non-commercial purposes». Ob euer Einsatz
 darunter fällt, klärt ihr mit dem Anbieter.
 
+Das Gateway spricht die Fassung v1 der Schnittstelle. Die Dokumentation des Anbieters beschreibt nur noch v2 und nennt
+v1 abgekündigt, ohne Datum (gelesen am 23.11.2026). Am 28.11.2026 antworteten beide Fassungen mit demselben Schlüssel.
+Die Umstellung auf v2 steht aus: Fällt v1 weg, fallen alle fünf Werkzeuge aus. Die Grenzen des Kontos (50 je Minute,
+500 je Stunde und Tag) stehen seit dem 28.11.2026 bei jeder Abfrage im Protokoll.
+
 **Web-Check.** 13 passive und 27 aktive Prüfungen. Passiv: `archives`, `block-lists`, `breaches`, `caa-records`,
 `dns`, `dnssec`, `get-ip`, `rank`, `shodan`, `subdomains`, `threats`, `txt-records`, `whois`. Die Prüfung
 `threats` bleibt nur passiv, solange in der Web-Check-Instanz kein Cloudmersive-Schlüssel hinterlegt ist: Mit
@@ -486,7 +591,11 @@ Workflow «Web-Check live».
 
 **ransomware.live.** Der Dienst gibt wieder, was Tätergruppen auf ihren Leak-Seiten behaupten. Die schlüssellose
 API v2 ist laut Anbieter für die private Nutzung gedacht. Das Gateway nutzt sie nur, wenn `RANSOMWARE_LIVE_V2=1`
-gesetzt ist. Für den Dienstgebrauch: API PRO mit Schlüssel, Bedingungen des Anbieters lesen.
+gesetzt ist. Für den Dienstgebrauch: API PRO mit Schlüssel, Bedingungen des Anbieters lesen. Sie verlangen, die Quelle in jedem
+Bericht mit Verweis zu nennen (Stand 19.8.2026): Rapport und Datenblätter setzen die Angabe, sobald ein Beleg von
+ransomware.live verwendet ist. Dasselbe gilt für Etherscan («Powered by Etherscan.io APIs»). Die Adresse steht als Text da,
+nicht als anklickbarer Verweis: Rapport und Datenblätter führen nirgends nach aussen. Ob das dem Anbieter genügt, klärt die
+fallführende Stelle mit ihm.
 
 Listen sind gekürzt: An den Agenten gehen die ersten 60 Einträge in der Reihenfolge der Quelle (neueste zuerst),
 `anzahl` nennt die Zahl der Quelle, `gezeigt` die der gelieferten Einträge. Die ganze Liste liegt in der Rohdatei.

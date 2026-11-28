@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import pflichtquellen, plattform  # noqa: E402
+from gateway import pflichtquellen, plattform, quellen as quellenverzeichnis  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -858,7 +858,9 @@ def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand:
                 if kettenstand.get("letzter_hash_extern") else "") +
              f"Prüfsumme befunde.json: <span class='mono'>{esc(b.get('_sha256', ''))}</span><br>"
              "Einzelnachweis aller Abfragen: <a href='Ermittlungsprotokoll.html'>Ermittlungsprotokoll.html</a>. "
-             f"Prüfung jederzeit wiederholbar mit <code>python3 tools/audit_pruefen.py {esc(fall_id)}</code>.</p>")
+             f"Prüfung jederzeit wiederholbar mit <code>python3 tools/audit_pruefen.py {esc(fall_id)}</code>.</p>"
+             # Wer Ergebnisse dieser Anbieter weitergibt, muss sie nennen: für jede Quelle, deren Belege der Rapport verwendet
+             + quellenverzeichnis.nennungen_html((protokoll.get(pid) or {}).get("quelle") for pid in verwendete_belege(b, protokoll)))
     if entwurf and (maengel or hinweise):
         h.append("<h2>Offene Mängel und Hinweise (Entwurf)</h2><ul>"
                  + "".join(f"<li><b>Mangel:</b> {esc(m)}</li>" for m in maengel)

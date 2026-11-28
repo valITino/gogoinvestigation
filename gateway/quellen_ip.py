@@ -38,7 +38,8 @@ from pydantic import Field
 
 from . import kern
 from .akte import IP_VORBEHALT as VORBEHALT, IP_WERTE as WERTE
-from .kern import FREMD, Abbruch, Antwort, Fall, Vorgang, Zweck, einstellung, pruef_ip, saeubern, werkzeug
+from .kern import (FREMD, Abbruch, Antwort, Fall, Vorgang, Zweck, abfrage, einstellung, nimm, pruef_ip, quelle_sagt, saeubern, schluessel,
+                   werkzeug)
 
 ABRUF = "ip_abruf"
 QUELLEN = ("proxycheck", "ipapi", "ripestat", "abuseipdb", "spur")
@@ -256,8 +257,27 @@ def ipapi_lesen(daten: dict, s: dict) -> dict:
     return s
 
 
+# Abweisungen von ipapi.is laut Dokumentation des Anbieters (ipapi.is/developers.html, gelesen am 23.11.2026): seit dem 1.9.2026
+# mit HTTP-Status und den Feldern error und error_code. In der Prüfung war keine davon zu sehen.
+_IPAPI_ABWEISUNG = {
+    "ERR_QUOTA_EXCEEDED": "Das Tageskontingent bei ipapi.is ist aufgebraucht. Nicht wiederholen. Den Stand zeigt ipapi_kontingent.",
+    "ERR_FORBIDDEN_INVALID_API_KEY": "ipapi.is nimmt den Schlüssel nicht an. IPAPI_API_KEY prüfen.",
+    "ERR_FORBIDDEN_NOT_ALLOWED": "ipapi.is lässt dieses Konto nicht zu (gesperrt oder ausgesetzt). Im Konto bei ipapi.is nachsehen.",
+}
+# Grund, aus dem ipapi.is bis zum Neustart des Gateways nicht mehr gefragt wird. Der Anbieter sperrt Anschlüsse, die nach einer
+# Abweisung weiterfragen: Nach der ersten Abweisung (HTTP 403 oder 429) geht deshalb keine weitere Abfrage hinaus.
+_IPAPI_AUS = ""
+
+
 def _ipapi_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
-    """ipapi.is kann einen Fehler mit HTTP 200 melden (Feld error)."""
+    """ipapi.is kann einen Fehler mit HTTP 200 melden (Feld error). Abweisungen kommen mit HTTP 403 oder 429 und einem error_code.
+    HTTP 403 ohne Inhalt ist laut Anbieter eine Sperre des Anschlusses an seiner Firewall."""
+    code = daten.get("error_code") if isinstance(daten, dict) else None
+    if status in (403, 429) and code in _IPAPI_ABWEISUNG:
+        return "fehler", _IPAPI_ABWEISUNG[code] + quelle_sagt(daten, text)
+    if status == 403 and not daten and not (text or "").strip():
+        return "fehler", ("ipapi.is weist diesen Anschluss ohne Begründung ab (HTTP 403 ohne Inhalt). Laut Anbieter ist das eine Sperre an "
+                          "seiner Firewall: Sie trifft Anschlüsse, die nach Abweisungen weitergefragt haben. Nicht wiederholen.")
     if status == 200 and isinstance(daten, dict) and daten.get("error") and "ip" not in daten:
         return "fehler", f"ipapi.is meldet: «{saeubern(str(daten['error']), 200)}»"
     return None
@@ -269,11 +289,35 @@ async def _ipapi(v: Vorgang, ip: str) -> dict:
         # Ohne Schlüssel antwortet der Dienst seit dem 1.9.2026 nur noch gekürzt (30 Abfragen am Tag, keine Merkmale für VPN,
         # Proxy und Tor) und sperrt einen Anschluss, der nach einer Abweisung weiterfragt, für 24 Stunden. Das lohnt die Abfrage nicht.
         return _stimme("ipapi.is", grund=kern.ohne_grund("IPAPI_API_KEY", "IPAPI_API_KEY fehlt (ohne Schlüssel liefert der Dienst keine Merkmale für VPN, Proxy und Tor)"))
+    global _IPAPI_AUS
+    if _IPAPI_AUS:
+        return _stimme("ipapi.is", grund=_IPAPI_AUS)
     # Als POST: So steht der Schlüssel im Körper der Anfrage und nicht in der Adresse. Nach einer Abweisung nicht wiederholen.
     a = await v.hole("ipapi.is", ip, "ip", "https://api.ipapi.is", schritt="Art des Anschlusses, zweite Stimme", methode="POST",
                      json_koerper={"q": ip, "key": key}, geheim=("key",), deutung=_ipapi_deutung, cache_h=1, nochmal=False)
+    if a.status in (403, 429):
+        _IPAPI_AUS = (f"ipapi.is hat in dieser Sitzung eine Abfrage abgewiesen (HTTP {a.status}, Beleg {a.id}): {a.fehler} Danach wurde "
+                      "ipapi.is nicht mehr gefragt, bis das Gateway neu startet: Der Anbieter sperrt Anschlüsse, die nach einer Abweisung "
+                      "weiterfragen.")
     s = _stimme("ipapi.is", a)
     return ipapi_lesen(a.daten, s) if a.ergebnis == "ok" and isinstance(a.daten, dict) else s
+
+
+@werkzeug
+async def ipapi_kontingent(fall: Fall, zweck: Zweck) -> dict:
+    """ipapi.is: Paket und Tageskontingent des eigenen Schlüssels lesen (Kontoabfrage): Grenze je Tag und Verbrauch von heute.
+    Verbraucht selbst keine Abfrage (gesehen am 28.11.2026). Sinnvoll vor einer Ermittlung mit vielen IP-Adressen: Jede
+    ip_einordnung kostet bei ipapi.is eine Abfrage je Adresse. Die Felder kommen unverändert von ipapi.is. Passiv."""
+    # Diese Abfrage kennt der Anbieter nur als GET: Der Schlüssel steht dabei in der Adresse und wird im Protokoll ersetzt. Die
+    # Antwort nennt die E-Mail-Adresse des Kontos: Sie wird in der Rohdatei ersetzt (eigene_angaben)
+    a = await abfrage(fall, zweck, werkzeug="ipapi_kontingent", quelle="ipapi.is", ziel="Kontingent", ziel_typ="konto",
+                      url="https://ipapi.is/app/api/account", params={"key": schluessel("IPAPI_API_KEY", "ipapi.is")}, geheim=("key",),
+                      eigene_angaben=("email",), cache_h=0, kein_treffer=(), deutung=_ipapi_deutung)
+    if a.ergebnis != "ok" or not isinstance(a.daten, dict):
+        return a.als_dict()
+    stand = nimm(a.daten, "plan", "planName", "dailyLimit", "usedToday", "credits", "creditsUsed", "suspended")
+    return a.als_dict({**stand, "kurz": f"heute {stand.get('usedToday')} von {stand.get('dailyLimit')} Abfragen verbraucht "
+                                        f"(Paket {stand.get('plan')}, Angaben von ipapi.is)"})
 
 
 # --------------------------------------------------------------------------- AbuseIPDB, Spur

@@ -49,6 +49,8 @@ class Quelle:
     auch_ohne: bool = False
     test_knapp: str = ""
     grenzen: Grenzen | None = None
+    # Quellenangabe (Wortlaut, Adresse), die der Anbieter verlangt, wo Ergebnisse aus seinen Daten weitergegeben werden
+    nennung: tuple[str, str] | None = None
 
 
 QUELLEN: tuple[Quelle, ...] = (
@@ -206,16 +208,62 @@ QUELLEN: tuple[Quelle, ...] = (
                      "Die festgelegte Fassung der Antwort (ver=24-June-2026) am 28.11.2026 am echten Dienst gesehen.",
                kurz="1'000 Abfragen je Tag, 1 je Adresse. Erste und letzte Sichtung rahmen eine Tatzeit nur ein: Ob die Adresse genau "
                     "dann geführt war, sagt die Quelle nicht. Historie nur 60 Tage zurück.")),
-    Quelle("ipapi.is", "IPAPI_API_KEY", "https://ipapi.is/app/signup (kostenlos, 1000 Abfragen am Tag)", (),
+    Quelle("ipapi.is", "IPAPI_API_KEY", "https://ipapi.is/app/signup (kostenlos, 1000 Abfragen am Tag)", ("ipapi_kontingent",),
            "Zweite Stimme zur Einordnung einer IP: Art des Anschlusses (Zugangsanbieter, Rechenzentrum, Firma), VPN, Proxy, Tor.",
-           ("ip_einordnung", {"ip": "8.8.8.8", "quellen": ["ipapi"]}),
-           "Ohne Schlüssel liefert der Dienst die Merkmale nicht. Residential Proxies erkennt er laut eigener Doku meist nicht."),
+           ("ipapi_kontingent", {}),
+           "Ohne Schlüssel liefert der Dienst die Merkmale nicht. Residential Proxies erkennt er laut eigener Doku meist nicht. "
+           "Kostenloses Konto: 1'000 Abfragen am Tag, ein Konto je Person oder Organisation. Die Testabfrage liest nur das Kontingent "
+           "und kostet nichts. Nach einer Abweisung fragt das Gateway bis zum Neustart nicht weiter: Der Anbieter sperrt Anschlüsse, "
+           "die weiterfragen.",
+           grenzen=Grenzen(
+               rate="Für Abfragen mit Schlüssel nennt der Anbieter keine Grenze je Sekunde oder Minute (nicht belegt). Das Gateway "
+                    "hält 0,3 Sekunden Abstand.",
+               kontingent="Kostenloses Konto: 1'000 Abfragen je Tag. Bezahlt: 20'000 bis 2'000'000 je Tag oder Guthaben. Wann der "
+                          "Tageszähler eines Kontos zurückgesetzt wird, ist nicht belegt.",
+               kosten="ip_einordnung: 1 Abfrage je IP-Adresse (Fall-Cache eine Stunde). ipapi_kontingent: nichts. Abgewiesene "
+                      "Anfragen zählen laut Anbieter nicht.",
+               stand="ipapi_kontingent: Paket, Grenze je Tag und Verbrauch von heute.",
+               bei_429="Tageskontingent aufgebraucht (error_code ERR_QUOTA_EXCEEDED). HTTP 403 heisst Schlüssel ungültig oder Konto "
+                       "gesperrt, HTTP 403 ohne Inhalt eine Sperre des Anschlusses an der Firewall des Anbieters. Das Gateway "
+                       "wiederholt nie und fragt ipapi.is nach einer Abweisung bis zum Neustart nicht mehr.",
+               bedingungen="Bedingungen vom 3.10.2026: nur interner Gebrauch, keine Weitergabe der Daten an Dritte, Berichte nach "
+                           "aussen müssen die Daten mit anderen Quellen verbinden, kein alleiniges Beweismittel. Keine eigene Regel "
+                           "für Behörden. Ohne anderen Rechnernamen kann die Abfrage ausserhalb des EWR verarbeitet werden.",
+               beleg="ipapi.is/developers.html, /pricing.html, /terms.html, /dpa.html: gelesen am 23.11.2026. Am echten Dienst gesehen "
+                     "am 28.11.2026: Kontoabfrage (Felder, Verbrauch vor und nach zwei Kontoabfragen unverändert), eine Abfrage zu "
+                     "8.8.8.8. Nicht gesehen: jede Abweisung (403, 429).",
+               kurz="ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen "
+                    "Adressen ipapi_kontingent ansehen (kostet nichts).")),
     Quelle("urlquery", "URLQUERY_API_KEY", "https://urlquery.net",
            ("urlquery_suche", "urlquery_bericht", "urlquery_reputation", "urlquery_einreichen",
             "urlquery_status"),
            "Sandbox-Berichte zu URLs: Was tat die Seite beim Aufruf?",
            ("urlquery_reputation", {"url": "https://example.com/"}),
-           freigabe={"urlquery_einreichen": "aktiv"}),
+           "Kostenloses Konto: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Auch die Testabfrage "
+           "zählt. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung "
+           "mit dem Anbieter einholen.",
+           freigabe={"urlquery_einreichen": "aktiv"},
+           grenzen=Grenzen(
+               rate="Kostenloses Konto: 50 Anfragen je Minute. Das Gateway hält 1,3 Sekunden Abstand.",
+               kontingent="Kostenloses Konto: 500 Anfragen je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Das Tagesfenster "
+                          "endete am 28.11.2026 um 00:00 UTC des Folgetags. Ein Team teilt sich ein Kontingent.",
+               kosten="Jeder angenommene Aufruf kostet 1 Anfrage: Suche, Bericht, Reputation, Einreichen, Stand der Einreichung. Die "
+                      "Zahl der Treffer ändert nichts. Auch Anfragen mit Fehler (400, 404) zählen laut Anbieter, abgewiesene (429, "
+                      "503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts.",
+               stand="Kein eigener Endpunkt. Grenze und Rest stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit-… "
+                     "und X-RateLimit-Remaining-… je Minute, Stunde und Tag).",
+               bei_429="Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je "
+                       "Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll.",
+               bedingungen="Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise "
+                           "agreed with us in writing». Behörden sind nicht erwähnt. Wiedergabe und Weitergabe von Daten nur mit "
+                           "schriftlicher Erlaubnis. Die Dokumentation beschreibt nur noch die Fassung v2 der Schnittstelle und "
+                           "nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1.",
+               beleg="docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am "
+                     "23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 "
+                     "und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»). Nicht gesehen: HTTP 429, "
+                     "Einreichung.",
+               kurz="urlquery: 500 Anfragen am Tag für alle Werkzeuge zusammen. Erst suchen, dann nur die Berichte holen, die den "
+                    "Fall betreffen.")),
     Quelle("urlscan.io", "URLSCAN_API_KEY", "https://urlscan.io/user/profile (kostenlos)",
            ("urlscan_suche", "urlscan_ergebnis", "urlscan_kontingent", "urlscan_einreichen"),
            "Vorhandene Scans von Websites: Was lud die Seite, wohin verband sie sich, wie sah sie aus? Suche nach Domain, IP, URL, Hash, AS.",
@@ -262,7 +310,27 @@ QUELLEN: tuple[Quelle, ...] = (
            ("ransomware_opfer", "ransomware_gruppe", "ransomware_iocs", "ransomware_aktuell"),
            "Leak-Seiten von Ransomware-Gruppen: Opfer, Gruppenprofile, veröffentlichte Indikatoren.",
            ("ransomware_aktuell", {}),
-           "Kostenloser PRO-Schlüssel. Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung."),
+           "Kostenloser PRO-Schlüssel: 60 Anfragen je Minute. Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung. "
+           "Die Bedingungen verlangen in jedem Bericht die Quellenangabe «Ransomware.live» mit Verweis auf ransomware.live.",
+           nennung=("Ransomware.live", "https://www.ransomware.live"),
+           grenzen=Grenzen(
+               rate="60 Anfragen je Minute und Schlüssel. Das Gateway hält 1 Sekunde Abstand.",
+               kontingent="Laut Anbieter 500'000 Anfragen je Monat und Schlüssel. Wann zurückgesetzt wird, ist nicht belegt.",
+               kosten="Jeder Aufruf von ransomware_opfer, ransomware_gruppe und ransomware_aktuell: 1 Anfrage. ransomware_iocs ist "
+                      "laut Anbieter nicht ratenbegrenzt. Ein Ergebnis aus dem Fall-Cache kostet nichts (6 Stunden, neueste Opfer "
+                      "1 Stunde).",
+               stand="Kein Endpunkt für den Monatsstand. Grenze und Rest der laufenden Minute stehen bei jeder Abfrage im Protokoll "
+                     "(Kopfzeilen X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset).",
+               bei_429="Mehr als 60 Anfragen in der Minute oder Monatskontingent aufgebraucht: Der Anbieter antwortet in beiden "
+                       "Fällen mit 429. Retry-After nennt 60 Sekunden. Das Gateway wiederholt nicht und nennt die Wartezeit.",
+               bedingungen="Bedingungen vom 19.8.2026: Behörden und Strafverfolgung sind als nichtgewerblicher Gebrauch zugelassen, "
+                           "sofern die Quelle genannt wird («Ransomware.live must be clearly named as the source, linking back to "
+                           "ransomware.live») und der Gebrauch massvoll bleibt. Rohdaten dürfen nicht veröffentlicht oder als "
+                           "eigener Feed weitergegeben werden. Mehrere Schlüssel zum Umgehen der Grenzen sind untersagt.",
+               beleg="api-pro.ransomware.live (Referenz), www.ransomware.live/api, Bedingungen: gelesen am 28.11.2026. Am echten "
+                     "Dienst gesehen am 28.11.2026: Schlüsselprüfung (GET /validate) mit den Kopfzeilen X-RateLimit-Limit 60, "
+                     "X-RateLimit-Remaining 59, Rücksetzung nach 60 Sekunden, Retry-After 60. Nicht gesehen: HTTP 429.",
+               kurz="ransomware.live: 60 Anfragen je Minute. Im Rapport steht die Quelle mit Verweis auf ransomware.live.")),
     Quelle("Ahmia", None, "kein Schlüssel nötig", ("onion_sperrliste",),
            "Sperrliste für Onion-Adressen. Pflichtprüfung vor dem Öffnen einer Onion-Seite.",
            ("onion_sperrliste", {"onion_adresse": "juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion"})),
@@ -273,8 +341,29 @@ QUELLEN: tuple[Quelle, ...] = (
     Quelle("RapidAPI Telegram", "RAPIDAPI_KEY", "https://rapidapi.com (APIs 'Telegram Channel' und 'Telegram Scraper API' abonnieren)",
            ("telegram_kanalinfo", "telegram_entitaet", "telegram_suche"),
            "Stammdaten zu Telegram-Kanälen und -Konten (Funktionen aus TeleGramSint).",
-           None, "Drittanbieter unbekannter Herkunft: Vor dem Einsatz prüfen, ob Selektoren dorthin dürfen.",
-           freigabe={"telegram_entitaet": "personenbezug", "telegram_suche": "personenbezug"}),
+           None, "Drittanbieter unbekannter Herkunft: Vor dem Einsatz prüfen, ob Selektoren dorthin dürfen. Der Anbieter der "
+                 "Schnittstelle erhält zu jeder Anfrage den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Beim "
+                 "Abonnieren einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld.",
+           freigabe={"telegram_entitaet": "personenbezug", "telegram_suche": "personenbezug"},
+           grenzen=Grenzen(
+               rate="Legt der Anbieter jeder Schnittstelle je Plan fest. Für die beiden Schnittstellen nicht belegt. Kostenlose Pläne "
+                    "deckelt RapidAPI laut eigener Dokumentation bei 1'000 Anfragen je Stunde. Das Gateway hält 0,3 Sekunden Abstand.",
+               kontingent="Je Abo, also getrennt je Schnittstelle und Plan, je Tag oder Monat. Zahlen der beiden Schnittstellen: "
+                          "nicht belegt (die Preisseiten liessen sich nicht lesen).",
+               kosten="Jeder Aufruf von telegram_kanalinfo, telegram_entitaet und telegram_suche: 1 Anfrage bei der jeweiligen "
+                      "Schnittstelle. Bei einem Plan mit weicher Grenze laufen Aufrufe über dem Kontingent weiter und werden einzeln "
+                      "verrechnet.",
+               stand="Kein eigener Endpunkt belegt. Laut Dokumentation trägt jede Antwort die Kopfzeilen "
+                     "x-ratelimit-requests-limit, -remaining und -reset: Das Gateway schreibt sie ins Protokoll.",
+               bei_429="Rate oder harte Grenze des Plans überschritten. Das Gateway wiederholt nicht. Bei weicher Grenze gibt es "
+                       "keinen Fehler: Die Aufrufe kosten dann Geld.",
+               bedingungen="Bedingungen von RapidAPI und der beiden Anbieter: nicht belegt (nicht lesbar). Belegt ist: Der Anbieter "
+                           "der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos, den Namen des Plans und die "
+                           "Absenderadresse. Bei «Freemium» braucht schon der kostenlose Plan eine Kreditkarte.",
+               beleg="docs.rapidapi.com (response-headers, additional-request-headers, api-pricing): gelesen am 28.11.2026. Am "
+                     "echten Dienst nicht geprüft: kein Schlüssel in der Prüfumgebung.",
+               kurz="RapidAPI Telegram: Kontingent je Schnittstelle unbekannt und möglicherweise klein. Nur gezielt fragen, jede "
+                    "Antwort gilt im Fall 24 Stunden.")),
     Quelle("4chan", None, "kein Schlüssel nötig", ("chan_katalog", "chan_thread"),
            "Threads suchen und sichern (Funktionen aus OSINT-Chan).",
            ("chan_katalog", {"board": "g", "stichwort": "linux"})),
@@ -310,24 +399,99 @@ QUELLEN: tuple[Quelle, ...] = (
     Quelle("Krypto-Kurse", None, "kein Schlüssel nötig", ("krypto_kurs",),
            "Gegenwert in CHF, EUR und USD am Tag der Zahlung (DefiLlama, Referenzkurse der EZB).",
            ("krypto_kurs", {"wert": "BTC", "datum": "2024-01-15", "betrag": "0.5"})),
-    Quelle("Etherscan", "ETHERSCAN_API_KEY", "https://etherscan.io/apidashboard (kostenlos)", (),
+    Quelle("Etherscan", "ETHERSCAN_API_KEY", "https://etherscan.io/apidashboard (kostenlos)", ("etherscan_kontingent",),
            "Weitere Ketten der Ethereum-Familie (Polygon, Arbitrum) und Gegenprüfung von Ethereum-Transaktionen.",
-           ("krypto_adresse", {"adresse": "0x28C6c06298d514Db089934071355E5743bf21d60", "kette": "polygon"}),
-           "Gnosis, Base, BNB Smart Chain und Optimism verlangen bei Etherscan ein bezahltes Abo."),
+           ("etherscan_kontingent", {}),
+           "Kostenloser Schlüssel: 100'000 Credits am Tag, nur ausgewählte Ketten. Gnosis, Base, BNB Smart Chain und Optimism "
+           "verlangen bei Etherscan ein bezahltes Abo. Die Testabfrage liest das Kontingent (1 Credit). Die Bedingungen lizenzieren die "
+           "Pakete Free, Lite und Standard nur für «Personal & Research use» und verlangen bei jeder Weitergabe von Ergebnissen die "
+           "Angabe «Powered by Etherscan.io APIs»: vor echten Fällen klären.",
+           nennung=("Powered by Etherscan.io APIs", "https://etherscan.io"),
+           grenzen=Grenzen(
+               rate="Kostenloser Schlüssel laut Anbieter: 3 Anfragen je Sekunde, je Konto über alle seine Schlüssel. Das Gateway hält "
+                    "0,4 Sekunden Abstand.",
+               kontingent="Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Seit 3.11.2026 sperrt der "
+                          "Anbieter laut eigener Angabe Anfragen über dem Tageskontingent. Auf Arbitrum teilen sich laut Anbieter "
+                          "alle kostenlosen Schlüssel einen gemeinsamen Topf.",
+               kosten="Jede Abfrage 1 Credit, auch etherscan_kontingent. Eine Adresse oder Transaktion braucht mehrere Abfragen. "
+                      "Was aus dem Fall-Cache kommt, kostet nichts.",
+               stand="etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung.",
+               bei_429="Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das "
+                       "Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die "
+                       "Kette ist nicht im Paket, das Gateway fragt für sie nicht mehr. «Community Free API limit reached»: "
+                       "gemeinsamer Topf leer, nicht wiederholen.",
+               bedingungen="API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder "
+                           "zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus "
+                           "abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» "
+                           "Pflicht. Rohdaten dürfen nicht weiterverteilt werden.",
+               beleg="docs.etherscan.io (rate-limits, getapilimit, common-error-messages, changelog), etherscan.io/api/pricing, "
+                     "API-Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: getapilimit (100'000 Credits "
+                     "je Tag, die Abfrage selbst kostet 1 Credit, Rücksetzung um 00:00 UTC), die Ablehnung für Optimism im "
+                     "Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, leerer Topf, leeres Tageskontingent.",
+               kurz="Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan "
+                    "eine Kette ab, nicht wiederholen.")),
     Quelle("Tronscan", "TRONSCAN_API_KEY", "https://docs.tronscan.org/getting-started/api-keys (kostenlos)", (),
            "Namen von Börsen und Diensten für TRON-Adressen, Risikohinweise.",
            ("krypto_zuordnung", {"adressen": ["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], "quellen": ["tronscan"]}),
-           "Ohne diesen Schlüssel endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt»."),
+           "Ohne diesen Schlüssel endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt». Grenzen und aktuelle "
+           "Bedingungen des Anbieters liessen sich nicht lesen. Die Nutzungsbedingungen vom 4.1.2022 verlangen für fremde "
+           "Anwendungen eine schriftliche Zustimmung: vor echten Fällen klären.",
+           grenzen=Grenzen(
+               rate="Nicht belegt: Die Seiten des Anbieters zur Schnittstelle liessen sich nicht lesen. Das Gateway hält 0,3 "
+                    "Sekunden Abstand.",
+               kontingent="Nicht belegt.",
+               kosten="krypto_zuordnung und krypto_geldfluss: 2 Abfragen je neue TRON-Adresse (Name, Risikohinweise). Was aus dem "
+                      "Fall-Cache kommt, kostet nichts (24 Stunden).",
+               stand="Kein Endpunkt und keine Kopfzeilen: Die Antworten vom 28.11.2026 tragen keine Angabe zu Grenze oder Rest.",
+               bei_429="Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. Fallen die Risikohinweise aus, steht das "
+                       "im Quellenstand («Tronscan (Risikohinweise)»).",
+               bedingungen="Einzige lesbare Fassung: Terms of Service vom 4.1.2022. Sie verlangt für fremde Anwendungen eine "
+                           "vorgängige schriftliche Zustimmung, erlaubt Auszüge nur mit Quellenangabe und Verweis auf das Original "
+                           "und gibt keine Gewähr für die Angaben, also auch nicht für Etiketten. Keine Regel für Behörden.",
+               beleg="static.tronscan.org (Terms of Service als PDF): gelesen am 28.11.2026. Nicht lesbar: docs.tronscan.org, "
+                     "support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16. und 28.11.2026: Beide Endpunkte "
+                     "antworten mit dem kostenlosen Schlüssel, ohne Kopfzeilen zu Drossel oder Kontingent.",
+               kurz="Tronscan: Grenzen unbekannt. Je TRON-Adresse zwei Abfragen, ein Etikett ist eine Angabe ohne Gewähr.")),
     Quelle("Chainabuse", "CHAINABUSE_API_KEY", "https://www.chainabuse.com (Profil, API-Schlüssel)", (),
            "Betrugsmeldungen Geschädigter zu einer Adresse.",
            ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["chainabuse"], "meldungen": True}),
            "Das kostenlose Kontingent ist sehr klein: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wird nur auf ausdrücklichen "
-           "Wunsch gefragt.",
-           test_knapp="kostet einen von 10 Aufrufen im Monat"),
+           "Wunsch gefragt. Die Nutzungsbedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es "
+           "einen eigenen Zugang auf Anfrage (chainabuse.com/partner-contact).",
+           test_knapp="kostet einen von 10 Aufrufen im Monat",
+           grenzen=Grenzen(
+               rate="Für den Schlüssel aus dem Profil nicht belegt. Das Gateway hält 1 Sekunde Abstand.",
+               kontingent="Schlüssel aus dem Profil: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wann zurückgesetzt wird, "
+                          "ist nicht belegt.",
+               kosten="krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in "
+                      "dieser Zeit nichts. Ob abgewiesene Aufrufe zählen, ist nicht belegt.",
+               stand="Kein Endpunkt, keine Kopfzeilen belegt. Den Verbrauch zeigt nur das eigene Protokoll.",
+               bei_429="Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht "
+                       "und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft.",
+               bedingungen="Nutzungsbedingungen vom 20.1.2025: Lizenz «solely for your personal, non-commercial use», keine Gewähr "
+                           "für die Richtigkeit. Für Strafverfolgung nennt der Anbieter einen eigenen Zugang auf Anfrage. "
+                           "Betreiber ist TRM Labs.",
+               beleg="chainabuse.readme.io (getting-started, error handling), Nutzungsbedingungen, Datenschutzerklärung: gelesen am "
+                     "28.11.2026. Am echten Dienst in dieser Prüfung nicht abgefragt: Das Kontingent ist zu klein.",
+               kurz="Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Nur die wichtigsten Adressen fragen, nie eine ganze Liste.")),
     Quelle("Iknaio GraphSense", "IKNAIO_API_KEY", "https://www.ikna.io (Zugang für Behörden auf Anfrage)", (),
            "Etiketten und Cluster für Bitcoin, Ethereum und TRON aus der Analyseplattform GraphSense.",
            ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["iknaio"]})),
 )
+
+def nennungen(quellen) -> list[tuple[str, str, str]]:
+    """Quellenangaben, die Anbieter verlangen, für die genannten Quellen eines Falls: (Quelle, Wortlaut, Adresse)."""
+    namen = {str(q) for q in quellen if q}
+    return [(q.name, *q.nennung) for q in QUELLEN if q.nennung and q.name in namen]
+
+
+def nennungen_html(quellen) -> str:
+    """Dieselben Angaben als Absatz für Rapport und Datenblätter. Leer, wenn keine der Quellen eine Angabe verlangt. Die Adresse
+    steht als Text da, nicht als Verweis: Rapport und Datenblätter führen nirgends nach aussen, und das bleibt so."""
+    from html import escape
+    zeilen = [f"{escape(text)} ({escape(adresse.split('//', 1)[1])})" for _, text, adresse in nennungen(quellen)]
+    return ("<p class='klein'><b>Quellenangaben nach den Bedingungen der Anbieter:</b> " + "; ".join(zeilen) + ".</p>") if zeilen else ""
+
 
 # Werkzeuge des separaten MCP-Servers Robin (Dark-Web-Suche über Tor im eigenen Container)
 ROBIN_WERKZEUGE = ("robin_search", "robin_refine", "robin_filter", "robin_scrape", "robin_investigate",

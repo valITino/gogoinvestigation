@@ -158,6 +158,7 @@ class Zuordner:
         self._marken: dict[tuple[str, str], list[dict]] = {}
         self._flach: set[tuple[str, str]] = set()     # gegen Listen und Sammelabfragen geprüft
         self._tief: set[tuple[str, str]] = set()      # zusätzlich einzeln abgefragt
+        self._chainabuse_aus: tuple[str, str] | None = None     # Beleg und Grund, aus dem Chainabuse in diesem Vorgang nicht mehr gefragt wird
         self.cluster: dict[str, str] = {}            # Bitcoin-Adresse -> Wallet-Kennung von WalletExplorer
         self._ofac_beleg = self._rw_beleg = self._tp_beleg = ""
         self._tp: krypto_listen.Liste | None | bool = None       # None: noch nicht versucht. False: nicht verwendbar
@@ -371,6 +372,9 @@ class Zuordner:
             ergebnis.append(etikett("Tronscan", "hinweis", str(d["greyTag"]), beleg=a.id))
         b = await self.v.hole("Tronscan", adresse, "wallet", "https://apilist.tronscanapi.com/api/security/account/data",
                               schritt="Risikohinweise zur Adresse", params={"address": adresse}, kopf=kopf)
+        if b.ergebnis != "ok" or not isinstance(b.daten, dict):
+            # Die Namen sind da, die Risikohinweise fehlen: Das steht im Quellenstand, sonst liest sich «ok» als «nichts gemeldet»
+            self._melden("Tronscan (Risikohinweise)", "fehler", b.id, b.fehler or "Antwort nicht lesbar")
         if b.ergebnis == "ok" and isinstance(b.daten, dict):
             for feld, text in (("is_black_list", "Auf der Sperrliste eines Stablecoin-Emittenten"),
                                ("has_fraud_transaction", "Betrugsverdächtige Transaktionen gemeldet"),
@@ -385,22 +389,35 @@ class Zuordner:
         if not key:
             self._melden("Chainabuse", "aus", hinweis=_ohne("CHAINABUSE_API_KEY", "CHAINABUSE_API_KEY fehlt."))
             return []
+        if self._chainabuse_aus:
+            # Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. Nach einer Abweisung wird in diesem Vorgang keine
+            # weitere Adresse gefragt: Jede Anfrage wäre wieder abgewiesen. Die Adresse gilt als nicht geprüft, nicht als unauffällig
+            self._melden("Chainabuse", "fehler", *self._chainabuse_aus)
+            return []
         kopf = {"Authorization": "Basic " + base64.b64encode(f"{key}:{key}".encode()).decode()}
+        # Kein zweiter Versuch: Er kostete einen der wenigen Aufrufe. Eine Antwort gilt im Fall sieben Tage (aus_cache nennt ihren Stand)
         a = await self.v.hole("Chainabuse", adresse, "wallet", "https://api.chainabuse.com/v0/reports", schritt="Betrugsmeldungen zur Adresse",
-                              params={"address": adresse, "perPage": 50}, kopf=kopf)
+                              params={"address": adresse, "perPage": 50}, kopf=kopf, nochmal=False, cache_h=168, kontingent=True)
         meldungen = (a.daten or {}).get("reports") if isinstance(a.daten, dict) else None
         if a.ergebnis != "ok" or not isinstance(meldungen, list):
             self._melden("Chainabuse", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+            if a.status in (401, 403, 429):
+                self._chainabuse_aus = (a.id, f"{a.fehler or f'HTTP {a.status}'} Nach dieser Abweisung wurde in diesem Vorgang keine weitere "
+                                              "Adresse bei Chainabuse gefragt: Sie sind dort nicht geprüft.")
             return []
         self._melden("Chainabuse", "ok", a.id)
         if not meldungen:
             return []
         arten = Counter(str(m.get("scamCategory") or "ohne Angabe") for m in meldungen if isinstance(m, dict))
         daten = sorted(str(m.get("createdAt") or "")[:10] for m in meldungen if isinstance(m, dict) and m.get("createdAt"))
-        gesamt = (a.daten or {}).get("count") or len(meldungen)
+        zahl = (a.daten or {}).get("count")
+        gesamt = zahl if isinstance(zahl, int) and zahl >= len(meldungen) else len(meldungen)
         geprueft = sum(1 for m in meldungen if isinstance(m, dict) and (m.get("checked") or m.get("trusted")))
-        detail = (", ".join(f"{n}× {art}" for art, n in arten.most_common(5))
-                  + (f"; erste {daten[0]}, letzte {daten[-1]}" if daten else "")
+        # Je Aufruf kommen höchstens 50 Meldungen. Nennt Chainabuse mehr, gelten Arten, Daten und «geprüft» nur für die gelieferten
+        teil = (f"ausgewertet sind {len(meldungen)} von {gesamt} Meldungen (eine Seite, Reihenfolge von Chainabuse): "
+                if gesamt > len(meldungen) else "")
+        detail = (teil + ", ".join(f"{n}× {art}" for art, n in arten.most_common(5))
+                  + (f"; {'früheste' if teil else 'erste'} {daten[0]}, {'späteste' if teil else 'letzte'} {daten[-1]}" if daten else "")
                   + f"; {geprueft} davon von Chainabuse geprüft oder von anerkannten Meldern")
         return [etikett("Chainabuse", "meldung", f"{gesamt} Betrugsmeldung(en)", detail, beleg=a.id)]
 

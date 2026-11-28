@@ -2,17 +2,17 @@
  "werkzeug": "ip_einordnung",
  "parameter": {
   "ip": "185.220.101.1",
-  "tatzeit": "2026-11-01T12:00:00Z",
+  "tatzeit": "2026-11-14T12:00:00Z",
   "quellen": null
  },
  "grundlage": [
-  "P-0989",
-  "P-0990"
+  "P-0047",
+  "P-0048"
  ],
  "befund": {
   "ip": "185.220.101.1",
-  "abfragezeit": "2026-11-16T11:20:34Z",
-  "tatzeit": "2026-11-01T12:00:00Z",
+  "abfragezeit": "2026-11-28T17:20:13Z",
+  "tatzeit": "2026-11-14T12:00:00Z",
   "netz": {
    "praefix": "185.220.101.0/24",
    "as": "AS60729",
@@ -30,21 +30,21 @@
     "kontakt@beispiel.example"
    ],
    "betreiber": "Stiftung Erneuerbare Freiheit",
-   "ort": "Berlin",
+   "ort": "Hennigsdorf",
    "hostname": "berlin01.tor-exit.artikel10.org",
    "zur_tatzeit": {
-    "tatzeit": "2026-11-01T12:00:00Z",
+    "tatzeit": "2026-11-14T12:00:00Z",
     "angekuendigt_von": [
      {
       "as": "AS60729",
       "praefix": "185.220.101.0/24",
-      "von": "2026-11-01T00:00:00",
-      "bis": "2026-11-02T07:59:59"
+      "von": "2026-11-14T00:00:00",
+      "bis": "2026-11-15T07:59:59"
      }
     ],
     "zuteilung": {
      "gueltig_von": "2025-06-18T13:35:44",
-     "gueltig_bis": "2026-11-16T11:03:00",
+     "gueltig_bis": "2026-11-28T17:19:00",
      "fassung": 3,
      "fassungen_gesamt": 3,
      "netzname": "ARTIKEL10",
@@ -95,15 +95,16 @@
       "PacketStream",
       "ASocks"
      ],
-     "zuerst": "2026-01-31T12:07:44Z",
-     "zuletzt": "2026-11-16T11:11:49Z",
+     "zuerst": "2026-01-31T11:07:48Z",
+     "zuletzt": "2026-11-28T17:12:27Z",
+     "sichtungen": 19854,
      "heute": "geführt",
-     "austrag_geplant": "2026-11-16T13:40:19Z",
+     "austrag_geplant": "2026-11-28T18:26:42Z",
      "residential": false,
      "hinweise": [
       "Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business»."
      ],
-     "beleg": "P-0989"
+     "beleg": "P-0047"
     },
     {
      "quelle": "ipapi.is",
@@ -113,7 +114,7 @@
      ],
      "heute": "geführt",
      "residential": false,
-     "beleg": "P-0990"
+     "beleg": "P-0048"
     }
    ],
    "residential": false,
@@ -125,24 +126,24 @@
     "Proxy"
    ]
   },
-  "erklaerung": "Die Adresse 185.220.101.1 ist laut proxycheck.io und ipapi.is und AbuseIPDB der Ausgang eines Anonymisierungsdienstes (Tor, Proxy, kompromittiertes Gerät). Als Dienst nennt die Quelle: TOR. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Wer zur Tatzeit über diese Adresse kam, weiss nur der Betreiber des Dienstes, wenn überhaupt. Die Auskunft gilt für den Abfragezeitpunkt (16.11.2026, 12:20). Die Tat lag früher (01.11.2026, 13:00). Die Tatzeit liegt zwischen der ersten (2026-01-31T12:07:44Z) und der letzten Sichtung (2026-11-16T11:11:49Z): Die Adresse war zur Tatzeit gefü … (für die Vorlage gekürzt)",
-  "ansatzpunkt": "Zuerst an den Betreiber TOR: Nur er kann wissen, wer zur Tatzeit über die Adresse 185.220.101.1 kam. Ein Editionsbegehren an den Netzbetreiber (ORG-AE101-RIPE) nennt nur den Kunden, dem die Adresse zugeteilt ist: den Dienst.",
+  "erklaerung": "Die Adresse 185.220.101.1 ist laut proxycheck.io, ipapi.is und AbuseIPDB der Ausgang eines Anonymisierungsdienstes (Tor, Proxy, kompromittiertes Gerät). Als Dienst genannt: TOR. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Beim Tor-Netz kennt auch der Betreiber des Ausgangs die Herkunft einer Verbindung nicht: Sie läuft über mehrere Stationen, von denen jede nur die nächste kennt. Die Auskunft gilt für den Abfragezeitpunkt (28.11.2026, 18:20). Die Tat lag früher (14.11.2026, 13:00). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-01-31T11:07:48Z) und der let … (für die Vorlage gekürzt)",
+  "ansatzpunkt": "Die Adresse 185.220.101.1 ist ein Ausgang des Tor-Netzes. Ein Editionsbegehren an den Netzbetreiber (TORSERVERS-NET Stiftung Erneuerbare Freiheit) oder an den Betreiber des Ausgangs führt nicht zum Nutzer: Der Ausgang kennt die Herkunft der Verbindungen nicht.",
   "quellenstand": {
    "proxycheck.io": {
     "ergebnis": "ok",
-    "beleg": "P-0989"
+    "beleg": "P-0047"
    },
    "ipapi.is": {
     "ergebnis": "ok",
-    "beleg": "P-0990"
+    "beleg": "P-0048"
    },
    "RIPEstat": {
     "ergebnis": "ok",
-    "beleg": "P-0991"
+    "beleg": "P-0049"
    },
    "AbuseIPDB": {
     "ergebnis": "ok",
-    "beleg": "P-0997"
+    "beleg": "P-0055"
    },
    "Spur": {
     "ergebnis": "aus",
@@ -157,7 +158,7 @@
   "stimmen": [
    {
     "quelle": "proxycheck.io",
-    "beleg": "P-0989",
+    "beleg": "P-0047",
     "geantwortet": true,
     "fuehrt": true,
     "arten": [
@@ -183,27 +184,25 @@
      "PacketStream",
      "ASocks"
     ],
-    "zuerst": "2026-01-31T12:07:44Z",
-    "zuletzt": "2026-11-16T11:11:49Z",
+    "zuerst": "2026-01-31T11:07:48Z",
+    "zuletzt": "2026-11-28T17:12:27Z",
     "risiko": 100,
     "sicherheit_der_quelle": 100,
+    "sichtungen": 19854,
     "residential": false,
+    "heute": "geführt",
+    "austrag_geplant": "2026-11-28T18:26:42Z",
     "hinweise": [
      "Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business»."
     ],
-    "heute": "geführt",
-    "austrag_geplant": "2026-11-16T13:40:19Z",
     "angriffsmeldungen": {
-     "login_attempt": 8,
-     "vulnerability_probing": 2,
-     "comment_spam": 1
+     "login_attempt": 10
     },
-    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-01-31T12:07:44Z) und der letzten Sichtung (2026-11-16T11:11:49Z): Die Adresse war zur Tatzeit geführt.",
-    "tatzeit_gedeckt": true
+    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-01-31T11:07:48Z) und der letzten Sichtung (2026-11-28T17:12:27Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht."
    },
    {
     "quelle": "ipapi.is",
-    "beleg": "P-0990",
+    "beleg": "P-0048",
     "geantwortet": true,
     "fuehrt": true,
     "arten": [
@@ -218,7 +217,7 @@
      "netzname": "ARTIKEL10",
      "bereich": "185.220.101.0 - 185.220.101.31",
      "land": "DE",
-     "ort": "Berlin",
+     "ort": "Hennigsdorf",
      "register": "RIPE",
      "meldestelle": "kontakt@beispiel.example"
     },

@@ -45,6 +45,15 @@
   "art": "echt"
  },
  {
+  "name": "etherscan_kontingent",
+  "werkzeug": "etherscan_kontingent",
+  "quelle": "Etherscan",
+  "ziel": "Kontingent",
+  "datei": "etherscan_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
+  "art": "echt"
+ },
+ {
   "name": "ip_abruf.abuseipdb",
   "werkzeug": "ip_abruf",
   "quelle": "AbuseIPDB",
@@ -95,7 +104,16 @@
   "quelle": "Gateway",
   "ziel": "185.220.101.1",
   "datei": "ip_einordnung.json",
-  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 28.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "art": "echt"
+ },
+ {
+  "name": "ipapi_kontingent",
+  "werkzeug": "ipapi_kontingent",
+  "quelle": "ipapi.is",
+  "ziel": "Kontingent",
+  "datei": "ipapi_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; die Liste auf zwei Einträge gekürzt, die E-Mail-Adresse des Kontos vom Gateway ersetzt",
   "art": "echt"
  },
  {

@@ -3670,6 +3670,7 @@ def kwelt() -> kw.Welt:
     for name in KRYPTO_SCHLUESSEL:
         os.environ.pop(name, None)
     krypto_ketten._OHNE_PLAN.clear()
+    krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
     KFALL = f"KRYPTO-{len(list((PROJEKT / 'faelle').glob('KRYPTO-*'))) + 1:04d}"
     for ordner in fallwerkzeug.UNTERORDNER:
         (PROJEKT / "faelle" / KFALL / ordner).mkdir(parents=True)
@@ -4505,6 +4506,31 @@ def _():
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
 
+@test("Quellenangaben: Verlangt ein Anbieter, bei der Weitergabe von Ergebnissen genannt zu werden, steht die Angabe im Rapport und in den "
+      "Datenblättern, sobald der Fall seine Daten verwendet (ransomware.live mit Adresse, Etherscan im verlangten Wortlaut), als Text und ohne Verweis nach aussen")
+def _():
+    from gateway import quellen as verzeichnis
+    assert verzeichnis.nennungen(["Shodan", "ransomware.live", None, "Etherscan"]) == [
+        ("ransomware.live", "Ransomware.live", "https://www.ransomware.live"), ("Etherscan", "Powered by Etherscan.io APIs", "https://etherscan.io")]
+    assert verzeichnis.nennungen(["Shodan", "VirusTotal"]) == [] and verzeichnis.nennungen_html(["Shodan"]) == ""
+    absatz = verzeichnis.nennungen_html(["Etherscan", "ransomware.live"])
+    assert "Quellenangaben nach den Bedingungen der Anbieter" in absatz and "Ransomware.live (www.ransomware.live)" in absatz, absatz
+    assert "Powered by Etherscan.io APIs (etherscan.io)" in absatz, absatz
+    # Die Adresse steht als Text da: Rapport und Datenblätter führen nirgends nach aussen
+    assert "href" not in absatz and "http" not in absatz, absatz
+    # Der Musterfall stützt einen Befund auf ransomware.live: Der Rapport nennt die Quelle mit Adresse, die Datenblätter ebenso.
+    # Etherscan kommt im Musterfall nicht vor und steht deshalb nicht da
+    muster = REPO / "faelle" / "MUSTER-2026-001" / "rapport"
+    for datei in ("Abschlussrapport.html", "Datenblaetter.html"):
+        html = lesen(muster / datei)
+        assert "Quellenangaben nach den Bedingungen der Anbieter:</b> Ransomware.live (www.ransomware.live).</p>" in html, datei
+        assert "Etherscan.io" not in html, datei
+    # Jede Quelle mit einer Angabe ist eine mit Schlüssel und Grenzen: Die Pflicht steht auch unter «Bedingungen des Anbieters»
+    for q in verzeichnis.QUELLEN:
+        if q.nennung:
+            assert q.grenzen and q.nennung[0].split(" ")[-1].lower().rstrip(".") in q.grenzen.bedingungen.lower().replace("«", "").replace("»", ""), q.name
+
+
 @test("Schlüssel und Kontingente: Die Grenzen je Schlüssel stehen an einer Stelle, mit Beleg und Datum. Die Doku entspricht ihr, "
       "und fall_status gibt der Ermittlung je bereiter Quelle einen Satz zum Haushalten mit")
 def _():
@@ -4872,6 +4898,73 @@ def _():
             os.environ.pop("PROXYCHECK_API_KEY", None)
         else:
             os.environ["PROXYCHECK_API_KEY"] = alt[3]
+
+
+@test("ipapi.is: ipapi_kontingent liest Paket und Verbrauch, ohne Fall-Cache, ohne Schlüssel und ohne die E-Mail-Adresse des Kontos in der Akte. "
+      "Eine Abweisung sagt, woran es liegt, und danach geht keine weitere Abfrage an ipapi.is")
+def _():
+    from gateway import quellen as verzeichnis
+    alt = (kern.transport, os.environ.get("IPAPI_API_KEY"))
+    os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0123"
+    rufe: list[httpx.Request] = []
+    lage = {"art": "gut"}
+    konto = {**json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "ipapi_kontingent.json")), "email": "konto@example.org"}     # echte Antwort vom 28.11.2026
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        if anfrage.url.host == "ipapi.is" and anfrage.url.path == "/app/api/account":
+            assert anfrage.method == "GET" and anfrage.url.params["key"] == "IPAPI-GEHEIM-SCHLUESSEL-0123"
+            return httpx.Response(200, json=konto)
+        if anfrage.url.host == "api.ipapi.is":      # Abweisungen in der Form laut Dokumentation des Anbieters (nicht gesehen)
+            if lage["art"] == "leer":
+                return httpx.Response(429, json={"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+            if lage["art"] == "schluessel":
+                return httpx.Response(403, json={"error": "Invalid API key.", "error_code": "ERR_FORBIDDEN_INVALID_API_KEY"})
+            if lage["art"] == "sperre":
+                return httpx.Response(403, content=b"")
+            return httpx.Response(200, json={"ip": json.loads(anfrage.content)["q"], "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                             "company": {"name": "Beispielnetz AG", "type": "hosting"}, "asn": {"asn": 64500, "org": "Beispielnetz AG"}})
+        return httpx.Response(404, json={})
+
+    def stimme(ip: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["ipapi"])
+        assert r["ergebnis"] == "ok", r
+        return r["befund"]["quellenstand"]["ipapi.is"]
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Kontingent: Grenze und Verbrauch von heute. Jede Abfrage geht hinaus, und sie kostet bei ipapi.is nichts
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        b = r["befund"]
+        assert len(rufe) == 2 and b["dailyLimit"] == 1000 and b["usedToday"] == konto["usedToday"] and b["plan"] == "free", b
+        assert b["kurz"] == f"heute {konto['usedToday']} von 1000 Abfragen verbraucht (Paket free, Angaben von ipapi.is)" and "email" not in b, b
+        # Der Schlüssel steht bei dieser Abfrage in der Adresse, die E-Mail-Adresse des Kontos in der Antwort: Beides fehlt in der Akte
+        e = letzter_eintrag()
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert e["anfrage"]["url"] == "https://ipapi.is/app/api/account?key=***" and "eigenen Kontos (Feld «email»)" in e["antwort"]["bereinigt"], e
+        assert "konto@example.org" not in roh and "IPAPI-GEHEIM" not in roh + json.dumps(e) and json.loads(roh)["email"] == "***", roh[:200]
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "ipapi.is")
+        assert quelle.test == ("ipapi_kontingent", {}) and quelle.werkzeuge == ("ipapi_kontingent",), quelle
+
+        # ---- Tageskontingent leer: Die Meldung sagt es, und die nächste Adresse wird bei ipapi.is nicht mehr gefragt
+        ipq._IPAPI_AUS = ""
+        assert stimme("198.51.100.60")["ergebnis"] == "ok"
+        lage["art"], gefragt = "leer", len(rufe)
+        s = stimme("198.51.100.61")
+        assert s["ergebnis"] == "fehler" and "Tageskontingent bei ipapi.is ist aufgebraucht" in s["hinweis"] and "Daily quota exceeded." in s["hinweis"], s
+        assert "ipapi_kontingent" in s["hinweis"] and len(rufe) == gefragt + 1, "nach einer Abweisung fragt das Gateway nicht noch einmal"
+        s = stimme("198.51.100.62")
+        assert len(rufe) == gefragt + 1 and "nicht mehr gefragt, bis das Gateway neu startet" in s["hinweis"] and "HTTP 429" in s["hinweis"], (s, len(rufe) - gefragt)
+        # ---- Schlüssel ungültig, und die Sperre an der Firewall des Anbieters (HTTP 403 ohne Inhalt)
+        for art, wortlaut in (("schluessel", "nimmt den Schlüssel nicht an"), ("sperre", "Sperre an seiner Firewall")):
+            ipq._IPAPI_AUS, lage["art"] = "", art
+            s = stimme(f"198.51.100.{70 + len(art)}")
+            assert wortlaut in s["hinweis"] and ipq._IPAPI_AUS, (art, s)
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        ipq._IPAPI_AUS = ""
+        kern.transport = alt[0]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[1] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[1])
 
 
 @test("Spur: Ein Firmenzugang ist kein Anonymisierungsdienst, ein Eingang kein Ausgang. Der Stand zur Tatzeit gilt nur, wenn Spur den Tag bestätigt. "
@@ -5568,6 +5661,168 @@ def _():
     # Laden und Bauen der Liste greifen aufs Netz zu. Sie stehen auf keiner Erlaubt-Liste: Claude Code fragt dafür den Menschen
     erlaubt = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["permissions"]["allow"]
     assert not any("listen.py" in regel for regel in erlaubt), "tools/listen.py darf nicht ohne Rückfrage laufen"
+
+
+@test("Etherscan: Eine Kette ausserhalb des Pakets wird erkannt, klar gemeldet und nicht noch einmal gefragt. Die Drossel im Antwortkörper "
+      "führt zu genau einem zweiten Versuch. etherscan_kontingent liest den Stand ohne Fall-Cache, der Schlüssel steht nicht im Protokoll")
+def _():
+    from gateway import quellen as verzeichnis
+    kwelt()
+    os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-01"
+    rufe: list[dict] = []
+    pausen: list[float] = []
+    lage = {"art": "plan"}
+    adresse = "0x28C6c06298d514Db089934071355E5743bf21d60"
+    stand = json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "etherscan_kontingent.json"))     # echte Antwort vom 28.11.2026
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        frage = dict(anfrage.url.params)
+        if anfrage.url.host != "api.etherscan.io":
+            return httpx.Response(404, json={})
+        rufe.append(frage)
+        assert frage["apikey"] == "ETHERSCAN-TESTSCHLUESSEL-01"
+        if frage["module"] == "getapilimit":
+            if lage["art"] == "schluessel":
+                return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Invalid API Key"})
+            return httpx.Response(200, json=stand)
+        if lage["art"] == "plan":           # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                             "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+        if lage["art"] == "drossel":        # Wortlaut laut Dokumentation des Anbieters
+            lage["art"] = "gut"
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Max rate limit reached, please use API Key for higher rate limit"})
+        if frage["module"] == "proxy":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "0x"})
+        if frage["action"] == "balance":
+            return httpx.Response(200, json={"status": "1", "message": "OK", "result": "1000000000000000000"})
+        return httpx.Response(200, json={"status": "0", "message": "No transactions found", "result": []})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    alt = kern.schlaf
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- BNB Smart Chain mit dem kostenlosen Schlüssel: Etherscan lehnt ab. Die Meldung sagt, woran es liegt
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "fehler" and "bietet diese Kette im Paket dieses Schlüssels nicht an" in json.dumps(r, ensure_ascii=False), r
+        assert krypto_ketten._ETHERSCAN_OHNE_PLAN == {"bsc"} and pausen == [], (krypto_ketten._ETHERSCAN_OHNE_PLAN, pausen)
+        # Die Antwort bliebe dieselbe: Ein zweiter Aufruf fragt Etherscan für diese Kette nicht mehr
+        gefragt = len(rufe)
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "schon abgelehnt" in r["fehler"] and len(rufe) == gefragt, (r, len(rufe), gefragt)
+        assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Etherscan-Schlüssel steht im Protokoll"
+
+        # ---- Drossel im Antwortkörper (HTTP 200): einmal 1,5 Sekunden warten, dann derselbe Abruf noch einmal
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        lage["art"], gefragt = "drossel", len(rufe)
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "ok" and pausen == [1.5], (r.get("fehler"), pausen)
+        assert rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], "nach der Drossel wird derselbe Abruf wiederholt"
+        zweiter = [e for e in kprotokoll().values() if "zweiter Versuch nach Drossel" in e["zweck"]]
+        assert len(zweiter) == 1 and zweiter[0]["ergebnis"] != "fehler", zweiter
+        # Die übrigen Wortlaute des Anbieters: gemeinsamer Topf der kostenlosen Schlüssel, Schlüssel ungültig
+        urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": "Community Free API limit reached. Resets 00:00 UTC."}, None)
+        assert urteil[0] == "fehler" and "gemeinsame Topf" in urteil[1] and "Resets 00:00 UTC." in urteil[1] and "Nicht wiederholen" in urteil[1], urteil
+        assert krypto_ketten.etherscan_deutung(200, {"status": "1", "message": "OK", "result": "5"}, None) is None
+
+        # ---- etherscan_kontingent: Credits, Obergrenze und Zeit bis zur Rücksetzung, jedes Mal frisch
+        gefragt = len(rufe)
+        b = kruf(krypto.etherscan_kontingent)["befund"]
+        kruf(krypto.etherscan_kontingent)
+        assert len(rufe) == gefragt + 2 and rufe[-1]["module"] == rufe[-1]["action"] == "getapilimit", rufe[gefragt:]
+        assert b["creditLimit"] == 100000 and b["limitInterval"] == "daily" and b["creditsUsed"] == stand["result"]["creditsUsed"], b
+        assert b["kurz"].startswith(f"Credits verbraucht: {stand['result']['creditsUsed']} von 100000 (daily), Rücksetzung in "), b["kurz"]
+        e = list(kprotokoll().values())[-1]
+        assert e["anfrage"]["url"].endswith("apikey=***") and "aus_cache" not in json.dumps(e["antwort"].get("aus_cache") or ""), e["anfrage"]
+        lage["art"] = "schluessel"
+        r = kruf(krypto.etherscan_kontingent)
+        assert r["ergebnis"] == "fehler" and "nimmt den Schlüssel nicht an" in r["fehler"] and "Invalid API Key" in r["fehler"], r
+        # Die Testabfrage der Quelle liest das Kontingent (ein Credit von 100'000 am Tag)
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "Etherscan")
+        assert quelle.test == ("etherscan_kontingent", {}) and quelle.werkzeuge == ("etherscan_kontingent",), quelle
+    finally:
+        kern.schlaf = alt
+        os.environ.pop("ETHERSCAN_API_KEY", None)
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+
+
+@test("Chainabuse: Nach einer Abweisung wird keine weitere Adresse gefragt, es gibt keinen zweiten Versuch, und eine Antwort gilt sieben Tage. "
+      "Nennt Chainabuse mehr Meldungen als geliefert, sagt das Etikett, wie viele ausgewertet sind. Tronscan: Fehlen die Risikohinweise, steht das im Quellenstand")
+def _():
+    import inspect
+    welt = kwelt()
+    os.environ["CHAINABUSE_API_KEY"] = "CA-TESTSCHLUESSEL-0001"
+    rufe: list[str] = []
+    lage = {"ca": "viele", "risiko": "aus"}
+    meldungen = [{"scamCategory": "RANSOMWARE" if i % 2 else "PHISHING", "createdAt": f"2026-{1 + i % 9:02d}-{10 + i % 9}T08:00:00Z", "checked": i < 3}
+                 for i in range(50)]
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.chainabuse.com":
+            rufe.append(anfrage.url.params["address"])
+            assert anfrage.url.params["perPage"] == "50" and anfrage.headers["Authorization"].startswith("Basic ")
+            if lage["ca"] == "leer":          # Wortlaut laut Dokumentation des Anbieters
+                return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
+            if lage["ca"] == "verboten":      # bei 400 und 403 steht der Grund laut Dokumentation im Feld «reason»
+                return httpx.Response(403, json={"reason": "Forbidden"})
+            return httpx.Response(200, json={"count": 137 if lage["ca"] == "viele" else 50, "reports": meldungen})
+        if anfrage.url.host == "apilist.tronscanapi.com" and anfrage.url.path.endswith("/security/account/data") and lage["risiko"] == "aus":
+            return httpx.Response(503, json={"message": "Service Unavailable"})
+        return welt.antwort(anfrage)
+
+    def frage(*namen: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(n) for n in namen], meldungen=True, quellen=["chainabuse"])
+
+    def meldung(r: dict) -> dict:
+        return next(e for e in r["befund"]["adressen"][0]["etiketten"] if e["quelle"] == "Chainabuse")
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- 137 Meldungen laut Chainabuse, 50 geliefert: Arten, Daten und «geprüft» gelten für die 50, und das steht da
+        e = meldung(frage("gemeldet"))
+        assert e["name"] == "137 Betrugsmeldung(en)", e
+        assert "ausgewertet sind 50 von 137 Meldungen" in e["detail"] and "früheste 2026-01-10, späteste 2026-09-18" in e["detail"], e["detail"]
+        assert "25× PHISHING, 25× RANSOMWARE" in e["detail"] and "3 davon von Chainabuse geprüft" in e["detail"], e["detail"]
+        eintrag = next(x for x in reversed(list(kprotokoll().values())) if x["quelle"] == "Chainabuse")
+        assert "CA-TESTSCHLUESSEL" not in json.dumps(eintrag) and eintrag["anfrage"]["url"].startswith("https://api.chainabuse.com/v0/reports"), eintrag["anfrage"]
+        # ---- alle Meldungen geliefert: keine Einschränkung im Etikett
+        lage["ca"] = "alle"
+        e = meldung(frage("gemeldet2"))
+        assert e["name"] == "50 Betrugsmeldung(en)" and "ausgewertet sind" not in e["detail"] and "erste 2026-01-10, letzte 2026-09-18" in e["detail"], e
+        # ---- dieselbe Adresse noch einmal: aus dem Fall-Cache, kein weiterer der wenigen Aufrufe
+        assert len(rufe) == 2
+        e = meldung(frage("gemeldet"))
+        assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == 2, "die zweite Frage zur selben Adresse hat einen Aufruf gekostet"
+        assert inspect.signature(kern.abfrage).parameters["cache_h"].default == 24.0, "ohne Angabe gälte die Antwort nur einen Tag"
+
+        # ---- Kontingent leer: eine Abfrage, kein zweiter Versuch, und die übrigen Adressen werden nicht mehr gefragt
+        lage["ca"] = "leer"
+        r = frage("neu1", "neu2", "neu3")
+        stand = r["quellenstand"]["Chainabuse"]
+        assert r["ergebnis"] == "fehler" and rufe[2:] == [kw.btc("neu1")], f"gefragt wurde: {rufe[2:]}"
+        assert stand["ergebnis"] == "fehler" and "You have exceeded your rate limit." in stand["hinweis"], stand
+        assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"] and "nicht geprüft" in stand["hinweis"] and stand["beleg"], stand
+        # ---- HTTP 403: Der Grund steht im Feld «reason» und kommt in der Meldung an
+        lage["ca"] = "verboten"
+        stand = frage("neu4", "neu5")["quellenstand"]["Chainabuse"]
+        assert "Forbidden" in stand["hinweis"] and len(rufe) == 4, (stand, rufe)
+
+        # ---- Tronscan: Der Name kommt, die Risikohinweise fallen aus. Im Quellenstand steht beides
+        os.environ["TRONSCAN_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-1"
+        welt.tronscan[kw.tron("heiss")] = {"addressTag": "Musterbörse-Hot 2"}
+        r = kruf(krypto.krypto_zuordnung, [kw.tron("heiss")], quellen=["tronscan"])
+        stand = r["befund"]["quellenstand"]
+        assert stand["Tronscan"]["ergebnis"] == "ok" and stand["Tronscan (Risikohinweise)"]["ergebnis"] == "fehler", stand
+        assert stand["Tronscan (Risikohinweise)"]["beleg"] and any("Tronscan (Risikohinweise)" in h for h in r["befund"]["hinweise"]), r["befund"]
+        assert any(e["name"] == "Musterbörse-Hot 2" for e in r["befund"]["adressen"][0]["etiketten"]), r["befund"]["adressen"]
+        lage["risiko"] = "an"
+        welt2 = kwelt()
+        os.environ["TRONSCAN_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-1"
+        welt2.tronscan[kw.tron("heiss")] = {"addressTag": "Musterbörse-Hot 2"}
+        r = kruf(krypto.krypto_zuordnung, [kw.tron("heiss")], quellen=["tronscan"])
+        assert "Tronscan (Risikohinweise)" not in r["befund"]["quellenstand"], r["befund"]["quellenstand"]
+    finally:
+        os.environ.pop("CHAINABUSE_API_KEY", None)
+        os.environ.pop("TRONSCAN_API_KEY", None)
 
 
 @test("Zuordnung: keine Person beim Namen, ein Name von Tronscan macht keinen Dienst, WalletExplorer mit Art aus der Liste, Einreichen nur privat")

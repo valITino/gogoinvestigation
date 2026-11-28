@@ -114,7 +114,7 @@ async def ransomware_opfer(fall: Fall, zweck: Zweck,
         url, params, ziel, typ = ((f"{basis}/victims/", {"country": cc}) if pro
                                   else (f"{basis}/countryvictims/{cc}", None)) + (cc, "land")
     a = await abfrage(fall, zweck, werkzeug="ransomware_opfer", quelle="ransomware.live", ziel=ziel,
-                      ziel_typ=typ, url=url, params=params, kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO)
+                      ziel_typ=typ, url=url, params=params, kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO, kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     return a.als_dict(_opfer_befund(a.daten), hinweis=FREMD)
@@ -128,7 +128,7 @@ async def ransomware_gruppe(fall: Fall, zweck: Zweck, gruppe: str) -> dict:
     basis, kopf, pro = _rl()
     a = await abfrage(fall, zweck, werkzeug="ransomware_gruppe", quelle="ransomware.live", ziel=g,
                       ziel_typ="gruppe", url=f"{basis}/groups/{g}" if pro else f"{basis}/group/{g}",
-                      kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO)
+                      kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO, kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     d = a.daten[0] if isinstance(a.daten, list) and a.daten else a.daten
@@ -157,7 +157,7 @@ async def ransomware_iocs(fall: Fall, zweck: Zweck, gruppe: str) -> dict:
     if not pro:
         raise Abbruch("ransomware_iocs gibt es nur mit RANSOMWARE_LIVE_API_KEY (API PRO).")
     a = await abfrage(fall, zweck, werkzeug="ransomware_iocs", quelle="ransomware.live", ziel=g,
-                      ziel_typ="gruppe", url=f"{basis}/iocs/{g}", kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO)
+                      ziel_typ="gruppe", url=f"{basis}/iocs/{g}", kopf=kopf, cache_h=6, eigene_angaben=RL_KONTO, kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     daten = {k: v for k, v in a.daten.items() if k not in RL_KONTO} if isinstance(a.daten, dict) else a.daten
@@ -170,7 +170,7 @@ async def ransomware_aktuell(fall: Fall, zweck: Zweck) -> dict:
     basis, kopf, pro = _rl()
     a = await abfrage(fall, zweck, werkzeug="ransomware_aktuell", quelle="ransomware.live", ziel="neueste Opfer",
                       ziel_typ="uebersicht", url=f"{basis}/victims/recent" if pro else f"{basis}/recentvictims",
-                      kopf=kopf, cache_h=1, eigene_angaben=RL_KONTO)
+                      kopf=kopf, cache_h=1, eigene_angaben=RL_KONTO, kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     return a.als_dict(_opfer_befund(a.daten), hinweis=FREMD)
@@ -329,7 +329,7 @@ async def telegram_kanalinfo(fall: Fall, zweck: Zweck, kanal: str) -> dict:
     host = "telegram-channel.p.rapidapi.com"
     a = await abfrage(fall, zweck, werkzeug="telegram_kanalinfo", quelle="RapidAPI Telegram Channel",
                       ziel=f"@{k}", ziel_typ="kanal", url=f"https://{host}/channel/info",
-                      params={"channel": k}, kopf=_rapid(host))
+                      params={"channel": k}, kopf=_rapid(host), kontingent=True)
     return a.als_dict(kappen(a.daten) if a.ergebnis == "ok" else None, hinweis=FREMD)
 
 
@@ -343,7 +343,7 @@ async def telegram_entitaet(fall: Fall, zweck: Zweck,
     host = "telegram-scraper-api.p.rapidapi.com"
     a = await abfrage(fall, zweck, werkzeug="telegram_entitaet", quelle="RapidAPI Telegram Scraper",
                       ziel=f"@{n}", ziel_typ="konto", url=f"https://{host}/entity/fetch",
-                      params={"peer": n}, kopf=_rapid(host), freigabe="personenbezug")
+                      params={"peer": n}, kopf=_rapid(host), freigabe="personenbezug", kontingent=True)
     return a.als_dict(kappen(a.daten) if a.ergebnis == "ok" else None, hinweis=FREMD)
 
 
