@@ -598,7 +598,13 @@ def us_antwort(anfrage: httpx.Request, frage: dict) -> httpx.Response:
     if not schluessel:
         return _json({"message": "API key supplied but not valid", "status": 401}, 401)
     if anfrage.method == "POST" and pfad == "/api/v1/scan/":
-        return _json(us_einreichung(json.loads(anfrage.content or b"{}")), 200, _us_kopf("private", 4))
+        koerper = json.loads(anfrage.content or b"{}")
+        if "loest-nicht-auf" in str(koerper.get("url")):
+            # Eine Adresse, die urlscan.io nicht annimmt: HTTP 400 mit «message» und «description» (Form laut Dokumentation des
+            # Dienstes, am echten Dienst nie gesehen: In der Prüfung wurde nichts eingereicht)
+            return _json({"message": "DNS Error - Could not resolve domain", "status": 400,
+                          "description": "The domain could not be resolved to a valid IPv4/IPv6 address."}, 400)
+        return _json(us_einreichung(koerper), 200, _us_kopf("private", 4))
     if pfad == "/api/v1/search/":
         return _json(us_suche(frage.get("q", ""), int(frage.get("size", 100))), 200, _us_kopf("search"))
     if pfad == "/api/v1/quotas/":
