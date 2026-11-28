@@ -345,6 +345,16 @@ _BLOCKSCOUT_429 = ("Blockscout drosselt Abfragen ohne Schlüssel (HTTP 429). Abh
                    "(kostenlos, https://dev.blockscout.com), oder später an derselben Stelle fortsetzen.")
 _BLOCKSCOUT_KEY = ("Blockscout nimmt den Schlüssel nicht an oder das Tageskontingent ist aufgebraucht (HTTP {status}). "
                    "BLOCKSCOUT_API_KEY in .env prüfen, Verbrauch auf https://dev.blockscout.com ansehen.")
+# Mit Schlüssel heisst 429 laut Anbieter: mehr Anfragen je Sekunde, als das Paket erlaubt (kostenlos 5, docs.blockscout.com/rate-limits,
+# gelesen am 28.11.2026). Ein leeres Tageskontingent drosselt nicht, es weist ab
+_BLOCKSCOUT_RATE = ("Blockscout drosselt (HTTP 429): mehr Anfragen je Sekunde, als das Paket dieses Schlüssels erlaubt (kostenlos 5). "
+                    "Alle Arbeitsplätze mit demselben Schlüssel zählen zusammen. Kurz warten, dann an derselben Stelle fortsetzen.")
+# Gesehen am 28.11.2026 für eine erfundene Kettennummer: HTTP 404 mit {"error": "Network not supported", "source": "internal"}.
+# Das sagt nichts über die gesuchte Adresse oder Transaktion und darf nie als «kein Treffer» gelten
+_BLOCKSCOUT_INTERN = ("Blockscout kennt die Kette oder den Pfad an diesem Zugang nicht (HTTP 404: «{grund}»). Das ist keine Auskunft über "
+                      "die gesuchte Adresse oder Transaktion: nicht als «kein Treffer» werten, als Lücke melden.")
+_BLOCKSCOUT_ABRUF = ("Blockscout bietet diesen Abruf im Paket dieses Schlüssels nicht an (HTTP 402: «{grund}»). Die Kette selbst ist "
+                     "im Paket: Andere Abrufe gehen weiter.")
 # Ein Schlüssel ist eingerichtet, diese Anfrage ging aber ohne ihn hinaus: an die öffentliche Instanz der Kette, weil sein
 # Paket die Kette nicht deckt, oder an eine eigene Instanz. Gesehen am 16. und 17.11.2026 für Polygon: HTTP 403 mit einer
 # Prüfseite («Just a moment...»).
@@ -369,8 +379,19 @@ _ETHERSCAN_OHNE_PLAN: set[str] = set()
 
 
 def _plan_fehlt(status: int, daten: Any) -> bool:
-    """Blockscout mit Schlüssel: «Featured chain 137 requires one of the following plans: Builder, Business, Pro»."""
-    return status == 402 and isinstance(daten, dict) and "plan" in str(daten.get("error") or "").lower()
+    """Blockscout mit Schlüssel: «Featured chain 137 requires one of the following plans: Builder, Business, Pro» (gesehen am
+    16.11.2026). Laut Anbieter gibt es dieselbe Antwort auch für einen einzelnen Abruf («Endpoint <Pfad> requires …»): Der
+    sperrt nicht die Kette."""
+    grund = str(daten.get("error") or "").lower() if isinstance(daten, dict) else ""
+    return status == 402 and "plan" in grund and not grund.startswith("endpoint")
+
+
+def _abruf_fehlt(status: int, daten: Any) -> bool:
+    return status == 402 and isinstance(daten, dict) and str(daten.get("error") or "").lower().startswith("endpoint")
+
+
+def _intern(status: int, daten: Any) -> bool:
+    return status == 404 and isinstance(daten, dict) and daten.get("source") == "internal"
 
 
 def _blockscout_fehler(status: int, daten: Any = None, mit_schluessel: bool | None = None) -> str | None:
@@ -381,7 +402,13 @@ def _blockscout_fehler(status: int, daten: Any = None, mit_schluessel: bool | No
         mit_schluessel = eingerichtet
     if _plan_fehlt(status, daten):
         return _BLOCKSCOUT_PLAN
-    if status in (401, 402) or (status in (403, 429) and mit_schluessel):
+    if _abruf_fehlt(status, daten):
+        return _BLOCKSCOUT_ABRUF.format(grund=saeubern(str(daten.get("error")), 160))
+    if _intern(status, daten):
+        return _BLOCKSCOUT_INTERN.format(grund=saeubern(str(daten.get("error") or "ohne Angabe"), 120))
+    if status == 429 and mit_schluessel:
+        return _BLOCKSCOUT_RATE
+    if status in (401, 402) or (status == 403 and mit_schluessel):
         return _BLOCKSCOUT_KEY.format(status=status)
     if status in (403, 429) and eingerichtet:
         return _BLOCKSCOUT_OHNE.format(status=status)
@@ -893,6 +920,11 @@ def _tron_kopf() -> dict:
 
 
 def _tron_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
+    if status == 403 and einstellung("TRONGRID_API_KEY") and not einstellung("KRYPTO_TRON_API"):
+        # mit Schlüssel nennt der Anbieter andere Ursachen (developers.tron.network, gelesen am 28.11.2026). Eine Dauer nennt er nicht
+        return "fehler", ("TronGrid weist die Anfrage ab (HTTP 403). Mit Schlüssel heisst das laut Anbieter: Schlüssel oder seine "
+                          "Sicherheitseinstellungen stimmen nicht, oder der Zugang ist vorübergehend gesperrt. In der Konsole von "
+                          "TronGrid nachsehen, nicht sofort wiederholen." + kern.quelle_sagt(daten, text))
     if status == 403:
         return "fehler", ("TronGrid weist die Anfrage ab (HTTP 403): Kontingent ohne Schlüssel erschöpft oder Anschluss gesperrt. "
                           "Einige Minuten warten oder TRONGRID_API_KEY eintragen (kostenlos, https://www.trongrid.io).")
@@ -1006,8 +1038,25 @@ async def _tron_lesen(v: Vorgang, vertrag: str, funktion: str, parameter: str, s
     a = await _tron(v, "/wallet/triggerconstantcontract", f"{vertrag} {funktion}", "vertrag", schritt, cache_h=cache_h,
                     koerper={"owner_address": _TRON_NULL, "contract_address": vertrag, "function_selector": funktion,
                              "parameter": parameter, "visible": True})
-    werte = (a.daten or {}).get("constant_result") if isinstance(a.daten, dict) else None
-    return a, (werte[0] if isinstance(werte, list) and werte else None)
+    if not isinstance(a.daten, dict) or tron_lesefehler(a.daten):
+        return a, None          # kein Wert: Wer ihn braucht, meldet «nicht lesbar», nie «0»
+    werte = a.daten.get("constant_result")
+    return a, (werte[0] if isinstance(werte, list) and werte and werte[0] else None)
+
+
+def tron_lesefehler(daten: dict) -> str | None:
+    """Warum ein Leseaufruf keinen Wert geliefert hat, oder None. «result.result: true» heisst laut Anbieter nur, dass der Knoten
+    die Anfrage verarbeitet hat (developers.tron.network, gelesen am 28.11.2026): Scheitert die Simulation, steht FAILED in
+    transaction.ret, und die Rückgabe darf nicht als Ergebnis gelesen werden. Ein gelungener Aufruf sah am 28.11.2026 so aus:
+    result {"result": true}, transaction.ret [{}], constant_result mit einem Wert."""
+    ergebnis = daten.get("result") if isinstance(daten.get("result"), dict) else {}
+    transaktion = daten.get("transaction") if isinstance(daten.get("transaction"), dict) else {}
+    ausgang = [str(r.get("ret") or "") for r in transaktion.get("ret") or [] if isinstance(r, dict)]
+    if any(x.upper() == "FAILED" for x in ausgang):
+        return "Die Simulation des Aufrufs ist gescheitert (FAILED)."
+    if ergebnis.get("code") or ergebnis.get("result") is False:
+        return f"Der Knoten hat den Aufruf nicht ausgeführt ({saeubern(str(ergebnis.get('code') or 'result false'), 60)})."
+    return None
 
 
 async def tron_token(v: Vorgang, vertrag: str) -> tuple[list[str], Wert]:

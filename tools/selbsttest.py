@@ -4544,7 +4544,7 @@ def _():
     assert not ohne and len([q for q in verzeichnis.QUELLEN if q.env]) == 16, f"Quellen mit Schlüssel, aber ohne Grenzen: {ohne}"
     # Was nicht belegt ist, heisst so. Kein Feld bleibt leer, und kein Feld rät
     iknaio = next(q for q in verzeichnis.QUELLEN if q.name == "Iknaio GraphSense").grenzen
-    assert iknaio.kontingent == "Nicht belegt." and iknaio.beleg.startswith("Nicht geprüft (Stand 28.11.2026)"), iknaio
+    assert iknaio.kontingent == "Nicht dokumentiert." and "Nicht geprüft: jede Abfrage mit Schlüssel" in iknaio.beleg, iknaio
     for q in mit:
         for feld in dataclasses.fields(q.grenzen):
             wert = getattr(q.grenzen, feld.name)
@@ -5667,6 +5667,140 @@ def _():
     # Laden und Bauen der Liste greifen aufs Netz zu. Sie stehen auf keiner Erlaubt-Liste: Claude Code fragt dafür den Menschen
     erlaubt = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["permissions"]["allow"]
     assert not any("listen.py" in regel for regel in erlaubt), "tools/listen.py darf nicht ohne Rückfrage laufen"
+
+
+@test("Iknaio: Abfragen gehen an den dokumentierten Rechnernamen, der Cluster kommt vom Pfad «cluster». Ein 404 heisst nur dann «Adresse "
+      "unbekannt», wenn der Dienst das sagt: Sonst steht der Ausfall im Quellenstand. Der Schlüssel steht nicht im Protokoll")
+def _():
+    kwelt()
+    os.environ["IKNAIO_API_KEY"] = "IKNAIO-TESTSCHLUESSEL-0001"
+    rufe: list[httpx.Request] = []
+    lage = {"cluster": "gut"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        if anfrage.url.host != "api.iknaio.com":
+            return httpx.Response(404, json={})
+        if anfrage.headers.get("Authorization") != "IKNAIO-TESTSCHLUESSEL-0001":       # so antwortete der Dienst am 28.11.2026 ohne Schlüssel
+            return httpx.Response(401, text="<html><head><title>401 Authorization Required</title></head><body></body></html>")
+        if anfrage.url.path.endswith("/tag_summary"):
+            return httpx.Response(200, json={"best_label": "Musterbörse", "broad_category": "exchange", "tag_count": 3})
+        if anfrage.url.path.endswith("/cluster"):
+            if lage["cluster"] == "unbekannt":      # Wortlaut laut Dokumentation des Anbieters
+                return httpx.Response(404, json={"detail": "Address not found for the selected currency."})
+            if lage["cluster"] == "pfad":
+                return httpx.Response(404, json={"detail": "Not Found"})
+            return httpx.Response(200, json={"no_addresses": 412, "best_address_tag": None})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    def frage(name: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(name)], quellen=["iknaio"])
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        b = frage("boerse")["befund"]
+        wege = [(a.url.host, a.url.path.rsplit("/", 1)[1]) for a in rufe]
+        assert wege == [("api.iknaio.com", "tag_summary"), ("api.iknaio.com", "cluster")], f"der Pfad «entity» ist beim Anbieter entfernt: {wege}"
+        marken = {e["name"]: e for e in b["adressen"][0]["etiketten"]}
+        assert "Musterbörse" in marken and "412 Adressen" in marken["Cluster"]["detail"], marken
+        assert b["quellenstand"]["Iknaio"]["ergebnis"] == "ok" and "Iknaio (Cluster)" not in b["quellenstand"], b["quellenstand"]
+        assert "IKNAIO-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Iknaio-Schlüssel steht im Protokoll"
+        # Die Adresse ist dem Dienst unbekannt: kein Cluster, kein Ausfall
+        lage["cluster"] = "unbekannt"
+        b = frage("unbekannt")["befund"]
+        assert "Iknaio (Cluster)" not in b["quellenstand"] and not any(e["name"] == "Cluster" for e in b["adressen"][0]["etiketten"]), b
+        # Der Pfad antwortet mit 404, ohne dass der Dienst «Adresse unbekannt» sagt: Das ist ein Ausfall und steht im Quellenstand
+        lage["cluster"] = "pfad"
+        b = frage("pfad")["befund"]
+        stand = b["quellenstand"]["Iknaio (Cluster)"]
+        assert stand["ergebnis"] == "fehler" and stand["beleg"] and "HTTP 404" in stand["hinweis"], stand
+        assert any("Iknaio (Cluster)" in h for h in b["hinweise"]) and b["quellenstand"]["Iknaio"]["ergebnis"] == "ok", b
+        # Ohne gültigen Schlüssel: Die Quelle gilt als nicht geprüft
+        os.environ["IKNAIO_API_KEY"] = "falsch"
+        r = frage("ohne")
+        assert r["ergebnis"] == "fehler" and r["quellenstand"]["Iknaio"]["ergebnis"] == "fehler" and "HTTP 401" in r["quellenstand"]["Iknaio"]["hinweis"], r
+    finally:
+        os.environ.pop("IKNAIO_API_KEY", None)
+
+
+@test("Blockscout und TronGrid: Eine unbekannte Kette ist kein «kein Treffer», HTTP 429 mit Schlüssel heisst «zu dicht gefragt», ein gesperrter "
+      "Abruf stellt nicht die Kette um. Scheitert ein Leseaufruf auf TRON, gibt es keinen Wert und nie «nicht gesperrt». Weist TronGrid ab "
+      "(HTTP 403), fragt der Geldfluss nicht Station um Station weiter")
+def _():
+    kk = krypto_ketten
+    # ---- Blockscout, gesehen am 28.11.2026 für eine erfundene Kettennummer: HTTP 404 mit «source: internal»
+    intern = {"error": "Network not supported", "source": "internal"}
+    urteil = kk._v2_deutung(404, intern, None, mit_schluessel=True)
+    assert urteil[0] == "fehler" and "kennt die Kette oder den Pfad" in urteil[1] and "Network not supported" in urteil[1], urteil
+    assert "nicht als «kein Treffer» werten" in urteil[1] and kk._liste_deutung(404, intern, None, mit_schluessel=True)[0] == "fehler"
+    # Ein gewöhnliches 404 (die Kette kennt die Adresse nicht) bleibt, was es ist: Der Kern wertet es als «kein Treffer»
+    assert kk._v2_deutung(404, {"message": "Not found"}, None, mit_schluessel=True) is None
+    # ---- HTTP 429 mit Schlüssel: zu viele Anfragen je Sekunde, nicht «Schlüssel oder Kontingent». 401 und 403 bleiben beim Schlüssel
+    assert kk._blockscout_fehler(429, None, True) == kk._BLOCKSCOUT_RATE and "kostenlos 5" in kk._BLOCKSCOUT_RATE
+    assert "Tageskontingent" not in kk._BLOCKSCOUT_RATE and kk._blockscout_fehler(403, None, True) == kk._BLOCKSCOUT_KEY.format(status=403)
+    assert kk._blockscout_fehler(401, None, True) == kk._BLOCKSCOUT_KEY.format(status=401)
+    # ---- HTTP 402: Die Kette ist nicht im Paket (gesehen am 16.11.2026), oder nur dieser eine Abruf (laut Anbieter)
+    kette = {"error": "Featured chain 137 requires one of the following plans: Builder, Business, Pro"}
+    abruf = {"error": "Endpoint /api/v2/beispiel requires one of the following plans: Builder, Business, Pro"}
+    assert kk._plan_fehlt(402, kette) and kk._blockscout_fehler(402, kette, True) == kk._BLOCKSCOUT_PLAN
+    assert not kk._plan_fehlt(402, abruf), "ein gesperrter Abruf darf nicht die ganze Kette auf den Weg ohne Schlüssel umstellen"
+    text = kk._blockscout_fehler(402, abruf, True)
+    assert "diesen Abruf" in text and "Endpoint /api/v2/beispiel requires" in text and "Die Kette selbst ist im Paket" in text, text
+
+    # ---- TRON, Leseaufruf: So sah eine gelungene Antwort am 28.11.2026 aus. «result true» allein belegt nichts
+    gut = {"transaction": {"ret": [{}]}, "constant_result": ["0".rjust(64, "0")], "result": {"result": True}, "energy_used": 4658}
+    assert kk.tron_lesefehler(gut) is None
+    assert "FAILED" in kk.tron_lesefehler({**gut, "transaction": {"ret": [{"ret": "FAILED"}]}, "result": {"result": True, "message": "REVERT opcode executed"}})
+    assert "CONTRACT_VALIDATE_ERROR" in kk.tron_lesefehler({"result": {"code": "CONTRACT_VALIDATE_ERROR", "message": "x"}})
+    welt = kwelt()
+    lage = {"lesen": "gescheitert", "abgewiesen": ""}
+    gefragt: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        adresse = str(anfrage.url)
+        if lage["abgewiesen"] and lage["abgewiesen"] in adresse:
+            gefragt.append(adresse)
+            return httpx.Response(403, json={"Error": "Request forbidden"})
+        if anfrage.url.path == "/wallet/triggerconstantcontract" and lage["lesen"] != "gut":
+            if lage["lesen"] == "leer":
+                return httpx.Response(200, json={"result": {"result": True}, "constant_result": [""], "transaction": {"ret": [{}]}})
+            return httpx.Response(200, json={"result": {"result": True, "message": "REVERT opcode executed"}, "constant_result": ["0".rjust(64, "0")],
+                                             "transaction": {"ret": [{"ret": "FAILED"}]}})
+        return welt.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle)
+    welt.tron_gesperrt.add(kw.tron("taeter"))
+    # Die Simulation scheitert, die Rückgabe sähe aus wie «0»: Daraus wird kein «nicht gesperrt», die Sperrliste gilt als nicht geprüft
+    for art in ("gescheitert", "leer"):
+        lage["lesen"] = art
+        r = kruf(krypto.krypto_zuordnung, [kw.tron(f"fremd-{art}")], quellen=["tether"])
+        stand = r["quellenstand"]["Tether (Sperrliste)"]
+        assert r["ergebnis"] == "fehler" and stand["ergebnis"] == "fehler" and stand["beleg"], (art, r)
+    lage["lesen"] = "gut"
+    r = kruf(krypto.krypto_zuordnung, [kw.tron("taeter")], quellen=["tether"])
+    assert r["befund"]["quellenstand"]["Tether (Sperrliste)"]["ergebnis"] == "ok" and r["befund"]["adressen"][0]["etiketten"][0]["art"] == "gesperrt", r["befund"]
+
+    # ---- Geldfluss: TronGrid weist die Abfragen zur grösseren Station ab (HTTP 403). Die kleinere wird nicht mehr gefragt
+    welt = kwelt()
+    welt.tron_zahlung("f0", "opfer", "taeter", 24_000 * USDT1, T0)
+    welt.tron_zahlung("f1", "taeter", "m1", 10_000 * USDT1, T0 + 600)
+    welt.tron_zahlung("f2", "taeter", "m2", 14_000 * USDT1, T0 + 900)
+    for name in ("opfer", "taeter", "m1", "m2"):
+        welt.tron_konto(name, usdt=0)
+    kern.transport = httpx.MockTransport(gegenstelle)
+    lage["abgewiesen"] = kw.tron("m2")
+    r = kruf(krypto.krypto_geldfluss, kw.txid("f0"))
+    b = r["befund"]
+    assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"]] == ["TronGrid weist die Abfragen ab (HTTP 403)"] * 2, b["enden"]
+    assert {e["fortsetzen"]["adresse"] for e in b["enden"]} == {kw.tron("m1"), kw.tron("m2")}, "jede offene Station nennt, wo es weitergeht"
+    assert len(gefragt) == 1 and not any(kw.tron("m1") in a for a in welt.aufrufe if "/v1/accounts/" in a), (gefragt, "nach der Abweisung wird nicht weitergefragt")
+    assert any("HTTP 403" in h and "Beleg P-" in h for h in b["hinweise"]), b["hinweise"]
+    # Mit Schlüssel nennt die Meldung die Ursachen, die der Anbieter für diesen Fall nennt, und den Wortlaut der Quelle
+    os.environ["TRONGRID_API_KEY"] = "TRONGRID-TESTSCHLUESSEL-01"
+    try:
+        urteil = kk._tron_deutung(403, {"Error": "Request forbidden"}, None)
+        assert urteil[0] == "fehler" and "Mit Schlüssel heisst das laut Anbieter" in urteil[1] and "Request forbidden" in urteil[1], urteil
+    finally:
+        del os.environ["TRONGRID_API_KEY"]
+    assert "TRONGRID_API_KEY eintragen" in kk._tron_deutung(403, None, None)[1]
 
 
 @test("Etherscan: Eine Kette ausserhalb des Pakets wird erkannt, klar gemeldet und nicht noch einmal gefragt. Die Drossel im Antwortkörper "

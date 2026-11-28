@@ -55,6 +55,9 @@ _IKNAIO_DIENST = {"exchange", "service", "gambling", "payment_processor", "walle
 _IKNAIO_MISCHER = {"mixing_service", "mixer", "coinjoin"}
 TRM_KOERPER = 900          # TRM nimmt je Anfrage höchstens 1 KB an. Grössere Listen gehen in mehreren Anfragen
 QUELLEN = ("ofac", "trm", "ransomwhere", "tagpacks", "blockscout", "walletexplorer", "tether", "tronscan", "chainabuse", "iknaio")
+# Rechnername laut Dokumentation des Anbieters (graphsense-lib, gelesen am 28.11.2026). Der frühere Name api.ikna.io antwortete am
+# 28.11.2026 gleich (HTTP 401 ohne Schlüssel), steht aber nur noch in einer archivierten Beschreibung
+IKNAIO = "https://api.iknaio.com"
 
 
 def etikett(quelle: str, art: str, name: str, detail: str = "", dienst: bool = False, beleg: str = "", betreiber: str = "",
@@ -144,6 +147,11 @@ def ofac_lesen(sdn: str, kommentare: str) -> dict[str, list[dict]]:
                 "name": zeile[1].strip(), "programm": zeile[3].strip().replace("] [", ", "), "waehrung": waehrung, "nr": nr,
                 "typ": "" if zeile[2].strip().startswith("-0-") else zeile[2].strip()})
     return index
+
+
+def _iknaio_unbekannt(daten: Any) -> bool:
+    """Iknaio zu einer Adresse, die es nicht kennt: HTTP 404 mit «Address not found for the selected currency.» (laut Dokumentation)."""
+    return isinstance(daten, dict) and "not found for" in str(daten.get("detail") or "").lower()
 
 
 class Zuordner:
@@ -429,7 +437,7 @@ class Zuordner:
                 self._melden("Iknaio", "aus", hinweis=_ohne("IKNAIO_API_KEY", "IKNAIO_API_KEY fehlt."))
             return []
         kopf, ergebnis = {"Authorization": key}, []
-        a = await self.v.hole("Iknaio", adresse, "wallet", f"https://api.ikna.io/{kuerzel}/addresses/{adresse}/tag_summary",
+        a = await self.v.hole("Iknaio", adresse, "wallet", f"{IKNAIO}/{kuerzel}/addresses/{adresse}/tag_summary",
                               schritt="Etiketten der Adresse und ihres Clusters", params={"include_best_cluster_tag": "true"}, kopf=kopf)
         if a.ergebnis == "fehler" or (a.ergebnis == "ok" and not isinstance(a.daten, dict)):
             self._melden("Iknaio", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
@@ -445,8 +453,13 @@ class Zuordner:
             ergebnis.append(etikett("Iknaio", "kategorie", kategorie, dienst=kategorie.lower() in _IKNAIO_DIENST,
                                     mischer=kategorie.lower() in _IKNAIO_MISCHER, beleg=a.id))
         if kette.familie == "bitcoin":
-            b = await self.v.hole("Iknaio", adresse, "wallet", f"https://api.ikna.io/{kuerzel}/addresses/{adresse}/entity",
+            # Der frühere Pfad …/entity antwortet laut Anbieter seit dem 31.10.2026 mit 404 (CHANGELOG von graphsense-lib, gelesen am
+            # 28.11.2026). Der Cluster kommt von …/cluster. Am echten Dienst nicht geprüft: Ein Schlüssel lag nie vor
+            b = await self.v.hole("Iknaio", adresse, "wallet", f"{IKNAIO}/{kuerzel}/addresses/{adresse}/cluster",
                                   schritt="Cluster der Adresse", kopf=kopf)
+            if b.ergebnis == "fehler" or (b.ergebnis == "kein_treffer" and not _iknaio_unbekannt(b.daten)):
+                # Ein 404 heisst nur dann «Adresse unbekannt», wenn der Dienst das sagt. Sonst fehlt der Pfad: Das ist ein Ausfall
+                self._melden("Iknaio (Cluster)", "fehler", b.id, b.fehler or f"keine verwertbare Antwort (HTTP {b.status})")
             if b.ergebnis == "ok" and isinstance(b.daten, dict) and b.daten.get("no_addresses"):
                 ergebnis.append(etikett("Iknaio", "hinweis", "Cluster",
                                         f"gehört zu einer Gruppe von {b.daten['no_addresses']} Adressen, die gemeinsam ausgegeben wurden", beleg=b.id))

@@ -104,7 +104,7 @@ Etherscan, Tronscan, Chainabuse) sind am 16.11.2026 mit kostenlosen Schlüsseln 
 | WalletExplorer | Bitcoin: Zuordnung zu benannten Diensten | `GET www.walletexplorer.com/api/1/address-lookup` | live geprüft |
 | Tronscan | TRON: Etiketten, Risikohinweise | `GET apilist.tronscanapi.com/api/accountv2`, `/api/security/account/data`, Kopfzeile `TRON-PRO-API-KEY` | Geprüft am 16.11.2026: Für die Adresse einer Börse stehen `publicTag` und `addressTag` in der Antwort («Binance-Hot 2»). Ohne Etikett fehlen beide Felder ganz. Das Feld `name` ist der Name, den sich der Inhaber selbst gegeben hat, und wird nicht als Etikett gewertet. Ein Geldfluss, der bei einem so benannten Dienst endet, ist in der Prüfung nicht vorgekommen. |
 | Chainabuse | Betrugsmeldungen | `GET api.chainabuse.com/v0/reports?address=`, Basic-Anmeldung mit dem Schlüssel | Geprüft am 16.11.2026 mit einer Abfrage: `count`, je Meldung `scamCategory`, `createdAt`, `checked`, `trusted`. Am 28.11.2026 nicht abgefragt: Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. |
-| Iknaio | GraphSense: Etiketten, Cluster | `GET api.ikna.io/{btc,eth,trx}/addresses/{a}/tag_summary`, `/entity`, Kopfzeile `Authorization` | nicht geprüft, kein Schlüssel. Endpunkte nach der Dokumentation von GraphSense. |
+| Iknaio | GraphSense: Etiketten, Cluster | `GET api.iknaio.com/{btc,eth,trx}/addresses/{a}/tag_summary`, `/cluster`, Kopfzeile `Authorization` | nicht geprüft, kein Schlüssel. Endpunkte nach der Dokumentation von GraphSense (graphsense-lib, gelesen am 28.11.2026): Der frühere Pfad `/entity` antwortet laut Anbieter seit dem 31.10.2026 mit 404, der Cluster kommt von `/cluster`. Am 28.11.2026 antworteten `api.iknaio.com` und der frühere Name `api.ikna.io` ohne Schlüssel beide mit HTTP 401. |
 | DefiLlama | Kurs in US-Dollar, aktuell und am Stichtag | `GET coins.llama.fi/prices/{current,historical/{zeit}}/{kennung}` | live geprüft |
 | Europäische Zentralbank | Referenzkurse USD und CHF je EUR | `GET data-api.ecb.europa.eu/service/data/EXR/D.USD+CHF.EUR.SP00.A` | live geprüft |
 
@@ -326,31 +326,31 @@ Werkzeuge: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Für die
 
 ### Ethereum (Blockscout) (`BLOCKSCOUT_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Blockscout: 100'000 Credits am Tag, 20 je Abfrage. Tiefe und Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Blockscout: 100'000 Credits am Tag, 20 je Abfrage, 5 Anfragen je Sekunde. Tiefe und Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.
 
 | | |
 |---|---|
-| Rate | Mit Schlüssel nennt Blockscout bei jeder Antwort X-RateLimit-Limit 5. Das Fenster ist nicht belegt: Die Rücksetzwerte lagen unter 1000, das passt zu fünf Anfragen je Sekunde. Das Gateway hält 0,25 Sekunden Abstand mit Schlüssel und 1 Sekunde ohne. |
-| Kontingent | Kostenloser Schlüssel: 100'000 Credits am Tag (Stand 16.11.2026). Wann zurückgesetzt wird, ist nicht belegt. |
-| Kosten je Abfrage | Jede Abfrage 20 Credits, gleich ob Listenform oder Schnittstelle v2 (am 16.11.2026: 20 bis 30). Das sind rund 5'000 Abfragen am Tag. Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Rate | Kostenloser Schlüssel: 5 Anfragen je Sekunde (bezahlt 15, 30 oder 50). Das Gateway hält 0,25 Sekunden Abstand mit Schlüssel und 1 Sekunde ohne. |
+| Kontingent | Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Ist es aufgebraucht, weist Blockscout laut eigener Angabe ab, statt zu drosseln. |
+| Kosten je Abfrage | Jede Abfrage 20 Credits, eine Seite Token-Zahlungen 30: rund 5'000 Abfragen am Tag. Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Abweisungen kosten laut Anbieter nichts, ein «kein Treffer» der Kette kostet wie ein Treffer. Manche Ketten haben laut Anbieter einen Vervielfacher (nicht geprüft). Was aus dem Fall-Cache kommt, kostet nichts. |
 | Stand sehen | Kein Werkzeug. Der Rest steht bei jeder Abfrage mit Schlüssel im Protokoll (Kopfzeile X-Credits-Remaining). |
-| HTTP 429 heisst | Mit Schlüssel: Schlüssel nicht angenommen oder Kontingent aufgebraucht. Ohne Schlüssel: Drossel. HTTP 402 heisst, das Paket deckt die Kette nicht: Das Gateway nimmt dann die öffentliche Instanz der Kette und Etherscan. Ein zweiter Versuch folgt nur, wenn es keinen anderen Anbieter gibt. |
-| Bedingungen des Anbieters | Nicht belegt. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
-| Beleg | Am echten Dienst gesehen am 16.11.2026 (Ketten im kostenlosen Paket, HTTP 402 für Polygon und Base) und am 28.11.2026 (Kopfzeilen X-RateLimit-Limit 5 und X-Credits-Remaining: an drei Abfragen je 20 Credits weniger). Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| HTTP 429 heisst | Mit Schlüssel: mehr als 5 Anfragen je Sekunde. Ohne Schlüssel: Drossel. Das Gateway wartet einmal (6 Sekunden, wenn die Quelle keine Zeit nennt) und fragt nach, sofern es keinen anderen Anbieter gibt. HTTP 402: Kette oder einzelner Abruf nicht im Paket. HTTP 404 mit «source: internal»: Kette am Zugang unbekannt, kein «kein Treffer». |
+| Bedingungen des Anbieters | Allgemeine Bedingungen Version 1.1 vom 6.12.2024: keine Klausel zu Behörden, gewerblichem Gebrauch, Speichern, Weitergabe oder Quellenangabe. Keine Gewähr für die Daten, Zugang jederzeit widerrufbar. Der Anbieter sieht mit dem Schlüssel jede abgefragte Adresse und Transaktion, bei einem Geldfluss die ganze Kette der Stationen. |
+| Beleg | docs.blockscout.com (rate-limits, pro-api-responses-and-routes), eaas.blockscout.com (Bedingungen, Datenschutz): gelesen am 28.11.2026. Am echten Dienst gesehen am 16.11.2026 (Ketten im kostenlosen Paket, HTTP 402 für Polygon und Base) und am 28.11.2026: Kopfzeilen X-RateLimit-Limit 5 und X-Credits-Remaining, an fünf Abfragen je 20 Credits weniger, HTTP 404 «Network not supported» für eine erfundene Kette ohne Abzug. Nicht gesehen: HTTP 429 mit Schlüssel, leeres Tageskontingent. |
 
 ### TRON (TronGrid) (`TRONGRID_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: TronGrid: ohne Schlüssel früh gedrosselt, dann 5 Sekunden Pause. Mit Schlüssel sind die Grenzen nicht belegt: Meldet ein Lauf die Drossel, später an derselben Stelle fortsetzen.
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: TronGrid: Grenze je Sekunde und Tageskontingent, Zahlen nicht belegt. Meldet ein Lauf Drossel oder Abweisung, nicht sofort wiederholen: später an derselben Stelle fortsetzen.
 
 | | |
 |---|---|
-| Rate | Ohne Schlüssel: 100 Credits je Sekunde, danach setzt der Dienst 5 Sekunden aus (Wortlaut seiner Antwort vom 23.11.2026). Mit Schlüssel: nicht belegt. Das Gateway hält 0,12 Sekunden Abstand mit Schlüssel und 0,55 ohne. |
-| Kontingent | Nicht belegt. |
-| Kosten je Abfrage | Der Dienst rechnet in Credits, die Gewichtung je Abfrage ist nicht belegt. Eine Adresse braucht mehrere Abfragen, ein Geldfluss viele. Was aus dem Fall-Cache kommt, kostet nichts. |
-| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest. |
-| HTTP 429 heisst | Zu dicht gefragt: Der Dienst setzt 5 Sekunden aus und rät zum Schlüssel. Das Gateway wartet 6 Sekunden und fragt einmal nach. HTTP 403 ohne Schlüssel heisst Kontingent erschöpft oder Anschluss gesperrt. |
-| Bedingungen des Anbieters | Nicht belegt. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
-| Beleg | Am echten Dienst gesehen: ohne Schlüssel am 13. und 23.11.2026 (HTTP 429 mit dem genannten Wortlaut), mit Schlüssel am 16. und 28.11.2026 (Antworten ohne Kopfzeilen zu Drossel oder Kontingent). Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| Rate | Der Anbieter nennt keine festen Zahlen. Sein Beispiel mit Schlüssel: 30 Anfragen je Sekunde. Ohne Schlüssel: 100 Credits je Sekunde, danach setzt der Dienst 5 Sekunden aus (Wortlaut seiner Antwort vom 23.11.2026). Das Gateway hält 0,12 Sekunden Abstand mit Schlüssel und 0,55 ohne. |
+| Kontingent | Tageskontingent in Anfragen. Höhe und Rücksetzung sind nicht belegt. Ist es aufgebraucht, bleibt laut Anbieter nur eine sehr niedrige Rate (sein Beispiel: 1 Anfrage je Sekunde), darüber weist er ab. |
+| Kosten je Abfrage | Gezählt wird in Anfragen. krypto_adresse: 2 bis 4, krypto_transaktion: 2, krypto_geldfluss: 2 bis 4 je Station. Ob alle Abfragen gleich zählen, ist nicht belegt. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest. Den Stand zeigt nur die Konsole von TronGrid. |
+| HTTP 429 heisst | Zu dicht gefragt, oder das Tageskontingent ist leer. Das Gateway wartet 6 Sekunden und fragt einmal nach. HTTP 403 heisst Sperre oder Abweisung: Der Geldfluss fragt danach keine weitere Station und nennt die Fortsetzungsstellen. |
+| Bedingungen des Anbieters | Eigene Nutzungsbedingungen von TronGrid waren nicht auffindbar: nicht belegt, was für Behörden, Speicherung und Weitergabe gilt. Vor echten Fällen die Bedingungen in der Konsole lesen. Der Anbieter sieht mit dem Schlüssel jede abgefragte Adresse und Transaktion. |
+| Beleg | developers.tron.network (rate-limits): gelesen am 28.11.2026. Am echten Dienst gesehen: ohne Schlüssel am 13. und 23.11.2026 (HTTP 429 mit dem genannten Wortlaut), mit Schlüssel am 16. und 28.11.2026 (Antworten ohne Kopfzeilen zu Drossel oder Kontingent, ein gelungener Leseaufruf an den USDT-Vertrag). Nicht gesehen: HTTP 403, ein gescheiterter Leseaufruf. |
 
 ### Etherscan (`ETHERSCAN_API_KEY`)
 
@@ -396,17 +396,17 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Iknaio GraphSense (`IKNAIO_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Iknaio: Grenzen unbekannt, nie am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Iknaio: Grenzen unbekannt, nie mit Schlüssel am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.
 
 | | |
 |---|---|
-| Rate | Nicht belegt. Das Gateway hält 0,3 Sekunden Abstand. |
-| Kontingent | Nicht belegt. |
-| Kosten je Abfrage | krypto_zuordnung und krypto_geldfluss: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, Cluster). Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, ist nicht belegt. |
-| Stand sehen | Nicht belegt. |
-| HTTP 429 heisst | Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. |
-| Bedingungen des Anbieters | Nicht belegt. Zugang laut Anbieter für Behörden auf Anfrage. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
-| Beleg | Nicht geprüft (Stand 28.11.2026): kein Schlüssel in der Prüfumgebung, Endpunkte nach der Dokumentation von GraphSense. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| Rate | Nicht dokumentiert. Das Gateway hält 0,3 Sekunden Abstand. |
+| Kontingent | Nicht dokumentiert. |
+| Kosten je Abfrage | krypto_zuordnung und krypto_geldfluss: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, Cluster). Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, ist nicht dokumentiert. |
+| Stand sehen | Kein Endpunkt und keine Kopfzeilen dokumentiert. |
+| HTTP 429 heisst | Nicht dokumentiert. Das Gateway wartet 6 Sekunden und fragt einmal nach. Bei Störung antwortet der Dienst laut Anbieter mit HTTP 503 und Retry-After 5 oder 30: Das Gateway fragt nach 2 Sekunden einmal nach. |
+| Bedingungen des Anbieters | Terms & Conditions vom 18.6.2026, österreichisches Recht: automatischer Zugriff nur über die API. Untersagt sind unter anderem das Veröffentlichen der Daten und der Zugang für Dritte. Ein Platz je Person in den Paketen Free und Professional. Keine Klausel für Behörden, keine Pflicht zur Quellenangabe. Der Schlüssel hängt an einem geprüften Konto. |
+| Beleg | iknaio.com/packages, iknaio.com/tcs, graphsense-lib auf GitHub (README, Client-Doku, CHANGELOG): gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: Beide Rechnernamen (api.iknaio.com, api.ikna.io) antworten ohne Schlüssel mit HTTP 401. Nicht geprüft: jede Abfrage mit Schlüssel, auch der Pfad …/cluster. |
 <!-- kontingente:ende -->
 
 ## Was der Anbieter erfährt
@@ -432,7 +432,8 @@ Passiv heisst nicht unsichtbar. Jede Abfrage hinterlässt beim Anbieter eine Spu
 | `mastodon_*` | die abgefragte Instanz: eure Adresse, den Suchbegriff | Betreibt das Ziel die Instanz selbst, sieht es die Abfrage. |
 | Robin | Tor-Ausgangsknoten sehen nichts Zuordenbares. Die Onion-Suchmaschinen sehen den Suchbegriff. | Aufruf über Tor |
 | Block-Explorer (mempool.space, Blockstream, Blockscout, Etherscan, TronGrid) | eure Adresse, bei Blockscout, Etherscan und TronGrid den Schlüssel, soweit eingetragen, und jede abgefragte Wallet-Adresse und Transaktion. Bei einem Geldfluss also die ganze Kette der Stationen. | nichts. Eine Blockchain lässt sich lesen, ohne dass der Inhaber einer Adresse es merkt. |
-| WalletExplorer, Tronscan, Chainabuse, Iknaio, Blockscout-Etiketten | eure Adresse, die abgefragten Wallet-Adressen, bei Tronscan, Chainabuse und Iknaio dazu euren Schlüssel und damit das Konto, zu dem er gehört | nichts |
+| WalletExplorer, Blockscout-Etiketten | eure Adresse, die abgefragten Wallet-Adressen | nichts |
+| Tronscan, Chainabuse, Iknaio | euren Schlüssel, eure Adresse (oder die des Proxys), die abgefragten Wallet-Adressen. Der Schlüssel verbindet alle Abfragen desselben Kontos, auch über einen Proxy | nichts |
 | TRM Labs | eure Adresse und alle Wallet-Adressen eines Laufs, in Sammelabfragen | nichts |
 | OFAC, Ransomwhere | dass jemand die Liste lädt. **Nicht** die geprüfte Adresse, der Vergleich läuft lokal. | nichts |
 | Etikettenliste (GraphSense TagPacks) | niemand etwas: Die Liste liegt im Repo. Nur wer mit `tools/listen.py laden` die Massenlisten holt, zeigt GitHub, dass dieser Rechner die öffentlichen TagPacks abruft. **Nie** eine geprüfte Adresse. | nichts |

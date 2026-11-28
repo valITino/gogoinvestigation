@@ -333,7 +333,7 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
     belegt: Counter = Counter()                # schon zugeordneter Teil jedes Abgangs
     rest_guthaben: dict[str, int] = {}         # Guthaben je Adresse, das noch keinem Eingang zugeordnet ist
     abgaenge: dict[str, tuple[dict | None, list[dict], bool]] = {}
-    gedrosselt: str | None = None              # Name der Quelle, sobald sie Abfragen mit HTTP 429 abweist
+    gedrosselt: str | None = None              # Grund, sobald eine Quelle Abfragen abweist: Drossel (HTTP 429) oder Sperre (HTTP 403)
     sammler: dict[str, tuple[str, str | None]] = {}     # Adressen, die dieser Lauf schon als Sammeladresse oder Programm erkannt hat
     ebene = [{"tiefe": 0, **s} for s in start]
     while ebene:
@@ -368,7 +368,7 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
                        fortsetzen={"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")})
                 continue
             if gedrosselt:           # die Quelle hat eben erst zweimal abgewinkt: nicht für jede weitere Station erneut anklopfen
-                g.ende(adresse, "grenze", summe, f"{gedrosselt} drosselt die Abfragen (HTTP 429)",
+                g.ende(adresse, "grenze", summe, gedrosselt,
                        fortsetzen={"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")})
                 continue
             try:
@@ -398,9 +398,13 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
                     abgaenge[adresse] = (erster, liste, voll)
             except Quellfehler as e:
                 weiter = {"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")}
-                if e.antwort.status == 429 and not e.nur_hier:
-                    gedrosselt = e.antwort.quelle or "Die Quelle"
-                    g.ende(adresse, "grenze", summe, f"{gedrosselt} drosselt die Abfragen (HTTP 429)", fortsetzen=weiter)
+                if e.antwort.status in (429, 403) and not e.nur_hier:
+                    # Drossel oder Sperre: Die nächste Station bekäme dieselbe Antwort. Wer nach einer Abweisung weiterfragt,
+                    # verlängert sie bei manchen Anbietern (TronGrid nennt 403 für Drossel und Sperre)
+                    quelle = e.antwort.quelle or "Die Quelle"
+                    gedrosselt = (f"{quelle} drosselt die Abfragen (HTTP 429)" if e.antwort.status == 429
+                                  else f"{quelle} weist die Abfragen ab (HTTP 403)")
+                    g.ende(adresse, "grenze", summe, gedrosselt, fortsetzen=weiter)
                     g.hinweis(f"{e.antwort.fehler} Beleg {e.antwort.id}. Die betroffenen Stationen stehen unter «Nicht weiterverfolgt».")
                 else:
                     g.ende(adresse, "grenze", summe, f"Abfrage fehlgeschlagen ({e.antwort.id}): {e.antwort.fehler}", fortsetzen=weiter)

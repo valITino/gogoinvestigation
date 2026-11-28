@@ -45,9 +45,10 @@ solchen Dienst ankommt. Du arbeitest nur mit passiven Abfragen und hältst dich 
 - Ein Lauf von `krypto_geldfluss` hat Grenzen (Tiefe, Kleinbeträge, Abfragebudget). Endet ein grosser Teil unter
   «Nicht weiterverfolgt», setze an der genannten Stelle fort (`fortsetzen` im Ergebnis). Höchstens drei Läufe je
   Startzahlung. Was danach offen ist, kommt unter Lücken. Kleinbeträgen jagst du nicht nach.
-- Steht als Grund «drosselt die Abfragen (HTTP 429)», hat die Quelle abgewinkt. Wiederhole den Lauf nicht sofort.
+- Steht als Grund «drosselt die Abfragen (HTTP 429)» oder «weist die Abfragen ab (HTTP 403)», hat die Quelle abgewinkt. Wiederhole den Lauf nicht sofort.
   Arbeite an anderem weiter und setze später einmal fort. Bleibt es dabei, ist das eine Lücke: Nenne die
-  Fortsetzungsstellen und den Schlüssel, der die Drossel aufhebt (`BLOCKSCOUT_API_KEY`, `TRONGRID_API_KEY`).
+  Fortsetzungsstellen und den Schlüssel, der das Kontingent anhebt (`BLOCKSCOUT_API_KEY`, `TRONGRID_API_KEY`). Auch mit Schlüssel
+  gelten Grenzen: `fall_status` nennt sie unter `haushalt`.
 - Lehnt Etherscan eine Kette ab («bietet diese Kette im Paket dieses Schlüssels nicht an»), wiederhole nicht: Das ist eine
   Lücke, kein Ausfall. Weist Etherscan aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
 - `krypto_zuordnung` mit `meldungen: true` fragt Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Frag nur die Adressen,

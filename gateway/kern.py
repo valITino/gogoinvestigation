@@ -378,7 +378,8 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
     """Was die Quelle selbst zu einer Ablehnung sagt («Requires membership or higher to access»). Oft steht dort
     der eigentliche Grund. Fremdtext: gesäubert und gekürzt."""
     if isinstance(daten, dict):
-        for feld in ("error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description", "reason"):
+        # «Error» mit grossem Anfangsbuchstaben schreibt die Knoten-Schnittstelle von TronGrid, «reason» Chainabuse
+        for feld in ("error", "Error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description", "reason"):
             wert = daten.get(feld)
             if isinstance(wert, dict):
                 wert = wert.get("message") or wert.get("detail") or wert.get("code")
