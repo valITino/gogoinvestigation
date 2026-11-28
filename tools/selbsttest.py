@@ -6204,13 +6204,15 @@ def _():
         b = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.90", quellen=["abuseipdb"])["befund"]
         assert an("api.abuseipdb.com") == 1 and pausen == [] and "Daily rate limit" in b["quellenstand"]["AbuseIPDB"]["hinweis"], (an("api.abuseipdb.com"), pausen)
 
-        # ---- urlscan.io: Fehlt der Seitentext noch (404), wird das nicht 30 Tage gespeichert. Der nächste Aufruf fragt wieder
+        # ---- urlscan.io: Den Seitentext holt das Werkzeug erst, wenn das Ergebnis da ist, der Scan also fertig ist. Ein HTTP 404 ist dort
+        # laut Anbieter endgültig («we did not store the DOM snapshot or screenshot»): Die Absage gilt im Fall wie das Ergebnis, und
+        # der zweite Aufruf fragt urlscan.io nicht noch einmal. Nur das Ergebnis selbst wird bei «kein Treffer» nie aus dem Cache bedient
         kennung = "01a2bbbb-0000-7000-8000-0000000000aa"
         b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
         assert "nicht_abrufbar" in b["seitentext"], b["seitentext"]
-        lage["dom"] = 200
+        lage["dom"], vorher = 200, an("urlscan.io")
         b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
-        assert b["seitentext"].get("text") == "Seite", f"die Absage zum Seitentext kam aus dem Fall-Cache: {b['seitentext']}"
+        assert "nicht_abrufbar" in b["seitentext"] and an("urlscan.io") == vorher, f"die endgültige Absage zum Seitentext wurde neu gefragt: {b['seitentext']}"
         assert kern.INTERVALL["ransomware.live"] > 1.0, "60 Anfragen je Minute: mit Luft, nicht genau auf der Grenze"
         assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
     finally:
