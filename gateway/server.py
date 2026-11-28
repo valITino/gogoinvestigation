@@ -42,7 +42,8 @@ server = MCPServer("osint", instructions=ANLEITUNG)
 @werkzeug
 async def fall_status(fall: Fall) -> dict:
     """Stand eines Falls: Auftrag, Freigaben, Zahl der bisherigen Abfragen, welche Quellen eingerichtet sind und
-    welche der Sachbearbeiter vorgegeben hat (Pflichtquellen, mit dem, was davon noch offen ist). Immer als Erstes
+    welche der Sachbearbeiter vorgegeben hat (Pflichtquellen, mit dem, was davon noch offen ist). Je bereiter Quelle steht
+    unter 'haushalt', was ihr Schlüssel kostet und wie sparsam zu fragen ist. Immer als Erstes
     aufrufen. Löst keine externe Abfrage aus. Steht dort 'proxy_antwortet': false, käme keine Abfrage durch:
     nichts versuchen, anhalten und den Hinweis melden."""
     akte = fall_laden(fall)

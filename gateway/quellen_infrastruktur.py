@@ -47,8 +47,9 @@ async def _shodan(fall: str, zweck: str, **angaben: object) -> Antwort:
     """Eine Abfrage bei Shodan. Auf HTTP 429 folgt nach einer Pause genau ein zweiter Versuch: Die Rate ist eine Anfrage je
     Sekunde, und eine Sekunde später geht dieselbe Anfrage durch. Beide Versuche stehen im Protokoll."""
     a = await abfrage(fall, zweck, quelle="Shodan", deutung=_shodan_deutung, **angaben)
-    if a.status == 429 and not a.aus_cache:
-        await kern.schlaf(min(max(a.warten or 1.5, 1.5), 30.0))
+    # Nennt Shodan eine längere Wartezeit oder eine unlesbare, käme der zweite Versuch zu früh: Dann bleibt es bei der Meldung
+    if a.status == 429 and not a.aus_cache and not a.warten_unklar and (a.warten or 0) <= kern.HOECHSTWARTEZEIT:
+        await kern.schlaf(min(max(a.warten or 1.5, 1.5), kern.HOECHSTWARTEZEIT))
         a = await abfrage(fall, " ".join(zweck.split()) + " (zweiter Versuch)", quelle="Shodan", deutung=_shodan_deutung, **angaben)
     return a
 
@@ -169,8 +170,10 @@ async def shodan_kontingent(fall: Fall, zweck: Zweck) -> dict:
     if a.ergebnis != "ok" or not isinstance(a.daten, dict):
         return a.als_dict()
     stand = nimm(a.daten, "plan", "query_credits", "scan_credits", "monitored_ips", "usage_limits")
-    return a.als_dict({**stand, "kurz": f"Paket {stand.get('plan')}: query_credits {stand.get('query_credits')}, "
-                                        f"scan_credits {stand.get('scan_credits')} (Angaben von Shodan)"})
+    if "plan" not in stand and "query_credits" not in stand:
+        return a.als_dict(stand or None, hinweis="Shodan hat geantwortet, aber weder Paket noch Query-Credits genannt. Die Antwort liegt in den Rohdaten.")
+    return a.als_dict({**stand, "kurz": f"Paket {stand.get('plan', 'nicht genannt')}: query_credits {stand.get('query_credits', 'nicht genannt')}, "
+                                        f"scan_credits {stand.get('scan_credits', 'nicht genannt')} (Angaben von Shodan)"})
 
 
 # --------------------------------------------------------------------------- Spur
@@ -191,7 +194,11 @@ async def spur_kontext(fall: Fall, zweck: Zweck, ip: str,
     from .quellen_ip import SPUR_404, spur_deutung
     ip = pruef_ip(ip)
     if datum:
-        pruef_muster(datum, r"20\d{6}", "datum (JJJJMMTT)")
+        datum = pruef_muster(datum, r"20\d{6}", "datum (JJJJMMTT)")
+        try:
+            datetime.strptime(datum, "%Y%m%d")
+        except ValueError as e:         # vor der Abfrage: Sie zählte sonst gegen das Kontingent
+            raise Abbruch(f"'{datum}' ist kein Datum (JJJJMMTT).") from e
     a = await abfrage(fall, zweck, werkzeug="spur_kontext", quelle="Spur", ziel=ip, ziel_typ="ip",
                       url=f"https://api.spur.us/v2/context/{ip}", params={"dt": datum},
                       kopf={"Token": schluessel("SPUR_TOKEN", "Spur")}, kontingent=True, merke_kopf=("x-result-dt",),
@@ -214,19 +221,29 @@ async def spur_kontext(fall: Fall, zweck: Zweck, ip: str,
                           if datum and stand != datum else {})})
 
 
+def _spur_status_deutung(status: int, daten: object, text: str | None) -> tuple[str, str | None] | None:
+    """Der Endpunkt status selbst: Eine Abweisung mit 429 verweist nicht auf dieses Werkzeug zurück."""
+    if status == 429:
+        return "fehler", ("Spur weist auch die Abfrage des Kontingents ab (HTTP 429). Der Stand ist nicht lesbar: im Konto bei Spur "
+                          "nachsehen, nicht wiederholen." + _quelle_sagt(daten, text))
+    return None
+
+
 @werkzeug
 async def spur_kontingent(fall: Fall, zweck: Zweck) -> dict:
     """Spur: Wie viele Abfragen bleiben dem Token in dieser Abrechnungsperiode (Endpunkt status)? Verbraucht laut Spur selbst
     keine Abfrage. HTTP 429 bei spur_kontext oder ip_einordnung heisst bei Spur «Kontingent leer»: Dann zeigt dieses Werkzeug
     den Stand. Braucht am Token die Berechtigung «Context API»."""
-    from .quellen_ip import spur_deutung
     a = await abfrage(fall, zweck, werkzeug="spur_kontingent", quelle="Spur", ziel="Kontingent", ziel_typ="konto",
                       url="https://api.spur.us/status", kopf={"Token": schluessel("SPUR_TOKEN", "Spur")}, cache_h=0,
-                      kein_treffer=(), deutung=spur_deutung(False))
+                      kein_treffer=(), deutung=_spur_status_deutung)
     if a.ergebnis != "ok" or not isinstance(a.daten, dict):
         return a.als_dict()
     stand = nimm(a.daten, "active", "queriesRemaining", "serviceTier")
-    return a.als_dict({**stand, "kurz": f"Abfragen übrig in dieser Abrechnungsperiode: {stand.get('queriesRemaining')}"})
+    if "queriesRemaining" not in stand:
+        return a.als_dict(stand or None, hinweis="Spur hat geantwortet, aber keinen Stand des Kontingents genannt. Die Antwort liegt in den Rohdaten.")
+    return a.als_dict({**stand, "kurz": f"Abfragen übrig in dieser Abrechnungsperiode: {stand['queriesRemaining']}"
+                                        + (". Spur führt das Konto als nicht aktiv." if stand.get("active") is False else "")})
 
 
 # --------------------------------------------------------------------------- AbuseIPDB
@@ -337,8 +354,9 @@ def _vt_deutung(status: int, daten: object, text: str | None) -> tuple[str, str 
     code = fehler.get("code") if isinstance(fehler, dict) else None
     if code == "QuotaExceededError":
         return "fehler", ("VirusTotal: Kontingent des Schlüssels erschöpft (HTTP 429, QuotaExceededError): Minute, Tag oder Monat. "
-                          "Welches, zeigt virustotal_kontingent. Das Tageskontingent kommt um 00:00 UTC zurück. Nicht wiederholen, "
-                          "mit anderen Quellen weiterarbeiten." + _quelle_sagt(daten, text))
+                          "Ob Tag oder Monat leer sind, zeigt virustotal_kontingent (frühestens nach einer Minute: Die Abfrage zählt "
+                          "selbst zur Minutenrate). Sind beide nicht leer, war es die Minute. Das Tageskontingent kommt um 00:00 UTC "
+                          "zurück. Nicht wiederholen, mit anderen Quellen weiterarbeiten." + _quelle_sagt(daten, text))
     if code == "TooManyRequestsError":
         return "fehler", ("VirusTotal: zu viele Anfragen in kurzer Zeit (HTTP 429, TooManyRequestsError). Nicht sofort wiederholen, "
                           "frühestens nach einer Minute weiterfragen." + _quelle_sagt(daten, text))
@@ -439,7 +457,8 @@ async def virustotal_url(fall: Fall, zweck: Zweck, url: str) -> dict:
 
 def _vt_kontingent(daten: object) -> dict:
     """Je Kontingent (api_requests_daily, …_hourly, …_monthly und weitere) und je Träger (user, group): erlaubt, verbraucht, Rest.
-    Die Kennung der Gruppe (inherited_from) gehört nicht in die Fallakte und bleibt draussen."""
+    Die Kennung der Gruppe (inherited_from) gehört nicht in die Fallakte: Sie steht nicht im Befund, und in der Rohdatei
+    ersetzt sie der Kern (eigene_angaben im Aufruf)."""
     aus: dict[str, dict] = {}
     for name, wert in ((daten.get("data") if isinstance(daten, dict) else None) or {}).items():
         for traeger, zahlen in (wert.items() if isinstance(wert, dict) else ()):
@@ -459,7 +478,7 @@ async def virustotal_kontingent(fall: Fall, zweck: Zweck) -> dict:
     im_pfad = quote(key, safe="")
     a = await abfrage(fall, zweck, werkzeug="virustotal_kontingent", quelle="VirusTotal", ziel="Kontingent", ziel_typ="konto",
                       url=f"{VT}/users/{im_pfad}/overall_quotas", kopf=_vt_kopf(), cache_h=0, pfad_geheim=(im_pfad, key),
-                      deutung=_vt_deutung)
+                      eigene_angaben=("**.inherited_from",), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     alle = _vt_kontingent(a.daten)
@@ -497,7 +516,9 @@ async def virustotal_beziehungen(fall: Fall, zweck: Zweck,
                                      "werden mit dem öffentlichen Schlüssel abgelehnt."))],
                                  limit: Annotated[int, Field(ge=1, le=40)] = 20) -> dict:
     """VirusTotal: Verknüpfungen eines Indikators. Wichtigstes Pivot-Werkzeug: Welche Domains
-    zeigten wann auf diese IP? Welche Dateien sprechen mit dieser Domain?"""
+    zeigten wann auf diese IP? Welche Dateien sprechen mit dieser Domain? Für typ ip und domain gilt dasselbe wie bei
+    virustotal_ip und virustotal_domain: VirusTotal nimmt den abgefragten Indikator in seinen Datenbestand auf. Jede
+    Beziehung ist eine eigene Abfrage aus dem Kontingent."""
     if typ not in _VT_SAMMLUNG:
         raise Abbruch("typ muss ip, domain, datei oder url sein.")
     pruef_muster(beziehung, r"[a-z_]{3,40}", "beziehung")

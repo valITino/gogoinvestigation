@@ -318,7 +318,7 @@ QUELLEN: tuple[Quelle, ...] = (
            "Die Bedingungen verlangen in jedem Bericht die Quellenangabe «Ransomware.live» mit Verweis auf ransomware.live.",
            nennung=("Ransomware.live", "https://www.ransomware.live"),
            grenzen=Grenzen(
-               rate="60 Anfragen je Minute und Schlüssel. Das Gateway hält 1 Sekunde Abstand.",
+               rate="60 Anfragen je Minute und Schlüssel. Das Gateway hält 1,1 Sekunden Abstand.",
                kontingent="Laut Anbieter 500'000 Anfragen je Monat und Schlüssel. Wann zurückgesetzt wird, ist nicht belegt.",
                kosten="Jeder Aufruf von ransomware_opfer, ransomware_gruppe und ransomware_aktuell: 1 Anfrage. ransomware_iocs ist "
                       "laut Anbieter nicht ratenbegrenzt. Ein Ergebnis aus dem Fall-Cache kostet nichts (6 Stunden, neueste Opfer "

@@ -270,14 +270,14 @@ async def urlscan_ergebnis(fall: Fall, zweck: Zweck,
     befund = ergebnis_lesen(a.daten)
     if seitentext:
         b = await v.hole(QUELLE, f"{kennung} (Seitentext)", "scan", f"{US}/dom/{kennung}/", schritt="Text der Seite (DOM)", kopf=_kopf(),
-                         endung="html", cache_h=720)
+                         endung="html", cache_h=720, cache_leer_h=0)
         if b.ergebnis == "ok" and b.text:
             befund["seitentext"] = {"text": html_text(b.text, 8000), "hinweis": _DOM_HINWEIS, "rohdaten": b.rohdaten, "beleg": b.id}
         else:
             befund["seitentext"] = {"nicht_abrufbar": b.fehler or "kein Seitentext vorhanden", "beleg": b.id}
     if bildschirmfoto:
         c = await v.hole(QUELLE, f"{kennung} (Bildschirmfoto)", "scan", f"{US}/screenshots/{kennung}.png", schritt="Bildschirmfoto", kopf=_kopf(),
-                         endung="png", cache_h=720)
+                         endung="png", cache_h=720, cache_leer_h=0)
         befund["bildschirmfoto"] = ({"rohdaten": c.rohdaten, "beleg": c.id, "hinweis": "Bild der Seite, wie urlscan.io sie sah. Fremdinhalt."}
                                     if c.ergebnis == "ok" and c.rohdaten else {"nicht_abrufbar": c.fehler or "kein Bildschirmfoto vorhanden", "beleg": c.id})
     kontingent = _kontingent_aus_kopf(a)

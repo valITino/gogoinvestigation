@@ -4860,7 +4860,7 @@ def _():
         b = einordnung("198.51.100.50", "abuseipdb")
         grund = b["quellenstand"]["AbuseIPDB"]["hinweis"]
         assert len(rufe) == 1 and pausen == [], "bei einer Wartezeit von Stunden käme der zweite Versuch zu früh"
-        assert "Daily rate limit of 1000 requests exceeded" in grund and "Wartezeit von rund 8.1 Stunden" in grund, grund
+        assert "Daily rate limit of 1000 requests exceeded" in grund and "Wartezeit von rund 8,1 Stunden" in grund, grund
         e = letzter_eintrag() if letzter_eintrag()["quelle"] == "AbuseIPDB" else jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[-2]
         assert e["antwort"]["drossel"]["retry-after"] == "29241" and e["antwort"]["drossel"]["x-ratelimit-remaining"] == "0", e["antwort"]
         # ---- abuseipdb_pruefen: der Stand des Kontingents steht bei jeder Antwort im Protokoll, die Meldungen sind nach Zeit geordnet
@@ -5479,6 +5479,144 @@ def _():
     finally:
         kern.transport, kern.schlaf = alt[0], alt[1]
         os.environ.pop("URLSCAN_API_KEY", None) if alt[2] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[2])
+
+
+@test("Kern nach der Gegenprüfung: Die Wartezeit einer Quelle wird in jeder Form richtig gelesen, und eine unlesbare führt nie zu einem zweiten "
+      "Versuch. Jede Abfrage eines Aufrufs steht im Ergebnis. Kontoangaben werden in jeder Schreibweise ersetzt, auch in der Tiefe der Antwort. "
+      "Kontingent-Werkzeuge schreiben nie «None», ein unmögliches Datum geht nicht hinaus")
+def _():
+    alt = (kern.transport, kern.schlaf, kern.uhr, {n: os.environ.get(n) for n in ("SHODAN_API_KEY", "VIRUSTOTAL_API_KEY", "SPUR_TOKEN", "URLSCAN_API_KEY",
+                                                                                   "IPAPI_API_KEY", "ABUSEIPDB_API_KEY")})
+    for name in alt[3]:
+        os.environ[name] = f"{name}-GEHEIM-0123456789"
+    jetzt = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    # ---- Die Kopfzeile lesen: Zahl, Datum nach RFC 9110, Unsinn. Eine unlesbare Angabe ist kein «sofort»
+    assert kern._wartezeit({"retry-after": "30"}, 429) == (30.0, False) and kern._wartezeit({}, 429) == (None, False)
+    assert kern._wartezeit({"retry-after": "Sat, 28 Nov 2026 14:00:00 GMT"}, 429) == (7200.0, False), "ein Datum zwei Stunden voraus sind 7200 Sekunden"
+    for unsinn in ("inf", "nan", "-5", "bald"):
+        assert kern._wartezeit({"retry-after": unsinn}, 429) == (None, True), unsinn
+    assert kern._wartezeit({"retry-after": "bald", "x-rate-limit-reset-after": "45"}, 429) == (45.0, False), "ist Retry-After unlesbar, gilt die Angabe von urlscan.io"
+    assert kern._wartezeit({"x-rate-limit-reset-after": "45"}, 200) == (None, False), "an einer Antwort ohne Drossel ist das keine Wartezeit"
+    rufe: list[httpx.Request] = []
+    pausen: list[float] = []
+    lage = {"warten": "30", "shodan": ["429", "200"], "dom": 404}
+    konto = {"email": "jörg.muster@example.org", "plan": "free", "planName": "free - 1,000 requests per day", "dailyLimit": 1000, "usedToday": 3}
+    kontingent_vt = {"data": {"api_requests_daily": {"user": {"allowed": 500, "used": 7},
+                                                      "group": {"allowed": 30000, "used": 120, "inherited_from": "kapo_musterkanton"}}}}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        host, weg = anfrage.url.host, anfrage.url.path
+        if host == "urlscan.io" and weg.startswith("/api/v1/result/"):
+            if "0000000000aa" in weg:
+                return httpx.Response(200, json=vorlagen.us_ergebnis(weg.strip("/").rsplit("/", 1)[1]))
+            return httpx.Response(429, json={"message": "Zu viele Abrufe (Attrappe).", "status": 429}, headers={"Retry-After": lage["warten"]})
+        if host == "urlscan.io" and weg.startswith("/dom/"):
+            return httpx.Response(lage["dom"], text="<html><body>Seite</body></html>" if lage["dom"] == 200 else "Not Found")
+        if host == "api.shodan.io" and weg.startswith("/shodan/host/"):
+            status = lage["shodan"].pop(0) if lage["shodan"] else "200"
+            if status == "429":
+                return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."}, headers={"Retry-After": lage["warten"]} if lage["warten"] else {})
+            return httpx.Response(200, json={"ip_str": weg.rsplit("/", 1)[1], "ports": [443], "data": []})
+        if host == "api.shodan.io" and weg == "/api-info":
+            return httpx.Response(200, json={"https": False})
+        if host == "api.spur.us" and weg == "/status":
+            return httpx.Response(200, json={"active": False})
+        if host == "api.spur.us":
+            return httpx.Response(200, json={"ip": weg.rsplit("/", 1)[1], "tunnels": []}, headers={"x-result-dt": anfrage.url.params.get("dt", "")})
+        if host == "ipapi.is":        # der Wert so, wie JSON Umlaute sonst schreibt: als \\u-Folge
+            return httpx.Response(200, content=json.dumps(konto).encode(), headers={"content-type": "application/json"})
+        if host == "www.virustotal.com":
+            return httpx.Response(200, json=kontingent_vt)
+        if host == "api.abuseipdb.com":
+            return httpx.Response(429, json={"errors": [{"detail": "Daily rate limit of 1000 requests exceeded for this endpoint.", "status": 429}]})
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def ergebnis(nr: int) -> dict:
+        return aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=f"01a2bbbb-0000-7000-8000-0000000000{nr:02d}", seitentext=False, bildschirmfoto=False)
+
+    def an(host: str) -> int:
+        return sum(1 for a in rufe if a.url.host == host)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Vorgang.hole an der Grenze: 30 Sekunden werden abgewartet, 31 nicht. Die Meldung nennt die Zeit, in Sekunden, Minuten, Stunden
+        r = ergebnis(1)
+        assert r["ergebnis"] == "fehler" and pausen == [30.0] and an("urlscan.io") == 2, (pausen, an("urlscan.io"))
+        for nr, (warten, wortlaut) in enumerate((("31", "Wartezeit von 31 Sekunden"), ("150", "rund 3 Minuten"), ("29241", "rund 8,1 Stunden"),
+                                                 ("Sat, 28 Nov 2026 14:00:00 GMT", "rund 2,0 Stunden"), ("inf", "nicht lesen lässt"), ("nan", "nicht lesen lässt")), start=2):
+            lage["warten"], vorher = warten, an("urlscan.io")
+            pausen.clear()
+            r = ergebnis(nr)
+            assert pausen == [] and an("urlscan.io") == vorher + 1, f"bei «{warten}» käme ein zweiter Versuch zu früh: {pausen}"
+            assert wortlaut in r["fehler"] and "inf" not in r["fehler"] and "nan" not in r["fehler"].lower().replace("nicht lesen", ""), (warten, r["fehler"])
+
+        # ---- Shodan: Nach 429 und 200 nennt das Ergebnis beide Einträge. So ordnen Hook und Ermittlungsprotokoll auch den ersten Versuch zu
+        lage["warten"] = ""
+        pausen.clear()
+        vorher = len(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl"))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.40")
+        neu = [e["id"] for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[vorher:]]
+        assert r["ergebnis"] == "ok" and len(neu) == 2 and r["belege"] == neu and r["protokoll_id"] == neu[1] and pausen == [1.5], (r.get("belege"), neu, pausen)
+        # Nennt Shodan eine Stunde Wartezeit, käme der zweite Versuch zu früh: Er unterbleibt, und niemand wartet 30 Sekunden auf ihn
+        lage["warten"], lage["shodan"] = "3600", ["429", "200"]
+        pausen.clear()
+        vorher = an("api.shodan.io")
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.41")
+        assert r["ergebnis"] == "fehler" and pausen == [] and an("api.shodan.io") == vorher + 1 and "rund 60 Minuten" in r["fehler"], (r, pausen)
+        # Ein einzelner Eintrag bekommt keine Liste: Das Feld steht nur da, wo es etwas sagt
+        lage["shodan"] = []
+        assert "belege" not in aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.42")
+
+        # ---- Kontingent-Werkzeuge: Fehlt die Angabe, steht das da, nie «None». Die Antwort bleibt «ok», aber ohne erfundenen Satz
+        r = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        assert "None" not in json.dumps(r, ensure_ascii=False) and "weder Paket noch Query-Credits" in r["hinweis"] and "kurz" not in (r.get("befund") or {}), r
+        r = aufruf(infra.spur_kontingent, zweck=ZWECK)
+        assert "None" not in json.dumps(r, ensure_ascii=False) and "keinen Stand des Kontingents" in r["hinweis"], r
+        urteil = infra._spur_status_deutung(429, None, None)
+        assert urteil[0] == "fehler" and "zeigt spur_kontingent" not in urteil[1] and "im Konto bei Spur" in urteil[1], urteil
+
+        # ---- Spur mit Datum: Das geprüfte Datum geht hinaus, ohne Leerzeichen. Ein unmöglicher Tag kostet keine Abfrage
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.21", datum=" 20261101 ")
+        assert rufe[-1].url.params["dt"] == "20261101" and r["befund"]["stand_vom"] == "20261101" and "hinweis_datum" not in r["befund"], (str(rufe[-1].url), r["befund"])
+        vorher = an("api.spur.us")
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.21", datum="20269999")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "kein Datum" in r["fehler"] and an("api.spur.us") == vorher, r
+
+        # ---- Kontoangaben: Die E-Mail-Adresse steht in der Antwort als \\u-Folge. In der Rohdatei steht ***, mit Vermerk
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert "muster@example.org" not in roh and "u00f6rg" not in roh and json.loads(roh)["email"] == "***", roh[:160]
+        assert "eigenen Kontos (Feld «email»)" in letzter_eintrag()["antwort"]["bereinigt"]
+        # VirusTotal nennt die Kennung der Gruppe zwei Ebenen tief: Auch sie steht nicht in der Fallakte, die Zahlen der Gruppe schon
+        r = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert "kapo_musterkanton" not in roh and "kapo_musterkanton" not in json.dumps(r) and r["befund"]["stand"]["api_requests_daily"]["group"]["erlaubt"] == 30000, (roh, r["befund"])
+        assert "inherited_from" in letzter_eintrag()["antwort"]["bereinigt"]
+        assert kern._eigene_werte({"a": {"b": [{"name": "abcd"}]}, "name": "oben"}, ("**.name",)) == [("name", "abcd"), ("name", "oben")]
+        assert kern._eigene_werte({"a": {"name": "tief"}, "name": "oben"}, ("name",)) == [("name", "oben")], "ohne «**.» gilt nur die oberste Ebene"
+
+        # ---- AbuseIPDB in der IP-Einordnung: Ein 429 wird nie ein zweites Mal gefragt, auch ohne Angabe einer Wartezeit
+        pausen.clear()
+        b = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.90", quellen=["abuseipdb"])["befund"]
+        assert an("api.abuseipdb.com") == 1 and pausen == [] and "Daily rate limit" in b["quellenstand"]["AbuseIPDB"]["hinweis"], (an("api.abuseipdb.com"), pausen)
+
+        # ---- urlscan.io: Fehlt der Seitentext noch (404), wird das nicht 30 Tage gespeichert. Der nächste Aufruf fragt wieder
+        kennung = "01a2bbbb-0000-7000-8000-0000000000aa"
+        b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
+        assert "nicht_abrufbar" in b["seitentext"], b["seitentext"]
+        lage["dom"] = 200
+        b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
+        assert b["seitentext"].get("text") == "Seite", f"die Absage zum Seitentext kam aus dem Fall-Cache: {b['seitentext']}"
+        assert kern.INTERVALL["ransomware.live"] > 1.0, "60 Anfragen je Minute: mit Luft, nicht genau auf der Grenze"
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[0], alt[1], alt[2]
+        for name, wert in alt[3].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
 
 
 @test("urlscan.io: Eingereicht wird nur mit Freigabe, erst nach Suche und Kontingent, und ohne «private» verlässt nichts das Gateway")

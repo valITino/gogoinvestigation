@@ -25,12 +25,14 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, tzinfo
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any, Callable
@@ -153,7 +155,7 @@ INTERVALL = {
     "proxycheck.io": 0.3,       # Gratis-Paket: 1'000 Abfragen am Tag
     "ipapi.is": 0.3,            # Gratis-Paket: 1'000 Abfragen am Tag
     "RIPEstat": 0.25,           # höchstens acht gleichzeitige Anfragen je Anschluss. Das Gateway fragt nacheinander
-    "ransomware.live": 1.0,     # 60 Anfragen je Minute und Schlüssel (Kopfzeile X-RateLimit-Limit: 60, gesehen am 28.11.2026)
+    "ransomware.live": 1.1,     # 60 Anfragen je Minute und Schlüssel (Kopfzeile X-RateLimit-Limit: 60, gesehen am 28.11.2026), mit etwas Luft
     "urlquery": 1.3,            # 50 Anfragen je Minute, 500 je Stunde und Tag (Kopfzeilen des kostenlosen Kontos, gesehen am 28.11.2026)
     "urlscan.io": 1.1,          # kostenloses Konto: 120 Suchen und 120 Abrufe je Minute (gesehen am 28.11.2026). Das Gateway bleibt darunter
 }
@@ -264,6 +266,7 @@ class Antwort:
     warten: float | None = None   # Sekunden, die die Quelle bei Überlast zu warten bittet (Retry-After, bei urlscan.io X-Rate-Limit-Reset-After)
     drossel: dict | None = None   # Kopfzeilen der Quelle zu Drossel und Kontingent, wenn sie welche schickte (nicht aus dem Cache)
     kopf: dict | None = None      # Kopfzeilen, die das Werkzeug zum Verständnis der Antwort braucht (merke_kopf), auch aus dem Cache
+    warten_unklar: bool = False   # die Quelle nennt bei HTTP 429 eine Wartezeit, die sich nicht lesen lässt: nicht von selbst wiederholen
 
     def als_dict(self, befund: Any = None, **zusatz: Any) -> dict:
         d: dict[str, Any] = {"protokoll_id": self.id, "ergebnis": self.ergebnis, "status": self.status}
@@ -301,6 +304,59 @@ def _varianten(wert: str) -> set[str]:
     """Die Schreibweisen, in denen ein Dienst einen Schlüssel wiederholen kann: wörtlich, für eine Adresse kodiert, in JSON maskiert."""
     in_json = json.dumps(wert)[1:-1]
     return {wert, quote(wert, safe=""), quote(wert, safe="/"), quote_plus(wert), in_json, in_json.replace("/", "\\/")}
+
+
+def _eigene_werte(daten: Any, felder: tuple[str, ...]) -> list[tuple[str, str]]:
+    """(Feld, Wert) für die Felder, in denen eine Quelle das eigene Konto nennt. Ein Name gilt auf der obersten Ebene der
+    Antwort, mit «**.» davor in jeder Tiefe (VirusTotal nennt die Kennung der Gruppe unter data.<Kontingent>.group)."""
+    gefunden: list[tuple[str, str]] = []
+
+    def tief(knoten: Any, name: str) -> None:
+        if isinstance(knoten, dict):
+            for k, w in knoten.items():
+                if k == name and isinstance(w, str) and len(w) >= 4:
+                    gefunden.append((name, w))
+                else:
+                    tief(w, name)
+        elif isinstance(knoten, list):
+            for w in knoten:
+                tief(w, name)
+    for feld in felder:
+        if feld.startswith("**."):
+            tief(daten, feld[3:])
+        elif isinstance(daten, dict) and isinstance(daten.get(feld), str) and len(daten[feld]) >= 4:
+            gefunden.append((feld, daten[feld]))
+    return list(dict.fromkeys(gefunden))
+
+
+def _wartezeit(drossel: dict, status: int) -> tuple[float | None, bool]:
+    """Wie lange die Quelle zu warten bittet, in Sekunden, und ob sie eine Angabe macht, die sich nicht lesen lässt.
+    Retry-After ist eine Zahl von Sekunden oder ein Datum (RFC 9110). urlscan.io nennt bei HTTP 429 die Sekunden bis zum
+    Ende des Fensters in X-Rate-Limit-Reset-After (an Antworten gesehen am 28.11.2026). Eine unlesbare Angabe ist kein
+    «sofort»: Dann wird nicht von selbst wiederholt."""
+    def sekunden(text: str) -> float | None:
+        try:
+            zahl = float(text)
+        except ValueError:
+            try:
+                wann = parsedate_to_datetime(text)
+            except (TypeError, ValueError):
+                return None
+            wann = wann if wann.tzinfo else wann.replace(tzinfo=timezone.utc)
+            return max(0.0, (wann - uhr()).total_seconds())
+        return zahl if math.isfinite(zahl) and zahl >= 0 else None
+    unlesbar = False
+    if "retry-after" in drossel:
+        wert = sekunden(drossel["retry-after"])
+        if wert is not None:
+            return wert, False
+        unlesbar = True
+    if status == 429 and "x-rate-limit-reset-after" in drossel:
+        wert = sekunden(drossel["x-rate-limit-reset-after"])
+        if wert is not None:
+            return wert, False
+        unlesbar = True
+    return None, unlesbar
 
 
 def _geheimnisse(params: dict | None, kopf: dict | None, geheim: tuple[str, ...], koerper: dict | None = None,
@@ -604,11 +660,12 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
             bereinigt.append("den Zugangsschlüssel")
     if eigene_angaben and inhalt:       # Felder, in denen die Quelle das eigene Konto nennt (E-Mail des Schlüsselinhabers)
         vorab, _ = _parsen(inhalt, endung)
-        for feld in eigene_angaben if isinstance(vorab, dict) else ():
-            wert = vorab.get(feld)
-            if isinstance(wert, str) and len(wert) >= 4 and wert.encode("utf-8") in inhalt:
-                inhalt = inhalt.replace(wert.encode("utf-8"), b"***")
-                bereinigt.append(f"die Kennung des eigenen Kontos (Feld «{feld}»)")
+        for feld, wert in _eigene_werte(vorab, eigene_angaben):
+            # In jeder Schreibweise, in der die Antwort den Wert tragen kann: wörtlich und so, wie JSON Umlaute und «/» maskiert
+            for form in sorted(_varianten(wert), key=len, reverse=True):
+                if form.encode("utf-8") in inhalt:
+                    inhalt = inhalt.replace(form.encode("utf-8"), b"***")
+                    bereinigt.append(f"die Kennung des eigenen Kontos (Feld «{feld}»)")
 
     daten, text = _parsen(inhalt, endung) if inhalt else (None, None)
     if fehler:
@@ -628,18 +685,16 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         urteil = deutung(status, daten, text)
         if urteil:
             ergebnis, fehler = urteil[0], (urteil[1] if urteil[0] == "fehler" else None)
-    try:
-        # urlscan.io nennt die Sekunden bis zum Ende des Fensters in X-Rate-Limit-Reset-After (an Antworten gesehen am 28.11.2026)
-        warten = (float(drossel["retry-after"]) if "retry-after" in drossel else
-                  float(drossel["x-rate-limit-reset-after"]) if status == 429 and "x-rate-limit-reset-after" in drossel else None)
-    except ValueError:
-        warten = None
+    warten, warten_unklar = _wartezeit(drossel, status)
     if status == 429 and fehler and warten and warten > HOECHSTWARTEZEIT:
         # Ab dieser Wartezeit fragt kein Vorgang von selbst ein zweites Mal: Dann nennt die Meldung, wie lange es dauert. Eine
         # Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
-        fehler += (f" Die Quelle nennt eine Wartezeit von rund {warten / 3600:.1f} Stunden." if warten >= 5400 else
-                   f" Die Quelle nennt eine Wartezeit von rund {round(warten / 60)} Minuten." if warten >= 90 else
-                   f" Die Quelle nennt eine Wartezeit von {round(warten)} Sekunden.")
+        stunden = f"{warten / 3600:.1f}".replace(".", ",")
+        fehler += (f" Die Quelle nennt eine Wartezeit von rund {stunden} Stunden." if warten >= 5400 else
+                   f" Die Quelle nennt eine Wartezeit von rund {int(warten / 60 + 0.5)} Minuten." if warten >= 90 else
+                   f" Die Quelle nennt eine Wartezeit von {int(warten + 0.5)} Sekunden.")
+    elif status == 429 and fehler and warten_unklar:
+        fehler += " Die Quelle nennt eine Wartezeit, die sich nicht lesen lässt: Das Gateway wiederholt nicht von selbst."
     antwort = {"status": status, "bytes": len(inhalt),
                "sha256": hashlib.sha256(inhalt).hexdigest() if inhalt else None,
                "rohdaten": None, "dauer_ms": dauer, "aus_cache": None}
@@ -654,7 +709,8 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                               "schluessel": key}, inhalt if inhalt else None, endung)
     roh = e["antwort"]["rohdaten"]
     return Antwort(e["id"], status, ergebnis, daten, text,
-                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None)
+                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None,
+                   warten_unklar=warten_unklar)
 
 
 def quelle_sagt(daten: Any, text: str | None) -> str:
@@ -732,7 +788,7 @@ class Vorgang:
         a = await abfrage(self.fall, zweck, werkzeug=self.abruf, quelle=quelle, ziel=ziel, ziel_typ=ziel_typ,
                           url=url, **angaben)
         self._merken(a, quelle, ziel)
-        zu_lang = a.status == 429 and (a.warten or 0) > HOECHSTWARTEZEIT
+        zu_lang = a.status == 429 and ((a.warten or 0) > HOECHSTWARTEZEIT or a.warten_unklar)
         if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504) and a.status not in nicht_wiederholen and not zu_lang:
             await schlaf(min(max(a.warten or 6.0, 1.0), HOECHSTWARTEZEIT) if a.status == 429 else 2.0)
             a = await abfrage(self.fall, zweck + " (zweiter Versuch)", werkzeug=self.abruf, quelle=quelle, ziel=ziel,
@@ -814,7 +870,12 @@ def werkzeug(fn: Callable) -> Callable:
         geschrieben: list[str] = []
         marke = _GESCHRIEBEN.set(geschrieben)
         try:
-            return await fn(*args, **kwargs)
+            ergebnis = await fn(*args, **kwargs)
+            if isinstance(ergebnis, dict) and len(geschrieben) > 1 and "belege" not in ergebnis:
+                # Ein Werkzeug hat mehr als einen Eintrag geschrieben und nennt nur den letzten (zweiter Versuch nach HTTP 429 bei
+                # Shodan). Ohne die Nummern stünde der erste Versuch im Ermittlungsprotokoll ohne «durch»
+                ergebnis = {**ergebnis, "belege": list(geschrieben)}
+            return ergebnis
         except Abbruch as e:
             aus = {**({"protokoll_id": e.protokoll_id} if e.protokoll_id else {}),
                    "ergebnis": "nicht_ausgefuehrt", "fehler": str(e)}

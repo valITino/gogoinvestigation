@@ -302,7 +302,7 @@ Werkzeuge: `ransomware_opfer`, `ransomware_gruppe`, `ransomware_iocs`, `ransomwa
 
 | | |
 |---|---|
-| Rate | 60 Anfragen je Minute und Schlüssel. Das Gateway hält 1 Sekunde Abstand. |
+| Rate | 60 Anfragen je Minute und Schlüssel. Das Gateway hält 1,1 Sekunden Abstand. |
 | Kontingent | Laut Anbieter 500'000 Anfragen je Monat und Schlüssel. Wann zurückgesetzt wird, ist nicht belegt. |
 | Kosten je Abfrage | Jeder Aufruf von ransomware_opfer, ransomware_gruppe und ransomware_aktuell: 1 Anfrage. ransomware_iocs ist laut Anbieter nicht ratenbegrenzt. Ein Ergebnis aus dem Fall-Cache kostet nichts (6 Stunden, neueste Opfer 1 Stunde). |
 | Stand sehen | Kein Endpunkt für den Monatsstand. Grenze und Rest der laufenden Minute stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset). |

@@ -327,7 +327,7 @@ async def _abuseipdb(v: Vorgang, ip: str) -> dict:
     if not key:
         return _stimme("AbuseIPDB", grund=kern.ohne_grund("ABUSEIPDB_API_KEY"))
     a = await v.hole("AbuseIPDB", ip, "ip", "https://api.abuseipdb.com/api/v2/check", schritt="Nutzungsart des Anschlusses",
-                     params={"ipAddress": ip, "maxAgeInDays": 90}, kopf={"Key": key}, kontingent=True)
+                     params={"ipAddress": ip, "maxAgeInDays": 90}, kopf={"Key": key}, kontingent=True, nicht_wiederholen=(429,))
     s = _stimme("AbuseIPDB", a)
     d = (a.daten or {}).get("data") if a.ergebnis == "ok" and isinstance(a.daten, dict) else None
     if not isinstance(d, dict):
