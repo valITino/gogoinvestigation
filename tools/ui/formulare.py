@@ -825,7 +825,8 @@ QUELLEN_VERWALTEN = ("<details class='hinweis-vertrauen quellen-hinweis'><summar
                      "<ul><li>Einen Schlüssel einfügen und speichern: Er geht von diesem Fenster an den lokalen Server und in die Schlüsseldatei, sonst nirgends hin. "
                      "Die Oberfläche zeigt ihn danach nie wieder an.</li>"
                      "<li>Ob ein Schlüssel gilt, zeigt die <b>Testabfrage</b>: eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der "
-                     "Fallakte SELBSTTEST.</li>"
+                     "Fallakte SELBSTTEST. Sie geht jedes Mal hinaus, nie aus dem Fall-Cache. Wo der Anbieter es erlaubt, liest sie nur das Kontingent "
+                     "und verbraucht nichts. <b>Kontingent</b> zeigt, was der Schlüssel noch frei hat.</li>"
                      "<li><b>Ausschalten</b> nimmt eine Quelle aus dem Spiel, ohne ihren Schlüssel zu entfernen: Das Gateway fragt sie dann nicht, "
                      "und die Ermittlung erfährt, dass sie ausgeschaltet ist.</li>"
                      f"<li>{AB_WANN}</li></ul></details>")
@@ -833,11 +834,15 @@ QUELLEN_VERWALTEN = ("<details class='hinweis-vertrauen quellen-hinweis'><summar
 
 def quellen_knoepfe(q: dict) -> str:
     """Was sich mit einer Quelle gleich tun lässt: testen, aus- oder einschalten."""
-    test = next((x.test for x in daten.QUELLEN if x.name == q["name"]), None)
+    quelle = next((x for x in daten.QUELLEN if x.name == q["name"]), None)
+    test = quelle.test if quelle else None
     knoepfe = ""
     if q["eingerichtet"] and test:
-        knoepfe += formular("quelle_testen", "", "Testabfrage", verborgen={"quelle": q["name"]}, klasse="klein-form")
-        if q["name"] == "urlscan.io":
+        # Kostet die Testabfrage ein knappes Kontingent, fragt die Oberfläche vorher nach: Sie geht jedes Mal hinaus, nie aus dem Fall-Cache
+        knoepfe += formular("quelle_testen", "", "Testabfrage", verborgen={"quelle": q["name"]}, klasse="klein-form",
+                            frage=(f"Die Testabfrage bei {q['name']} {quelle.test_knapp}. Trotzdem ausführen?" if quelle.test_knapp else ""))
+        # Wo der Anbieter den Stand des Kontingents zeigt, gibt es dafür einen eigenen Knopf, ausser die Testabfrage liest ihn schon
+        if any(w.endswith("_kontingent") for w in quelle.werkzeuge) and not test[0].endswith("_kontingent") or q["name"] == "urlscan.io":
             knoepfe += formular("quelle_testen", "", "Kontingent", verborgen={"quelle": q["name"], "kontingent": "1"}, klasse="klein-form")
     if q["schluessel"] and not q["gesetzt"] and not q["aus_umgebung"]:        # der Weg zum Feld für den Schlüssel, ohne erst aufklappen zu müssen
         knoepfe += '<button type="button" data-schluessel-oeffnen>Schlüssel eintragen</button>'

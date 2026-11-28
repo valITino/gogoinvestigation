@@ -4460,6 +4460,51 @@ def _():
             os.environ["VIRUSTOTAL_API_KEY"] = alt_key
 
 
+@test("Testabfragen: Jede geht hinaus, nie aus dem Fall-Cache, und prüft so Schlüssel und Netz jetzt. Eine Quelle mit knappem Kontingent "
+      "läuft nicht ungefragt mit, die Oberfläche fragt dort vorher nach und zeigt den Knopf «Kontingent», wo der Anbieter den Stand nennt")
+def _():
+    from gateway import quellen as verzeichnis
+    from tools import pruefen
+    from tools.ui import formulare as ui_formulare
+    alt_transport = kern.transport
+    rufe: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.path)
+        return httpx.Response(200, json={"data": {"ipAddress": "198.51.100.70", "abuseConfidenceScore": 0, "totalReports": 0}})
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Im Betrieb kommt dieselbe Abfrage innert 24 Stunden aus dem Fall-Cache. Für eine Testabfrage wäre das die falsche Auskunft
+        aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        zweite = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        assert len(rufe) == 1 and zweite.get("aus_cache"), "im Betrieb spart der Fall-Cache die zweite Abfrage"
+        kern.ohne_fall_cache = True
+        dritte = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        assert len(rufe) == 2 and "aus_cache" not in dritte, "mit dem Schalter der Testabfragen geht jede Abfrage hinaus"
+    finally:
+        kern.ohne_fall_cache = False
+        kern.transport = alt_transport
+    assert "kern.ohne_fall_cache = True" in pruefen.LIVE_SKRIPT and kern.ohne_fall_cache is False
+    # ---- Knappes Kontingent: Die Testabfrage läuft nur auf ausdrücklichen Wunsch
+    knappe = [q for q in verzeichnis.QUELLEN if q.test_knapp]
+    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufen im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
+    bereit = [q for q in verzeichnis.QUELLEN if q.name in ("Chainabuse", "AbuseIPDB", "VirusTotal")]
+    plan, ausgelassen = pruefen.live_plan(bereit)
+    assert [e["quelle"] for e in plan] == ["VirusTotal", "AbuseIPDB"] and [q.name for q in ausgelassen] == ["Chainabuse"], plan
+    plan, ausgelassen = pruefen.live_plan(bereit, mit_knappen=True)
+    assert "Chainabuse" in [e["quelle"] for e in plan] and ausgelassen == []
+    # ---- Wo der Anbieter den Stand ohne Verbrauch zeigt, ist das die Testabfrage
+    je = {q.name: q for q in verzeichnis.QUELLEN}
+    assert [je[n].test[0] for n in ("VirusTotal", "Spur", "urlscan.io")] == ["virustotal_kontingent", "spur_kontingent", "urlscan_kontingent"]
+    # ---- Oberfläche: Rückfrage vor der knappen Testabfrage, Knopf «Kontingent» bei Shodan, bei VirusTotal liest die Testabfrage den Stand schon
+
+    def knoepfe(name: str) -> str:
+        return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
+    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen von 10 Aufrufen im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
+    assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
+
+
 @test("ransomware.live: Zähler aus der Quelle, das eigene Konto bleibt draussen, Steckbrief in der Form der API PRO")
 def _():
     vorlagen_welt()

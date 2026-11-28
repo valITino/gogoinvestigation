@@ -4,7 +4,10 @@
     python3 tools/pruefen.py            Umgebung, Konfiguration, Modelle, Quellen, Selbsttests (ohne Netz)
     python3 tools/pruefen.py --live     zusätzlich je eingerichteter Quelle eine harmlose Testabfrage, ein Start von Robin
                                         (erreicht Tor im Container das Netz? Gesucht wird nichts) und
-                                        je Modell (Fable 5.2, Mythos 5.2 wenn freigeschaltet) ein kurzer Testaufruf
+                                        je Modell (Fable 5.2, Mythos 5.2 wenn freigeschaltet) ein kurzer Testaufruf.
+                                        Jede Testabfrage geht hinaus, nie aus dem Fall-Cache: Sie prüft Schlüssel und Netz jetzt.
+                                        Wo der Anbieter es erlaubt, liest sie nur das Kontingent und verbraucht nichts.
+    python3 tools/pruefen.py --live --mit-knappen   auch Quellen, deren Testabfrage ein knappes Kontingent kostet (Chainabuse)
     python3 tools/pruefen.py --kurz     nur die Übersicht, ohne Selbsttests
     python3 tools/pruefen.py --nur-live nur die Testabfragen und Testaufrufe
 
@@ -387,6 +390,7 @@ if not (pfad / "fall.json").is_file():
     for o in f.UNTERORDNER: (pfad / o).mkdir(parents=True, exist_ok=True)
     f.schreiben(pfad / "fall.json", {"fall_id": "SELBSTTEST", "titel": "Live-Test der Quellen", "freigaben": {}})
 werkzeuge = {fn.__name__: fn for fn in kern.REGISTER}
+kern.ohne_fall_cache = True     # eine Testabfrage prüft Schlüssel und Netz jetzt, nicht den Stand von gestern
 async def alle():
     for p in json.loads(sys.argv[2]):
         try:
@@ -420,6 +424,13 @@ def proxy_bereit(env: dict[str, str]) -> str:
     return ""
 
 
+def live_plan(bereit: list, mit_knappen: bool = False) -> tuple[list[dict], list]:
+    """Welche Testabfragen laufen, und welche Quellen ausgelassen werden: Eine Testabfrage, die ein knappes Kontingent kostet, läuft
+    nicht ungefragt mit (Chainabuse: einer von 10 Aufrufen im Monat)."""
+    knapp = [q for q in bereit if q.test and q.test_knapp and not mit_knappen]
+    return [{"quelle": q.name, "werkzeug": q.test[0], "argumente": q.test[1]} for q in bereit if q.test and q not in knapp], knapp
+
+
 def live(bereit: list, env: dict[str, str] | None = None) -> None:
     abschnitt("Testabfragen (eine harmlose Abfrage je eingerichteter Quelle, Fallakte SELBSTTEST)")
     if not VENV.is_file():
@@ -429,7 +440,9 @@ def live(bereit: list, env: dict[str, str] | None = None) -> None:
     if grund:       # eine klare Zeile statt einer Fehlermeldung je Quelle: Die Ursache ist dieselbe
         zeile(FEHLT, "Testabfragen", "ausgelassen: Jede würde scheitern. " + grund, satz=True)
         return
-    plan = [{"quelle": q.name, "werkzeug": q.test[0], "argumente": q.test[1]} for q in bereit if q.test]
+    plan, knapp = live_plan(bereit, "--mit-knappen" in sys.argv)
+    for q in knapp:
+        zeile(AUS, q.name, f"Testabfrage ausgelassen: {q.test_knapp}. Auf Wunsch: {PY} tools/pruefen.py --live --mit-knappen")
     p = subprocess.Popen([str(VENV), "-X", "utf8", "-c", LIVE_SKRIPT, str(PROJEKT), json.dumps(plan)], stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     offen = [eintrag["quelle"] for eintrag in plan]

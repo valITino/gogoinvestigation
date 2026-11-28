@@ -393,8 +393,14 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
     return ""
 
 
+# Für die Testabfragen der Einrichtung (tools/pruefen.py --live, «Testabfrage» der Oberfläche): Jede Abfrage geht hinaus.
+# Bis zum 28.11.2026 kam eine wiederholte Testabfrage 24 Stunden lang aus dem Fall-Cache der Akte SELBSTTEST und meldete
+# «antwortet», ohne Schlüssel oder Netz geprüft zu haben, auch nach dem Ersetzen eines Schlüssels.
+ohne_fall_cache = False
+
+
 def _aus_cache(akte: Fallakte, key: str, stunden: float) -> dict | None:
-    if stunden <= 0:
+    if stunden <= 0 or ohne_fall_cache:
         return None
     grenze = uhr() - timedelta(hours=stunden)
     for e in reversed(protokoll_lesen(akte.protokoll)):

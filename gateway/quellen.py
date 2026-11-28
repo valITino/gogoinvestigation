@@ -6,7 +6,9 @@ Felder:
   woher      Wo man den Schlüssel bekommt
   werkzeuge  Werkzeugnamen des Gateways
   zweck      Wozu die Quelle dient, in einem Satz
-  test       Harmlose Testabfrage für 'tools/pruefen.py --live': (werkzeug, argumente)
+  test       Harmlose Testabfrage für 'tools/pruefen.py --live': (werkzeug, argumente). Sie geht jedes Mal hinaus, nie aus dem
+             Fall-Cache. Wo der Anbieter den Stand des Kontingents ohne Verbrauch zeigt, ist das die Testabfrage.
+  test_knapp Leer, oder der Grund, weshalb die Testabfrage nicht ungefragt läuft: Sie kostet ein knappes Kontingent.
   auch_ohne  Die Quelle läuft auch ohne Schlüssel, nur gedrosselt. Der Schlüssel ist eine Zugabe.
 
 Die Blockchain-Werkzeuge fragen je nach Kette verschiedene Dienste. Im Abfrageprotokoll steht der Dienst,
@@ -28,6 +30,7 @@ class Quelle:
     hinweis: str = ""
     freigabe: dict = field(default_factory=dict)   # werkzeug -> nötige Freigabe
     auch_ohne: bool = False
+    test_knapp: str = ""
 
 
 QUELLEN: tuple[Quelle, ...] = (
@@ -169,7 +172,9 @@ QUELLEN: tuple[Quelle, ...] = (
     Quelle("Chainabuse", "CHAINABUSE_API_KEY", "https://www.chainabuse.com (Profil, API-Schlüssel)", (),
            "Betrugsmeldungen Geschädigter zu einer Adresse.",
            ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["chainabuse"], "meldungen": True}),
-           "Das kostenlose Kontingent ist sehr klein (rund zehn Abfragen im Monat). Wird nur auf ausdrücklichen Wunsch gefragt."),
+           "Das kostenlose Kontingent ist sehr klein: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wird nur auf ausdrücklichen "
+           "Wunsch gefragt.",
+           test_knapp="kostet einen von 10 Aufrufen im Monat"),
     Quelle("Iknaio GraphSense", "IKNAIO_API_KEY", "https://www.ikna.io (Zugang für Behörden auf Anfrage)", (),
            "Etiketten und Cluster für Bitcoin, Ethereum und TRON aus der Analyseplattform GraphSense.",
            ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["iknaio"]})),
