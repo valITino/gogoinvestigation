@@ -7352,6 +7352,11 @@ def _():
     assert len([1 for t, _ in s.elemente if t == "img"]) == 1, "Das Bildschirmfoto aus den Rohdaten gehört eingebettet ins Datenblatt von I-05"
     assert "<script>alert(1)</script>" in s.text and 'boese.example"><script>alert(5)</script>' in s.text, "Markup aus dem Fall steht als Text da"
     assert '<details class="lang">' not in text and 'class="hilfe"' not in text, "In der Akte steht jeder Wert ausgeschrieben da"
+    # Das Dokument rollt am Bildschirm: Der Stil der Oberfläche sperrt das Rollen am body für ihr festes Gerüst. Die Regeln des
+    # Dokuments stehen danach und heben das auf (bis zum 28.11.2026 zeigte das Dokument am Bildschirm nur die erste Bildschirmhöhe)
+    stil = text.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert stil.rstrip().endswith("html,body{height:auto}\nbody{overflow:visible}"), stil[-200:]
+    assert "body{overflow:hidden}" in stil and stil.rindex("body{overflow:visible}") > stil.rindex("body{overflow:hidden}"), "die Aufhebung muss nach der Sperre stehen"
     for w in s.werte:
         assert w["beleg"], f"Ein Wert an «{w['stelle']}» nennt keinen Beleg"
         a = abweichung(w, fall.roh_zu(fall.eintrag(w["beleg"])).inhalt)

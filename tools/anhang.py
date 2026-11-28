@@ -34,7 +34,12 @@ section.blatt{break-before:page;page-break-before:always;margin-top:34px}
 section.blatt h1{font-size:19px;overflow-wrap:anywhere}
 details.lang>summary{display:none} details.lang{display:block}
 .hilfe{display:none}
+html,body{height:auto}
+body{overflow:visible}
 """
+# Die zwei letzten Regeln heben auf, was der Stil der Oberfläche für ihr festes Gerüst setzt (Höhe 100 %, kein Rollen am body):
+# Ohne sie zeigte das gespeicherte Dokument am Bildschirm nur die erste Bildschirmhöhe (gemessen am 28.11.2026 am Musterfall:
+# 64'154 Pixel Inhalt, Rollstand nach Mausrad und Taste Ende 0). Lesbar war es nur gedruckt oder als PDF.
 
 
 def _stil() -> str:

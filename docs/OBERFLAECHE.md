@@ -670,7 +670,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |
 | **Zurückführen** | Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. | `tools/reidentifizieren.py` |
 | **Fall löschen** | Nur, solange nichts abgefragt wurde: keine Protokolleinträge, keine Rohdaten, keine Befunde. Nie der Musterfall. Für eine falsche Fall-ID. | `tools/fall.py` (Funktion `loeschen`) |
-| **Quellen** | Stand je Quelle, Schlüssel eintragen, ersetzen und entfernen, Quelle aus- und einschalten, Testabfrage, Kontingent von urlscan.io, Stand der lokalen Listen. Siehe «Quellen verwalten». | `tools/einrichten.py` (Funktion `env_setzen`), Testabfrage wie `tools/pruefen.py --live` |
+| **Quellen** | Stand je Quelle, Schlüssel eintragen, ersetzen und entfernen, Quelle aus- und einschalten, Testabfrage, Kontingent (wo der Anbieter den Stand nennt), Stand der lokalen Listen. Siehe «Quellen verwalten». | `tools/einrichten.py` (Funktion `env_setzen`), Testabfrage wie `tools/pruefen.py --live` |
 
 Jeder dieser Schritte an einem Fall steht im Sitzungsprotokoll des Falls (`protokoll/sitzungen/`), mit Zeit und dem
 Vermerk «Oberfläche», und erscheint im Ermittlungsprotokoll unter «Sitzungsverlauf». Eine Freigabe trägt den Vermerk
@@ -691,7 +691,8 @@ Bedienbar kommt dazu:
 | **Schlüssel eintragen** | Einfügen und speichern. Der Schlüssel geht vom Fenster an den lokalen Server und in `.env`, an die Stelle, an der die Vorlage die Variable führt. Die Datei bleibt nur für das eigene Konto lesbar. |
 | **Schlüssel ersetzen** | Wie eintragen. Den bisherigen Schlüssel zeigt die Seite nicht. |
 | **Schlüssel entfernen** | Nach einer Rückfrage. Die Zeile in `.env` steht danach wieder leer da. |
-| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. |
+| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer von 10 Aufrufen im Monat), fragt die Oberfläche vorher nach. |
+| **Kontingent** | Bei Shodan und urlscan.io ein eigener Knopf neben der Testabfrage: Er liest Paket und Rest des Schlüssels, ohne etwas zu verbrauchen. Was jeder Schlüssel kann und kostet, steht in [QUELLEN.md, «Schlüssel und Kontingente»](QUELLEN.md#schlüssel-und-kontingente). |
 | **Ausschalten, einschalten** | Trägt die Quelle in `OSINT_QUELLEN_AUS` ein oder nimmt sie heraus. Ihr Schlüssel bleibt stehen. |
 
 **Was für Schlüssel gilt**

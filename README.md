@@ -1087,7 +1087,7 @@ einem solchen Dienst ankommt, und nennt, was die fallführende Stelle dort verla
 | Kette | Ohne Schlüssel | Mit Schlüssel |
 |---|---|---|
 | Bitcoin | mempool.space, bei Störung Blockstream. Zuordnung über OFAC, TRM Labs, Ransomwhere, WalletExplorer. | Iknaio: Etiketten und Cluster |
-| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent statt Drossel. Etherscan: Gegenprüfung von Transaktionen |
+| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent statt Drossel (100'000 Credits am Tag, 20 je Abfrage). Etherscan: Gegenprüfung von Transaktionen, im kostenlosen Paket nur auf Ethereum (Optimism lehnt Etherscan dort ab, gesehen am 28.11.2026) |
 | Arbitrum, Gnosis | Blockscout, sofern es den Anschluss zulässt. Aus Rechenzentren weist es diese Ketten oft ab. | Blockscout mit kostenlosem Schlüssel. Etherscan: Arbitrum kostenlos, Gnosis nur mit bezahltem Abo |
 | Polygon, Base | wie oben | Blockscout nur mit bezahltem Paket. Etherscan: Polygon kostenlos, Base nur mit bezahltem Abo. Mit beiden kostenlosen Schlüsseln ist Base also nur über die öffentliche Instanz erreichbar, sofern sie den Anschluss zulässt. |
 | BNB Smart Chain | nicht abfragbar | Etherscan mit bezahltem Abo |
