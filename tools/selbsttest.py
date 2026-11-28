@@ -4274,6 +4274,24 @@ def letzter_eintrag() -> dict:
     return json.loads(lesen(pfad / "protokoll" / "abfragen.jsonl").splitlines()[-1])
 
 
+@test("Schlüssel im Pfad der Adresse: Wiederholt die Quelle ihn in der Antwort, steht in Rohdatei und Protokoll ***, auch wenn er in keiner "
+      "Kopfzeile und in keinem Parameter mitging")
+def _():
+    alt = kern.transport
+    geheim = "PFADSCHLUESSEL-0123456789-abcdef"
+    kern.transport = httpx.MockTransport(lambda anfrage: httpx.Response(200, json={"konto": anfrage.url.path, "erlaubt": 500}))
+    try:
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_pfad", quelle="Probe", ziel="Kontingent", ziel_typ="konto",
+                                     url=f"https://probe.example.org/users/{geheim}/quota", pfad_geheim=(geheim,), cache_h=0))
+        e = letzter_eintrag()
+        roh = lesen(PROJEKT / a.rohdaten)
+        assert a.ergebnis == "ok" and e["anfrage"]["url"] == "https://probe.example.org/users/***/quota", e["anfrage"]
+        assert geheim not in roh and geheim not in json.dumps(e) and json.loads(roh) == {"konto": "/users/***/quota", "erlaubt": 500}, roh
+        assert "Zugangsschlüssel" in json.dumps(e["antwort"]["bereinigt"], ensure_ascii=False), e["antwort"]
+    finally:
+        kern.transport = alt
+
+
 @test("Schlüssel: nichts im Log des Gateways. Wiederholt eine Quelle Schlüssel oder Konto, steht in der Rohdatei ***")
 def _():
     # Das MCP-SDK stellt das Logging beim Start des Servers auf INFO. httpx schreibt dann jede Anfrage mit der ganzen
