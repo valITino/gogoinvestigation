@@ -4317,6 +4317,9 @@ def _():
     # Die Rate steht bei Shodan (book.shodan.io/changelog/2025-11-10): eine Anfrage je Sekunde. Der Standard von 0,3 s lag darunter
     assert kern.INTERVALL.get("Shodan", 0.3) >= 1.0, "Shodan nimmt eine Anfrage je Sekunde an"
     assert kern.INTERVALL.get("Shodan InternetDB", 0.3) <= 0.3, "die InternetDB ist ein eigener Dienst ohne diese Grenze"
+    # Zwei weitere Quellen nennen eine Grenze je Minute und Schlüssel: ransomware.live 60 Anfragen, urlquery 50. Auch dort lag der Standard darunter
+    assert kern.INTERVALL.get("ransomware.live", 0.3) >= 1.0, "ransomware.live nimmt 60 Anfragen je Minute an: mindestens eine Sekunde Abstand"
+    assert kern.INTERVALL.get("urlquery", 0.3) >= 1.2, "urlquery nimmt 50 Anfragen je Minute an: mindestens 1,2 Sekunden Abstand"
     alt_transport, alt_schlaf = kern.transport, kern.schlaf
     pausen: list[float] = []
     rufe: list[str] = []
@@ -4335,6 +4338,8 @@ def _():
             return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."})
         if weg == "/shodan/host/count":
             return httpx.Response(400, json={"error": "Invalid search query"})
+        if weg == "/shodan/host/198.51.100.9":
+            return httpx.Response(503, text="Service Unavailable")
         if weg == "/dns/domain/example.org":
             return httpx.Response(200, json={"domain": "example.org", "tags": [], "subdomains": [f"s{n}" for n in range(250)], "more": True,
                                              "data": [{"subdomain": f"s{n}", "type": "A", "value": "203.0.113.7", "last_seen": "2026-11-10T04:12:31.000000"} for n in range(100)]})
@@ -4372,6 +4377,12 @@ def _():
         r = aufruf(infra.shodan_suche, zweck=ZWECK, abfrage_text="port:22 country:")
         assert r["ergebnis"] == "fehler" and "berichtigen" in r["fehler"] and "Invalid search query" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r
         assert pausen == [] and len(seit(vorher)) == 1
+        # ---- 503 ist bei Shodan eine Zeitüberschreitung: Die Meldung sagt das und rät, was zu tun ist. Über _shodan folgt kein zweiter Versuch
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.9")
+        assert r["ergebnis"] == "fehler" and "nicht rechtzeitig beantwortet (HTTP 503)" in r["fehler"] and "Ausdruck enger fassen" in r["fehler"] \
+            and "Störung beim Anbieter" not in r["fehler"], r
+        assert pausen == [] and len(seit(vorher)) == 1 and seit(vorher)[0]["antwort"]["status"] == 503, (pausen, seit(vorher))
         # ---- shodan_dns: Was Shodan unter «more» meldet und was gekürzt wurde, steht im Befund. Seite 1 geht ohne «page» hinaus
         rufe.clear()
         b = aufruf(infra.shodan_dns, zweck=ZWECK, domain="example.org")["befund"]
@@ -4404,15 +4415,19 @@ def _():
     os.environ["VIRUSTOTAL_API_KEY"] = geheim
     rufe: list[str] = []
     pausen: list[float] = []
+    lage = {"alles_leer": False}
     vorlage = json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "virustotal_kontingent.json"))
+    leer = {"error": {"code": "QuotaExceededError", "message": "You have exceeded one of your quotas (minute, daily or monthly)."}}
 
     def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
         rufe.append(anfrage.url.raw_path.decode())
         weg = anfrage.url.path
+        if lage["alles_leer"]:
+            return httpx.Response(429, json=leer)
         if weg.endswith("/overall_quotas"):
             return httpx.Response(200 if anfrage.headers.get("x-apikey") == geheim else 401, json=vorlage)
         if weg.endswith("/domains/leer.example"):
-            return httpx.Response(429, json={"error": {"code": "QuotaExceededError", "message": "You have exceeded one of your quotas (minute, daily or monthly)."}})
+            return httpx.Response(429, json=leer)
         if weg.endswith("/domains/dicht.example"):
             return httpx.Response(429, json={"error": {"code": "TooManyRequestsError", "message": "Too many requests."}})
         if weg.endswith("/ip_addresses/198.51.100.9"):
@@ -4431,6 +4446,17 @@ def _():
         r = aufruf(infra.virustotal_ip, zweck=ZWECK, ip="198.51.100.9")
         assert r["ergebnis"] == "fehler" and "Kontingent oder Ratenlimit erreicht" in r["fehler"], "ohne Code der Quelle bleibt es bei der allgemeinen Meldung"
         assert pausen == [] and len(rufe) == 3, "nach HTTP 429 fragt das Gateway bei VirusTotal nie von selbst ein zweites Mal"
+        # ---- Jedes Werkzeug der Quelle liest den Code, nicht nur virustotal_domain: Sonst hiesse ein leeres Kontingent dort «Kontingent oder
+        # Ratenlimit erreicht», ohne den Weg zum Stand
+        lage["alles_leer"] = True
+        for fn, angaben in ((infra.virustotal_ip, {"ip": "198.51.100.10"}), (infra.virustotal_datei, {"hashwert": "ab" * 32}),
+                            (infra.virustotal_url, {"url": "https://leer.example/anmeldung"}), (infra.virustotal_kontingent, {}),
+                            (infra.virustotal_beziehungen, {"typ": "domain", "wert": "leer.example", "beziehung": "resolutions"})):
+            r = aufruf(fn, zweck=ZWECK, **angaben)
+            assert r["ergebnis"] == "fehler" and "QuotaExceededError" in r["fehler"] and "virustotal_kontingent" in r["fehler"] \
+                and "Kontingent oder Ratenlimit erreicht" not in r["fehler"], f"{fn.__name__} deutet HTTP 429 nicht: {r.get('fehler')}"
+        lage["alles_leer"] = False
+        assert pausen == [] and len(rufe) == 8, "auch dort folgt auf HTTP 429 kein zweiter Versuch"
         # ---- Der Stand: je Fenster erlaubt, verbraucht, Rest. Kontingente ohne Wert stehen nur in den Rohdaten
         rufe.clear()
         r = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
@@ -4494,6 +4520,34 @@ def _():
     assert [e["quelle"] for e in plan] == ["VirusTotal", "AbuseIPDB"] and [q.name for q in ausgelassen] == ["Chainabuse"], plan
     plan, ausgelassen = pruefen.live_plan(bereit, mit_knappen=True)
     assert "Chainabuse" in [e["quelle"] for e in plan] and ausgelassen == []
+    # «pruefen.py --live» bildet den Plan mit dem Schalter der Befehlszeile: Ohne «--mit-knappen» geht die knappe Testabfrage nicht an
+    # den Prozess mit den Testabfragen, und die Zeile dazu nennt den Schalter. Der Prozess selbst ist hier gestellt, es geht nichts hinaus
+    plaene: list[list[dict]] = []
+
+    class Prozess:
+        returncode = 0
+
+        def __init__(self, befehl: list[str], **angaben) -> None:
+            plaene.append(json.loads(befehl[-1]))
+            self.stdout, self.stderr = io.StringIO(""), io.StringIO("")
+
+        def wait(self) -> int:
+            return 0
+    echt = (subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still, list(pruefen.gemeldet), sys.argv)
+    try:
+        subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still = Prozess, Path(sys.executable), Oberflaeche(aus=io.StringIO()), True
+        sys.argv = ["pruefen.py", "--live"]
+        del pruefen.gemeldet[:]
+        pruefen.live(bereit, {})
+        assert len(plaene) == 1 and [e["quelle"] for e in plaene[0]] == ["VirusTotal", "AbuseIPDB"], f"ohne «--mit-knappen» liefe die Testabfrage bei Chainabuse mit: {plaene}"
+        (_abschnitt, art, was, wie), = pruefen.gemeldet
+        assert (art, was) == ("aus", "Chainabuse") and "kostet einen von 10 Aufrufen im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
+        sys.argv = ["pruefen.py", "--live", "--mit-knappen"]
+        del pruefen.gemeldet[:]
+        pruefen.live(bereit, {})
+        assert len(plaene) == 2 and "Chainabuse" in [e["quelle"] for e in plaene[1]] and pruefen.gemeldet == [], (plaene[1:], pruefen.gemeldet)
+    finally:
+        subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still, pruefen.gemeldet[:], sys.argv = echt
     # ---- Wo der Anbieter den Stand ohne Verbrauch zeigt, ist das die Testabfrage
     je = {q.name: q for q in verzeichnis.QUELLEN}
     assert [je[n].test[0] for n in ("VirusTotal", "Spur", "urlscan.io")] == ["virustotal_kontingent", "spur_kontingent", "urlscan_kontingent"]
@@ -4518,8 +4572,58 @@ def _():
     assert "Powered by Etherscan.io APIs (etherscan.io)" in absatz, absatz
     # Die Adresse steht als Text da: Rapport und Datenblätter führen nirgends nach aussen
     assert "href" not in absatz and "http" not in absatz, absatz
-    # Der Musterfall stützt einen Befund auf ransomware.live: Der Rapport nennt die Quelle mit Adresse, die Datenblätter ebenso.
-    # Etherscan kommt im Musterfall nicht vor und steht deshalb nicht da
+    # ---- Rapport und Datenblätter, hier erzeugt aus einer kleinen Fallakte: Ein Befund stützt sich auf ransomware.live. Etherscan wurde
+    # auch gefragt, aber kein Befund verwendet die Antwort
+    from tools import anhang
+    nenn = "NENNUNG-0001"
+    akte = PROJEKT / "faelle" / nenn
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (akte / ordner).mkdir(parents=True)
+    stamm = {"fall_id": nenn, "titel": "Selbsttest Quellenangaben", "freigaben": {}}
+    fallwerkzeug.schreiben(akte / "fall.json", stamm)
+    alt = (kern.transport, {n: os.environ.get(n) for n in ("RANSOMWARE_LIVE_API_KEY", "ETHERSCAN_API_KEY")})
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":
+            return httpx.Response(200, content=(REPO / "tools" / "ui" / "vorlagen" / "etherscan_kontingent.json").read_bytes(), headers={"content-type": "application/json"})
+        return vorlagen.antwort(anfrage) or httpx.Response(404, json={})
+    os.environ["RANSOMWARE_LIVE_API_KEY"], os.environ["ETHERSCAN_API_KEY"] = "rl-testschluessel-0003", "ES-TESTSCHLUESSEL-0003"
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        gruppe = asyncio.run(szene.ransomware_gruppe(nenn, ZWECK, gruppe="musterlocker"))
+        konto = asyncio.run(krypto.etherscan_kontingent(nenn, ZWECK))
+    finally:
+        kern.transport = alt[0]
+        for name, wert in alt[1].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+    assert gruppe["ergebnis"] == konto["ergebnis"] == "ok" and [e["quelle"] for e in belege_lesen(nenn)] == ["ransomware.live", "Etherscan"], (gruppe, konto)
+    b = {"fall_id": nenn, "stand": "2026-11-28T12:00:00Z",
+         "indikatoren": [{"id": "I-01", "typ": "gruppe", "wert": "musterlocker", "bewertung": "boesartig", "rolle": "im Erpresserschreiben genannte Gruppe",
+                          "herkunft": "Eingangsdokument Ziff. 2", "belege": [gruppe["protokoll_id"]]}],
+         "befunde": [{"id": "B-01", "titel": "Die Gruppe führt Leak-Seiten", "text": ["ransomware.live führt für die Gruppe 38 Leak-Seiten."],
+                      "erlaeuterung": "Eine Leak-Seite ist eine Seite, auf der Erpresser gestohlene Daten veröffentlichen.", "art": "feststellung",
+                      "sicherheit": "mittel", "indikatoren": ["I-01"], "belege": [gruppe["protokoll_id"]]}]}
+    angabe = "Quellenangaben nach den Bedingungen der Anbieter:</b> "
+
+    def rapport_html() -> str:
+        return rapport.bauen(nenn, stamm, b, belege_lesen(nenn), kette_pruefen(nenn), [], [], False)
+    html = rapport_html()
+    assert angabe + "Ransomware.live (www.ransomware.live)" in html, "der Rapport nennt ransomware.live nicht, obwohl ein Befund sich darauf stützt"
+    assert "Etherscan.io" not in html, "der Rapport nennt nur Quellen, deren Belege er verwendet: Die Antwort von Etherscan stützt keinen Befund"
+    assert angabe + "Ransomware.live (www.ransomware.live).</p>" in html
+    assert "href='http" not in html and 'href="http' not in html, "der Rapport führt nirgends nach aussen"
+    # Die Datenblätter zeigen alles, was die Quellen geliefert haben: Dort stehen beide Angaben, Etherscan im verlangten Wortlaut
+    plattform.text_schreiben(akte / "befunde.json", json.dumps(b, ensure_ascii=False, indent=1))
+    html = anhang.bauen(nenn)
+    assert angabe + "Ransomware.live (www.ransomware.live); Powered by Etherscan.io APIs (etherscan.io).</p>" in html, "die Datenblätter nennen die Quellen des Falls nicht"
+    assert "musterlocker" in html and "href='http" not in html and 'href="http' not in html
+    # Stützt ein Befund sich auch auf Etherscan, nennt der Rapport beide. Ohne Beleg einer solchen Quelle steht kein Absatz da
+    b["befunde"][0]["belege"].append(konto["protokoll_id"])
+    assert angabe + "Ransomware.live (www.ransomware.live); Powered by Etherscan.io APIs (etherscan.io).</p>" in rapport_html()
+    b["indikatoren"][0]["belege"], b["befunde"][0]["belege"] = [], []
+    assert angabe not in rapport_html()
+    # Der Musterfall stützt einen Befund auf ransomware.live: Der abgelegte Rapport nennt die Quelle mit Adresse, die abgelegten Datenblätter
+    # ebenso. Etherscan kommt im Musterfall nicht vor und steht deshalb nicht da
     muster = REPO / "faelle" / "MUSTER-2026-001" / "rapport"
     for datei in ("Abschlussrapport.html", "Datenblaetter.html"):
         html = lesen(muster / datei)
@@ -4556,6 +4660,15 @@ def _():
     doku = REPO / "docs" / "QUELLEN.md"
     assert quellen_doku.ANFANG in lesen(doku) and quellen_doku.in_doku(doku) == quellen_doku.abschnitt().strip(), \
         "Der Abschnitt «Schlüssel und Kontingente» in docs/QUELLEN.md ist veraltet. Neu: python3 tools/quellen_doku.py --schreiben"
+    # in_doku liest, was in der Datei steht, nicht was erzeugt würde: Sonst bestätigte der Vergleich oben sich selbst, und eine veraltete Doku fiele nicht auf
+    probe = PROJEKT / "quellen-doku-probe.md"
+    try:
+        probe.write_text(f"# Probe\n\nDavor.\n\n{quellen_doku.ANFANG}\n### Alter Stand\n\n| Rate | veraltet |\n{quellen_doku.ENDE}\n\nDanach.\n", encoding="utf-8")
+        assert quellen_doku.in_doku(probe) == "### Alter Stand\n\n| Rate | veraltet |", quellen_doku.in_doku(probe)[:200]
+        probe.write_text("# Probe ohne Marken\n\n### VirusTotal\n", encoding="utf-8")
+        assert quellen_doku.in_doku(probe) == "", "ohne die Marken gibt es keinen Abschnitt"
+    finally:
+        probe.unlink(missing_ok=True)
     abschnitt_ = quellen_doku.abschnitt()
     assert "### VirusTotal (`VIRUSTOTAL_API_KEY`)" in abschnitt_ and "| HTTP 429 heisst | QuotaExceededError" in abschnitt_ and "### Shodan InternetDB (ohne Schlüssel)" in abschnitt_
     # ---- fall_status: Der Satz steht nur bei Quellen, die bereit sind
@@ -4705,6 +4818,116 @@ def _():
                              "anfragen": 5, "technik": ["Nginx"]}, b["hosts"]
 
 
+@test("Drossel und Kontingent im Protokoll: Was eine Quelle in den Kopfzeilen einer gelungenen Antwort zu Grenze und Rest sagt, steht im Protokolleintrag: "
+      "ransomware.live, urlquery in allen drei Schreibweisen, RapidAPI, AbuseIPDB in der IP-Einordnung, Blockscout mit Schlüssel in beiden Formen")
+def _():
+    alt = (kern.transport, {n: os.environ.get(n) for n in ("RANSOMWARE_LIVE_API_KEY", "URLQUERY_API_KEY", "RAPIDAPI_KEY")})
+    stamm = json.loads(lesen(pfad / "fall.json"))
+    # Die Kopfzeilen in der Schreibweise der Anbieter (Belege je Quelle: gateway/quellen.py, Angaben «stand» und «beleg»). Die Werte sind erfunden
+    rl = {"X-RateLimit-Limit": "60", "X-RateLimit-Remaining": "59", "X-RateLimit-Reset": "60"}
+    uq_v1 = {"X-RateLimit-Limit-Minute": "50", "X-RateLimit-Remaining-Minute": "49", "X-RateLimit-Limit-Hour": "500", "X-RateLimit-Remaining-Hour": "498",
+             "X-RateLimit-Limit-Day": "500", "X-RateLimit-Remaining-Day": "497", "X-RateLimit-Reset-Day": "43200"}
+    uq_v2 = {"RateLimit-Policy": "50;w=60, 500;w=3600, 500;w=86400", "RateLimit-Limit": "50", "RateLimit-Remaining": "49", "RateLimit-Reset": "60"}
+    uq_zaehler = {"X-ApiRate-Minute": "1", "X-ApiRate-Hour": "2", "X-ApiRate-Day": "2"}        # die Reputationsabfrage nennt nur Zähler, keine Grenze
+    rapid = {"x-ratelimit-requests-limit": "500", "x-ratelimit-requests-remaining": "499", "x-ratelimit-requests-reset": "2591999"}
+    abuse = {"X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "997"}
+    rest_credits = {"X-RateLimit-Limit": "5", "X-Credits-Remaining": "99980"}
+    sonst = {"X-Request-Id": "attrappe-0001", "Via": "1.1 attrappe"}        # was nichts zu Drossel und Kontingent sagt, bleibt draussen
+
+    def klein(kopfzeilen: dict) -> dict:
+        return {name.lower(): wert for name, wert in kopfzeilen.items()}
+
+    def vorlage(name: str, kopfzeilen: dict) -> httpx.Response:
+        return httpx.Response(200, content=(REPO / "tools" / "ui" / "vorlagen" / f"{name}.json").read_bytes(),
+                              headers={"content-type": "application/json", **kopfzeilen, **sonst})
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        host, weg = anfrage.url.host, anfrage.url.path
+        if host == "api-pro.ransomware.live":
+            r = vorlagen.antwort(anfrage)
+            r.headers.update({**rl, **sonst})
+            return r
+        if host == "api.urlquery.net":
+            # Die Suche über v1 kam am 28.11.2026 mit je Fenster eigenen Namen, die über v2 mit den Namen ohne «x-». Das Gateway fragt über v1.
+            # Damit beide Schreibweisen geprüft sind, trägt hier der Bericht die Namen von v2
+            if weg.endswith("/search/reports/"):
+                return vorlage("urlquery_suche", uq_v1)
+            if "/report/" in weg:
+                return vorlage("urlquery_bericht", uq_v2)
+            if weg.endswith("/reputation/check/"):
+                return vorlage("urlquery_reputation", uq_zaehler)
+            if weg.endswith("/submit/url"):
+                return vorlage("urlquery_einreichen", uq_v1)
+            if "/submit/status/" in weg:
+                return vorlage("urlquery_status", uq_v1)
+        if host == "telegram-channel.p.rapidapi.com":
+            return vorlage("telegram_kanalinfo", rapid)
+        if host == "telegram-scraper-api.p.rapidapi.com" and weg == "/entity/fetch":
+            return vorlage("telegram_entitaet", rapid)
+        if host == "api.abuseipdb.com" and weg.endswith("/check"):
+            return httpx.Response(200, json={"data": {"ipAddress": anfrage.url.params["ipAddress"], "abuseConfidenceScore": 0, "totalReports": 0}}, headers={**abuse, **sonst})
+        return httpx.Response(404, json={})
+
+    def stand(fn, **angaben) -> dict | None:
+        """Führt das Werkzeug aus und gibt zurück, was sein Protokolleintrag zur Drossel sagt."""
+        r = aufruf(fn, zweck=ZWECK, **angaben)
+        e = letzter_eintrag()
+        assert r["ergebnis"] == "ok" and e["id"] == r["protokoll_id"] and e["antwort"]["status"] == 200 and not e["antwort"].get("aus_cache"), (fn.__name__, r, e["antwort"])
+        return e["antwort"].get("drossel")
+    os.environ["RANSOMWARE_LIVE_API_KEY"], os.environ["URLQUERY_API_KEY"], os.environ["RAPIDAPI_KEY"] = "rl-testschluessel-0002", "uq-testschluessel-0002", "rapid-testschluessel-0002"
+    kern.transport, kern.ohne_fall_cache = httpx.MockTransport(gegenstelle), True       # jede Abfrage geht hinaus: Ein Eintrag aus dem Fall-Cache trägt keine Kopfzeilen
+    try:
+        fallwerkzeug.schreiben(pfad / "fall.json", {**stamm, "freigaben": {**(stamm.get("freigaben") or {}), **{name: {
+            "erteilt": True, "durch": "Selbsttest", "am": "2026-01-01T00:00:00+00:00", "vermerk": "Test"} for name in ("aktiv", "personenbezug")}}})
+        # ---- ransomware.live: Grenze und Rest der laufenden Minute, an jedem der vier Werkzeuge
+        for fn, angaben in ((szene.ransomware_opfer, {"land": "CH"}), (szene.ransomware_gruppe, {"gruppe": "musterlocker"}),
+                            (szene.ransomware_iocs, {"gruppe": "musterlocker"}), (szene.ransomware_aktuell, {})):
+            assert stand(fn, **angaben) == klein(rl), f"{fn.__name__}: Der Stand bei ransomware.live fehlt im Protokoll"
+        # ---- urlquery: je Fenster eigene Namen (v1), Namen ohne «x-» samt RateLimit-Policy (v2), bei der Reputationsabfrage nur Zähler
+        assert stand(web.urlquery_suche, suchtext="portal.example.org") == klein(uq_v1), "urlquery_suche: Grenze und Rest je Minute, Stunde und Tag fehlen im Protokoll"
+        assert stand(web.urlquery_bericht, bericht_id="12dbca67-276e-47a0-a205-000000000001") == klein(uq_v2), "urlquery_bericht: RateLimit-Policy und Rest fehlen im Protokoll"
+        assert stand(web.urlquery_reputation, url="https://portal.example.org/login") == klein(uq_zaehler), "urlquery_reputation: Die Zähler fehlen im Protokoll"
+        assert stand(web.urlquery_einreichen, url="https://portal.example.org/login") == klein(uq_v1), "urlquery_einreichen: Der Stand fehlt im Protokoll"
+        assert stand(web.urlquery_status, queue_id="5e0c1f6a-0000-4000-8000-000000000001") == klein(uq_v1), "urlquery_status: Der Stand fehlt im Protokoll"
+        # ---- RapidAPI: die Namen laut Dokumentation des Marktplatzes, an beiden Schnittstellen. telegram_suche fehlt hier: Dort schreibt das
+        # Gateway die Kopfzeilen am 28.11.2026 nicht ins Protokoll (gateway/quellen_szene.py, Aufruf ohne kontingent=True). Gemeldet, nicht behoben
+        assert stand(szene.telegram_kanalinfo, kanal="musterkanal") == klein(rapid), "telegram_kanalinfo: Der Stand bei RapidAPI fehlt im Protokoll"
+        assert stand(szene.telegram_entitaet, name="musterkanal") == klein(rapid), "telegram_entitaet: Der Stand bei RapidAPI fehlt im Protokoll"
+        # ---- AbuseIPDB in der IP-Einordnung: Auch dort kostet jede Abfrage eine der 1'000 am Tag, und der Rest steht im Protokoll
+        vorher = len(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl"))
+        assert aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.95", quellen=["abuseipdb"])["ergebnis"] == "ok"
+        e = next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[vorher:] if x["quelle"] == "AbuseIPDB")
+        assert e["antwort"]["status"] == 200 and e["antwort"].get("drossel") == klein(abuse), f"ip_einordnung: Der Stand bei AbuseIPDB fehlt im Protokoll: {e['antwort']}"
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+
+        # ---- Blockscout mit Schlüssel: Der Rest der Credits steht an jeder Antwort, in beiden Formen der Schnittstelle (v2 und Listenform)
+        w = kwelt()
+        w.evm_zahlung("k0", "boerse", "taeter", 3 * ETH1, T0, 60_000_000)
+        w.evm_konto("taeter", wei=3 * ETH1)
+        os.environ["BLOCKSCOUT_API_KEY"] = w.blockscout_key
+
+        def mit_credits(anfrage: httpx.Request) -> httpx.Response:
+            r = w.antwort(anfrage)
+            if anfrage.url.host == "api.blockscout.com":
+                r.headers.update({**rest_credits, **sonst})
+            return r
+        kern.transport = httpx.MockTransport(mit_credits)
+        assert kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="arbitrum")["ergebnis"] == "ok"
+        w.gestoert.add("/transactions")         # die Schnittstelle v2 fällt für die Zahlungen aus: Das Gateway fragt in der Listenform (module, action)
+        assert kruf(krypto.krypto_transaktionen, kw.evm("taeter"), kette="arbitrum")["ergebnis"] == "ok"
+        blockscout = [x for x in kprotokoll().values() if x["quelle"] == "Blockscout" and "//api.blockscout.com/" in (x.get("anfrage") or {}).get("url", "")]
+        v2, liste = [x for x in blockscout if "/api/v2/" in x["anfrage"]["url"]], [x for x in blockscout if "module=account" in x["anfrage"]["url"]]
+        assert v2 and liste and len(v2) + len(liste) == len(blockscout), [x["anfrage"]["url"] for x in blockscout]
+        for x in blockscout:
+            assert x["antwort"].get("drossel") == klein(rest_credits), f"Blockscout: Der Rest der Credits fehlt im Protokoll: {x['anfrage']['url']} {x['antwort']}"
+    finally:
+        kern.transport, kern.ohne_fall_cache = alt[0], False
+        fallwerkzeug.schreiben(pfad / "fall.json", stamm)
+        os.environ.pop("BLOCKSCOUT_API_KEY", None)
+        for name, wert in alt[1].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+
+
 @test("Musterfall: Sein Protokoll besteht aus der Sitzung, die fall.json nennt, auch wenn eine andere den Ordner berührt hat")
 def _():
     # Beim Weiterbauen berührt eine Sitzung den Ordner des Musterfalls. Ihr Schrittprotokoll gehört nicht in dessen
@@ -4843,6 +5066,9 @@ def _():
         if anfrage.url.host == "api.abuseipdb.com" and weg.endswith("/reports"):
             if lage["abuse"] == "form":
                 return httpx.Response(200, json={"data": {"gesamt": 3}})
+            if lage["abuse"] == "viele":      # eine Seite von dreien: 100 Meldungen, wie verlangt (perPage)
+                return httpx.Response(200, json={"data": {"total": 260, "page": 1, "lastPage": 3, "results": [
+                    {"reportedAt": f"2026-{1 + n // 28:02d}-{1 + n % 28:02d}T08:00:00+00:00", "comment": f"Meldung {n}", "categories": [18], "reporterCountryCode": "CH"} for n in range(100)]}})
             return httpx.Response(200, json={"data": {"total": 5, "page": 1, "lastPage": 1, "results": meldungen}})
         if anfrage.url.host == "proxycheck.io":
             ip = weg.rsplit("/", 1)[1]
@@ -4883,6 +5109,12 @@ def _():
         # ---- abuseipdb_meldungen: 100 je Seite, der Zeitraum steht im Befund, und eine geänderte Form ist ein Fehler, kein «nichts gemeldet»
         r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.51")
         assert rufe[-1].params["perPage"] == "100" and r["befund"]["zeitraum_tage"] == 30 and len(r["befund"]["meldungen"]) == 5 and r["befund"]["meldungen"][0]["zeit"].startswith("2026-11-12"), r
+        # Eine volle Seite steht ganz im Befund: Wer 100 Meldungen verlangt und bezahlt, sieht auch 100, die jüngste zuerst
+        lage["abuse"] = "viele"
+        b = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.53")["befund"]
+        assert (b["total"], b["page"], b["lastPage"], len(b["meldungen"])) == (260, 1, 3, 100), {k: v for k, v in b.items() if k != "meldungen"} | {"gezeigt": len(b["meldungen"])}
+        assert (b["meldungen"][0]["kommentar"], b["meldungen"][0]["zeit"][:10], b["meldungen"][-1]["kommentar"], b["meldungen"][-1]["zeit"][:10]) \
+            == ("Meldung 99", "2026-04-16", "Meldung 0", "2026-01-01"), (b["meldungen"][0], b["meldungen"][-1])
         lage["abuse"] = "form"
         r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.52")
         assert r["ergebnis"] == "fehler" and "offene Beta" in r["fehler"], r
@@ -5693,6 +5925,13 @@ def _():
         b = r["befund"]
         assert b["seite"]["titel"] == "Kundenportal – Anmeldung" and b["seite"]["ip"] == "203.0.113.10" and b["sichtbarkeit"] == "public", b["seite"]
         assert b["urteil"]["gesamt"] == {"score": 100, "malicious": True, "categories": ["phishing"], "tags": ["phishing"], "brands": ["Musterbank"]}, b["urteil"]
+        # Kein angeschlossener Prüfdienst hat geurteilt (enginesTotal 0, so kam das Feld am 16. und 28.11.2026): Die Zeile entlastet nicht, und das steht da
+        pruefdienste = b["urteil"]["pruefdienste"]
+        assert pruefdienste["enginesTotal"] == 0 and "enginesTotal 0" in pruefdienste.get("hinweis", "") and "entlastet die Seite nicht" in pruefdienste["hinweis"], \
+            f"ohne den Hinweis liest sich die Zeile, als hätten Prüfdienste die Seite für unbedenklich erklärt: {pruefdienste}"
+        geurteilt = us._urteil({"engines": {"score": 0, "malicious": False, "enginesTotal": 3, "maliciousTotal": 0, "benignTotal": 3}})["pruefdienste"]
+        assert geurteilt["enginesTotal"] == 3 and "hinweis" not in geurteilt, "haben Prüfdienste geurteilt, steht kein Vorbehalt da"
+        assert "pruefdienste" not in us._urteil({"overall": {"score": 0}}), "ohne das Feld der Prüfdienste gibt es die Zeile nicht"
         assert b["kontaktiert"]["domains"] == [seite, "sammler.example.org"] and b["kontaktiert"]["ips_anzahl"] == 2 and b["kontaktiert"]["hashes_anzahl"] == 7
         erwartet = datetime.fromtimestamp(1794555660, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         assert b["kontaktiert"]["zertifikate"] == [{"name": seite, "aussteller": "R11", "gueltig_von": erwartet,
@@ -6014,6 +6253,16 @@ def _():
         # Meldet der Dienst eine andere Sichtbarkeit zurück, steht das als Warnung im Ergebnis
         b = aufruf(us.urlscan_einreichen, zweck=ZWECK, url="https://neu-meldet-public.example.org/")["befund"]
         assert b["eingereicht"] is True and "«public»" in b["warnung"] and "verlangt war «private»" in b["warnung"], b
+
+        # Nimmt urlscan.io die Adresse nicht an (HTTP 400), ist das keine Störung der Quelle: Das Ergebnis sagt, was sie meldet, und rät nicht zum Wiederholen
+        vorher = len(posts())
+        r = aufruf(us.urlscan_einreichen, zweck=ZWECK, url="https://neu-loest-nicht-auf.example.org/")
+        b = r["befund"]
+        assert r["ergebnis"] == "fehler" and b["eingereicht"] is False and len(posts()) == vorher + 1, r
+        assert "nimmt die Einreichung nicht an (HTTP 400)" in b["grund"] and "Nicht unverändert wiederholen" in b["grund"] and "unerwartete Antwort" not in b["grund"], b["grund"]
+        assert "DNS Error - Could not resolve domain The domain could not be resolved" in b["grund"], "«message» und «description» der Quelle stehen in der Meldung"
+        e = next(x for x in reversed(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")) if x["werkzeug"] == "urlscan_einreichen" and x.get("anfrage"))
+        assert e["antwort"]["status"] == 400 and e["ergebnis"] == "fehler" and "nimmt die Einreichung nicht an" in e["fehler"], e
 
         # Kontingent für private Scans aufgebraucht: nicht einreichen, melden. Auf «unlisted» oder «public» wird nie ausgewichen
         os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL + "-leer"
@@ -6573,7 +6822,10 @@ def _():
                 return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
             if lage["ca"] == "verboten":      # bei 400 und 403 steht der Grund laut Dokumentation im Feld «reason»
                 return httpx.Response(403, json={"reason": "Forbidden"})
-            return httpx.Response(200, json={"count": 137 if lage["ca"] == "viele" else 50, "reports": meldungen})
+            zahl = {"viele": 137, "alle": 50, "zu_klein": 3, "keine_zahl": "137", "fehlt": None}[lage["ca"]]
+            # Kopfzeilen zum Kontingent sind bei Chainabuse nicht belegt. Schickt der Dienst die üblichen, gehören sie ins Protokoll
+            return httpx.Response(200, json={**({} if zahl is None else {"count": zahl}), "reports": meldungen},
+                                  headers={"X-RateLimit-Limit": "10", "X-RateLimit-Remaining": "7"})
         if anfrage.url.host == "apilist.tronscanapi.com" and anfrage.url.path.endswith("/security/account/data") and lage["risiko"] == "aus":
             return httpx.Response(503, json={"message": "Service Unavailable"})
         return welt.antwort(anfrage)
@@ -6592,27 +6844,47 @@ def _():
         assert "25× PHISHING, 25× RANSOMWARE" in e["detail"] and "3 davon von Chainabuse geprüft" in e["detail"], e["detail"]
         eintrag = next(x for x in reversed(list(kprotokoll().values())) if x["quelle"] == "Chainabuse")
         assert "CA-TESTSCHLUESSEL" not in json.dumps(eintrag) and eintrag["anfrage"]["url"].startswith("https://api.chainabuse.com/v0/reports"), eintrag["anfrage"]
+        assert eintrag["antwort"].get("drossel") == {"x-ratelimit-limit": "10", "x-ratelimit-remaining": "7"}, \
+            f"was Chainabuse zum Kontingent sagt, steht auch bei einer gelungenen Antwort im Protokoll: {eintrag['antwort']}"
         # ---- alle Meldungen geliefert: keine Einschränkung im Etikett
         lage["ca"] = "alle"
         e = meldung(frage("gemeldet2"))
         assert e["name"] == "50 Betrugsmeldung(en)" and "ausgewertet sind" not in e["detail"] and "erste 2026-01-10, letzte 2026-09-18" in e["detail"], e
+        # ---- Eine Zahl «count», die nicht stimmen kann (kleiner als die gelieferte Liste, keine Zahl) oder fehlt, gilt nicht: Gezählt wird, was geliefert ist
+        for nr, art in enumerate(("zu_klein", "keine_zahl", "fehlt")):
+            lage["ca"] = art
+            e = meldung(frage(f"zahl{nr}"))
+            assert e["name"] == "50 Betrugsmeldung(en)" and "ausgewertet sind" not in e["detail"] and "25× PHISHING, 25× RANSOMWARE" in e["detail"], (art, e)
         # ---- dieselbe Adresse noch einmal: aus dem Fall-Cache, kein weiterer der wenigen Aufrufe
-        assert len(rufe) == 2
+        vorher = len(rufe)
+        assert vorher == 5, f"jede Adresse wurde bisher genau einmal gefragt: {rufe}"
         e = meldung(frage("gemeldet"))
-        assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == 2, "die zweite Frage zur selben Adresse hat einen Aufruf gekostet"
+        assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == vorher, "die zweite Frage zur selben Adresse hat einen Aufruf gekostet"
         assert inspect.signature(kern.abfrage).parameters["cache_h"].default == 24.0, "ohne Angabe gälte die Antwort nur einen Tag"
+        # ---- Sieben Tage: Zwei Tage später kostet dieselbe Frage noch nichts, acht Tage später geht sie wieder hinaus
+        echte_uhr, heute = kern.uhr, kern.uhr()
+        try:
+            kern.uhr = lambda: heute + timedelta(days=2)
+            e = meldung(frage("gemeldet"))
+            assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == vorher, "nach zwei Tagen kam die Antwort nicht mehr aus dem Fall-Cache"
+            kern.uhr = lambda: heute + timedelta(days=8)
+            frage("gemeldet")
+            assert rufe[vorher:] == [kw.btc("gemeldet")], f"nach acht Tagen gilt die gespeicherte Antwort nicht mehr, gefragt wurde: {rufe[vorher:]}"
+        finally:
+            kern.uhr = echte_uhr
 
         # ---- Kontingent leer: eine Abfrage, kein zweiter Versuch, und die übrigen Adressen werden nicht mehr gefragt
         lage["ca"] = "leer"
+        vorher = len(rufe)
         r = frage("neu1", "neu2", "neu3")
         stand = r["quellenstand"]["Chainabuse"]
-        assert r["ergebnis"] == "fehler" and rufe[2:] == [kw.btc("neu1")], f"gefragt wurde: {rufe[2:]}"
+        assert r["ergebnis"] == "fehler" and rufe[vorher:] == [kw.btc("neu1")], f"gefragt wurde: {rufe[vorher:]}"
         assert stand["ergebnis"] == "fehler" and "You have exceeded your rate limit." in stand["hinweis"], stand
         assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"] and "nicht geprüft" in stand["hinweis"] and stand["beleg"], stand
         # ---- HTTP 403: Der Grund steht im Feld «reason» und kommt in der Meldung an
         lage["ca"] = "verboten"
         stand = frage("neu4", "neu5")["quellenstand"]["Chainabuse"]
-        assert "Forbidden" in stand["hinweis"] and len(rufe) == 4, (stand, rufe)
+        assert "Forbidden" in stand["hinweis"] and rufe[vorher:] == [kw.btc("neu1"), kw.btc("neu4")], (stand, rufe)
 
         # ---- Tronscan: Der Name kommt, die Risikohinweise fallen aus. Im Quellenstand steht beides
         os.environ["TRONSCAN_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-1"
