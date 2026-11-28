@@ -7039,7 +7039,9 @@ def _():
     assert eingesetzt and eingesetzt <= {"daten.html", "d.html", "d.feld", 'd.tafel || ""', 'd.pflicht || ""'}, f"eingesetzt wird nur HTML aus Antworten des eigenen Servers: {eingesetzt}"
     assert skript.count("einsetzen(") == 7, "jede Stelle, die HTML einsetzt, ist oben geprüft"
     assert not re.search(r"insertAdjacentHTML|document\.write|\beval\(|new Function|outerHTML\s*=|srcdoc", skript)
-    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + lesen(PROJEKT / "tools" / "ui" / "app.css") + seite_) if not a.startswith("http://www.w3.org/")]
+    # Beide Stildateien der Oberfläche: Bis zum 28.11.2026 fehlte hier die der Bedienung. Aufgehalten hätte die Content-Security-Policy eine fremde Adresse dort trotzdem
+    stile_ = lesen(PROJEKT / "tools" / "ui" / "app.css") + lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + stile_ + seite_) if not a.startswith("http://www.w3.org/")]
     assert not fremd_, f"Die Oberfläche nennt fremde Adressen: {fremd_[:3]}"
     assert re.findall(r"<script[^>]*>", seite_) == ['<script src="/app.js">'] and "csvSicher" in skript and "[=+\\-@" in skript
 

@@ -1,322 +1,396 @@
-/* Bedienung der Oberfläche: Akten-Eingang, Auswahl, Chat, Rückfrage, Ergebnisse.
+/* Nur die Oberfläche: das Gerüst (Navigation, Kopf des Falls, Mitte, rechter Rand) und alles, was die Bedienung braucht:
+   Formulare, Akten-Eingang, Chat, Rückfrage, Fenster, Meldung, Quellen, Arbeitsplatz, Fehlerprotokoll.
+   Baut auf den Farbrollen, Massen und Bausteinen aus app.css auf und wird danach geladen: Bei gleichem Gewicht gilt, was hier steht.
+   Deshalb stehen auch die Regeln für den Druck des Gerüsts hier, am Ende der Datei.
    Wie app.css gehört die Datei allein der Oberfläche: Die Datenblätter der Akte tragen tools/anhang_stil.css in sich. */
 
-/* Rechter Rand: oben die Arbeitsspur, darunter der Chat */
-#rand{border-left:1px solid var(--rand);background:var(--flaeche);display:flex;flex-direction:column;height:100vh;min-width:0}
-#rand[hidden]{display:none}
+/* ---------- Gerüst: Navigation links, Kopf des Falls über der Mitte, rechts Arbeitsspur und Chat ---------- */
+html,body{height:100%}
+body{overflow:hidden}
+.sprung{position:absolute;left:-999px;top:0;z-index:80;padding:var(--a-2) var(--a-3);border-radius:var(--r-2);background:var(--erhoben);box-shadow:var(--schatten-1)}
+.sprung:focus{left:var(--a-2);top:var(--a-2)}
+#rahmen{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;height:100vh}
 #rahmen:has(#rand[hidden]){grid-template-columns:210px minmax(0,1fr)}
-#spur{border-left:0;height:auto;flex:1;min-height:0}
-#chatrand{border-top:2px solid var(--achse);max-height:60%}
+#haupt{display:flex;flex-direction:column;min-width:0;height:100vh}
+#kopf{padding:var(--a-3) var(--a-6) var(--a-2);border-bottom:1px solid var(--achse);background:var(--flaeche-2)}
+#kopf:empty{display:none}
+#kopf .banner{margin:var(--a-2) 0 0}
+/* Die Mitte bekommt nach jedem Wechsel der Ansicht den Fokus (app.js): ohne Rahmen, sonst stünde er nach jedem Schritt mit der Tastatur da */
+#mitte{flex:1;padding:var(--a-5) var(--a-6) 64px;overflow:auto;background:var(--flaeche);outline:none;--kleb-oben:calc(-1 * var(--a-5))}
+#mitte>h1:first-child{margin-top:0}
+
+/* Navigation: Der aktuelle Eintrag trägt Tinte (Strich, Gewicht), nie Blau */
+#nav{padding:var(--a-4) var(--a-3);overflow:auto;border-right:1px solid var(--achse);background:var(--seite);font-size:var(--g-2);line-height:var(--z-2)}
+#nav .marke-app{margin:0 var(--a-2) var(--a-3);font:650 var(--g-3)/var(--z-3) var(--schrift)}
+#nav ul{margin:0 0 var(--a-4);padding:0;list-style:none}
+#nav li{margin:2px 0}
+#nav li.gruppe{margin:var(--a-3) 0 var(--a-1);padding:0 var(--a-2);font:var(--g-1)/var(--z-1) var(--mono);color:var(--tinte-2);overflow-wrap:anywhere}
+#nav a{display:flex;align-items:center;min-height:32px;padding:6px var(--a-2) 6px 5px;border-left:3px solid transparent;border-radius:0 var(--r-2) var(--r-2) 0;color:var(--tinte);text-decoration:none}
+#nav li.unter a{padding-left:21px}
+#nav a:hover{background:var(--auswahl)}
+#nav a[aria-current]{border-left-color:var(--tinte);background:var(--auswahl);font-weight:600}
+#nav a:has(.nav-zahl){justify-content:space-between;gap:var(--a-2)}
+.nav-zahl{min-width:20px;height:20px;padding:0 6px;border-radius:var(--r-rund);background:var(--kritisch);color:#ffffff;
+  font:650 var(--g-1)/20px var(--schrift);text-align:center;font-variant-numeric:tabular-nums}
+.nav-zahl[hidden]{display:none}
+#nav .farbwahl{min-height:28px;margin:0 var(--a-2) var(--a-3);padding:3px var(--a-2);font-size:var(--g-2);font-weight:500}
+#nav p.klein{margin:var(--a-2);font-size:var(--g-1);line-height:var(--z-1)}
+#nav .banner{font-size:var(--g-1);line-height:var(--z-1)}
+
+/* Kopf des Falls und Schrittleiste */
+.fallkopf{display:flex;flex-wrap:wrap;gap:6px var(--a-4);align-items:center;justify-content:space-between}
+.fallid{font:600 var(--g-2)/var(--z-2) var(--mono)}
+.falltitel{font-weight:600}
+.freigaben{display:flex;flex-wrap:wrap;gap:6px}
+.schritte{display:flex;flex-wrap:wrap;gap:6px;margin:var(--a-2) 0 0;padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+.schritte li{display:flex;align-items:center;gap:6px;margin:0;padding:1px 10px 1px 3px;border:1px solid var(--achse);border-radius:var(--r-rund);background:var(--flaeche);color:var(--tinte-2)}
+.schritte li .klein{font-size:var(--g-1);line-height:var(--z-1)}
+.schritte .nr{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--raster);color:var(--tinte);
+  font-size:var(--g-1);line-height:1;font-variant-numeric:tabular-nums}
+.schritte .erledigt .nr{background:var(--gut);color:#ffffff}
+.schritte .aktuell{border-color:var(--tinte);color:var(--tinte);font-weight:600}
+.schritte .uebersprungen{border-style:dashed}
+
+/* Rechter Rand: oben die Arbeitsspur, darunter der Chat. Linien auf dieser Fläche in --rand, damit sie hell und dunkel sichtbar bleiben */
+#rand{display:flex;flex-direction:column;min-width:0;height:100vh;border-left:1px solid var(--achse);background:var(--erhoben)}
+#rand[hidden]{display:none}
+#spur{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+#spur[hidden]{display:none}
+#spur h2{margin:0;padding:var(--a-4) var(--a-3) var(--a-2);font-size:var(--g-3);line-height:var(--z-3)}
+.spurfilter{display:flex;flex-wrap:wrap;gap:var(--a-1);padding:0 var(--a-3) var(--a-2)}
+.spurfilter button{padding:3px var(--a-2);font-size:var(--g-1)}
+#spurliste{flex:1;margin:0;padding:0 var(--a-3);overflow:auto;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+#spurliste li{margin:0;padding:var(--a-2) 0;border-top:1px solid var(--rand)}
+#spurliste li[hidden]{display:none}
+.spurkopf{display:flex;gap:var(--a-2);align-items:center;margin-bottom:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+.spurkopf a{font:var(--g-1)/var(--z-1) var(--mono);white-space:nowrap}
+.spurkopf .marke{margin-left:auto}
+.spurtext{overflow-wrap:anywhere}
+.spurtext .mono{font-size:var(--g-1)}
+#spurfuss{padding:var(--a-2) var(--a-3);border-top:1px solid var(--rand);font-size:var(--g-1);line-height:var(--z-1)}
+#chatrand{max-height:60%;border-top:1px solid var(--achse)}
 #chatrand[hidden]{display:none}
-@media (max-width:1100px){#rand{display:none}}
+@media (max-width:1100px){#rahmen{grid-template-columns:170px minmax(0,1fr)}#rand{display:none}}
+
+/* Während eine Ansicht lädt: ein schmaler Balken am oberen Rand der Mitte, statt dass nichts geschieht */
+#mitte[aria-busy=true]::before{content:"";position:sticky;display:block;top:var(--kleb-oben);height:3px;margin:calc(-1 * var(--a-5)) calc(-1 * var(--a-6)) 21px;
+  background:linear-gradient(90deg,transparent,var(--serie),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:laden 1s linear infinite}
+@keyframes laden{from{background-position:-40% 0}to{background-position:140% 0}}
+@media (prefers-reduced-motion:reduce){#mitte[aria-busy=true]::before{background:var(--serie)}}
+
+/* Meldung, die einen Wechsel der Ansicht übersteht */
+#hinweis{position:fixed;left:50%;bottom:var(--a-4);z-index:70;display:flex;gap:var(--a-3);align-items:flex-start;width:max-content;max-width:min(420px,92vw);
+  padding:var(--a-3) var(--a-3) var(--a-3) var(--a-4);transform:translateX(-50%);border:1px solid var(--achse);border-radius:var(--r-3);
+  background:var(--erhoben);color:var(--tinte);box-shadow:var(--schatten-1);font-size:var(--g-2);line-height:var(--z-2)}
+#hinweis[hidden]{display:none}
+#hinweis span{min-width:0;overflow-wrap:anywhere}
+#hinweis button{min-width:28px;min-height:28px;margin:-4px -4px -4px 0;padding:0;border:0;background:none;color:var(--tinte-2);font-size:18px;line-height:1}
+#hinweis button:hover{background:var(--flaeche-2)}
+
+/* ---------- Formulare ---------- */
+form.aktion{margin:var(--a-3) 0 var(--a-4)}
+form.aktion.klein-form{display:inline-block;margin:0 6px 6px 0;vertical-align:top}
+form.aktion.klein-form .ergebnis:empty{display:none}
+.felder-raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--a-3) var(--a-4);margin:var(--a-3) 0}
+.knoepfe{margin-top:var(--a-2)}
+.knopfzeile{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:flex-start;margin:var(--a-2) 0}
+.ergebnis:empty{display:none}
+.ergebnis .meldung{margin:var(--a-2) 0;font-weight:600}
+.ergebnis .banner{margin:var(--a-2) 0 0}
+/* Gefüllt ist der Schritt, der weiterführt: aufnehmen, übernehmen, die empfohlene Antwort auf eine Rückfrage */
+form.uebernehmen .knoepfe button,form.aufnehmen .knoepfe button,.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:transparent;color:var(--auf-serie)}
+form.uebernehmen .knoepfe button:hover,form.aufnehmen .knoepfe button:hover,.rueckfrage form.haupt-form .knoepfe button:hover{background:var(--serie-stark)}
+form.still .knoepfe button{font-weight:500}
+label.knopf:focus-within{outline:2px solid var(--serie-text);outline-offset:2px}
+label.trotzdem{display:block;margin:var(--a-2) 0 2px}
+label.trotzdem input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertical-align:-3px}
 
 /* Erste Seite: «So geht es», die drei Schritte in der Oberfläche */
-.einstieg{border:1px solid var(--achse);border-radius:8px;padding:6px 12px;margin:10px 0 14px;max-width:78ch}
-.einstieg summary{cursor:pointer;font-weight:600}
-.einstieg ol{margin:8px 0 6px;padding-left:22px}
-.einstieg li{margin:4px 0}
+.einstieg{max-width:78ch;margin:var(--a-3) 0 var(--a-4);padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+.einstieg summary{font-weight:600}
+.einstieg ol{margin:var(--a-2) 0 6px;padding-left:22px}
+.einstieg li{margin:var(--a-1) 0}
 
-/* Pseudonymisierung: die Vorgabe auf dem lokalen Bildschirm, und «Risiko übernehmen» im Akten-Eingang */
-p.vorgabe{border-left:3px solid var(--achse);padding:6px 12px;margin:8px 0 14px;max-width:110ch;font-size:13.5px;color:var(--tinte-2)}
-details.risiko{border:1px solid var(--rand);border-radius:8px;padding:8px 14px;margin:12px 0;max-width:90ch}
-details.risiko>summary{cursor:pointer;font-weight:600}
-details.risiko[open]>summary{margin-bottom:6px}
-
-/* Was die Ermittlung zu den Dokumenten gemeldet hat, und «nachbessern» in den Akten eines Falls */
-details.klartext-meldung,details.hinweis-vertrauen{flex-basis:100%;border:1px solid var(--warnung);border-left-width:3px;border-radius:8px;padding:8px 14px;margin:6px 0;background:var(--marke)}
-details.klartext-meldung>summary,details.hinweis-vertrauen>summary{cursor:pointer}
-details.klartext-meldung ul,details.hinweis-vertrauen ol{margin:6px 0;padding-left:22px}
-details.klartext-meldung p,details.hinweis-vertrauen p{margin:6px 0}
-details.nachbessern{margin:8px 0;max-width:90ch}
-details.nachbessern>summary{cursor:pointer}
-label.trotzdem{display:block;margin:8px 0 2px}
-label.trotzdem input{width:15px;height:15px;margin:0 4px 0 0;vertical-align:-2px}
-
-/* Arbeitsplatz: «Alles abschalten», und was danach im Fenster steht */
-form.abschalten{max-width:78ch}
-form.abschalten .knoepfe button{border-color:var(--kritisch,#b3261e);color:var(--kritisch,#b3261e);font-weight:600}
-main.abgeschaltet{max-width:70ch;min-height:0;margin:12vh auto;padding:22px 26px 18px;border:1px solid var(--rand);border-radius:10px;line-height:1.5}
-main.abgeschaltet h1{margin-bottom:10px}
-main.abgeschaltet li{margin:4px 0;overflow-wrap:anywhere}
-main.abgeschaltet h2{font-size:16px;margin:16px 0 4px;padding:0;border:0}
-main.abgeschaltet code{overflow-wrap:anywhere}
-/* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
-details.gefahrenbereich{max-width:104ch;border:1px solid var(--rand);border-radius:10px;padding:10px 14px;margin:8px 0 14px}
-details.gefahrenbereich[open]{border-color:var(--kritisch,#b3261e)}
-details.gefahrenbereich>summary{cursor:pointer;font-weight:600}
-details.gefahrenbereich h3{font-size:15px;margin:14px 0 4px}
-details.gefahrenbereich ul{margin:4px 0 10px;padding-left:22px}
-details.gefahrenbereich li{margin:3px 0;overflow-wrap:anywhere}
-form.loeschen{max-width:78ch}
-form.loeschen .feld input{max-width:340px}
-form.loeschen .knoepfe button{background:var(--kritisch,#b3261e);border-color:var(--kritisch,#b3261e);color:#fff;font-weight:600}
-
-/* Knöpfe, und Verweise, die wie Knöpfe aussehen */
-a.knopf,label.knopf{display:inline-block;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:4px 12px;text-decoration:none;cursor:pointer}
-a.knopf:hover,label.knopf:hover{background:var(--seite)}
-a.knopf.haupt,button.haupt,form.uebernehmen .knoepfe button,form.aufnehmen .knoepfe button{background:var(--serie);border-color:var(--serie);color:#fff;font-weight:600}
-a.knopf.haupt:hover,button.haupt:hover,form.uebernehmen .knoepfe button:hover,form.aufnehmen .knoepfe button:hover{background:var(--serie);filter:brightness(1.1)}
-button:disabled{opacity:.5;cursor:not-allowed}
-button.klein-knopf{font-size:12.5px;padding:1px 8px}
-form.still .knoepfe button{font-weight:400}
-label.knopf:focus-within{outline:2px solid var(--serie);outline-offset:2px}
-
-/* Akten-Eingang */
-.ablegen.gross{padding:24px 18px}
+/* ---------- Akten-Eingang ---------- */
+.ablegen{margin:var(--a-3) 0;padding:var(--a-4);border:1px dashed var(--rand-bedien);border-radius:var(--r-2);text-align:center}
+.ablegen.gross{padding:var(--a-5) var(--a-4)}
+/* Blau: Hier löst das Loslassen etwas aus */
+.ablegen.ziel{border-color:var(--serie);background:var(--serie-hell)}
 .ablegen[aria-busy=true]{opacity:.7}
+.ablegen input{display:block;margin:var(--a-2) auto}
 .ablegen label.knopf{position:relative}
 .ablegen input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-ul.hochladen-stand{list-style:none;padding:0;margin:10px 0 0;font-size:13px;text-align:left}
+ul.hochladen-stand{margin:var(--a-3) 0 0;padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2);text-align:left}
 ul.hochladen-stand:empty{display:none}
 ul.hochladen-stand li{margin:2px 0;overflow-wrap:anywhere}
 ul.hochladen-stand .meldung{font-weight:600}
-.auswahlleiste{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px;position:sticky;top:0;background:var(--flaeche);padding:6px 0;z-index:2}
-.auswahlleiste .trenner{width:1px;height:20px;background:var(--achse);margin:0 4px}
+.auswahlleiste{position:sticky;top:var(--kleb-oben,0px);z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:var(--a-2) 0 2px;padding:6px 0;background:var(--flaeche)}
+.auswahlleiste .trenner{width:1px;height:20px;margin:0 var(--a-1);background:var(--achse)}
 .auswahlleiste select{max-width:220px}
-#ermittlung-wer:empty{display:none}
+/* Über dieser Tabelle klebt schon die Leiste der Auswahl: Ihr Kopf bleibt an seinem Ort */
+table.auswahltabelle th{position:static}
 table.auswahltabelle th:first-child,table.auswahltabelle td:first-child{width:30px;text-align:center}
-table.auswahltabelle tr.gewaehlt{background:var(--serie-hell)}
+table.auswahltabelle tr.gewaehlt>td{background:var(--auswahl)}
 table.auswahltabelle input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle}
-table.auswahltabelle details summary{cursor:pointer}
+details.nachbessern{max-width:90ch;margin:var(--a-2) 0}
+details.risiko{max-width:90ch;margin:var(--a-3) 0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.risiko>summary{font-weight:600}
+details.risiko[open]>summary{margin-bottom:6px}
 
-/* Ergebnisse */
-.wege{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:10px 0}
-a.weg{display:block;border:1px solid var(--rand);border-radius:8px;padding:10px 14px;text-decoration:none;color:inherit}
-a.weg:hover{border-color:var(--serie);background:var(--seite)}
+/* ---------- Der lokale Bildschirm für Klartext: Violett heisst «lokal, Klartext» und sonst nichts ---------- */
+.klartext-band{margin:0 0 var(--a-4);padding:var(--a-2) var(--a-3);border-left:3px solid var(--klartext);border-radius:var(--r-2);background:var(--klartext-hell)}
+.klartext-band b{margin-right:var(--a-2);font-weight:600;color:var(--klartext)}
+p.vorgabe{max-width:110ch;margin:var(--a-2) 0 var(--a-3);padding:6px var(--a-3);border-left:3px solid var(--achse);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.klartext{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:var(--a-5);align-items:start}
+.klartext-rand{position:sticky;top:0;max-height:calc(100vh - 150px);padding-right:var(--a-1);overflow:auto;--kleb-oben:0px}
+pre.dokument{margin:var(--a-2) 0;padding:var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
+  font:var(--g-2)/21px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+mark.fund{padding:0 2px;border-radius:var(--r-1);color:inherit}
+mark.fund.s-ersetzen{background:var(--auswahl);outline:1px solid var(--rand-bedien)}
+mark.fund.s-offen{background:var(--warnung-hell);outline:1px dashed var(--warnung-text)}
+mark.fund.s-lassen{background:transparent;outline:1px dotted var(--gedaempft);text-decoration:line-through;text-decoration-color:var(--gedaempft)}
+mark.fund.ziel,.ziel>mark{outline:2px solid var(--tinte)}
+/* nur die Marke im Text, nicht der Aufklapper «Protokolleintrag» (details.technik) */
+span.technik{border-bottom:2px solid var(--gut)}
+ul.entscheide{padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+ul.entscheide li{padding:6px 0;border-bottom:1px solid var(--raster)}
+
+/* Was die Ermittlung zu den Dokumenten gemeldet hat (Achtung), und was nur Auskunft ist */
+details.klartext-meldung,details.hinweis-vertrauen{flex-basis:100%;margin:6px 0;padding:var(--a-2) var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--warnung-hell)}
+details.hinweis-vertrauen{border-left-color:var(--achse);background:var(--neutral-hell)}
+details.klartext-meldung ul,details.hinweis-vertrauen ol,details.hinweis-vertrauen ul{margin:6px 0;padding-left:22px}
+details.klartext-meldung p,details.hinweis-vertrauen p{margin:6px 0}
+details.quellen-hinweis{max-width:110ch;margin:var(--a-1) 0 var(--a-3)}
+
+/* ---------- Ergebnisse ---------- */
+.wege{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--a-3);margin:var(--a-3) 0}
+a.weg{display:block;padding:var(--a-3) var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2);color:inherit;text-decoration:none;transition:border-color var(--dauer-1)}
+a.weg:hover{border-color:var(--tinte-2)}
 a.weg b{display:block;margin-bottom:2px}
-a.weg span{font-size:13px;color:var(--tinte-2)}
-ul.archive{list-style:none;padding:0}
-ul.archive li{display:grid;grid-template-columns:minmax(290px,auto) 1fr;gap:6px 16px;align-items:center;margin:8px 0}
-ul.archive a.knopf{text-align:center}
+a.weg span{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+ul.archive{padding:0;list-style:none}
+ul.archive li{display:grid;grid-template-columns:minmax(290px,auto) 1fr;gap:6px var(--a-4);align-items:center;margin:var(--a-2) 0}
 
-/* Chat mit der Ermittlung */
+/* ---------- Chat mit der Ermittlung ---------- */
 .chat{display:flex;flex-direction:column;min-height:0}
-.chat.gross{border:1px solid var(--rand);border-radius:10px;margin:10px 0 14px}
-#ermittlung .ermittlung{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.chat.gross{min-height:440px;margin:var(--a-3) 0 var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2)}
+#ermittlung .ermittlung{display:flex;flex-wrap:wrap;gap:6px var(--a-3);align-items:center}
 #ermittlung .ermittlung p.stand{margin:0}
 #ermittlung .ermittlung .knopfzeile{margin:0}
 #ermittlung .ermittlung .knopfzeile:empty{display:none}
 #ermittlung .ermittlung form.klein-form{margin:0 6px 0 0}
 #ermittlung .ermittlung .banner{flex-basis:100%;margin:0}
-.chat-kopf{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--raster)}
-.chat-kopf h2{font-size:15px;margin:0;border:0;padding:0;flex:1}
-#chatrand .chat-kopf h2{font-size:14px}
-ol.chat-verlauf{list-style:none;margin:0;padding:8px 14px;overflow:auto;flex:1;min-height:80px;font-size:13.5px}
-.chat.gross{min-height:440px}
+#ermittlung-wer:empty{display:none}
+.chat-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;padding:var(--a-2) var(--a-3);border-bottom:1px solid var(--rand)}
+.chat-kopf h2{flex:1;margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
+ol.chat-verlauf{flex:1;min-height:80px;margin:0;padding:var(--a-2) var(--a-3);overflow:auto;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
 .chat.gross ol.chat-verlauf{min-height:160px}
 ol.chat-verlauf li{margin:6px 0}
-.chat-wer{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--tinte-2);margin-bottom:2px}
-.chat-text{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--rand);border-radius:10px;padding:7px 11px;background:var(--seite)}
+.chat-wer{display:flex;gap:var(--a-2);align-items:baseline;margin-bottom:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+.chat-text{padding:var(--a-2) var(--a-3);border:1px solid var(--rand);border-radius:var(--r-2);background:var(--flaeche-2);white-space:pre-wrap;overflow-wrap:anywhere}
+/* Die eigene Nachricht trägt die Fläche der Auswahl, nicht Blau */
 li.c-sachbearbeiter{margin-left:12%}
-li.c-sachbearbeiter .chat-text{background:var(--serie-hell);border-color:var(--serie)}
-li.c-sachbearbeiter.wartet .chat-text{border-style:dashed}
+li.c-sachbearbeiter .chat-text{background:var(--auswahl)}
+li.c-sachbearbeiter.wartet .chat-text{border:1px dashed var(--rand-bedien)}
 li.c-sachbearbeiter.zurueck .chat-text{text-decoration:line-through;opacity:.6}
 li.c-claude{margin-right:6%}
-.chat-zeile{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;font-size:13px;color:var(--tinte-2);overflow-wrap:anywhere}
-.chat-zeile time{font-size:11.5px;color:var(--gedaempft);font-variant-numeric:tabular-nums}
-.chat-zeile .mono{font-size:12px}
+.chat-zeile{display:flex;flex-wrap:wrap;gap:3px var(--a-2);align-items:baseline;color:var(--tinte-2);overflow-wrap:anywhere}
+.chat-zeile time{font-size:var(--g-1);color:var(--gedaempft);font-variant-numeric:tabular-nums}
+.chat-zeile .mono{font-size:var(--g-1)}
 .chat-quelle{font-weight:600}
 .chat-was{color:var(--tinte)}
-li.c-fehler .chat-zeile,li.c-fehler .chat-was{color:var(--kritisch)}
+li.c-fehler .chat-zeile,li.c-fehler .chat-was{color:var(--kritisch-text)}
 li.c-rueckfrage .chat-zeile,li.c-oberflaeche .chat-zeile{color:var(--tinte)}
 /* Unter einem Schritt: sein Zweck und der Name des Werkzeugs, wie er im Protokoll steht */
-.chat-dazu{display:flex;flex-wrap:wrap;gap:2px 10px;margin:1px 0 0 58px;font-size:12px;color:var(--gedaempft);overflow-wrap:anywhere}
-.chat-dazu .mono{font-size:11.5px}
-li.wichtig{border-left:3px solid var(--warnung);background:var(--marke);border-radius:0 8px 8px 0;padding:6px 10px}
+.chat-dazu{display:flex;flex-wrap:wrap;gap:2px var(--a-2);margin:1px 0 0 58px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft);overflow-wrap:anywhere}
+.chat-dazu .mono{font-size:var(--g-1)}
+ol.chat-verlauf li.wichtig{padding:6px var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--warnung-hell)}
 /* Die Lage in einem Satz, über dem Verlauf */
-.chat-lage{margin:0;padding:7px 14px;border-bottom:1px solid var(--raster);font-size:13.5px;background:var(--seite);overflow-wrap:anywhere}
+.chat-lage{margin:0;padding:var(--a-2) var(--a-3);border-bottom:1px solid var(--rand);background:var(--flaeche-2);font-size:var(--g-2);line-height:var(--z-2);overflow-wrap:anywhere}
 .chat-lage[hidden]{display:none}
-.chat-lage::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--gedaempft);vertical-align:1px}
-.chat-lage.l-laeuft::before{background:var(--gut);animation:puls 1.4s ease-in-out infinite}
-.chat-lage.l-wartet{background:var(--marke);font-weight:600}
-.chat-lage.l-wartet::before{background:var(--warnung)}
+.chat-lage::before{content:"";display:inline-block;width:8px;height:8px;margin-right:var(--a-2);border-radius:50%;background:var(--gedaempft);vertical-align:1px}
+.chat-lage.l-laeuft::before{background:var(--gut);animation:puls 1.6s ease-in-out infinite}
+.chat-lage.l-wartet{background:var(--warnung-hell);font-weight:600}
+.chat-lage.l-wartet::before{background:var(--warnung);box-shadow:inset 0 0 0 1px var(--warnung-text)}
 .chat-lage.l-fehler::before{background:var(--kritisch)}
-@keyframes puls{50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.chat-lage.l-laeuft::before{animation:none}}
 .chat.zu .chat-lage{display:none}
 /* Antworten der Ermittlung: Überschriften, Listen und Tabellen statt Rohtext */
-.chat-text.md{white-space:normal;line-height:1.5}
+.chat-text.md{white-space:normal}
 .chat-text.md>:first-child{margin-top:0}
 .chat-text.md>:last-child{margin-bottom:0}
 .chat-text.md p{margin:6px 0}
-.chat-text.md h3,.chat-text.md h4,.chat-text.md h5,.chat-text.md h6{margin:12px 0 4px;line-height:1.3;border:0;padding:0}
-.chat-text.md h3{font-size:15.5px}
-.chat-text.md h4{font-size:14.5px}
-.chat-text.md h5,.chat-text.md h6{font-size:13.5px}
+.chat-text.md h3,.chat-text.md h4,.chat-text.md h5,.chat-text.md h6{margin:var(--a-3) 0 var(--a-1);padding:0;border:0;line-height:20px}
+.chat-text.md h3{font-size:15px}
+.chat-text.md h4{font-size:14px}
+.chat-text.md h5,.chat-text.md h6{font-size:13px}
 .chat-text.md ul,.chat-text.md ol{margin:6px 0;padding-left:22px}
 .chat-text.md li{margin:2px 0}
-.chat-text.md code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--flaeche);border:1px solid var(--rand);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
-.chat-text.md pre.rohtext{margin:8px 0;max-height:40vh;background:var(--flaeche)}
-.chat-text.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--achse);color:var(--tinte-2)}
-.chat-text.md hr{border:0;border-top:1px solid var(--rand);margin:10px 0}
-.md-tabelle{overflow-x:auto;margin:8px 0}
-.md-tabelle table{border-collapse:collapse;font-size:13px;width:auto}
-.md-tabelle th,.md-tabelle td{border:1px solid var(--rand);padding:3px 8px;text-align:left;vertical-align:top}
-.md-tabelle th{background:var(--flaeche);font-weight:600}
+.chat-text.md code{padding:0 var(--a-1);border:1px solid var(--rand);border-radius:var(--r-1);background:var(--flaeche);font:var(--g-1)/var(--z-1) var(--mono);overflow-wrap:anywhere}
+.chat-text.md pre.rohtext{max-height:40vh;margin:var(--a-2) 0;background:var(--flaeche)}
+.chat-text.md blockquote{margin:var(--a-2) 0;padding:2px var(--a-3);border-left:3px solid var(--achse);color:var(--tinte-2)}
+.chat-text.md hr{margin:var(--a-3) 0;border:0;border-top:1px solid var(--rand)}
+.md-tabelle{margin:var(--a-2) 0;overflow-x:auto}
+.md-tabelle table{width:auto;margin:0;border-collapse:collapse;font-size:var(--g-2);line-height:var(--z-2)}
+.md-tabelle th,.md-tabelle td{position:static;padding:3px var(--a-2);border:1px solid var(--rand);text-align:left;vertical-align:top}
+.md-tabelle th{background:var(--flaeche);color:var(--tinte);font-weight:600}
+.md-tabelle tr:hover>td{background:none}
 .chat.ohne-schritte li.c-schritt,.chat.ohne-schritte li.c-auftrag{display:none}
-.chat-wartend{padding:0 14px}
+.chat-wartend{padding:0 var(--a-3)}
 .chat-wartend p{margin:2px 0}
-form.chat-eingabe{padding:8px 14px 10px;border-top:1px solid var(--raster)}
-form.chat-eingabe textarea{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:8px;padding:6px 9px;resize:vertical}
+form.chat-eingabe{padding:var(--a-2) var(--a-3) var(--a-3);border-top:1px solid var(--rand)}
+form.chat-eingabe textarea{width:100%;resize:vertical}
 form.chat-eingabe .knopfzeile{margin:6px 0 0}
-form.chat-eingabe .ergebnis .banner{white-space:pre-wrap;margin:6px 0 0}
+form.chat-eingabe .ergebnis .banner{margin:6px 0 0;white-space:pre-wrap}
 .chat.zu ol.chat-verlauf,.chat.zu .chat-wartend,.chat.zu form.chat-eingabe,.chat.zu .chat-kopf label{display:none}
 .chat.zu .chat-kopf{border-bottom:0}
 
-/* Pflichtquellen: Auswahl vor dem Start und Stand laut Protokoll */
-details.pflicht{border:1px solid var(--rand);border-radius:10px;margin:10px 0;padding:0 14px}
-details.pflicht[open]{padding-bottom:10px}
-details.pflicht summary{cursor:pointer;padding:8px 0}
-details.pflicht summary b{font-size:15px}
-fieldset.pflicht-felder{border:0;margin:0;padding:0;min-width:0}
+/* ---------- Pflichtquellen: Auswahl vor dem Start und Stand laut Protokoll ---------- */
+details.pflicht{margin:var(--a-3) 0;padding:0 var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.pflicht[open]{padding-bottom:var(--a-3)}
+details.pflicht summary{padding:var(--a-2) 0}
+details.pflicht summary b{font-size:var(--g-3)}
+fieldset.pflicht-felder{min-width:0;margin:0;padding:0;border:0}
 fieldset.pflicht-felder:disabled{opacity:.6}
-fieldset.pflicht-felder>p{margin:2px 0 8px}
-.pflicht-gruppen{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px 24px;margin:8px 0;max-height:min(60vh,540px);overflow:auto;
-  border-top:1px solid var(--raster);border-bottom:1px solid var(--raster);padding:4px 0}
-.pflicht-gruppe h4{margin:6px 0 4px;font-size:13px;color:var(--tinte-2)}
+fieldset.pflicht-felder>p{margin:2px 0 var(--a-2)}
+.pflicht-gruppen{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px var(--a-5);max-height:min(60vh,540px);margin:var(--a-2) 0;padding:var(--a-1) 0;overflow:auto;
+  border-top:1px solid var(--raster);border-bottom:1px solid var(--raster)}
+.pflicht-gruppe h4{margin:6px 0 var(--a-1);color:var(--tinte-2)}
 label.pflicht-quelle{display:block;padding:2px 0 2px 24px;text-indent:-24px;cursor:pointer;overflow-wrap:anywhere}
 label.pflicht-quelle.gesperrt{color:var(--gedaempft);cursor:default}
-label.pflicht-quelle input{width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px}
+label.pflicht-quelle input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertical-align:-3px}
 #pflicht-stand:empty{display:none}
-#pflicht-stand h3{font-size:14px;margin:12px 0 4px}
+#pflicht-stand h3{margin:var(--a-3) 0 var(--a-1)}
 
-/* Rückfrage: in jeder Ansicht, über allem anderen */
-#rueckfrage-ebene{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:50;padding:20px}
+/* ---------- Fenster: die Rückfrage der Ermittlung und das eigene Fenster vor einem Schritt, ein Aussehen für beide ---------- */
+#rueckfrage-ebene,.dialog-ebene{position:fixed;inset:0;display:grid;place-items:center;padding:var(--a-5);background:rgba(13,16,20,.5)}
+#rueckfrage-ebene{z-index:50}
 #rueckfrage-ebene[hidden]{display:none}
-#rueckfrage-ebene .rueckfrage{background:var(--flaeche);max-width:720px;width:100%;max-height:86vh;overflow:auto;margin:0;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.dialog-ebene{z-index:60;animation:einblenden var(--dauer-2) ease-out}
+@keyframes einblenden{from{opacity:0}}
+.rueckfrage,.dialog{border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-2)}
+.rueckfrage{width:min(640px,92vw);max-height:86vh;margin:0;padding:var(--a-4) var(--a-5);overflow:auto;--kleb-oben:calc(-1 * var(--a-4))}
+.rueckfrage.art-aktiv,.rueckfrage.art-aussen{border-top:3px solid var(--kritisch)}
+.rueckfrage.art-frage{border-top:3px solid var(--tinte)}
+.rueckfrage h3{margin-top:0;font-size:var(--g-5);line-height:var(--z-5)}
 #rueckfrage-ebene pre.rohtext{max-height:36vh}
-button#rueckfrage-hinweis{width:100%;border:0;cursor:pointer}
 /* Was getan werden soll, in Worten. Die Eingabe im Wortlaut steht eingeklappt darunter */
-.rueckfrage .satz{font-size:16px;font-weight:600;margin:8px 0;overflow-wrap:anywhere}
-.rueckfrage dl.angaben{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:6px 0 10px}
-.rueckfrage dl.angaben dt{color:var(--tinte-2);font-size:13px}
+.rueckfrage .satz{margin:var(--a-2) 0;font:600 var(--g-5)/var(--z-5) var(--schrift);overflow-wrap:anywhere}
+.rueckfrage dl.angaben{display:grid;grid-template-columns:max-content 1fr;gap:3px var(--a-3);margin:6px 0 var(--a-3)}
+.rueckfrage dl.angaben dt{font-size:var(--g-2);line-height:var(--z-3);color:var(--tinte-2)}
 .rueckfrage dl.angaben dd{margin:0;overflow-wrap:anywhere}
-.rueckfrage.art-aktiv,.rueckfrage.art-aussen{border-color:var(--kritisch)}
-.rueckfrage.art-frage{border-color:var(--serie)}
-.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:var(--serie);color:#fff}
-.rueckfrage form.haupt-form .knoepfe button:hover{filter:brightness(1.1)}
-.rueckfrage details.einzelheiten{margin-top:8px;font-size:13px}
-.rueckfrage details.einzelheiten summary{cursor:pointer;color:var(--tinte-2)}
+.rueckfrage details.einzelheiten{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2)}
+.rueckfrage details.einzelheiten summary{color:var(--tinte-2)}
 /* Eine Frage der Ermittlung: Auswahl und eigene Antwort */
-.rueckfrage form.antwort{margin:8px 0 4px}
-.rueckfrage details.beheben{margin:6px 0 10px;font-size:13.5px}
-.rueckfrage details.beheben summary{cursor:pointer;color:var(--tinte-2)}
+.rueckfrage form.antwort{margin:var(--a-2) 0 var(--a-1)}
+.rueckfrage details.beheben{margin:6px 0 var(--a-3);font-size:var(--g-2);line-height:var(--z-2)}
+.rueckfrage details.beheben summary{color:var(--tinte-2)}
 .rueckfrage details.beheben ol{margin:6px 0 0;padding-left:22px}
-.frage-feld{border:1px solid var(--rand);border-radius:8px;margin:10px 0;padding:10px 12px}
-.frage-feld .frage-titel{font-weight:600;margin:0 0 4px;overflow-wrap:anywhere}
-.frage-feld>p.klein{margin:0 0 4px}
-label.wahl{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer}
-label.wahl:hover,label.wahl:has(input:checked){background:var(--seite)}
-label.wahl input{width:16px;height:16px;margin:3px 0 0;flex:none}
+.frage-feld{margin:var(--a-3) 0;padding:var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+.frage-feld .frage-titel{margin:0 0 var(--a-1);font-weight:600;overflow-wrap:anywhere}
+.frage-feld>p.klein{margin:0 0 var(--a-1)}
+label.wahl{display:flex;gap:var(--a-2);align-items:flex-start;padding:5px 6px;border-radius:var(--r-2);cursor:pointer}
+label.wahl:hover{background:var(--flaeche-2)}
+label.wahl:has(input:checked){background:var(--auswahl)}
+label.wahl input{flex:none;width:16px;height:16px;margin:3px 0 0}
 label.wahl span span.klein{display:block}
-label.eigen{display:block;margin:8px 0 2px;font-size:13px;color:var(--tinte-2)}
-.frage-feld input[type=text]{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:5px 8px}
+label.eigen{display:block;margin:var(--a-2) 0 2px;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+.frage-feld input[type=text]{width:100%}
+/* Der Balken, der bleibt, wenn die Rückfrage zum Nachsehen weggeklickt ist */
+button#rueckfrage-hinweis{display:block;width:100%;margin:0;border-radius:0;text-align:center;font-weight:600}
+button#rueckfrage-hinweis:hover{background:var(--warnung-hell)}
+.dialog{width:min(520px,92vw);padding:var(--a-5) var(--a-5) var(--a-4)}
+.dialog.gefahr{border-top:3px solid var(--kritisch)}
+.dialog h2{margin:0 0 var(--a-2);padding:0;border:0;overflow-wrap:anywhere}
+.dialog p{margin:0 0 var(--a-4);color:var(--tinte-2);overflow-wrap:anywhere}
+.dialog input[type=text]{width:100%;margin:0 0 var(--a-4)}
+.dialog .knopfzeile{justify-content:flex-end;margin:0}
+/* Im roten Fenster ist der Knopf zum Bestätigen gefüllt. Der Fokus steht dort auf «Abbrechen» (app.js) */
+.dialog.gefahr button.gefahr{background:var(--gefahr);border-color:transparent;color:#ffffff}
+.dialog.gefahr button.gefahr:hover{background:var(--gefahr);filter:brightness(.9)}
 
-/* Fehlerprotokoll: die Zahl in der Navigation, die Seite mit Zahlen, Knöpfen, Filter und Einträgen */
-#nav a:has(.nav-zahl){display:flex;align-items:center;justify-content:space-between;gap:8px}
-.nav-zahl{min-width:20px;height:20px;border-radius:999px;background:var(--kritisch);color:#fff;font-size:11.5px;font-weight:650;line-height:20px;text-align:center;padding:0 6px;
-  font-variant-numeric:tabular-nums}
-.nav-zahl[hidden]{display:none}
+/* ---------- Arbeitsplatz: «Alles abschalten», und was danach im Fenster steht ---------- */
+form.abschalten,form.loeschen{max-width:78ch}
+form.abschalten .knoepfe button,form.loeschen .knoepfe button{border-color:var(--kritisch-text);color:var(--kritisch-text)}
+form.loeschen .feld input{max-width:340px}
+main.abgeschaltet{max-width:70ch;min-height:0;margin:12vh auto;padding:var(--a-5);border:1px solid var(--achse);border-radius:var(--r-3);background:var(--flaeche)}
+main.abgeschaltet h1{margin-bottom:var(--a-2)}
+main.abgeschaltet h2{margin:var(--a-4) 0 var(--a-1)}
+main.abgeschaltet li{margin:var(--a-1) 0;overflow-wrap:anywhere}
+main.abgeschaltet code{overflow-wrap:anywhere}
+/* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
+details.gefahrenbereich{max-width:104ch;margin:var(--a-2) 0 var(--a-4);padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.gefahrenbereich[open]{border-color:var(--kritisch)}
+details.gefahrenbereich>summary{font-weight:600}
+details.gefahrenbereich h3{margin:var(--a-3) 0 var(--a-1)}
+details.gefahrenbereich ul{margin:var(--a-1) 0 var(--a-2);padding-left:22px}
+details.gefahrenbereich li{margin:3px 0;overflow-wrap:anywhere}
+
+/* ---------- Fehlerprotokoll und Seite «Quellen»: Zahlen, Filter, Liste ---------- */
 .kacheln.fehler-zahlen{max-width:640px}
-.kachel.k-kritisch{border-color:var(--kritisch)}
-.kachel.k-kritisch .wert{color:var(--kritisch)}
-.knopfzeile.fehler-knoepfe{gap:8px;align-items:center;margin:14px 0 8px}
-.fehler-knoepfe button{padding:6px 14px;font-weight:600}
-.fehler-knoepfe form.aktion.klein-form{margin:0}
-.fehler-knoepfe form.aktion.klein-form .knoepfe{margin:0}
-.fehler-knoepfe form.aktion.klein-form .knoepfe button{font-weight:400}
-p.fehler-durchsehen{border-left:3px solid var(--warnung);background:var(--marke);border-radius:0 8px 8px 0;padding:8px 12px;margin:8px 0 14px;max-width:104ch;font-size:13.5px}
-.fehler-filter{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:8px 0 6px;position:sticky;top:-22px;background:var(--flaeche);padding:8px 0;z-index:2}
-.fehler-filter input[type=search]{flex:0 1 300px;min-width:200px;padding:4px 9px}
-ol.fehlerliste{list-style:none;margin:0;padding:0;border:1px solid var(--rand);border-radius:10px;overflow:hidden}
+.kacheln.quellen-zahlen{max-width:760px}
+.quellen-zahlen .wert .klein{font-size:var(--g-3);font-weight:400}
+.knopfzeile.fehler-knoepfe{align-items:center;margin:var(--a-3) 0 var(--a-2)}
+.fehler-knoepfe form.aktion.klein-form,.fehler-knoepfe form.aktion.klein-form .knoepfe{margin:0}
+p.fehler-durchsehen{max-width:104ch;margin:var(--a-2) 0 var(--a-3);padding:var(--a-2) var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);
+  background:var(--warnung-hell);font-size:var(--g-2);line-height:var(--z-2)}
+.fehler-filter,.listenfilter{position:sticky;top:var(--kleb-oben,0px);z-index:2;display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;margin:var(--a-2) 0 6px;padding:var(--a-2) 0;background:var(--flaeche)}
+.fehler-filter input[type=search],.listenfilter input[type=search]{flex:0 1 300px;min-width:200px;min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+ol.fehlerliste,ul.quellenliste{margin:0;padding:0;overflow:hidden;border:1px solid var(--achse);border-radius:var(--r-2);list-style:none}
 ol.fehlerliste li{margin:0}
-ol.fehlerliste li[hidden]{display:none}
-ol.fehlerliste li.lauf-kopf{background:var(--seite);padding:6px 14px;font-size:12.5px;font-weight:600;color:var(--tinte-2);border-bottom:1px solid var(--raster)}
-ol.fehlerliste li.eintrag{padding:10px 14px 10px 11px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
-ol.fehlerliste li:last-child{border-bottom:0}
+ol.fehlerliste li[hidden],ul.quellenliste>li[hidden]{display:none}
+ol.fehlerliste li.lauf-kopf{padding:6px var(--a-3);border-bottom:1px solid var(--raster);background:var(--flaeche-2);font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+ol.fehlerliste li.eintrag{padding:var(--a-2) var(--a-3) var(--a-2) 9px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
 ol.fehlerliste li.s-fehler{border-left-color:var(--kritisch)}
-.eintrag-kopf{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12.5px;color:var(--tinte-2)}
+ol.fehlerliste li:last-child,ul.quellenliste>li:last-child{border-bottom:0}
+.eintrag-kopf{display:flex;flex-wrap:wrap;gap:var(--a-1) var(--a-2);align-items:center;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 .eintrag-kopf time{font-variant-numeric:tabular-nums}
 .eintrag-bereich{font-weight:600;color:var(--tinte)}
-.eintrag-kopf button{margin-left:auto;opacity:.75}
-.eintrag-kopf button:hover,.eintrag-kopf button:focus-visible{opacity:1}
-p.eintrag-meldung{margin:4px 0 0;overflow-wrap:anywhere}
-details.eintrag-mehr{margin-top:4px;font-size:13px}
-details.eintrag-mehr>summary{cursor:pointer;color:var(--tinte-2)}
-details.eintrag-mehr pre.rohtext{margin:6px 0 2px;max-height:44vh}
-p.fehler-leer{border:1px dashed var(--achse);border-radius:10px;padding:18px;text-align:center;color:var(--tinte-2);margin:14px 0}
-p.fehler-leer[hidden]{display:none}
-details.fehler-erklaerung{margin:18px 0 0;max-width:104ch;font-size:13.5px}
-details.fehler-erklaerung>summary{cursor:pointer;font-weight:600}
-details.fehler-erklaerung ul{margin:6px 0;padding-left:22px}
-
-/* Rückfrage vor einem Schritt und Eingabe eines Namens: ein eigenes Fenster statt der Dialoge des Browsers */
-.dialog-ebene{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:60;padding:20px;animation:einblenden .12s ease-out}
-.dialog{background:var(--flaeche);border:1px solid var(--rand);border-radius:12px;max-width:520px;width:100%;padding:20px 22px 16px;box-shadow:0 16px 48px rgba(0,0,0,.35)}
-.dialog.gefahr{border-top:3px solid var(--kritisch)}
-.dialog h2{font-size:18px;margin:0 0 8px;padding:0;border:0;overflow-wrap:anywhere}
-.dialog p{margin:0 0 16px;color:var(--tinte-2);overflow-wrap:anywhere}
-.dialog input[type=text]{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:6px 9px;margin:0 0 16px}
-.dialog .knopfzeile{justify-content:flex-end;gap:8px;margin:0}
-.dialog .knopfzeile button{padding:6px 16px;font-weight:600}
-button.gefahr{background:var(--kritisch);border-color:var(--kritisch);color:#fff}
-button.gefahr:hover{background:var(--kritisch);filter:brightness(1.1)}
-@keyframes einblenden{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.dialog-ebene{animation:none}}
-
-/* Seite «Quellen»: Zahlen, Filter, je Quelle eine Zeile mit Stand, Knöpfen und dem Feld für den Schlüssel */
-.kacheln.quellen-zahlen{max-width:760px}
-.quellen-zahlen .wert .klein{font-size:15px;font-weight:400}
-.listenfilter{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:10px 0 8px;position:sticky;top:-22px;background:var(--flaeche);padding:8px 0;z-index:2}
-.listenfilter input[type=search]{flex:0 1 300px;min-width:200px;padding:4px 9px}
-ul.quellenliste{list-style:none;margin:0;padding:0;border:1px solid var(--rand);border-radius:10px;overflow:hidden}
-ul.quellenliste>li{margin:0;padding:11px 14px 9px 11px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
-ul.quellenliste>li:last-child{border-bottom:0}
-ul.quellenliste>li[hidden]{display:none}
+.eintrag-kopf button{margin-left:auto}
+p.eintrag-meldung{margin:var(--a-1) 0 0;overflow-wrap:anywhere}
+details.eintrag-mehr{margin-top:var(--a-1);font-size:var(--g-2);line-height:var(--z-2)}
+details.eintrag-mehr>summary{color:var(--tinte-2)}
+details.eintrag-mehr pre.rohtext{max-height:44vh;margin:6px 0 2px}
+p.fehler-leer,p.liste-leer{margin:var(--a-4) 0;padding:var(--a-5);border:1px dashed var(--achse);border-radius:var(--r-2);color:var(--tinte-2);text-align:center}
+p.fehler-leer[hidden],p.liste-leer[hidden]{display:none}
+details.fehler-erklaerung{max-width:104ch;margin:var(--a-4) 0 0;font-size:var(--g-2);line-height:var(--z-2)}
+details.fehler-erklaerung>summary{font-weight:600}
+details.fehler-erklaerung ul,details.quellen-hinweis ul{margin:6px 0;padding-left:22px}
+/* je Quelle eine Zeile mit Stand, Knöpfen und dem Feld für den Schlüssel */
+ul.quellenliste>li{margin:0;padding:var(--a-3) var(--a-3) var(--a-2) 9px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
 ul.quellenliste>li.s-bereit{border-left-color:var(--gut)}
-ul.quellenliste>li.s-aus{background:var(--seite)}
+ul.quellenliste>li.s-aus{background:var(--flaeche-2)}
 ul.quellenliste>li.s-aus h3,ul.quellenliste>li.s-aus .quelle-zweck{color:var(--tinte-2)}
-.quelle-kopf{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
-.quelle-kopf h3{font-size:15.5px;margin:0;padding:0;border:0}
-.quelle-schluessel{font-size:12.5px;color:var(--tinte-2)}
-.quelle-knoepfe{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end}
-.quelle-knoepfe form.aktion.klein-form{margin:0}
-.quelle-knoepfe .knoepfe{margin:0}
-.quelle-knoepfe .knoepfe button{padding:3px 10px;font-weight:400;font-size:13px}
-.quelle-knoepfe .ergebnis{max-width:440px;font-size:13px;text-align:left}
+.quelle-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-3);align-items:center}
+.quelle-kopf h3{margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
+.quelle-schluessel{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+.quelle-knoepfe{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end;margin-left:auto}
+.quelle-knoepfe form.aktion.klein-form,.quelle-knoepfe .knoepfe{margin:0}
+.quelle-knoepfe .knoepfe button,.quelle-knoepfe>button{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
+ul.quellenliste>li.s-fehlt .quelle-knoepfe>button{font-weight:600}
+.quelle-knoepfe .ergebnis{max-width:440px;font-size:var(--g-2);line-height:var(--z-2);text-align:left}
 .quelle-knoepfe .ergebnis .banner,.quelle-knoepfe .ergebnis .meldung{margin:6px 0 0}
-p.quelle-zweck{margin:4px 0 2px;font-size:13.5px;max-width:110ch}
-details.quelle-mehr{font-size:13px;margin-top:2px}
-details.quelle-mehr>summary{cursor:pointer;color:var(--tinte-2)}
-details.quelle-mehr dl.felder{margin:8px 0;max-width:110ch;font-size:13px}
-.quelle-verwalten{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;margin:8px 0 6px;padding:10px 12px;border:1px solid var(--rand);border-radius:8px;background:var(--seite);max-width:860px}
+p.quelle-zweck{max-width:110ch;margin:var(--a-1) 0 2px;font-size:var(--g-2);line-height:var(--z-2)}
+details.quelle-mehr{margin-top:2px;font-size:var(--g-2);line-height:var(--z-2)}
+details.quelle-mehr>summary{color:var(--tinte-2)}
+details.quelle-mehr dl.felder{max-width:110ch;margin:var(--a-2) 0}
+.quelle-verwalten{display:flex;flex-wrap:wrap;gap:var(--a-2) var(--a-4);align-items:flex-end;max-width:860px;margin:var(--a-2) 0 6px;padding:var(--a-3);
+  border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
 .quelle-verwalten form.aktion{margin:0}
-form.schluessel-form{flex:1 1 380px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:end}
-form.schluessel-form .feld{margin:0}
-form.schluessel-form .knoepfe{margin:0}
+form.schluessel-form{flex:1 1 380px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px var(--a-2);align-items:end}
+form.schluessel-form .feld,form.schluessel-form .knoepfe{margin:0}
 form.schluessel-form .ergebnis{grid-column:1/-1}
 form.schluessel-form .ergebnis:empty{display:none}
 form.schluessel-form .ergebnis .banner,form.schluessel-form .ergebnis .meldung{margin:0}
 p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
-.quelle-knoepfe>button{padding:3px 10px;font-size:13px}
-ul.quellenliste>li.s-fehlt .quelle-knoepfe>button{border-color:var(--serie);color:var(--serie);font-weight:600}
-.feld input[type=password]{width:100%;font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:6px 8px}
-p.liste-leer{border:1px dashed var(--achse);border-radius:10px;padding:18px;text-align:center;color:var(--tinte-2);margin:14px 0}
-p.liste-leer[hidden]{display:none}
-details.quellen-hinweis{max-width:110ch;margin:4px 0 12px}
-details.quellen-hinweis ul{margin:6px 0;padding-left:22px}
 
-/* Während eine Ansicht lädt: ein schmaler Balken am oberen Rand, statt dass nichts geschieht */
-#mitte[aria-busy=true]::before{content:"";position:sticky;display:block;top:-22px;margin:-22px -28px 19px;height:3px;background:linear-gradient(90deg,transparent,var(--serie),transparent);
-  background-size:40% 100%;background-repeat:no-repeat;animation:laden 1s linear infinite}
-@keyframes laden{from{background-position:-40% 0}to{background-position:140% 0}}
-@media (prefers-reduced-motion:reduce){#mitte[aria-busy=true]::before{animation:none;background:var(--serie)}}
-
-/* Meldung, die einen Wechsel der Ansicht übersteht */
-#hinweis{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(720px,90vw);background:var(--tinte);color:var(--flaeche);border-radius:8px;
-  padding:9px 12px 9px 16px;display:flex;gap:12px;align-items:flex-start;z-index:40;box-shadow:0 6px 22px rgba(0,0,0,.3);font-size:14px}
-#hinweis[hidden]{display:none}
-#hinweis button{background:none;border:0;color:inherit;font-size:18px;line-height:1;padding:0 4px}
-
-@media print{#rand,#rueckfrage-ebene,#hinweis,.auswahlleiste,.ablegen,.dialog-ebene,.listenfilter,.quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich{display:none}
-  #mitte[aria-busy=true]::before{display:none}}
+/* ---------- Druck des Gerüsts: Navigation, rechter Rand, Fenster und Bedienelemente fallen weg, die Mitte verliert Raster, feste Höhe und Rollen.
+   Die Farben setzt der Druckblock am Ende von app.css auf hell. Diese Regeln stehen hier, weil das Gerüst hier steht ---------- */
+@media print{
+  body{overflow:visible}
+  #rahmen,#haupt{display:block;height:auto}
+  #mitte{padding:0;overflow:visible}
+  #kopf{padding:0 0 var(--a-2);border:0;background:none}
+  #nav,#rand,#spur,#hinweis,#rueckfrage-ebene,.dialog-ebene,.sprung,form.aktion,form.aktion.klein-form,.auswahlleiste,.ablegen,.listenfilter,.fehler-filter,
+  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich{display:none}
+  #mitte[aria-busy=true]::before{display:none}
+}
