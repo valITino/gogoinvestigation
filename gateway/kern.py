@@ -137,7 +137,11 @@ transport: httpx.AsyncBaseTransport | None = None
 
 # Mindestabstand zwischen zwei Abfragen derselben Quelle, in Sekunden
 INTERVALL = {
-    "VirusTotal": float(einstellung("VT_INTERVALL", "15.5")),  # öffentlicher Schlüssel: 4/min
+    # Öffentlicher Schlüssel: 4 Anfragen je Minute und 500 je Tag, Rücksetzung um 00:00 UTC (docs.virustotal.com, gesehen 23.11.2026)
+    "VirusTotal": float(einstellung("VT_INTERVALL", "15.5")),
+    # REST API: eine Anfrage je Sekunde, nur die überzählige bekommt HTTP 429 (book.shodan.io/changelog/2025-11-10, gesehen 28.11.2026).
+    # Bis zum 28.11.2026 galt hier der Standard von 0,3 s: Mehrere IP-Adressen kurz nacheinander ergaben Lücken.
+    "Shodan": 1.1,
     "4chan": 1.1,
     "Wayback Machine": 1.0,
     "TronGrid": 0.12 if einstellung("TRONGRID_API_KEY") else 0.55,   # ohne Schlüssel drosselt TronGrid früh
@@ -271,7 +275,10 @@ class Antwort:
         return d
 
 
-def _maskiert(url: str, params: dict | None, geheim: tuple[str, ...]) -> str:
+def _maskiert(url: str, params: dict | None, geheim: tuple[str, ...], im_pfad: tuple[str, ...] = ()) -> str:
+    for wert in im_pfad:        # ein Schlüssel als Teil des Pfads (VirusTotal: /users/<Schlüssel>/overall_quotas)
+        if wert:
+            url = url.replace(wert, "***")
     teile = urlsplit(url)
     if teile.username or teile.password:       # Zugangsdaten in der Adresse einer eigenen Instanz (https://name:passwort@host)
         host = teile.hostname or ""
@@ -455,7 +462,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                   freigabe: str | None = None, cache_h: float = 24.0,
                   endung: str = "json", kein_treffer: tuple[int, ...] = (404,),
                   zeitlimit: float = 45.0, hilfe: str = "", kontingent: bool = False,
-                  eigene_angaben: tuple[str, ...] = (),
+                  eigene_angaben: tuple[str, ...] = (), pfad_geheim: tuple[str, ...] = (),
                   deutung: Callable[[int, Any, str | None], tuple[str, str | None] | None] | None = None) -> Antwort:
     """Führt eine protokollierte Abfrage aus. ``art``: passiv | aktiv.
 
@@ -466,6 +473,8 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     was die Quelle ungefragt mitschickt.
     ``kontingent``: Die Kopfzeilen der Quelle zu Drossel und Kontingent kommen bei jeder Antwort ins Protokoll,
     nicht nur bei HTTP 429.
+    ``pfad_geheim`` nennt Werte, die im Pfad der Adresse stehen und nie ins Protokoll gehören (ein Schlüssel als Teil
+    des Pfads). Sie werden dort durch *** ersetzt und gelten in Rohdatei und Fehlertext als Schlüssel.
     ``deutung`` liest den Inhalt der Antwort, wo der HTTP-Status allein nichts sagt (manche Dienste
     melden Fehler oder «unbekannt» mit Status 200). Sie bekommt (status, daten, text) und gibt
     (ergebnis, fehlertext) zurück oder None, wenn es beim Urteil nach Status bleibt.
@@ -478,7 +487,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
 
     lokal = (urlsplit(url).hostname or "") in ("127.0.0.1", "localhost", "::1")
     proxy = "" if lokal else einstellung("OSINT_PROXY")
-    anfrage = {"methode": methode, "url": _maskiert(url, params, geheim), "proxy": bool(proxy)}
+    anfrage = {"methode": methode, "url": _maskiert(url, params, geheim, pfad_geheim), "proxy": bool(proxy)}
     koerper = json_koerper if json_koerper is not None else form
     if koerper is not None:
         # Steht der Schlüssel im Körper, zählt für Protokoll und Cache der Körper ohne ihn: Auch ein Hash soll nichts vom Schlüssel tragen
@@ -535,7 +544,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     roh_koerper = json_koerper if json_koerper is not None else form
     adresse, vermittler = urlsplit(url), urlsplit(proxy) if proxy else None
     geheimnisse = _geheimnisse(params, kopf, geheim, roh_koerper if isinstance(roh_koerper, dict) else None,
-                               (adresse.password, vermittler.password if vermittler else None))
+                               (adresse.password, vermittler.password if vermittler else None, *pfad_geheim))
     try:
         async with httpx.AsyncClient(**client_args) as client:
             r = await _senden(client, methode, url, params, kopfzeilen, set(kopf or {}), json_koerper, form)

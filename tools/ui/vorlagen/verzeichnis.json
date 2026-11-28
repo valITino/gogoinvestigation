@@ -369,6 +369,15 @@
   "art": "echt"
  },
  {
+  "name": "shodan_kontingent",
+  "werkzeug": "shodan_kontingent",
+  "quelle": "Shodan",
+  "ziel": "Kontingent",
+  "datei": "shodan_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
+  "art": "echt"
+ },
+ {
   "name": "shodan_suche",
   "werkzeug": "shodan_suche",
   "quelle": "Shodan",
@@ -546,6 +555,15 @@
   "ziel": "8.8.8.8",
   "datei": "virustotal_ip.json",
   "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "art": "echt"
+ },
+ {
+  "name": "virustotal_kontingent",
+  "werkzeug": "virustotal_kontingent",
+  "quelle": "VirusTotal",
+  "ziel": "Kontingent",
+  "datei": "virustotal_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
   "art": "echt"
  },
  {

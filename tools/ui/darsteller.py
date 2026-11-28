@@ -424,6 +424,12 @@ _D = (
                          T("Nach Port", "facets.port", (F("Port", "value"), F("Hosts", "count", "zahl"))),
                          T("Nach Organisation", "facets.org", (F("Organisation", "value"), F("Hosts", "count", "zahl"))))),
     )),
+    Darsteller("shodan_kontingent", "Shodan: Paket und Credits", ("sonstiges",), (
+        A("Paket des Schlüssels", (F("Paket", "plan"), F("Query-Credits", "query_credits", "zahl", h="Was Shodan zum eigenen Schlüssel nennt. Query-Credits braucht es für shodan_dns und für Trefferlisten von shodan_suche."), F("Scan-Credits", "scan_credits", "zahl"),
+                                   F("Überwachte IP-Adressen", "monitored_ips", "zahl"), F("Grenze Query-Credits", "usage_limits.query_credits", "zahl"),
+                                   F("Grenze Scan-Credits", "usage_limits.scan_credits", "zahl"), F("Grenze überwachte IP-Adressen", "usage_limits.monitored_ips", "zahl"),
+                                   F("Freigeschaltet", "unlocked", "ja_nein"), F("Freischaltungen übrig", "unlocked_left", "zahl"),
+                                   F("HTTPS", "https", "ja_nein"), F("Telnet", "telnet", "ja_nein"))),)),
     Darsteller("spur_kontext", "Spur: VPN, Proxy, Tor", ("ip",), _SPUR),
     Darsteller("abuseipdb_pruefen", "AbuseIPDB: Missbrauchsmeldungen zu einer IP", ("ip",), _ABUSE),
     Darsteller("abuseipdb_meldungen", "AbuseIPDB: einzelne Meldungen", ("ip",), (
@@ -515,6 +521,11 @@ _D = (
                                                          F("Datum", "attributes.date", "zeit_s"), F("Adresse", "attributes.url"), F("Name", "attributes.meaningful_name"),
                                                          F("Bösartig laut", "attributes.last_analysis_stats.malicious", "zahl"), F("Auflöser", "attributes.resolver")), "verwandt.vt"),
                                   F("Weitere Einträge ab", "meta.cursor"))),)),
+    Darsteller("virustotal_kontingent", "VirusTotal: Kontingent", ("sonstiges",), (
+        A("Kontingent des Schlüssels", (T("Stand", "data", (F("Kontingent", "#"), F("Erlaubt", "user.allowed", "zahl"), F("Verbraucht", "user.used", "zahl"),
+                                                               F("Gruppe erlaubt", "group.allowed", "zahl"), F("Gruppe verbraucht", "group.used", "zahl")),
+                                          h="Je Zeile ein Kontingent, wie VirusTotal es nennt: api_requests_daily sind die Anfragen heute, "
+                                            "api_requests_hourly die dieser Stunde, api_requests_monthly die dieses Monats."),)),)),
     # ---- Websites
     Darsteller("urlquery_suche", "urlquery: vorhandene Berichte", ("domain", "url", "ip"), (
         A("Treffer", (F("Suchtext", "query"), F("Zahl der Treffer", "total_hits", "zahl"), F("Dauer", "time_used"),

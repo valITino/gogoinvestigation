@@ -22,6 +22,8 @@
       "mcp__osint__urlscan_suche",
       "mcp__osint__urlscan_ergebnis",
       "mcp__osint__urlscan_kontingent",
+      "mcp__osint__shodan_kontingent",
+      "mcp__osint__virustotal_kontingent",
       "mcp__osint__wayback_verlauf",
       "mcp__osint__wayback_abruf",
       "mcp__osint__webcheck_passiv",

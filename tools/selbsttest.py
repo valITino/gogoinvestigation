@@ -4309,6 +4309,157 @@ def _():
     assert kette_pruefen(FALL)["ok"], "die bereinigte Rohdatei passt nicht zu ihrem Hash im Protokoll"
 
 
+@test("Shodan: eine Anfrage je Sekunde. Auf HTTP 429 folgt genau ein zweiter Versuch, HTTP 400 heisst «berichtigen». Befunde sagen, wenn sie "
+      "gekürzt sind, und shodan_kontingent zeigt Paket und Credits, ohne Fall-Cache und ohne den Schlüssel im Protokoll")
+def _():
+    import inspect
+    # Die Rate steht bei Shodan (book.shodan.io/changelog/2025-11-10): eine Anfrage je Sekunde. Der Standard von 0,3 s lag darunter
+    assert kern.INTERVALL.get("Shodan", 0.3) >= 1.0, "Shodan nimmt eine Anfrage je Sekunde an"
+    assert kern.INTERVALL.get("Shodan InternetDB", 0.3) <= 0.3, "die InternetDB ist ein eigener Dienst ohne diese Grenze"
+    alt_transport, alt_schlaf = kern.transport, kern.schlaf
+    pausen: list[float] = []
+    rufe: list[str] = []
+    banner = [{"port": 1000 + n, "transport": "tcp", "timestamp": f"2026-11-{1 + n % 28:02d}T0{n % 10}:00:00.000000"} for n in range(45)]
+    einmal = {"198.51.100.7": 1}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(str(anfrage.url))
+        weg = anfrage.url.path
+        if weg == "/shodan/host/198.51.100.7" and einmal["198.51.100.7"]:
+            einmal["198.51.100.7"] -= 1
+            return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."})
+        if weg == "/shodan/host/198.51.100.7":
+            return httpx.Response(200, json={"ip_str": "198.51.100.7", "ports": [1000], "data": banner})
+        if weg == "/shodan/host/198.51.100.8":
+            return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."})
+        if weg == "/shodan/host/count":
+            return httpx.Response(400, json={"error": "Invalid search query"})
+        if weg == "/dns/domain/example.org":
+            return httpx.Response(200, json={"domain": "example.org", "tags": [], "subdomains": [f"s{n}" for n in range(250)], "more": True,
+                                             "data": [{"subdomain": f"s{n}", "type": "A", "value": "203.0.113.7", "last_seen": "2026-11-10T04:12:31.000000"} for n in range(100)]})
+        if weg == "/api-info":
+            return httpx.Response(200, json=json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "shodan_kontingent.json")))
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def seit(n: int) -> list[dict]:
+        return jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[n:]
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- 429 heisst «zu dicht gefragt»: eine Pause, ein zweiter Versuch, beide im Protokoll
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.7")
+        neu = seit(vorher)
+        assert r["ergebnis"] == "ok" and pausen == [1.5], (r.get("ergebnis"), pausen)
+        assert [e["antwort"]["status"] for e in neu] == [429, 200] and neu[1]["zweck"].endswith("(zweiter Versuch)"), [(e["antwort"]["status"], e["zweck"]) for e in neu]
+        assert "mehr als eine Anfrage je Sekunde" in neu[0]["fehler"] and "Query-Credits sind davon nicht berührt" in neu[0]["fehler"] \
+            and "Request rate limit reached" in neu[0]["fehler"] and "Kontingent oder Ratenlimit" not in neu[0]["fehler"], neu[0]["fehler"]
+        # ---- Der Befund zeigt 30 Banner und sagt, wie viele es waren und welche Zeit sie decken
+        b = r["befund"]
+        zeiten = sorted(x["timestamp"] for x in banner)
+        assert (b["banner_gesamt"], b["banner_gezeigt"], len(b["dienste"])) == (45, 30, 30) and (b["banner_von"], b["banner_bis"]) == (zeiten[0], zeiten[-1]), b
+        # ---- Antwortet Shodan auch beim zweiten Mal mit 429, bleibt es bei zwei Versuchen
+        vorher = len(seit(0))
+        pausen.clear()
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.8")
+        assert r["ergebnis"] == "fehler" and pausen == [1.5] and len(seit(vorher)) == 2 and "mehr als eine Anfrage je Sekunde" in r["fehler"], (r, pausen)
+        # ---- 400 ist ein Eingabefehler: berichtigen, nicht wiederholen. Kein zweiter Versuch
+        pausen.clear()
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_suche, zweck=ZWECK, abfrage_text="port:22 country:")
+        assert r["ergebnis"] == "fehler" and "berichtigen" in r["fehler"] and "Invalid search query" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r
+        assert pausen == [] and len(seit(vorher)) == 1
+        # ---- shodan_dns: Was Shodan unter «more» meldet und was gekürzt wurde, steht im Befund. Seite 1 geht ohne «page» hinaus
+        rufe.clear()
+        b = aufruf(infra.shodan_dns, zweck=ZWECK, domain="example.org")["befund"]
+        assert b["weitere_eintraege"] is True and (b["subdomains_gesamt"], len(b["subdomains"])) == (250, 200) and (b["eintraege_gesamt"], len(b["eintraege"]), b["seite"]) == (100, 100, 1), \
+            {k: v for k, v in b.items() if k not in ("subdomains", "eintraege")}
+        assert "page=" not in rufe[-1], rufe[-1]
+        aufruf(infra.shodan_dns, zweck=ZWECK, domain="example.org", seite=2)
+        assert "page=2" in rufe[-1], rufe[-1]
+        # ---- shodan_kontingent: Paket und Credits, wie Shodan sie nennt. Nie aus dem Fall-Cache, Schlüssel maskiert
+        rufe.clear()
+        r = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        zweiter = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["plan"] == "oss" and r["befund"]["query_credits"] == 0 and "Paket oss" in r["befund"]["kurz"], r
+        assert len(rufe) == 2 and "aus_cache" not in zweiter, "der Stand des Kontingents kommt nie aus dem Fall-Cache"
+        e = letzter_eintrag()
+        assert e["werkzeug"] == "shodan_kontingent" and e["anfrage"]["url"] == "https://api.shodan.io/api-info?key=***", e["anfrage"]
+        assert "GEHEIMER-TESTSCHLUESSEL" not in lesen(pfad / "protokoll" / "abfragen.jsonl")
+        assert "shodan_kontingent" in alle_werkzeuge() and "höchstens 90 Tage" in str(inspect.signature(infra.shodan_host))
+    finally:
+        kern.transport, kern.schlaf = alt_transport, alt_schlaf
+
+
+@test("VirusTotal: HTTP 429 sagt, ob das Kontingent leer ist oder zu dicht gefragt wurde, und wird nie von selbst wiederholt. "
+      "virustotal_kontingent liest den Stand ohne Fall-Cache, der Schlüssel im Pfad steht nicht im Protokoll, und der Test der Quelle kostet kein Kontingent")
+def _():
+    import inspect
+    from gateway import quellen as verzeichnis
+    alt_transport, alt_schlaf, alt_key = kern.transport, kern.schlaf, os.environ.get("VIRUSTOTAL_API_KEY")
+    geheim = "VT-GEHEIM/SCHLUESSEL+0123456789abcdef"       # mit Zeichen, die in einer Adresse kodiert werden
+    os.environ["VIRUSTOTAL_API_KEY"] = geheim
+    rufe: list[str] = []
+    pausen: list[float] = []
+    vorlage = json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "virustotal_kontingent.json"))
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.raw_path.decode())
+        weg = anfrage.url.path
+        if weg.endswith("/overall_quotas"):
+            return httpx.Response(200 if anfrage.headers.get("x-apikey") == geheim else 401, json=vorlage)
+        if weg.endswith("/domains/leer.example"):
+            return httpx.Response(429, json={"error": {"code": "QuotaExceededError", "message": "You have exceeded one of your quotas (minute, daily or monthly)."}})
+        if weg.endswith("/domains/dicht.example"):
+            return httpx.Response(429, json={"error": {"code": "TooManyRequestsError", "message": "Too many requests."}})
+        if weg.endswith("/ip_addresses/198.51.100.9"):
+            return httpx.Response(429, text="slow down")
+        return httpx.Response(404, json={"error": {"code": "NotFoundError", "message": "not found"}})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Zwei Codes bei 429. Welches Fenster leer ist, zeigt nur der Stand des Kontingents
+        r = aufruf(infra.virustotal_domain, zweck=ZWECK, domain="leer.example")
+        assert r["ergebnis"] == "fehler" and all(s in r["fehler"] for s in ("QuotaExceededError", "Minute, Tag oder Monat", "virustotal_kontingent", "00:00 UTC", "You have exceeded one of your quotas")), r
+        r = aufruf(infra.virustotal_domain, zweck=ZWECK, domain="dicht.example")
+        assert r["ergebnis"] == "fehler" and "TooManyRequestsError" in r["fehler"] and "frühestens nach einer Minute" in r["fehler"] and "Kontingent des Schlüssels erschöpft" not in r["fehler"], r
+        r = aufruf(infra.virustotal_ip, zweck=ZWECK, ip="198.51.100.9")
+        assert r["ergebnis"] == "fehler" and "Kontingent oder Ratenlimit erreicht" in r["fehler"], "ohne Code der Quelle bleibt es bei der allgemeinen Meldung"
+        assert pausen == [] and len(rufe) == 3, "nach HTTP 429 fragt das Gateway bei VirusTotal nie von selbst ein zweites Mal"
+        # ---- Der Stand: je Fenster erlaubt, verbraucht, Rest. Kontingente ohne Wert stehen nur in den Rohdaten
+        rufe.clear()
+        r = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        zweiter = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        b = r["befund"]
+        assert r["ergebnis"] == "ok" and b["stand"]["api_requests_daily"]["user"] == {"erlaubt": 500, "verbraucht": 0, "rest": 500}, b
+        assert b["stand"]["api_requests_hourly"]["user"]["erlaubt"] == 240 and "heute 0 von 500" in b["kurz"] and "00:00 UTC" in b["ruecksetzung"], b
+        assert all(n.startswith("api_requests_") or any(z["erlaubt"] > 0 for z in w.values()) for n, w in b["stand"].items()) and b["ohne_kontingent"] == len(vorlage["data"]) - len(b["stand"]) > 0, b
+        assert len(rufe) == 2 and "aus_cache" not in zweiter, "der Stand des Kontingents kommt nie aus dem Fall-Cache"
+        assert rufe[-1].endswith("/users/VT-GEHEIM%2FSCHLUESSEL%2B0123456789abcdef/overall_quotas"), "der Schlüssel geht als ein Stück des Pfads hinaus"
+        # ---- Der Schlüssel steht im Pfad der Adresse und trotzdem nirgends in der Fallakte
+        e = letzter_eintrag()
+        assert e["anfrage"]["url"] == "https://www.virustotal.com/api/v3/users/***/overall_quotas", e["anfrage"]["url"]
+        protokoll = lesen(pfad / "protokoll" / "abfragen.jsonl")
+        assert not any(form in protokoll for form in (geheim, "VT-GEHEIM", "SCHLUESSEL%2B0123456789abcdef", "SCHLUESSEL+0123456789abcdef")), "der Schlüssel steht im Protokoll"
+        # ---- Die Testabfrage der Quelle liest nur das Kontingent: Sie prüft den Schlüssel jedes Mal neu und verbraucht nichts
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "VirusTotal")
+        assert quelle.test == ("virustotal_kontingent", {}) and "virustotal_kontingent" in quelle.werkzeuge and "500 je Tag" in quelle.hinweis
+        # ---- Was der Anbieter zu IP-Adressen und Domains sagt, steht in der Beschreibung der Werkzeuge
+        for fn in (infra.virustotal_ip, infra.virustotal_domain):
+            assert "Datenbestand" in fn.__doc__ and "entlastet nicht" in fn.__doc__, fn.__name__
+        assert "last_serving_ip_address" in str(inspect.signature(infra.virustotal_beziehungen)) and "VT Enterprise" in str(inspect.signature(infra.virustotal_beziehungen))
+    finally:
+        kern.transport, kern.schlaf = alt_transport, alt_schlaf
+        if alt_key is None:
+            os.environ.pop("VIRUSTOTAL_API_KEY", None)
+        else:
+            os.environ["VIRUSTOTAL_API_KEY"] = alt_key
+
+
 @test("ransomware.live: Zähler aus der Quelle, das eigene Konto bleibt draussen, Steckbrief in der Form der API PRO")
 def _():
     vorlagen_welt()
@@ -10462,7 +10613,7 @@ def _():
     # Was keine Quelle ist oder keinen Schalter hat, schaltet nichts aus: ein Tippfehler nicht, und die Sperrliste für Onion-Adressen nie
     assert qv.aus_namen(" shodan internetdb , Ahmia,Gibt es nicht,ABUSEIPDB,, ") == {"Shodan InternetDB", "AbuseIPDB"} and qv.aus_namen(None) == set() == qv.aus_namen(" , ")
     assert qv.aus_wert({"4chan", "Shodan", "Ahmia", "Unsinn"}) == "Shodan,4chan", "in der Reihenfolge des Verzeichnisses, und nur was einen Schalter hat"
-    assert qv.aus_werkzeuge({"Shodan"}) == {w: "Shodan" for w in ("shodan_host", "shodan_dns", "shodan_suche")} and qv.aus_schluessel({"Shodan", "4chan"}) == {"SHODAN_API_KEY": "Shodan"}
+    assert qv.aus_werkzeuge({"Shodan"}) == {w: "Shodan" for w in ("shodan_host", "shodan_dns", "shodan_suche", "shodan_kontingent")} and qv.aus_schluessel({"Shodan", "4chan"}) == {"SHODAN_API_KEY": "Shodan"}
 
     protokoll, alt_transport, gesehen = pfad / "protokoll" / "abfragen.jsonl", kern.transport, []
 

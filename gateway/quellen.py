@@ -32,20 +32,27 @@ class Quelle:
 
 QUELLEN: tuple[Quelle, ...] = (
     Quelle("Shodan", "SHODAN_API_KEY", "https://account.shodan.io",
-           ("shodan_host", "shodan_dns", "shodan_suche"),
+           ("shodan_host", "shodan_dns", "shodan_suche", "shodan_kontingent"),
            "Offene Ports, Dienste, Zertifikate und Betreiber von IPs; Pivot über Zertifikat und Favicon.",
            ("shodan_host", {"ip": "8.8.8.8"}),
-           "shodan_dns und Trefferlisten von shodan_suche verbrauchen Query-Credits. shodan_dns verlangt eine "
-           "Mitgliedschaft: Mit einem kostenlosen Konto antwortet Shodan mit HTTP 403."),
+           "Eine Anfrage je Sekunde. shodan_dns und Trefferlisten von shodan_suche verbrauchen Query-Credits (Membership: 100 im "
+           "Monat, zurückgesetzt am Monatsanfang), shodan_host und das Zählen nicht. shodan_dns verlangt die Membership: Mit einem "
+           "kostenlosen Konto antwortet Shodan mit HTTP 403. Für IP-Abfragen nennt Shodan die Membership als Mindeststufe "
+           "(einmalig 49 USD). Paket und Credits zeigt shodan_kontingent."),
     Quelle("Shodan InternetDB", None, "kein Schlüssel nötig", ("shodan_internetdb",),
-           "Schnellübersicht einer IP ohne Schlüssel.", ("shodan_internetdb", {"ip": "8.8.8.8"})),
+           "Schnellübersicht einer IP ohne Schlüssel.", ("shodan_internetdb", {"ip": "8.8.8.8"}),
+           "Laut Shodan kostenlos nur für nicht gewerblichen Gebrauch: Wer damit Geld verdient, braucht eine Enterprise-Lizenz. "
+           "Kein Kontingent, wöchentlich aktualisiert."),
     Quelle("VirusTotal", "VIRUSTOTAL_API_KEY", "https://www.virustotal.com/gui/my-apikey",
            ("virustotal_ip", "virustotal_domain", "virustotal_datei", "virustotal_url",
-            "virustotal_beziehungen"),
+            "virustotal_beziehungen", "virustotal_kontingent"),
            "Einschätzung von IPs, Domains, URLs und Datei-Hashes; Verknüpfungen zwischen Indikatoren.",
-           ("virustotal_domain", {"domain": "example.com"}),
-           "Nur Abfragen, nie Uploads. Nutzungsbedingungen des öffentlichen Schlüssels beachten "
-           "(Behörden und Firmen brauchen in der Regel ein Abo). Drossel über VT_INTERVALL."),
+           ("virustotal_kontingent", {}),
+           "Nur Abfragen, nie Uploads. Öffentlicher Schlüssel: 4 Anfragen je Minute und 500 je Tag (Rücksetzung 00:00 UTC), für "
+           "alle Abfragen mit diesem Schlüssel zusammen. Er ist persönlich. Laut VirusTotal gilt er für nicht gewerblichen und "
+           "akademischen Gebrauch, den Gebrauch durch Firmen und Behörden nennt es nur beim bezahlten Zugang: vor echten Fällen "
+           "mit VirusTotal klären. Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf. "
+           "Die Testabfrage liest nur das Kontingent. Drossel über VT_INTERVALL."),
     Quelle("Spur", "SPUR_TOKEN", "https://docs.spur.us/context-api",
            ("spur_kontext",),
            "VPN-, Proxy- und Tor-Erkennung: Lässt sich eine IP überhaupt einem Anschluss zuordnen?",

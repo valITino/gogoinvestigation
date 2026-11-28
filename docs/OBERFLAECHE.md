@@ -284,6 +284,7 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `shodan_dns` | ja | 13 | 13 | 0 | erfunden nach Dokumentation |
 | `shodan_host` | ja | 86 | 22 | 64 | echte Antwort |
 | `shodan_internetdb` | ja | 8 | 8 | 0 | echte Antwort |
+| `shodan_kontingent` | ja | 11 | 11 | 0 | echte Antwort |
 | `shodan_suche` | ja | 14 | 13 | 1 | echte Antwort |
 | `spur_kontext` | ja | 20 | 13 | 7 | erfunden nach Dokumentation |
 | `telegram_entitaet` | ja | 7 | 7 | 0 | erfunden nach Dokumentation |
@@ -304,6 +305,7 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `virustotal_datei` | ja | 156 | 56 | 100 | echte Antwort |
 | `virustotal_domain` | ja | 222 | 55 | 167 | echte Antwort |
 | `virustotal_ip` | ja | 278 | 42 | 236 | echte Antwort |
+| `virustotal_kontingent` | ja | 38 | 38 | 0 | echte Antwort |
 | `virustotal_url` | ja | 74 | 46 | 28 | echte Antwort |
 | `wayback_abruf` | ja | Text | – | – | erfunden nach Dokumentation |
 | `wayback_sichern` | ja | 4 | 4 | 0 | erfunden nach Dokumentation |

@@ -1,7 +1,10 @@
 """Infrastruktur-Quellen: Shodan, Spur, AbuseIPDB, VirusTotal. Alle passiv.
 
-Passiv heisst: Wir fragen die Datenbank eines Dritten ab. Das Ziel selbst
-bekommt davon nichts mit. Der Anbieter sieht aber den abgefragten Indikator.
+Passiv heisst: Wir fragen die Datenbank eines Dritten ab und berühren das Ziel nicht selbst.
+Der Anbieter sieht aber den abgefragten Indikator. Was er damit tut, bestimmt er: VirusTotal
+schreibt bei IP-Adressen und Domains, dass jeder abgefragte Indikator gescannt und in den
+Datenbestand aufgenommen wird (docs.virustotal.com/reference/ip-info und …/domain-info, gesehen
+am 23.11.2026). «Das Ziel merkt nichts» lässt sich dort deshalb nicht zusichern.
 """
 from __future__ import annotations
 
@@ -9,9 +12,12 @@ import base64
 from datetime import datetime, timezone
 from typing import Annotated
 
+from urllib.parse import quote
+
 from pydantic import Field
 
-from .kern import (Abbruch, Fall, Zweck, abfrage, nimm, pruef_domain, pruef_hash, pruef_ip,
+from . import kern
+from .kern import (Abbruch, Antwort, Fall, Zweck, abfrage, nimm, pruef_domain, pruef_hash, pruef_ip,
                    pruef_muster, pruef_url, saeubern, schluessel, werkzeug)
 
 # --------------------------------------------------------------------------- Shodan
@@ -19,9 +25,41 @@ from .kern import (Abbruch, Fall, Zweck, abfrage, nimm, pruef_domain, pruef_hash
 SHODAN = "https://api.shodan.io"
 
 
+def _quelle_sagt(daten: object, text: str | None) -> str:
+    meldung = kern._meldung_der_quelle(daten, text)
+    return f" Die Quelle meldet: «{meldung}»" if meldung else ""
+
+
+def _shodan_deutung(status: int, daten: object, text: str | None) -> tuple[str, str | None] | None:
+    """Was Shodan mit dem Status sagt (book.shodan.io/changelog/2025-11-10 und …/2026-10-shodan-update, gesehen am 28.11.2026):
+    429 heisst «mehr als eine Anfrage je Sekunde», nicht «Kontingent leer». Shodan verwirft dann nur die überzählige Anfrage.
+    400 ist ein fehlerhafter Suchausdruck, 503 eine Zeitüberschreitung bei Shodan."""
+    if status == 429:
+        return "fehler", ("Shodan: mehr als eine Anfrage je Sekunde (HTTP 429). Shodan verwirft nur die überzählige Anfrage, "
+                          "die Query-Credits sind davon nicht berührt." + _quelle_sagt(daten, text))
+    if status == 400:
+        return "fehler", ("Shodan weist die Anfrage zurück (HTTP 400): Suchausdruck oder Angabe berichtigen, nicht unverändert "
+                          "wiederholen." + _quelle_sagt(daten, text))
+    if status == 503:
+        return "fehler", "Shodan hat die Anfrage nicht rechtzeitig beantwortet (HTTP 503). Später erneut versuchen, bei einer Suche den Ausdruck enger fassen."
+    return None
+
+
+async def _shodan(fall: str, zweck: str, **angaben: object) -> Antwort:
+    """Eine Abfrage bei Shodan. Auf HTTP 429 folgt nach einer Pause genau ein zweiter Versuch: Die Rate ist eine Anfrage je
+    Sekunde, und eine Sekunde später geht dieselbe Anfrage durch. Beide Versuche stehen im Protokoll."""
+    a = await abfrage(fall, zweck, quelle="Shodan", deutung=_shodan_deutung, **angaben)
+    if a.status == 429 and not a.aus_cache:
+        await kern.schlaf(min(max(a.warten or 1.5, 1.5), 30.0))
+        a = await abfrage(fall, " ".join(zweck.split()) + " (zweiter Versuch)", quelle="Shodan", deutung=_shodan_deutung, **angaben)
+    return a
+
+
 def _shodan_host(d: dict) -> dict:
     dienste = []
-    for s in (d.get("data") or [])[:30]:
+    banner = [s for s in (d.get("data") or []) if isinstance(s, dict)]
+    zeiten = sorted(str(s["timestamp"]) for s in banner if s.get("timestamp"))
+    for s in banner[:30]:
         e = nimm(s, "port", "transport", "product", "version", "timestamp")
         http = s.get("http") or {}
         if http:
@@ -37,18 +75,25 @@ def _shodan_host(d: dict) -> dict:
         if (s.get("ssh") or {}).get("fingerprint"):
             e["ssh_fingerprint"] = s["ssh"]["fingerprint"]
         dienste.append(e)
+    # Der Befund zeigt höchstens 30 Banner. Wie viele Shodan lieferte und welche Zeitspanne sie decken, steht daneben:
+    # Sonst läse sich eine gekürzte Liste als vollständig. Die Reihenfolge ist die von Shodan (nicht dokumentiert).
     return {**nimm(d, "ip_str", "org", "isp", "asn", "os", "country_code", "country_name", "city",
                    "hostnames", "domains", "ports", "tags", "last_update"),
-            "vulns": sorted(d.get("vulns") or [])[:40], "dienste": dienste}
+            "vulns": sorted(d.get("vulns") or [])[:40], "dienste": dienste,
+            "banner_gesamt": len(banner), "banner_gezeigt": len(dienste),
+            **({"banner_von": zeiten[0], "banner_bis": zeiten[-1]} if zeiten else {})}
 
 
 @werkzeug
 async def shodan_host(fall: Fall, zweck: Zweck, ip: str,
-                      verlauf: Annotated[bool, Field(description="Auch frühere Banner liefern")] = False) -> dict:
+                      verlauf: Annotated[bool, Field(description=(
+                          "Auch frühere Banner liefern. Laut Shodan reicht der Verlauf höchstens 90 Tage zurück und "
+                          "umfasst höchstens 1'000 Banner. Für ältere Stände taugt er nicht."))] = False) -> dict:
     """Shodan: offene Ports, Dienste, TLS-Zertifikate, Hostnamen und Betreiber einer IP.
-    Zeigt, was auf dem Server läuft. Verbraucht keine Query-Credits."""
+    Zeigt, was auf dem Server läuft. Verbraucht keine Query-Credits. Der Befund zeigt höchstens 30 Banner:
+    banner_gesamt nennt, wie viele Shodan lieferte, banner_von und banner_bis die Zeitspanne."""
     ip = pruef_ip(ip)
-    a = await abfrage(fall, zweck, werkzeug="shodan_host", quelle="Shodan", ziel=ip, ziel_typ="ip",
+    a = await _shodan(fall, zweck, werkzeug="shodan_host", ziel=ip, ziel_typ="ip",
                       url=f"{SHODAN}/shodan/host/{ip}",
                       params={"key": schluessel("SHODAN_API_KEY", "Shodan"),
                               "history": "true" if verlauf else None}, geheim=("key",))
@@ -66,18 +111,26 @@ async def shodan_internetdb(fall: Fall, zweck: Zweck, ip: str) -> dict:
 
 
 @werkzeug
-async def shodan_dns(fall: Fall, zweck: Zweck, domain: str) -> dict:
-    """Shodan: bekannte Subdomains und DNS-Einträge einer Domain. Verbraucht 1 Query-Credit."""
+async def shodan_dns(fall: Fall, zweck: Zweck, domain: str,
+                     seite: Annotated[int, Field(ge=1, le=50, description=(
+                         "Seite der DNS-Einträge, je 100 (Vorgabe 1). Jede Seite kostet laut Shodan einen Query-Credit: "
+                         "nur weiterblättern, wenn weitere_eintraege gesetzt ist und die Einträge gebraucht werden."))] = 1) -> dict:
+    """Shodan: bekannte Subdomains und DNS-Einträge einer Domain, die Einträge seitenweise zu 100. Verbraucht 1 Query-Credit
+    (laut Shodan seit Oktober 2026 nur bei Erfolg und wenn die Antwort nicht aus Shodans Zwischenspeicher kommt). Braucht die
+    Membership. weitere_eintraege gibt an, was Shodan im Feld «more» meldet: Dann zeigt der Befund nicht alles."""
     domain = pruef_domain(domain)
-    a = await abfrage(fall, zweck, werkzeug="shodan_dns", quelle="Shodan", ziel=domain, ziel_typ="domain",
+    a = await _shodan(fall, zweck, werkzeug="shodan_dns", ziel=domain, ziel_typ="domain",
                       url=f"{SHODAN}/dns/domain/{domain}",
-                      params={"key": schluessel("SHODAN_API_KEY", "Shodan")}, geheim=("key",))
+                      # Seite 1 geht ohne den Parameter hinaus: Adresse und Fall-Cache bleiben, wie sie waren
+                      params={"key": schluessel("SHODAN_API_KEY", "Shodan"), "page": seite if seite > 1 else None}, geheim=("key",))
     if a.ergebnis != "ok":
         return a.als_dict()
     d = a.daten
-    eintraege = [nimm(e, "subdomain", "type", "value", "last_seen") for e in (d.get("data") or [])[:120]]
-    return a.als_dict({"domain": d.get("domain"), "subdomains": (d.get("subdomains") or [])[:200],
-                       "tags": d.get("tags"), "eintraege": eintraege})
+    alle, subdomains = d.get("data") or [], d.get("subdomains") or []
+    eintraege = [nimm(e, "subdomain", "type", "value", "last_seen") for e in alle[:120]]
+    return a.als_dict({"domain": d.get("domain"), "subdomains": subdomains[:200], "subdomains_gesamt": len(subdomains),
+                       "tags": d.get("tags"), "eintraege": eintraege, "eintraege_gesamt": len(alle), "seite": seite,
+                       "weitere_eintraege": d.get("more")})
 
 
 @werkzeug
@@ -94,7 +147,7 @@ async def shodan_suche(fall: Fall, zweck: Zweck,
     if len(q) < 4:
         raise Abbruch("Suchausdruck zu kurz.")
     pfad = "count" if nur_zaehlen else "search"
-    a = await abfrage(fall, zweck, werkzeug="shodan_suche", quelle="Shodan", ziel=q, ziel_typ="suchausdruck",
+    a = await _shodan(fall, zweck, werkzeug="shodan_suche", ziel=q, ziel_typ="suchausdruck",
                       url=f"{SHODAN}/shodan/host/{pfad}",
                       params={"key": schluessel("SHODAN_API_KEY", "Shodan"), "query": q,
                               "facets": "org:10,country:10,port:10" if nur_zaehlen else None},
@@ -106,6 +159,20 @@ async def shodan_suche(fall: Fall, zweck: Zweck,
                | {"land": (m.get("location") or {}).get("country_code")}
                for m in (d.get("matches") or [])[:50]]
     return a.als_dict({"gesamt": d.get("total"), "verteilung": d.get("facets"), "treffer": treffer})
+
+
+@werkzeug
+async def shodan_kontingent(fall: Fall, zweck: Zweck) -> dict:
+    """Shodan: Paket und Query-Credits des eigenen Schlüssels lesen (Endpunkt api-info). Sinnvoll vor shodan_dns und vor einer
+    Trefferliste von shodan_suche: Beide kosten Query-Credits (Membership: 100 im Monat, zurückgesetzt am Monatsanfang).
+    Die Felder kommen unverändert von Shodan. Passiv. Einen Verbrauch nennt Shodan für diese Abfrage nicht."""
+    a = await _shodan(fall, zweck, werkzeug="shodan_kontingent", ziel="Kontingent", ziel_typ="konto", url=f"{SHODAN}/api-info",
+                      params={"key": schluessel("SHODAN_API_KEY", "Shodan")}, geheim=("key",), cache_h=0)
+    if a.ergebnis != "ok" or not isinstance(a.daten, dict):
+        return a.als_dict()
+    stand = nimm(a.daten, "plan", "query_credits", "scan_credits", "monitored_ips", "usage_limits")
+    return a.als_dict({**stand, "kurz": f"Paket {stand.get('plan')}: query_credits {stand.get('query_credits')}, "
+                                        f"scan_credits {stand.get('scan_credits')} (Angaben von Shodan)"})
 
 
 # --------------------------------------------------------------------------- Spur
@@ -204,6 +271,24 @@ def _vt_kopf() -> dict:
     return {"x-apikey": schluessel("VIRUSTOTAL_API_KEY", "VirusTotal")}
 
 
+def _vt_deutung(status: int, daten: object, text: str | None) -> tuple[str, str | None] | None:
+    """VirusTotal antwortet bei HTTP 429 mit einem von zwei Codes (docs.virustotal.com/reference/errors, gesehen am 23.11.2026):
+    QuotaExceededError («You have exceeded one of your quotas (minute, daily or monthly).») und TooManyRequestsError.
+    Welches Fenster leer ist, sagt nur der Stand des Kontingents. Wiederholt wird nie von selbst."""
+    if status != 429:
+        return None
+    fehler = daten.get("error") if isinstance(daten, dict) else None
+    code = fehler.get("code") if isinstance(fehler, dict) else None
+    if code == "QuotaExceededError":
+        return "fehler", ("VirusTotal: Kontingent des Schlüssels erschöpft (HTTP 429, QuotaExceededError): Minute, Tag oder Monat. "
+                          "Welches, zeigt virustotal_kontingent. Das Tageskontingent kommt um 00:00 UTC zurück. Nicht wiederholen, "
+                          "mit anderen Quellen weiterarbeiten." + _quelle_sagt(daten, text))
+    if code == "TooManyRequestsError":
+        return "fehler", ("VirusTotal: zu viele Anfragen in kurzer Zeit (HTTP 429, TooManyRequestsError). Nicht sofort wiederholen, "
+                          "frühestens nach einer Minute weiterfragen." + _quelle_sagt(daten, text))
+    return None
+
+
 def _vt_basis(d: dict) -> tuple[dict, dict]:
     daten = (d or {}).get("data") or {}
     return daten, daten.get("attributes") or {}
@@ -219,10 +304,13 @@ def _vt_urteil(attr: dict) -> dict:
 
 @werkzeug
 async def virustotal_ip(fall: Fall, zweck: Zweck, ip: str) -> dict:
-    """VirusTotal: Einschätzung einer IP durch Sicherheitsanbieter, dazu Netz, AS und Land."""
+    """VirusTotal: Einschätzung einer IP durch Sicherheitsanbieter, dazu Netz, AS und Land.
+    Laut VirusTotal wird jede abgefragte IP-Adresse gescannt und in den Datenbestand aufgenommen, den die Nutzer des
+    Dienstes einsehen. Eine Adresse, die nur die Ermittlung kennt, deshalb zuerst bei Quellen ohne diese Folge prüfen.
+    «0 Erkennungen» entlastet nicht: Der Eintrag kann erst durch die Abfrage entstanden sein (last_analysis_date beachten)."""
     ip = pruef_ip(ip)
     a = await abfrage(fall, zweck, werkzeug="virustotal_ip", quelle="VirusTotal", ziel=ip, ziel_typ="ip",
-                      url=f"{VT}/ip_addresses/{ip}", kopf=_vt_kopf())
+                      url=f"{VT}/ip_addresses/{ip}", kopf=_vt_kopf(), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     _, attr = _vt_basis(a.daten)
@@ -233,10 +321,13 @@ async def virustotal_ip(fall: Fall, zweck: Zweck, ip: str) -> dict:
 @werkzeug
 async def virustotal_domain(fall: Fall, zweck: Zweck, domain: str) -> dict:
     """VirusTotal: Einschätzung einer Domain, Registrar, Erstelldatum, letzte DNS-Einträge,
-    Kategorien. Das Erstelldatum zeigt, ob eine Domain eigens für die Tat registriert wurde."""
+    Kategorien. Das Erstelldatum zeigt, ob eine Domain eigens für die Tat registriert wurde.
+    Laut VirusTotal wird jede abgefragte Domain gescannt und in den Datenbestand aufgenommen, den die Nutzer des
+    Dienstes einsehen. Eine Domain, die nur die Ermittlung kennt, deshalb zuerst bei Quellen ohne diese Folge prüfen.
+    «0 Erkennungen» entlastet nicht: Der Eintrag kann erst durch die Abfrage entstanden sein (last_analysis_date beachten)."""
     domain = pruef_domain(domain)
     a = await abfrage(fall, zweck, werkzeug="virustotal_domain", quelle="VirusTotal", ziel=domain,
-                      ziel_typ="domain", url=f"{VT}/domains/{domain}", kopf=_vt_kopf())
+                      ziel_typ="domain", url=f"{VT}/domains/{domain}", kopf=_vt_kopf(), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     _, attr = _vt_basis(a.daten)
@@ -259,7 +350,7 @@ async def virustotal_datei(fall: Fall, zweck: Zweck,
     Es wird nur der Hash abgefragt. Dateien werden nie hochgeladen."""
     h = pruef_hash(hashwert)
     a = await abfrage(fall, zweck, werkzeug="virustotal_datei", quelle="VirusTotal", ziel=h, ziel_typ="hash",
-                      url=f"{VT}/files/{h}", kopf=_vt_kopf())
+                      url=f"{VT}/files/{h}", kopf=_vt_kopf(), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     _, attr = _vt_basis(a.daten)
@@ -280,7 +371,7 @@ async def virustotal_url(fall: Fall, zweck: Zweck, url: str) -> dict:
     u = pruef_url(url)
     url_id = base64.urlsafe_b64encode(u.encode()).decode().rstrip("=")
     a = await abfrage(fall, zweck, werkzeug="virustotal_url", quelle="VirusTotal", ziel=u, ziel_typ="url",
-                      url=f"{VT}/urls/{url_id}", kopf=_vt_kopf())
+                      url=f"{VT}/urls/{url_id}", kopf=_vt_kopf(), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     _, attr = _vt_basis(a.daten)
@@ -288,6 +379,49 @@ async def virustotal_url(fall: Fall, zweck: Zweck, url: str) -> dict:
         **_vt_urteil(attr),
         **nimm(attr, "url", "last_final_url", "title", "categories", "first_submission_date",
                "last_http_response_code", "threat_names")}))
+
+
+def _vt_kontingent(daten: object) -> dict:
+    """Je Kontingent (api_requests_daily, …_hourly, …_monthly und weitere) und je Träger (user, group): erlaubt, verbraucht, Rest.
+    Die Kennung der Gruppe (inherited_from) gehört nicht in die Fallakte und bleibt draussen."""
+    aus: dict[str, dict] = {}
+    for name, wert in ((daten.get("data") if isinstance(daten, dict) else None) or {}).items():
+        for traeger, zahlen in (wert.items() if isinstance(wert, dict) else ()):
+            if isinstance(zahlen, dict) and isinstance(zahlen.get("allowed"), int) and isinstance(zahlen.get("used"), int):
+                aus.setdefault(name, {})[traeger] = {"erlaubt": zahlen["allowed"], "verbraucht": zahlen["used"],
+                                                     "rest": zahlen["allowed"] - zahlen["used"]}
+    return aus
+
+
+@werkzeug
+async def virustotal_kontingent(fall: Fall, zweck: Zweck) -> dict:
+    """VirusTotal: Kontingent des eigenen Schlüssels lesen: je Fenster (Stunde, Tag, Monat) erlaubt, verbraucht und Rest.
+    Verbraucht laut VirusTotal selbst kein Kontingent, zählt aber zu den 4 Anfragen je Minute. Sinnvoll zu Beginn einer
+    Ermittlung mit vielen Indikatoren und nach einem HTTP 429. Der öffentliche Schlüssel hat 500 Anfragen je Tag,
+    zurückgesetzt um 00:00 UTC."""
+    key = schluessel("VIRUSTOTAL_API_KEY", "VirusTotal")
+    im_pfad = quote(key, safe="")
+    a = await abfrage(fall, zweck, werkzeug="virustotal_kontingent", quelle="VirusTotal", ziel="Kontingent", ziel_typ="konto",
+                      url=f"{VT}/users/{im_pfad}/overall_quotas", kopf=_vt_kopf(), cache_h=0, pfad_geheim=(im_pfad, key),
+                      deutung=_vt_deutung)
+    if a.ergebnis != "ok":
+        return a.als_dict()
+    alle = _vt_kontingent(a.daten)
+    if not alle:
+        return a.als_dict(None, hinweis="VirusTotal hat geantwortet, aber kein Kontingent genannt. Die Antwort liegt in den Rohdaten.")
+    # Der Befund nennt die Kontingente für Abfragen und alle, die der Schlüssel überhaupt hat. Der Rest (Kontingente bezahlter
+    # Zusatzdienste mit dem Wert 0) steht in den Rohdaten.
+    stand = {name: wer for name, wer in alle.items()
+             if name.startswith("api_requests_") or any(z["erlaubt"] > 0 for z in wer.values())}
+
+    def satz(name: str, wort: str) -> str:
+        z = (alle.get(name) or {}).get("user")
+        return f"{wort} {z['verbraucht']} von {z['erlaubt']}" if z else ""
+    kurz = ", ".join(s for s in (satz("api_requests_daily", "heute"), satz("api_requests_hourly", "diese Stunde"),
+                                 satz("api_requests_monthly", "diesen Monat")) if s)
+    return a.als_dict({"stand": stand, "kurz": ("Anfragen verbraucht: " + kurz) if kurz else "Kontingent für Anfragen nicht genannt",
+                       "ohne_kontingent": len(alle) - len(stand),
+                       "ruecksetzung": "Tag um 00:00 UTC, Monat am 1. um 00:00 UTC (laut VirusTotal)"})
 
 
 _VT_SAMMLUNG = {"ip": "ip_addresses", "domain": "domains", "datei": "files", "url": "urls"}
@@ -298,9 +432,13 @@ async def virustotal_beziehungen(fall: Fall, zweck: Zweck,
                                  typ: Annotated[str, Field(description="ip | domain | datei | url")],
                                  wert: str,
                                  beziehung: Annotated[str, Field(description=(
-                                     "z. B. resolutions (IP↔Domain über die Zeit), subdomains, "
-                                     "communicating_files, contacted_domains, contacted_ips, "
-                                     "dropped_files. Manche brauchen ein Premium-Abo."))],
+                                     "Je Typ, mit jedem Schlüssel zugänglich (Stand der Dokumentation 23.11.2026). "
+                                     "ip: resolutions (IP↔Domain über die Zeit), communicating_files, referrer_files, "
+                                     "historical_whois, historical_ssl_certificates. domain: dieselben, dazu subdomains, "
+                                     "siblings, parent. datei: contacted_domains, contacted_ips, contacted_urls, "
+                                     "dropped_files, execution_parents, bundled_files. url: last_serving_ip_address, "
+                                     "network_location. Andere Beziehungen verlangen laut VirusTotal VT Enterprise und "
+                                     "werden mit dem öffentlichen Schlüssel abgelehnt."))],
                                  limit: Annotated[int, Field(ge=1, le=40)] = 20) -> dict:
     """VirusTotal: Verknüpfungen eines Indikators. Wichtigstes Pivot-Werkzeug: Welche Domains
     zeigten wann auf diese IP? Welche Dateien sprechen mit dieser Domain?"""
@@ -318,7 +456,7 @@ async def virustotal_beziehungen(fall: Fall, zweck: Zweck,
     a = await abfrage(fall, zweck, werkzeug="virustotal_beziehungen", quelle="VirusTotal",
                       ziel=f"{wert} → {beziehung}", ziel_typ=typ,
                       url=f"{VT}/{_VT_SAMMLUNG[typ]}/{ident}/{beziehung}", params={"limit": limit},
-                      kopf=_vt_kopf())
+                      kopf=_vt_kopf(), deutung=_vt_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     eintraege = []
