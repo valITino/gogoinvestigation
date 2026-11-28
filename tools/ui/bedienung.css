@@ -12,9 +12,8 @@ body{overflow:hidden}
 #rahmen{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;height:100vh}
 #rahmen:has(#rand[hidden]){grid-template-columns:210px minmax(0,1fr)}
 #haupt{display:flex;flex-direction:column;min-width:0;height:100vh}
-#kopf{padding:var(--a-3) var(--a-6) var(--a-2);border-bottom:1px solid var(--achse);background:var(--flaeche-2)}
+#kopf{position:relative;z-index:10;flex:0 0 auto;padding:0 var(--a-6);border-bottom:1px solid var(--achse);background:var(--flaeche-2)}
 #kopf:empty{display:none}
-#kopf .banner{margin:var(--a-2) 0 0}
 /* Die Mitte bekommt nach jedem Wechsel der Ansicht den Fokus (app.js): ohne Rahmen, sonst stünde er nach jedem Schritt mit der Tastatur da */
 #mitte{flex:1;padding:var(--a-5) var(--a-6) 64px;overflow:auto;background:var(--flaeche);outline:none;--kleb-oben:calc(-1 * var(--a-5))}
 #mitte>h1:first-child{margin-top:0}
@@ -37,19 +36,46 @@ body{overflow:hidden}
 #nav p.klein{margin:var(--a-2);font-size:var(--g-1);line-height:var(--z-1)}
 #nav .banner{font-size:var(--g-1);line-height:var(--z-1)}
 
-/* Kopf des Falls und Schrittleiste */
-.fallkopf{display:flex;flex-wrap:wrap;gap:6px var(--a-4);align-items:center;justify-content:space-between}
+/* Fallband: eine Zeile von 44 px mit Zustandsmarke, Freigaben und Schritten in Kurzform, dem Satz zur Lage und dem einen Knopf zum
+   nächsten Schritt. Aufgeklappt liegt das Feld mit den Einzelheiten über der Bühne. Das HTML kommt vom Server (tools/ui/seiten.py, kopf) */
+.fallzeile{display:flex;align-items:center;gap:var(--a-3);min-height:43px}
+.fallzeile>.marke{flex:none}
+details.fallstand{position:relative;flex:0 1 auto;min-width:0}
+details.fallstand>summary{display:flex;align-items:center;gap:var(--a-2);min-height:32px;margin-left:calc(-1 * var(--a-2));padding:0 var(--a-2);border-radius:var(--r-2);
+  list-style:none;white-space:nowrap;overflow:hidden}
+details.fallstand>summary::-webkit-details-marker{display:none}
+details.fallstand>summary:hover{background:var(--auswahl)}
+details.fallstand>summary>*{flex:none}
+/* der Winkel zum Aufklappen, gezeichnet: kein Schriftzeichen, kein Bild */
+details.fallstand>summary::after{content:"";flex:none;width:6px;height:6px;margin:-3px 2px 0 var(--a-1);border-right:1.5px solid var(--tinte-2);border-bottom:1.5px solid var(--tinte-2);transform:rotate(45deg)}
+details.fallstand[open]>summary::after{margin-top:3px;transform:rotate(-135deg)}
+.freigaben-kurz,.schritt-kurz{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.freigaben-kurz.z-warnung{color:var(--warnung-text)}
+.freigaben-kurz::before,.schritt-kurz::before{content:"·";margin-right:var(--a-2);color:var(--gedaempft)}
+.fallstand-feld{position:absolute;left:calc(-1 * var(--a-2));top:calc(100% + 6px);z-index:30;width:420px;max-width:calc(100vw - 2 * var(--a-4));max-height:calc(100vh - 120px);
+  padding:var(--a-3) var(--a-4);overflow:auto;border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-1);white-space:normal}
+.fallstand-feld p{margin:var(--a-2) 0}
+.fallstand-feld>p:first-child{margin-top:0;overflow-wrap:anywhere}
+.fallstand-feld p.klein{font-size:var(--g-1);line-height:var(--z-1)}
+.fallstand-feld p.feld-satz{font-weight:600}
 .fallid{font:600 var(--g-2)/var(--z-2) var(--mono)}
 .falltitel{font-weight:600}
-.freigaben{display:flex;flex-wrap:wrap;gap:6px}
-.schritte{display:flex;flex-wrap:wrap;gap:6px;margin:var(--a-2) 0 0;padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
-.schritte li{display:flex;align-items:center;gap:6px;margin:0;padding:1px 10px 1px 3px;border:1px solid var(--achse);border-radius:var(--r-rund);background:var(--flaeche);color:var(--tinte-2)}
-.schritte li .klein{font-size:var(--g-1);line-height:var(--z-1)}
-.schritte .nr{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--raster);color:var(--tinte);
-  font-size:var(--g-1);line-height:1;font-variant-numeric:tabular-nums}
+.lage-satz{flex:1 1 0;min-width:0;margin:0;overflow:hidden;font-size:var(--g-2);line-height:var(--z-2);white-space:nowrap;text-overflow:ellipsis}
+.fallzeile>.knopf{flex:none;margin-left:auto}
+/* im Feld: die sechs Schritte als Liste. Hervorgehoben ist der nächste offene Schritt, nicht der letzte erledigte */
+.schritte{margin:var(--a-3) 0;padding:var(--a-2) 0 0;border-top:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+.schritte li{display:flex;align-items:baseline;gap:var(--a-2);margin:0;padding:3px 0;color:var(--tinte-2)}
+.schritte li .klein{margin-left:auto;padding-left:var(--a-3);font-size:var(--g-1);line-height:var(--z-1);font-weight:400;text-align:right}
+.schritte .nr{flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid transparent;border-radius:50%;background:var(--raster);color:var(--tinte);
+  font-size:var(--g-1);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.schritte .erledigt{color:var(--tinte)}
 .schritte .erledigt .nr{background:var(--gut);color:#ffffff}
-.schritte .aktuell{border-color:var(--tinte);color:var(--tinte);font-weight:600}
-.schritte .uebersprungen{border-style:dashed}
+.schritte .uebersprungen .nr{border:1px dashed var(--rand-bedien);background:none}
+.schritte .naechster{color:var(--tinte);font-weight:600}
+.schritte .naechster .nr{border-color:var(--tinte);background:var(--flaeche)}
+ul.freigaben{margin:var(--a-3) 0 var(--a-2);padding:var(--a-2) 0 0;border-top:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+ul.freigaben li{margin:0;padding:var(--a-1) 0}
+ul.freigaben li .klein{display:block;margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);overflow-wrap:anywhere}
 
 /* Rechter Rand: oben die Arbeitsspur, darunter der Chat. Linien auf dieser Fläche in --rand, damit sie hell und dunkel sichtbar bleiben */
 #rand{display:flex;flex-direction:column;min-width:0;height:100vh;border-left:1px solid var(--achse);background:var(--erhoben)}
@@ -389,7 +415,19 @@ p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
   body{overflow:visible}
   #rahmen,#haupt{display:block;height:auto}
   #mitte{padding:0;overflow:visible}
+  /* Das Fallband druckt als eine Zeile: Fall-ID und Titel (aus den Merkmalen der Zeile), Zustandsmarke und Kurzform, darunter der Satz.
+     Ein aufgeklapptes Feld steht im Fluss, ohne zu schweben. Der Knopf fällt weg */
   #kopf{padding:0 0 var(--a-2);border:0;background:none}
+  .fallzeile{display:block;min-height:0}
+  .fallzeile::before{content:attr(data-fall) " · " attr(data-titel);display:block;margin-bottom:var(--a-1);font-weight:600}
+  .fallzeile>.marke{vertical-align:top;margin-top:1px}
+  details.fallstand{display:inline-block;vertical-align:top}
+  details.fallstand>summary{min-height:0;margin:0;padding:0;white-space:normal;overflow:visible}
+  details.fallstand>summary::after{display:none}
+  .fallstand-feld{position:static;width:auto;max-width:640px;max-height:none;margin:var(--a-2) 0;padding:0;overflow:visible;border:0;background:none;box-shadow:none}
+  .fallstand-feld>p:first-child,.fallstand-feld>.feld-satz{display:none}
+  .lage-satz{margin:var(--a-1) 0 0;overflow:visible;white-space:normal}
+  .fallzeile>.knopf{display:none}
   #nav,#rand,#spur,#hinweis,#rueckfrage-ebene,.dialog-ebene,.sprung,form.aktion,form.aktion.klein-form,.auswahlleiste,.ablegen,.listenfilter,.fehler-filter,
   .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich{display:none}
   #mitte[aria-busy=true]::before{display:none}

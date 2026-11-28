@@ -448,7 +448,14 @@ class Bearbeiter(BaseHTTPRequestHandler):
             if ansicht == "zurueck":
                 return self.json({"titel": f"Zurückführen · {fall.id}", "html": formulare.zurueck_seite(fall, self.bedienung)})
             if ansicht == "kopf":
-                return self.json({"html": seiten.kopf(fall), "titel": fall.daten.get("titel") or "", "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()]})
+                # Das Fallband: wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung. Daneben dieselbe Aussage für das
+                # Skript (lage) und was die Navigation an den Einträgen des Falls zeigt (nav)
+                bedienbar = self.bedienung is not None
+                sitzung = sitzung_modul.stand(self.bedienung, fall.id)
+                lage = seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60)
+                return self.json({"html": seiten.kopf(fall, lage), "titel": fall.daten.get("titel") or "",
+                                  "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()],
+                                  "lage": {k: lage[k] for k in ("regel", "stufe", "zeichen", "wort", "ziel")}, "nav": seiten.nav_stand(fall, sitzung, bedienbar)})
             if ansicht in ANSICHTEN:
                 titel, bauen = ANSICHTEN[ansicht]
                 return self.json({"titel": f"{titel}{' ' + arg if arg and ansicht != 'suche' else ''} · {fall.id}", "html": bauen(fall, arg)})

@@ -49,13 +49,39 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 | Bereich | Inhalt |
 |---|---|
 | Links: Navigation | Fälle, «Neuer Fall», der geöffnete Fall (Fallübersicht, Akten, Ermittlung, Rapport, Indikatoren, Rohdaten, Suche, Ergebnisse, Bedienen), Quellen, Arbeitsplatz. «Neuer Fall», «Ermittlung» und «Bedienen» erscheinen nur, wenn die Oberfläche bedienbar ist. Darunter der Schalter Hell / Dunkel. |
-| Oben: Kopf des Falls | Fall-ID, Titel, Freigaben (erteilt oder nicht, durch wen, wann) und die Schrittleiste. |
-| Schrittleiste | Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport. Jeder Schritt sagt, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». |
+| Oben: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
+| Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
 | Mitte | Die Ansichten, siehe unten. |
 | Links unten: Fassung | Unter der Navigation steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
 | Rechts: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt (alle drei Sekunden). Je Eintrag steht, wie gefragt wurde: passiv, aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge und Stand der Protokollkette. |
 | Rechts unten: Chat | Nur bedienbar: der Chat mit der Ermittlung, klein und einklappbar. In der Ansicht «Ermittlung» steht er gross in der Mitte. |
 | Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. |
+
+**Wie der Fall steht.** Das Fallband zeigt genau einen Stand und genau einen nächsten Schritt. Die Oberfläche rechnet beides
+aus der Fallakte und, wenn sie bedienbar ist, aus dem Stand der Ermittlung, die sie selbst gestartet hat. Sie stellt fest und
+vermutet nichts. Die erste zutreffende Zeile gilt:
+
+| Stand | Wann | Knopf |
+|---|---|---|
+| ✕ Kette gebrochen | Die Protokollkette ist nicht unversehrt. | Belege ansehen |
+| ! wartet auf dich | Die Ermittlung hat eine Rückfrage. | Rückfrage beantworten |
+| ! Akten ungeprüft | Im Eingang liegt ein Dokument, das nicht durch die PII-Prüfung gegangen ist. Genannt wird die Zahl, nie ein Dateiname. | Ansehen und bereinigen |
+| ✕ abgebrochen | Die Ermittlung ist mit einem Fehler zu Ende gegangen. | Zur Ermittlung |
+| läuft | Die Ermittlung arbeitet, oder ihre Unterlagen entstehen gerade. | Zusehen |
+| ‖ angehalten | Die Ermittlung ist angehalten und lässt sich fortsetzen. | Zur Ermittlung |
+| ! Angaben im Klartext | Die Ermittlung meldet Stellen mit einer geschützten Angabe im Klartext. | Zu den Akten |
+| ○ ohne Akten | Im Fall liegt kein Dokument, und das Protokoll ist leer. | Akten aufnehmen |
+| ○ nicht begonnen | Akten liegen bereit, das Protokoll ist leer. | Zur Ermittlung |
+| ○ nicht abgeschlossen | Das Protokoll hat Einträge, einen Abschlussrapport gibt es noch nicht. | Zur Ermittlung |
+| ! Unterlagen veraltet | Ein erzeugtes Dokument ist älter als die Daten. | Zu den Ergebnissen |
+| ✓ abgeschlossen | Sonst: Der Abschlussrapport liegt vor. | Rapport lesen |
+
+Die Zeilen «wartet auf dich», «abgebrochen», «läuft» und «angehalten» gelten nur in der bedienbaren Oberfläche und nur für eine
+Ermittlung, die sie selbst gestartet hat. Im Modus «nur lesen» führt der Knopf zum Ansehen («Akten ansehen», «Ergebnisse ansehen»),
+und bei «nicht begonnen» gibt es keinen. «Belege ansehen» führt zu den Rohdaten. Gilt neben der ersten Zeile eine weitere, die
+Aufmerksamkeit braucht, steht ihr Satz im aufgeklappten Fallband, ebenso wie viele Rückfragen ohne Antwort verfallen sind.
+«Abgeschlossen» heisst: Der Abschlussrapport liegt vor und ist nicht älter als die Daten. Ob jemand weiter ermitteln will, weiss
+die Oberfläche nicht.
 
 Jede Ansicht hat eine feste Adresse. Sie lässt sich als Lesezeichen ablegen und weitergeben, solange die Oberfläche
 auf demselben Rechner läuft:

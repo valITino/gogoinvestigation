@@ -19,7 +19,7 @@ from tools import _pseudo as ps
 from tools._html import TYPEN as INDIKATOR_TYPEN
 from tools.pii_pruefung import pruefen as pii_pruefen
 from tools.ui import daten, fehlerbuch
-from tools.ui.seiten import esc, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht, tabelle
+from tools.ui.seiten import FREIGABE_NAME, esc, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht, tabelle
 from tools.ui.worte import AB_WANN
 
 KLARTEXT_BAND = ('<div class="klartext-band" role="note"><b>lokal, Klartext</b> Dieser Bildschirm zeigt echte Angaben. Sie bleiben auf diesem Rechner: '
@@ -28,12 +28,11 @@ NUR_LESEN = ('<p class="banner">Die Oberfläche läuft im Modus «nur lesen». B
              "startet (<code>python3 tools/oberflaeche.py</code>) und das Browserfenster benutzt, das sich dabei öffnet.</p>")
 OHNE_GEHEIMNIS = ('<p class="banner">Dieses Fenster kann nur lesen. Hochladen, ordnen und entfernen lässt sich aus dem Browserfenster, das die Oberfläche '
                   "beim Start geöffnet hat.</p>")
-FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
 STAND_MARKE = {"sauber": ("gut", "✓ bereit"), "personendaten": ("kritisch", "✕ Personendaten"), "nicht_lesbar": ("leer", "– nicht lesbar"),
                "risiko": ("warnung", "! Risiko übernommen")}
 RISIKO_FRAGE = ("Das Risiko übernehmen? Die gewählten Dateien gehen dann so in den Fall, wie sie sind. Die gesperrten Angaben stehen im Klartext in der "
                 "Fallakte und gehen an das Sprachmodell. Kürzel und Begründung stehen im Register des Falls und im Sitzungsprotokoll.")
-STATUS_WORT = {"aus": "nicht gestartet", "laeuft": "läuft", "wartet": "wartet auf eine Antwort", "angehalten": "angehalten", "beendet": "beendet", "fehler": "abgebrochen"}
+STATUS_WORT = {"aus": "nicht gestartet", "laeuft": "läuft", "wartet": "wartet auf dich", "angehalten": "angehalten", "beendet": "beendet", "fehler": "abgebrochen"}
 STATUS_FARBE = {"laeuft": "gut", "wartet": "warnung", "fehler": "kritisch"}
 PFLICHT_STAND_KOPF = "<h3>Stand laut Protokoll</h3>"
 OHNE_VERTRAUEN = ('<details class="hinweis-vertrauen"><summary><b>Claude Code vertraut diesem Projektordner noch nicht.</b> Es fragt dann bei jedem Werkzeug '
