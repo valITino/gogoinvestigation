@@ -253,8 +253,9 @@ QUELLEN: tuple[Quelle, ...] = (
                kosten="Jeder angenommene Aufruf kostet 1 Anfrage: Suche, Bericht, Reputation, Einreichen, Stand der Einreichung. Die "
                       "Zahl der Treffer ändert nichts. Auch Anfragen mit Fehler (400, 404) zählen laut Anbieter, abgewiesene (429, "
                       "503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts.",
-               stand="Kein eigener Endpunkt. Grenze und Rest stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit-… "
-                     "und X-RateLimit-Remaining-… je Minute, Stunde und Tag).",
+               stand="Kein eigener Endpunkt. Bei der Suche stehen Grenze und Rest im Protokoll (Kopfzeilen X-RateLimit-Limit-… und "
+                     "X-RateLimit-Remaining-… je Minute, Stunde und Tag). Die Reputationsabfrage trägt nur Zähler ohne Grenze "
+                     "(X-ApiRate-…). Bericht, Einreichung und Stand der Einreichung: nicht geprüft.",
                bei_429="Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je "
                        "Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll.",
                bedingungen="Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise "
@@ -263,8 +264,8 @@ QUELLEN: tuple[Quelle, ...] = (
                            "nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1.",
                beleg="docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am "
                      "23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 "
-                     "und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»). Nicht gesehen: HTTP 429, "
-                     "Einreichung.",
+                     "und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu zwei Reputationsabfragen "
+                     "über v1 (nur Zähler). Nicht gesehen: HTTP 429, Bericht, Einreichung.",
                kurz="urlquery: 500 Anfragen am Tag für alle Werkzeuge zusammen. Erst suchen, dann nur die Berichte holen, die den "
                     "Fall betreffen.")),
     Quelle("urlscan.io", "URLSCAN_API_KEY", "https://urlscan.io/user/profile (kostenlos)",

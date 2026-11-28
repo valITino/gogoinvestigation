@@ -277,10 +277,10 @@ Werkzeuge: `urlquery_suche`, `urlquery_bericht`, `urlquery_reputation`, `urlquer
 | Rate | Kostenloses Konto: 50 Anfragen je Minute. Das Gateway hält 1,3 Sekunden Abstand. |
 | Kontingent | Kostenloses Konto: 500 Anfragen je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Das Tagesfenster endete am 28.11.2026 um 00:00 UTC des Folgetags. Ein Team teilt sich ein Kontingent. |
 | Kosten je Abfrage | Jeder angenommene Aufruf kostet 1 Anfrage: Suche, Bericht, Reputation, Einreichen, Stand der Einreichung. Die Zahl der Treffer ändert nichts. Auch Anfragen mit Fehler (400, 404) zählen laut Anbieter, abgewiesene (429, 503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts. |
-| Stand sehen | Kein eigener Endpunkt. Grenze und Rest stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit-… und X-RateLimit-Remaining-… je Minute, Stunde und Tag). |
+| Stand sehen | Kein eigener Endpunkt. Bei der Suche stehen Grenze und Rest im Protokoll (Kopfzeilen X-RateLimit-Limit-… und X-RateLimit-Remaining-… je Minute, Stunde und Tag). Die Reputationsabfrage trägt nur Zähler ohne Grenze (X-ApiRate-…). Bericht, Einreichung und Stand der Einreichung: nicht geprüft. |
 | HTTP 429 heisst | Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll. |
 | Bedingungen des Anbieters | Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise agreed with us in writing». Behörden sind nicht erwähnt. Wiedergabe und Weitergabe von Daten nur mit schriftlicher Erlaubnis. Die Dokumentation beschreibt nur noch die Fassung v2 der Schnittstelle und nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1. |
-| Beleg | docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»). Nicht gesehen: HTTP 429, Einreichung. |
+| Beleg | docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu zwei Reputationsabfragen über v1 (nur Zähler). Nicht gesehen: HTTP 429, Bericht, Einreichung. |
 
 ### urlscan.io (`URLSCAN_API_KEY`)
 

@@ -675,6 +675,8 @@ _DROSSEL_KOPF = ("retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x
                  # urlquery, Schnittstelle v1: je Fenster eigene Namen (gesehen am 28.11.2026)
                  "x-ratelimit-limit-minute", "x-ratelimit-remaining-minute", "x-ratelimit-limit-hour", "x-ratelimit-remaining-hour",
                  "x-ratelimit-limit-day", "x-ratelimit-remaining-day", "x-ratelimit-reset-day",
+                 # ... und Zähler, die auch die Reputationsabfrage trägt: Sie nennt keine Grenze (gesehen am 28.11.2026)
+                 "x-apirate-minute", "x-apirate-hour", "x-apirate-day",
                  # RapidAPI laut Dokumentation des Marktplatzes (nicht gesehen: kein Schlüssel in der Prüfung)
                  "x-ratelimit-requests-limit", "x-ratelimit-requests-remaining", "x-ratelimit-requests-reset")
 
