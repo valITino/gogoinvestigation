@@ -5723,7 +5723,10 @@ def _():
     for infrastruktur in (None, "BUSINESS", "DATACENTER"):
         resi = spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, **({"infrastructure": infrastruktur} if infrastruktur else {}))
         assert resi["fuehrt"] and resi["residential"] is False and any("sagt Spur nicht ausdrücklich" in h for h in resi["hinweise"]), (infrastruktur, resi)
-        assert "voraussichtlich unbeteiligt" not in ipq.erklaerung(adresse, ipq.urteil([resi]), [resi], None, kern.uhr())
+        erklaert = ipq.erklaerung(adresse, ipq.urteil([resi]), [resi], None, kern.uhr())
+        assert "voraussichtlich unbeteiligt" not in erklaert and "Die Adresse gehört zu einem Privat- oder Mobilfunkanschluss" not in erklaert, erklaert
+        # Was ein Residential Proxy bedeutet, steht trotzdem da, mit dem Vorbehalt zur Anschlussart
+        assert "über das Gerät eines Anschlussinhabers" in erklaert and "sagt die Quelle nicht ausdrücklich" in erklaert, erklaert
     assert spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, infrastructure="MOBILE")["residential"] is True
     merkmal = spur([], risks=["CALLBACK_PROXY"])
     assert merkmal["fuehrt"] and merkmal["residential"] is False and any("nicht, dass solcher Verkehr von dieser Adresse ausging" in h for h in merkmal["hinweise"]), merkmal

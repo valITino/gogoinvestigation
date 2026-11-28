@@ -893,6 +893,10 @@ def erklaerung(ip: str, u: dict, stimmen: list[dict], tat: datetime | None, jetz
         if u.get("residential"):
             t += (" Die Adresse gehört zu einem Privat- oder Mobilfunkanschluss: Bei einem Residential Proxy läuft der Dienst über das Gerät "
                   "eines Anschlussinhabers, der davon in der Regel nichts weiss. Er ist voraussichtlich unbeteiligt.")
+        elif "Residential Proxy" in arten:
+            # Die Art ist genannt, die Anschlussart nicht: Was ein Residential Proxy bedeutet, gehört trotzdem in die Erklärung
+            t += (" Bei einem Residential Proxy läuft der Dienst über das Gerät eines Anschlussinhabers, der davon in der Regel nichts "
+                  "weiss. Dass die Adresse zu einem Privat- oder Mobilfunkanschluss gehört, sagt die Quelle nicht ausdrücklich.")
         if u.get("vermerk"):
             ohne = _aufzaehlung([s["quelle"] for s in u["ohne_eintrag"]])
             t += f" Die Quellen sind uneinig: {ohne} {'führen' if len(u['ohne_eintrag']) > 1 else 'führt'} die Adresse nicht."
