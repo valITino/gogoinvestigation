@@ -9,6 +9,9 @@ Felder:
   test       Harmlose Testabfrage für 'tools/pruefen.py --live': (werkzeug, argumente). Sie geht jedes Mal hinaus, nie aus dem
              Fall-Cache. Wo der Anbieter den Stand des Kontingents ohne Verbrauch zeigt, ist das die Testabfrage.
   test_knapp Leer, oder der Grund, weshalb die Testabfrage nicht ungefragt läuft: Sie kostet ein knappes Kontingent.
+  grenzen    Was der Schlüssel der Quelle kann und kostet (Grenzen): Rate, Kontingent, Kosten je Abfrage, wie man den Stand
+             sieht, was HTTP 429 bei dieser Quelle heisst, Bedingungen des Anbieters. Mit Beleg und Datum. Von hier kommen die
+             Tabelle in docs/QUELLEN.md (tools/quellen_doku.py) und der «haushalt» je Quelle in fall_status.
   auch_ohne  Die Quelle läuft auch ohne Schlüssel, nur gedrosselt. Der Schlüssel ist eine Zugabe.
 
 Die Blockchain-Werkzeuge fragen je nach Kette verschiedene Dienste. Im Abfrageprotokoll steht der Dienst,
@@ -17,6 +20,20 @@ der tatsächlich gefragt wurde (zum Beispiel mempool.space). Hier steht, wofür 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Grenzen:
+    """Was ein Schlüssel kann und kostet. Jede Angabe stammt aus den Unterlagen des Anbieters oder ist am echten Dienst gesehen:
+    Woher und wann, steht in ``beleg``. Was sich nicht belegen liess, heisst «nicht belegt». Nichts aus dem Gedächtnis."""
+    rate: str               # Anfragen je Sekunde oder Minute
+    kontingent: str         # je Tag oder Monat, Einheit, Zeitpunkt des Zurücksetzens
+    kosten: str             # was eine Abfrage der Werkzeuge kostet, und was nichts kostet
+    stand: str              # wie man sieht, was noch frei ist
+    bei_429: str            # was HTTP 429 bei dieser Quelle heisst, und was das Gateway dann tut
+    bedingungen: str        # Bedingungen des Anbieters, die für den Einsatz zählen
+    beleg: str              # Unterlagen des Anbieters mit Datum, dazu was am echten Dienst gesehen ist
+    kurz: str               # ein Satz für die Ermittlung (fall_status): sparsam und richtig fragen
 
 
 @dataclass(frozen=True)
@@ -31,6 +48,7 @@ class Quelle:
     freigabe: dict = field(default_factory=dict)   # werkzeug -> nötige Freigabe
     auch_ohne: bool = False
     test_knapp: str = ""
+    grenzen: Grenzen | None = None
 
 
 QUELLEN: tuple[Quelle, ...] = (
@@ -41,11 +59,42 @@ QUELLEN: tuple[Quelle, ...] = (
            "Eine Anfrage je Sekunde. shodan_dns und Trefferlisten von shodan_suche verbrauchen Query-Credits (Membership: 100 im "
            "Monat, zurückgesetzt am Monatsanfang), shodan_host und das Zählen nicht. shodan_dns verlangt die Membership: Mit einem "
            "kostenlosen Konto antwortet Shodan mit HTTP 403. Für IP-Abfragen nennt Shodan die Membership als Mindeststufe "
-           "(einmalig 49 USD). Paket und Credits zeigt shodan_kontingent."),
+           "(einmalig 49 USD). Paket und Credits zeigt shodan_kontingent.",
+           grenzen=Grenzen(
+               rate="1 Anfrage je Sekunde. Das Gateway hält 1,1 Sekunden Abstand.",
+               kontingent="Query-Credits je Monat: Membership 100, API-Abos 10'000 bis unbegrenzt. Zurückgesetzt am Monatsanfang "
+                          "(Uhrzeit und Zeitzone nennt Shodan nicht). Kostenloses Konto: nicht belegt, der Schlüssel der Prüfumgebung hatte 0.",
+               kosten="shodan_host und das Zählen in shodan_suche kosten nichts. shodan_dns kostet 1 Query-Credit je erfolgreicher "
+                      "Abfrage und je Seite. Eine Trefferliste kostet 1 Query-Credit, sobald der Ausdruck einen Filter enthält, und 1 je "
+                      "weitere 100 Treffer.",
+               stand="shodan_kontingent (Paket und Credits, wie Shodan sie nennt).",
+               bei_429="Mehr als eine Anfrage je Sekunde, nicht «Kontingent leer»: Shodan verwirft nur die überzählige Anfrage. Das "
+                       "Gateway wartet 1,5 Sekunden und versucht es genau einmal neu.",
+               bedingungen="Für IP-Abfragen über die Schnittstelle nennt Shodan mindestens die Membership (einmalig 49 USD). Beobachtet am "
+                           "16.11.2026: Mit kostenlosem Konto gingen shodan_host und das Zählen trotzdem, zugesichert ist das nicht. "
+                           "Nutzungsbedingungen (static.shodan.io/legal/terms.html, §6.7): Angaben von Shodan in eigenen Unterlagen als "
+                           "solche kennzeichnen. Query-Credits gelten je Konto: Wer im Browser Daten herunterlädt, verbraucht dieselben.",
+               beleg="book.shodan.io (changelog/2025-11-10, changelog/2026-10-shodan-update, developer-apis/shodan-api, "
+                     "behind-the-scenes/data-timeframes), developer.shodan.io/api, help.shodan.io: gelesen am 28.11.2026. "
+                     "shodan_kontingent am 28.11.2026 am echten Dienst gesehen (Paket «oss», 0 Credits). Preisseite und "
+                     "www.shodan.io/legal liessen sich nicht abrufen.",
+               kurz="1 Anfrage je Sekunde. shodan_host und Zählen kosten nichts. shodan_dns und Trefferlisten kosten Query-Credits "
+                    "(Membership: 100 im Monat): vorher shodan_kontingent, zuerst zählen. Verlauf höchstens 90 Tage.")),
     Quelle("Shodan InternetDB", None, "kein Schlüssel nötig", ("shodan_internetdb",),
            "Schnellübersicht einer IP ohne Schlüssel.", ("shodan_internetdb", {"ip": "8.8.8.8"}),
            "Laut Shodan kostenlos nur für nicht gewerblichen Gebrauch: Wer damit Geld verdient, braucht eine Enterprise-Lizenz. "
-           "Kein Kontingent, wöchentlich aktualisiert."),
+           "Kein Kontingent, wöchentlich aktualisiert.",
+           grenzen=Grenzen(
+               rate="Stösse bis 10'000 Anfragen je Sekunde. Eine Dauergrenze nennt Shodan nicht.",
+               kontingent="Keines dokumentiert.",
+               kosten="Nichts, kein Schlüssel.",
+               stand="Entfällt.",
+               bei_429="Nicht dokumentiert. Das Gateway meldet die Lücke und wiederholt nicht.",
+               bedingungen="«It's free for non-commercial use!» Wer mit der InternetDB Geld verdient, braucht laut Shodan eine "
+                           "Enterprise-Lizenz. Zu Behörden sagt keine gelesene Seite etwas: Ob der eigene Einsatz darunter fällt, "
+                           "beurteilt der Betreiber des Arbeitsplatzes.",
+               beleg="internetdb.shodan.io, book.shodan.io/developer-apis/internetdb: gelesen am 28.11.2026.",
+               kurz="Kein Schlüssel, kein Kontingent, wöchentlich aktualisiert: für die erste Sichtung einer IP vor shodan_host.")),
     Quelle("VirusTotal", "VIRUSTOTAL_API_KEY", "https://www.virustotal.com/gui/my-apikey",
            ("virustotal_ip", "virustotal_domain", "virustotal_datei", "virustotal_url",
             "virustotal_beziehungen", "virustotal_kontingent"),
@@ -55,14 +104,51 @@ QUELLEN: tuple[Quelle, ...] = (
            "alle Abfragen mit diesem Schlüssel zusammen. Er ist persönlich. Laut VirusTotal gilt er für nicht gewerblichen und "
            "akademischen Gebrauch, den Gebrauch durch Firmen und Behörden nennt es nur beim bezahlten Zugang: vor echten Fällen "
            "mit VirusTotal klären. Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf. "
-           "Die Testabfrage liest nur das Kontingent. Drossel über VT_INTERVALL."),
+           "Die Testabfrage liest nur das Kontingent. Drossel über VT_INTERVALL.",
+           grenzen=Grenzen(
+               rate="Öffentlicher Schlüssel: 4 Anfragen je Minute, jede Art von Anfrage. Das Gateway hält 15,5 Sekunden Abstand "
+                    "(VT_INTERVALL), je Gateway-Prozess: Mehrere Ermittlungen zugleich teilen die 4 je Minute.",
+               kontingent="Öffentlicher Schlüssel: 500 Anfragen je Tag (zurückgesetzt um 00:00 UTC) und 15'500 je Monat (am 1. um "
+                          "00:00 UTC). Bei Dauerabfrage ist der Tag nach gut zwei Stunden verbraucht. Bezahlter Zugang: nach Lizenz.",
+               kosten="1 Anfrage je Aufruf, auch für jede Beziehung in virustotal_beziehungen. virustotal_kontingent verbraucht kein "
+                      "Kontingent, zählt aber zur Minutenrate. Ob abgewiesene Anfragen zählen: nicht belegt.",
+               stand="virustotal_kontingent (je Stunde, Tag und Monat: erlaubt, verbraucht, Rest).",
+               bei_429="QuotaExceededError: Kontingent leer (Minute, Tag oder Monat), welches zeigt virustotal_kontingent. "
+                       "TooManyRequestsError: zu dicht gefragt. Das Gateway wiederholt bei VirusTotal nie von selbst.",
+               bedingungen="Der öffentliche Schlüssel ist persönlich und laut VirusTotal für nicht gewerblichen und akademischen "
+                           "Gebrauch («must not be used in business workflows that do not contribute new files»). «Commercial or "
+                           "Government use is allowed» steht nur beim bezahlten Zugang. Mehrere Konten zum Umgehen der Grenze sind "
+                           "untersagt. Jede abgefragte IP-Adresse und Domain wird laut VirusTotal gescannt und in den Datenbestand "
+                           "aufgenommen, den die Nutzer des Dienstes einsehen.",
+               beleg="docs.virustotal.com (api-overview, reference/public-vs-premium-api, reference/errors, docs/quota-consumption, "
+                     "reference/ip-info, reference/domain-info): gelesen am 23.11.2026. Kontingent am 28.11.2026 am echten Dienst "
+                     "gesehen (240 je Stunde, 500 je Tag, 15'500 je Monat).",
+               kurz="4 Anfragen je Minute, 500 je Tag: jede Abfrage zählt, auch jede Beziehung. Zuerst die Indikatoren aus dem "
+                    "Eingangsdokument, Pivots nur gezielt. IP-Adressen und Domains, die nur die Ermittlung kennt, zuerst anderswo "
+                    "prüfen. Nach HTTP 429: virustotal_kontingent, nicht wiederholen.")),
     Quelle("Spur", "SPUR_TOKEN", "https://docs.spur.us/context-api",
            ("spur_kontext", "spur_kontingent"),
            "VPN-, Proxy- und Tor-Erkennung: Lässt sich eine IP überhaupt einem Anschluss zuordnen?",
            ("spur_kontingent", {}),
            "Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für "
            "Abfragen mit Datum und Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher, bei Enterprise als Zusatz; "
-           "sonst SPUR_HISTORISCH=0). Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. Die Testabfrage liest nur das Kontingent."),
+           "sonst SPUR_HISTORISCH=0). Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. Die Testabfrage liest nur das Kontingent.",
+           grenzen=Grenzen(
+               rate="Nicht dokumentiert. Das Gateway hält 0,3 Sekunden Abstand.",
+               kontingent="Abfragen je Abrechnungsperiode des Kontos, wahlweise ein kleineres Limit je Token. Zurückgesetzt mit dem "
+                          "Abrechnungszyklus des Kontos (Uhrzeit nicht genannt). Wie viele Abfragen ein Plan enthält: nicht belegt.",
+               kosten="Jede Abfrage von spur_kontext und jede Spur-Abfrage in ip_einordnung zählt gegen das Kontingent. spur_kontingent "
+                      "zählt nicht. Ob eine Abfrage mit Datum mehr kostet: nicht belegt.",
+               stand="spur_kontingent. Dazu steht der Rest bei jeder Abfrage im Protokoll (Kopfzeile x-balance-remaining).",
+               bei_429="Kontingent der Abrechnungsperiode oder Limit des Tokens leer, keine Drossel. Das Gateway wiederholt nicht. "
+                       "Nachverrechnet wird laut Spur nicht: Bis zur Rücksetzung kommt nichts mehr.",
+               bedingungen="Kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen "
+                           "mit Datum zusätzlich «Context API Historical Query» (Plan Pro oder höher, bei Enterprise als Zusatz). Die "
+                           "Historie reicht rund zwei Jahre zurück.",
+               beleg="docs.spur.us (context-api, context-api/endpoints, knowledgebase): gelesen am 28.11.2026. Nie am echten Dienst "
+                     "geprüft: In der Prüfumgebung gibt es keinen Token. Preisseite spur.us liess sich nicht abrufen.",
+               kurz="Jede Abfrage zählt gegen ein Kontingent je Abrechnungsperiode. Je IP einmal fragen (ip_einordnung fragt Spur "
+                    "schon mit). Mit Tatzeit kommt der Stand jenes Tages. HTTP 429 heisst Kontingent leer: nicht wiederholen.")),
     Quelle("AbuseIPDB", "ABUSEIPDB_API_KEY", "https://www.abuseipdb.com/account/api",
            ("abuseipdb_pruefen", "abuseipdb_meldungen"),
            "Missbrauchsmeldungen zu IPs mit Score, Kategorien und Zeitpunkten.",
@@ -70,7 +156,26 @@ QUELLEN: tuple[Quelle, ...] = (
            "Kostenloses Konto: 1'000 Abfragen check und 100 Abfragen reports am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze "
            "mit demselben Schlüssel zusammen. HTTP 429 heisst Tageskontingent leer. Kostenlose Pläne sind laut Nutzungsbedingungen "
            "nicht für gewerbliche Zwecke, Behörden nennt der Anbieter nicht, mehrere kostenlose Konten je Organisation sind untersagt: "
-           "vor echten Fällen klären oder das Abo Basic lösen."),
+           "vor echten Fällen klären oder das Abo Basic lösen.",
+           grenzen=Grenzen(
+               rate="Nicht dokumentiert (nur Tageskontingente). Das Gateway hält 0,3 Sekunden Abstand.",
+               kontingent="Kostenloses Konto: 1'000 Abfragen check und 100 Abfragen reports je Tag, zurückgesetzt um 00:00 UTC. "
+                          "Abo Basic: 10'000 und 5'000, Premium: 50'000 und 25'000.",
+               kosten="abuseipdb_pruefen: 1 Abfrage check. abuseipdb_meldungen: 1 Abfrage reports je Seite (bis 100 Meldungen). "
+                      "ip_einordnung: 1 weitere Abfrage check je IP. Ob abgewiesene Anfragen zählen: nicht belegt.",
+               stand="Kein eigener Endpunkt. Grenze und Rest stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit, "
+                     "X-RateLimit-Remaining, X-RateLimit-Reset).",
+               bei_429="Tageskontingent des Endpunkts leer. Retry-After nennt die Zeit bis zur Rücksetzung (Stunden). Das Gateway "
+                       "wiederholt nicht und nennt die Wartezeit.",
+               bedingungen="Kostenlose Pläne sind laut Nutzungsbedingungen (Abschnitt 7, Stand 15.3.2023) nicht für gewerbliche "
+                           "Zwecke. Behörden nennt der Anbieter nicht. Mehrere kostenlose Konten je Organisation sind untersagt. "
+                           "Anbieter, Nutzungsart, Domain und Land bezieht AbuseIPDB von IPinfo. Der Endpunkt reports ist eine "
+                           "offene Beta.",
+               beleg="docs.abuseipdb.com, www.abuseipdb.com/faq.html, /legal, /pricing: gelesen am 28.11.2026. Kopfzeilen am "
+                     "28.11.2026 am echten Dienst gesehen (Grenze 1000, Rücksetzung 00:00 UTC).",
+               kurz="check: 1'000 je Tag, reports: nur 100 je Tag. Für die Zeitachse zuerst abuseipdb_pruefen mit mehr Meldungen "
+                    "(meldungen bis 100), abuseipdb_meldungen nur wenn das nicht reicht. Anbieter und Land stammen von IPinfo: keine "
+                    "eigene Stimme zum Netzinhaber.")),
     # ----- Einordnung einer IP: ein Werkzeug, mehrere Stimmen. Die Testabfrage fragt je Quelle nur diese eine
     Quelle("RIPEstat", None, "kein Schlüssel nötig", ("ip_einordnung",),
            "Was die Register über eine IP sagen: Präfix, AS, Inhaber, Meldestelle. Mit Tatzeit: wer das Netz damals ankündigte und hielt.",
@@ -80,7 +185,27 @@ QUELLEN: tuple[Quelle, ...] = (
     Quelle("proxycheck.io", "PROXYCHECK_API_KEY", "https://proxycheck.io/dashboard (kostenlos, 1000 Abfragen am Tag)", (),
            "Ist die IP der Ausgang eines VPN, Proxys oder des Tor-Netzes? Betreiber des Dienstes, erste und letzte Sichtung, 60 Tage Historie.",
            ("ip_einordnung", {"ip": "8.8.8.8", "quellen": ["proxycheck"]}),
-           "Der Dienst nennt weder Firma noch Sitz. Residential Proxies erkennt er nur lückenhaft."),
+           "Der Dienst nennt weder Firma noch Sitz. Residential Proxies erkennt er nur lückenhaft. Im Konto keine eigenen Regeln und "
+           "Listen führen: Sie verändern die Antwort der Schnittstelle.",
+           grenzen=Grenzen(
+               rate="200 Anfragen je Sekunde und Knoten (Preisseite). Für das Gateway ohne Belang: Es hält 0,3 Sekunden Abstand.",
+               kontingent="Kostenloses Konto: 1'000 Abfragen je Tag. Tageswechsel laut Preisseite um Mitternacht UTC-07:00 (07:00 UTC, "
+                          "08:00 Schweizer Winterzeit). Ein Burst Token hebt einen Tag selbsttätig auf das Fünffache (kostenlos: 1 Token, "
+                          "Nachschub am 1. des Monats).",
+               kosten="1 Abfrage je geprüfter Adresse. Ein Aufpreis für die Historie ist nirgends genannt. Ob eine abgelehnte Anfrage "
+                      "zählt: nicht belegt.",
+               stand="Kein Werkzeug. Ab 90 Prozent des Tageskontingents meldet die Quelle es in der Antwort, das Gateway reicht den "
+                     "Hinweis durch. Den Verbrauchs-Endpunkt nutzt das Gateway nicht: Er braucht im Konto den Schalter «Dashboard API», "
+                     "der demselben Schlüssel auch Schreibrechte auf Listen und Regeln gibt.",
+               bei_429="Tageskontingent leer («1,000 Free queries exhausted») oder harte Rate. Das Gateway wiederholt nicht.",
+               bedingungen="Bedingungen vom 22.11.2026: Abgefragt wird direkt und mit dem eigenen Schlüssel des Nutzers. Ein zentraler "
+                           "Dienst mit gemeinsamem Schlüssel für mehrere Stellen ist davon nicht gedeckt. Ein Gratiskonto je Kunde. Der "
+                           "Anbieter speichert die abfragende Adresse bis 24 Stunden und Zähler über 90 Tage. Das Gateway bittet mit "
+                           "tag=0 darum, die abgefragte Adresse nicht im Konto abzulegen.",
+               beleg="proxycheck.io/api, /pricing, /terms, /gdpr, /privacy, Blog vom 11.2., 1.9. und 10.10.2026: gelesen am 28.11.2026. "
+                     "Die festgelegte Fassung der Antwort (ver=24-June-2026) am 28.11.2026 am echten Dienst gesehen.",
+               kurz="1'000 Abfragen je Tag, 1 je Adresse. Erste und letzte Sichtung rahmen eine Tatzeit nur ein: Ob die Adresse genau "
+                    "dann geführt war, sagt die Quelle nicht. Historie nur 60 Tage zurück.")),
     Quelle("ipapi.is", "IPAPI_API_KEY", "https://ipapi.is/app/signup (kostenlos, 1000 Abfragen am Tag)", (),
            "Zweite Stimme zur Einordnung einer IP: Art des Anschlusses (Zugangsanbieter, Rechenzentrum, Firma), VPN, Proxy, Tor.",
            ("ip_einordnung", {"ip": "8.8.8.8", "quellen": ["ipapi"]}),

@@ -59,7 +59,9 @@ async def fall_status(fall: Fall) -> dict:
             bereit = True if q.env is None or q.auch_ohne else bool(einstellung(q.env))
         quellen.append({"quelle": q.name, "bereit": bereit, "werkzeuge": list(q.werkzeuge),
                         **({} if bereit else {"fehlt": q.env, "bringt": q.zweck} if not q.werkzeuge else {"fehlt": q.env}),
-                        **({"gedrosselt_ohne": q.env} if q.auch_ohne and not einstellung(q.env) else {})})
+                        **({"gedrosselt_ohne": q.env} if q.auch_ohne and not einstellung(q.env) else {}),
+                        # Was der Schlüssel kostet und wie man sparsam fragt (gateway/quellen.py, Grenzen): ein Satz je Quelle
+                        **({"haushalt": q.grenzen.kurz} if bereit and q.grenzen else {})})
     freigaben = {}
     for name in FREIGABEN:
         e = (akte.daten.get("freigaben") or {}).get(name) or {}

@@ -4505,6 +4505,44 @@ def _():
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
 
+@test("Schlüssel und Kontingente: Die Grenzen je Schlüssel stehen an einer Stelle, mit Beleg und Datum. Die Doku entspricht ihr, "
+      "und fall_status gibt der Ermittlung je bereiter Quelle einen Satz zum Haushalten mit")
+def _():
+    import dataclasses
+    from gateway import quellen as verzeichnis, server as gateway_server
+    from tools import quellen_doku
+    mit = [q for q in verzeichnis.QUELLEN if q.grenzen]
+    assert {"Shodan", "Shodan InternetDB", "VirusTotal", "Spur", "AbuseIPDB", "proxycheck.io"} <= {q.name for q in mit}, [q.name for q in mit]
+    for q in mit:
+        for feld in dataclasses.fields(q.grenzen):
+            wert = getattr(q.grenzen, feld.name)
+            assert wert.strip() and "ß" not in wert, f"{q.name}: Die Angabe «{feld.name}» fehlt oder ist nicht in Schweizer Schreibweise"
+        # Jede Angabe hat einen Beleg mit Datum: gelesen in den Unterlagen des Anbieters oder am echten Dienst gesehen
+        assert re.search(r"\b\d{1,2}\.1[12]\.2026\b", q.grenzen.beleg), f"{q.name}: Der Beleg nennt kein Datum: {q.grenzen.beleg}"
+        assert len(q.grenzen.kurz) <= 420, f"{q.name}: Der Satz für die Ermittlung ist zu lang ({len(q.grenzen.kurz)} Zeichen)"
+    # ---- Die Doku ist erzeugt und aktuell
+    doku = REPO / "docs" / "QUELLEN.md"
+    assert quellen_doku.ANFANG in lesen(doku) and quellen_doku.in_doku(doku) == quellen_doku.abschnitt().strip(), \
+        "Der Abschnitt «Schlüssel und Kontingente» in docs/QUELLEN.md ist veraltet. Neu: python3 tools/quellen_doku.py --schreiben"
+    abschnitt_ = quellen_doku.abschnitt()
+    assert "### VirusTotal (`VIRUSTOTAL_API_KEY`)" in abschnitt_ and "| HTTP 429 heisst | QuotaExceededError" in abschnitt_ and "### Shodan InternetDB (ohne Schlüssel)" in abschnitt_
+    # ---- fall_status: Der Satz steht nur bei Quellen, die bereit sind
+    alt = {name: os.environ.get(name) for name in ("VIRUSTOTAL_API_KEY", "SPUR_TOKEN")}
+    os.environ["VIRUSTOTAL_API_KEY"] = "VT-TESTSCHLUESSEL-000000000001"
+    os.environ.pop("SPUR_TOKEN", None)
+    try:
+        je = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}
+    finally:
+        for name, wert in alt.items():
+            if wert is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = wert
+    assert je["VirusTotal"]["bereit"] and "500 je Tag" in je["VirusTotal"]["haushalt"] and "virustotal_kontingent" in je["VirusTotal"]["haushalt"], je["VirusTotal"]
+    assert je["Shodan"]["haushalt"].startswith("1 Anfrage je Sekunde") and not je["Spur"]["bereit"] and "haushalt" not in je["Spur"], (je["Shodan"], je["Spur"])
+    assert "haushalt" not in je["4chan"], "ohne geprüfte Grenzen steht kein Satz da"
+
+
 @test("ransomware.live: Zähler aus der Quelle, das eigene Konto bleibt draussen, Steckbrief in der Form der API PRO")
 def _():
     vorlagen_welt()
