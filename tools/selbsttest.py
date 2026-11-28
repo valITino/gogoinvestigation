@@ -4539,6 +4539,12 @@ def _():
     from tools import quellen_doku
     mit = [q for q in verzeichnis.QUELLEN if q.grenzen]
     assert {"Shodan", "Shodan InternetDB", "VirusTotal", "Spur", "AbuseIPDB", "proxycheck.io"} <= {q.name for q in mit}, [q.name for q in mit]
+    # Jede Quelle mit einem Schlüssel trägt ihre Grenzen: Ein neuer Schlüssel kommt nicht ohne sie ins Verzeichnis
+    ohne = [q.name for q in verzeichnis.QUELLEN if q.env and not q.grenzen]
+    assert not ohne and len([q for q in verzeichnis.QUELLEN if q.env]) == 16, f"Quellen mit Schlüssel, aber ohne Grenzen: {ohne}"
+    # Was nicht belegt ist, heisst so. Kein Feld bleibt leer, und kein Feld rät
+    iknaio = next(q for q in verzeichnis.QUELLEN if q.name == "Iknaio GraphSense").grenzen
+    assert iknaio.kontingent == "Nicht belegt." and iknaio.beleg.startswith("Nicht geprüft (Stand 28.11.2026)"), iknaio
     for q in mit:
         for feld in dataclasses.fields(q.grenzen):
             wert = getattr(q.grenzen, feld.name)

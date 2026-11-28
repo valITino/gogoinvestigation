@@ -53,6 +53,9 @@ class Quelle:
     nennung: tuple[str, str] | None = None
 
 
+# Für Anbieter, deren Unterlagen sich in der Prüfung vom 28.11.2026 nicht lesen liessen. Was daraus käme, steht als «nicht belegt» da
+_OFFEN = "Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen)."
+
 QUELLEN: tuple[Quelle, ...] = (
     Quelle("Shodan", "SHODAN_API_KEY", "https://account.shodan.io",
            ("shodan_host", "shodan_dns", "shodan_suche", "shodan_kontingent"),
@@ -383,12 +386,45 @@ QUELLEN: tuple[Quelle, ...] = (
            "Läuft auch ohne Schlüssel, dann gedrosselt. Mit dem kostenlosen Schlüssel auch Arbitrum und Gnosis. "
            "Für Polygon und Base verlangt Blockscout ein bezahltes Paket. "
            "Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein.",
-           auch_ohne=True),
+           auch_ohne=True,
+           grenzen=Grenzen(
+               rate="Mit Schlüssel nennt Blockscout bei jeder Antwort X-RateLimit-Limit 5. Das Fenster ist nicht belegt: Die "
+                    "Rücksetzwerte lagen unter 1000, das passt zu fünf Anfragen je Sekunde. Das Gateway hält 0,25 Sekunden "
+                    "Abstand mit Schlüssel und 1 Sekunde ohne.",
+               kontingent="Kostenloser Schlüssel: 100'000 Credits am Tag (Stand 16.11.2026). Wann zurückgesetzt wird, ist nicht "
+                          "belegt.",
+               kosten="Jede Abfrage 20 Credits, gleich ob Listenform oder Schnittstelle v2 (am 16.11.2026: 20 bis 30). Das sind rund "
+                      "5'000 Abfragen am Tag. Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Was "
+                      "aus dem Fall-Cache kommt, kostet nichts.",
+               stand="Kein Werkzeug. Der Rest steht bei jeder Abfrage mit Schlüssel im Protokoll (Kopfzeile X-Credits-Remaining).",
+               bei_429="Mit Schlüssel: Schlüssel nicht angenommen oder Kontingent aufgebraucht. Ohne Schlüssel: Drossel. HTTP 402 "
+                       "heisst, das Paket deckt die Kette nicht: Das Gateway nimmt dann die öffentliche Instanz der Kette und "
+                       "Etherscan. Ein zweiter Versuch folgt nur, wenn es keinen anderen Anbieter gibt.",
+               bedingungen="Nicht belegt. " + _OFFEN,
+               beleg="Am echten Dienst gesehen am 16.11.2026 (Ketten im kostenlosen Paket, HTTP 402 für Polygon und Base) und am "
+                     "28.11.2026 (Kopfzeilen X-RateLimit-Limit 5 und X-Credits-Remaining: an drei Abfragen je 20 Credits weniger). "
+                     + _OFFEN,
+               kurz="Blockscout: 100'000 Credits am Tag, 20 je Abfrage. Tiefe und Budget von krypto_geldfluss nicht ohne Grund "
+                    "erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.")),
     Quelle("TRON (TronGrid)", "TRONGRID_API_KEY", "https://www.trongrid.io (kostenlos)", (),
            "TRON samt USDT: Guthaben, Zahlungen, Geldfluss, Sperrliste von Tether.",
            ("krypto_adresse", {"adresse": "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh"}),
            "Läuft auch ohne Schlüssel, dann stark gedrosselt. Für Geldflüsse über viele Stationen lohnt sich der Schlüssel.",
-           auch_ohne=True),
+           auch_ohne=True,
+           grenzen=Grenzen(
+               rate="Ohne Schlüssel: 100 Credits je Sekunde, danach setzt der Dienst 5 Sekunden aus (Wortlaut seiner Antwort vom "
+                    "23.11.2026). Mit Schlüssel: nicht belegt. Das Gateway hält 0,12 Sekunden Abstand mit Schlüssel und 0,55 ohne.",
+               kontingent="Nicht belegt.",
+               kosten="Der Dienst rechnet in Credits, die Gewichtung je Abfrage ist nicht belegt. Eine Adresse braucht mehrere "
+                      "Abfragen, ein Geldfluss viele. Was aus dem Fall-Cache kommt, kostet nichts.",
+               stand="Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest.",
+               bei_429="Zu dicht gefragt: Der Dienst setzt 5 Sekunden aus und rät zum Schlüssel. Das Gateway wartet 6 Sekunden und "
+                       "fragt einmal nach. HTTP 403 ohne Schlüssel heisst Kontingent erschöpft oder Anschluss gesperrt.",
+               bedingungen="Nicht belegt. " + _OFFEN,
+               beleg="Am echten Dienst gesehen: ohne Schlüssel am 13. und 23.11.2026 (HTTP 429 mit dem genannten Wortlaut), mit "
+                     "Schlüssel am 16. und 28.11.2026 (Antworten ohne Kopfzeilen zu Drossel oder Kontingent). " + _OFFEN,
+               kurz="TronGrid: ohne Schlüssel früh gedrosselt, dann 5 Sekunden Pause. Mit Schlüssel sind die Grenzen nicht belegt: "
+                    "Meldet ein Lauf die Drossel, später an derselben Stelle fortsetzen.")),
     Quelle("Krypto-Zuordnung", None, "kein Schlüssel nötig", ("krypto_zuordnung",),
            "Wem gehört eine Adresse? Sanktionslisten (OFAC, TRM Labs), Lösegeld-Adressen (Ransomwhere), WalletExplorer.",
            ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"]})),
@@ -476,7 +512,19 @@ QUELLEN: tuple[Quelle, ...] = (
                kurz="Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Nur die wichtigsten Adressen fragen, nie eine ganze Liste.")),
     Quelle("Iknaio GraphSense", "IKNAIO_API_KEY", "https://www.ikna.io (Zugang für Behörden auf Anfrage)", (),
            "Etiketten und Cluster für Bitcoin, Ethereum und TRON aus der Analyseplattform GraphSense.",
-           ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["iknaio"]})),
+           ("krypto_zuordnung", {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["iknaio"]}),
+           "Nicht geprüft: Für diesen Dienst lag nie ein Schlüssel vor. Grenzen und Bedingungen mit dem Anbieter klären.",
+           grenzen=Grenzen(
+               rate="Nicht belegt. Das Gateway hält 0,3 Sekunden Abstand.",
+               kontingent="Nicht belegt.",
+               kosten="krypto_zuordnung und krypto_geldfluss: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, Cluster). Was aus dem "
+                      "Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, ist nicht belegt.",
+               stand="Nicht belegt.",
+               bei_429="Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach.",
+               bedingungen="Nicht belegt. Zugang laut Anbieter für Behörden auf Anfrage. " + _OFFEN,
+               beleg="Nicht geprüft (Stand 28.11.2026): kein Schlüssel in der Prüfumgebung, Endpunkte nach der Dokumentation von "
+                     "GraphSense. " + _OFFEN,
+               kurz="Iknaio: Grenzen unbekannt, nie am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.")),
 )
 
 def nennungen(quellen) -> list[tuple[str, str, str]]:

@@ -324,6 +324,34 @@ Werkzeuge: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Für die
 | Bedingungen des Anbieters | Bedingungen von RapidAPI und der beiden Anbieter: nicht belegt (nicht lesbar). Belegt ist: Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos, den Namen des Plans und die Absenderadresse. Bei «Freemium» braucht schon der kostenlose Plan eine Kreditkarte. |
 | Beleg | docs.rapidapi.com (response-headers, additional-request-headers, api-pricing): gelesen am 28.11.2026. Am echten Dienst nicht geprüft: kein Schlüssel in der Prüfumgebung. |
 
+### Ethereum (Blockscout) (`BLOCKSCOUT_API_KEY`)
+
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Blockscout: 100'000 Credits am Tag, 20 je Abfrage. Tiefe und Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.
+
+| | |
+|---|---|
+| Rate | Mit Schlüssel nennt Blockscout bei jeder Antwort X-RateLimit-Limit 5. Das Fenster ist nicht belegt: Die Rücksetzwerte lagen unter 1000, das passt zu fünf Anfragen je Sekunde. Das Gateway hält 0,25 Sekunden Abstand mit Schlüssel und 1 Sekunde ohne. |
+| Kontingent | Kostenloser Schlüssel: 100'000 Credits am Tag (Stand 16.11.2026). Wann zurückgesetzt wird, ist nicht belegt. |
+| Kosten je Abfrage | Jede Abfrage 20 Credits, gleich ob Listenform oder Schnittstelle v2 (am 16.11.2026: 20 bis 30). Das sind rund 5'000 Abfragen am Tag. Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Stand sehen | Kein Werkzeug. Der Rest steht bei jeder Abfrage mit Schlüssel im Protokoll (Kopfzeile X-Credits-Remaining). |
+| HTTP 429 heisst | Mit Schlüssel: Schlüssel nicht angenommen oder Kontingent aufgebraucht. Ohne Schlüssel: Drossel. HTTP 402 heisst, das Paket deckt die Kette nicht: Das Gateway nimmt dann die öffentliche Instanz der Kette und Etherscan. Ein zweiter Versuch folgt nur, wenn es keinen anderen Anbieter gibt. |
+| Bedingungen des Anbieters | Nicht belegt. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| Beleg | Am echten Dienst gesehen am 16.11.2026 (Ketten im kostenlosen Paket, HTTP 402 für Polygon und Base) und am 28.11.2026 (Kopfzeilen X-RateLimit-Limit 5 und X-Credits-Remaining: an drei Abfragen je 20 Credits weniger). Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+
+### TRON (TronGrid) (`TRONGRID_API_KEY`)
+
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: TronGrid: ohne Schlüssel früh gedrosselt, dann 5 Sekunden Pause. Mit Schlüssel sind die Grenzen nicht belegt: Meldet ein Lauf die Drossel, später an derselben Stelle fortsetzen.
+
+| | |
+|---|---|
+| Rate | Ohne Schlüssel: 100 Credits je Sekunde, danach setzt der Dienst 5 Sekunden aus (Wortlaut seiner Antwort vom 23.11.2026). Mit Schlüssel: nicht belegt. Das Gateway hält 0,12 Sekunden Abstand mit Schlüssel und 0,55 ohne. |
+| Kontingent | Nicht belegt. |
+| Kosten je Abfrage | Der Dienst rechnet in Credits, die Gewichtung je Abfrage ist nicht belegt. Eine Adresse braucht mehrere Abfragen, ein Geldfluss viele. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest. |
+| HTTP 429 heisst | Zu dicht gefragt: Der Dienst setzt 5 Sekunden aus und rät zum Schlüssel. Das Gateway wartet 6 Sekunden und fragt einmal nach. HTTP 403 ohne Schlüssel heisst Kontingent erschöpft oder Anschluss gesperrt. |
+| Bedingungen des Anbieters | Nicht belegt. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| Beleg | Am echten Dienst gesehen: ohne Schlüssel am 13. und 23.11.2026 (HTTP 429 mit dem genannten Wortlaut), mit Schlüssel am 16. und 28.11.2026 (Antworten ohne Kopfzeilen zu Drossel oder Kontingent). Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+
 ### Etherscan (`ETHERSCAN_API_KEY`)
 
 Werkzeuge: `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, nicht wiederholen.
@@ -365,6 +393,20 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 | HTTP 429 heisst | Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft. |
 | Bedingungen des Anbieters | Nutzungsbedingungen vom 20.1.2025: Lizenz «solely for your personal, non-commercial use», keine Gewähr für die Richtigkeit. Für Strafverfolgung nennt der Anbieter einen eigenen Zugang auf Anfrage. Betreiber ist TRM Labs. |
 | Beleg | chainabuse.readme.io (getting-started, error handling), Nutzungsbedingungen, Datenschutzerklärung: gelesen am 28.11.2026. Am echten Dienst in dieser Prüfung nicht abgefragt: Das Kontingent ist zu klein. |
+
+### Iknaio GraphSense (`IKNAIO_API_KEY`)
+
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Iknaio: Grenzen unbekannt, nie am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.
+
+| | |
+|---|---|
+| Rate | Nicht belegt. Das Gateway hält 0,3 Sekunden Abstand. |
+| Kontingent | Nicht belegt. |
+| Kosten je Abfrage | krypto_zuordnung und krypto_geldfluss: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, Cluster). Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, ist nicht belegt. |
+| Stand sehen | Nicht belegt. |
+| HTTP 429 heisst | Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. |
+| Bedingungen des Anbieters | Nicht belegt. Zugang laut Anbieter für Behörden auf Anfrage. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
+| Beleg | Nicht geprüft (Stand 28.11.2026): kein Schlüssel in der Prüfumgebung, Endpunkte nach der Dokumentation von GraphSense. Unterlagen des Anbieters: in dieser Prüfung nicht gelesen (Recherche offen). |
 <!-- kontingente:ende -->
 
 ## Was der Anbieter erfährt
