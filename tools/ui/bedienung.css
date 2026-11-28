@@ -1,5 +1,5 @@
 /* Bedienung der Oberfläche: Akten-Eingang, Auswahl, Chat, Rückfrage, Ergebnisse.
-   Eine eigene Datei, damit der Anhang für die Akte davon unberührt bleibt: tools/anhang.py bettet app.css ein. */
+   Wie app.css gehört die Datei allein der Oberfläche: Die Datenblätter der Akte tragen tools/anhang_stil.css in sich. */
 
 /* Rechter Rand: oben die Arbeitsspur, darunter der Chat */
 #rand{border-left:1px solid var(--rand);background:var(--flaeche);display:flex;flex-direction:column;height:100vh;min-width:0}

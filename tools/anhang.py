@@ -38,8 +38,10 @@ details.lang>summary{display:none} details.lang{display:block}
 
 
 def _stil() -> str:
-    """Der Stil des Abschlussrapports, dazu die Regeln der Oberfläche für Felder, Marken und Karten."""
-    return STIL + (Path(__file__).resolve().parent / "ui" / "app.css").read_text(encoding="utf-8") + ZUSATZ
+    """Der Stil des Abschlussrapports, dazu die Regeln für Felder, Marken und Karten aus tools/anhang_stil.css.
+    Diese Datei ist tools/ui/app.css, wie sie bis zum 28.11.2026 war, Byte für Byte: Die Datenblätter der Akte bleiben so
+    gleich, wenn sich die Oberfläche ändert. Wer tools/anhang_stil.css ändert, ändert den Musterfall (CONTRIBUTING.md)."""
+    return STIL + (Path(__file__).resolve().parent / "anhang_stil.css").read_text(encoding="utf-8") + ZUSATZ
 
 
 def bauen(fall_id: str) -> str:

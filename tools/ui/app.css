@@ -1,5 +1,6 @@
 /* Gestaltung der Oberfläche. Baut auf dem Stil des Abschlussrapports auf (/basis.css aus tools/_html.py):
-   dieselben Farben, dieselben Schriften, dieselben Bausteine. Hier steht nur, was die Oberfläche zusätzlich braucht. */
+   dieselben Farben, dieselben Schriften, dieselben Bausteine. Hier steht nur, was die Oberfläche zusätzlich braucht.
+   Die Datei gehört allein der Oberfläche: Die Datenblätter der Akte tragen tools/anhang_stil.css in sich, nicht diese Datei. */
 
 :root[data-farbe="dunkel"]{--flaeche:#1a1a19;--seite:#0d0d0d;--tinte:#f0efec;--tinte-2:#c3c2b7;--gedaempft:#898781;
   --raster:#2c2c2a;--achse:#383835;--rand:rgba(255,255,255,.10);--serie:#3987e5;--serie-hell:#0d366b;--marke:#3a3214;
