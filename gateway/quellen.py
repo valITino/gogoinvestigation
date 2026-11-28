@@ -63,7 +63,11 @@ QUELLEN: tuple[Quelle, ...] = (
     Quelle("AbuseIPDB", "ABUSEIPDB_API_KEY", "https://www.abuseipdb.com/account/api",
            ("abuseipdb_pruefen", "abuseipdb_meldungen"),
            "Missbrauchsmeldungen zu IPs mit Score, Kategorien und Zeitpunkten.",
-           ("abuseipdb_pruefen", {"ip": "8.8.8.8"})),
+           ("abuseipdb_pruefen", {"ip": "8.8.8.8"}),
+           "Kostenloses Konto: 1'000 Abfragen check und 100 Abfragen reports am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze "
+           "mit demselben Schlüssel zusammen. HTTP 429 heisst Tageskontingent leer. Kostenlose Pläne sind laut Nutzungsbedingungen "
+           "nicht für gewerbliche Zwecke, Behörden nennt der Anbieter nicht, mehrere kostenlose Konten je Organisation sind untersagt: "
+           "vor echten Fällen klären oder das Abo Basic lösen."),
     # ----- Einordnung einer IP: ein Werkzeug, mehrere Stimmen. Die Testabfrage fragt je Quelle nur diese eine
     Quelle("RIPEstat", None, "kein Schlüssel nötig", ("ip_einordnung",),
            "Was die Register über eine IP sagen: Präfix, AS, Inhaber, Meldestelle. Mit Tatzeit: wer das Netz damals ankündigte und hielt.",

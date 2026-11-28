@@ -157,6 +157,8 @@ INTERVALL = {
 }
 # Wartezeit vor dem zweiten Versuch eines Vorgangs. Austauschbar, damit Tests nicht warten.
 schlaf: Callable[[float], Any] = asyncio.sleep
+# Länger wartet ein Vorgang nie auf den zweiten Versuch. Verlangt die Quelle mehr (Retry-After), unterbleibt er: Er käme zu früh.
+HOECHSTWARTEZEIT = 30.0
 _letzte: dict[str, float] = {}
 _quellensperren: dict[str, asyncio.Lock] = {}
 _schreibsperre = threading.Lock()
@@ -380,6 +382,11 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
                 wert = wert.get("message") or wert.get("detail") or wert.get("code")
             if isinstance(wert, str) and wert.strip():
                 return saeubern(wert, 200)
+        fehler = daten.get("errors")
+        if isinstance(fehler, list) and fehler and isinstance(fehler[0], dict):     # eine Liste von Fehlern: der erste sagt, woran es lag
+            for feld in ("detail", "message", "title"):
+                if isinstance(fehler[0].get(feld), str) and fehler[0][feld].strip():
+                    return saeubern(fehler[0][feld], 200)
         return ""
     if isinstance(text, str) and text.strip() and "<" not in text[:200]:     # eine HTML-Fehlerseite sagt dem Leser nichts
         return saeubern(text, 200)
@@ -609,6 +616,14 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         urteil = deutung(status, daten, text)
         if urteil:
             ergebnis, fehler = urteil[0], (urteil[1] if urteil[0] == "fehler" else None)
+    try:
+        warten = float(drossel["retry-after"]) if "retry-after" in drossel else None
+    except ValueError:
+        warten = None
+    if status == 429 and fehler and warten and warten > 60:
+        # Eine Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt hier die Zeit bis zur Rücksetzung)
+        fehler += (f" Die Quelle nennt eine Wartezeit von rund {warten / 3600:.1f} Stunden." if warten >= 5400 else
+                   f" Die Quelle nennt eine Wartezeit von rund {round(warten / 60)} Minuten.")
     antwort = {"status": status, "bytes": len(inhalt),
                "sha256": hashlib.sha256(inhalt).hexdigest() if inhalt else None,
                "rohdaten": None, "dauer_ms": dauer, "aus_cache": None}
@@ -622,10 +637,6 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     e = protokollieren(akte, {**basis, "antwort": antwort, "ergebnis": ergebnis, "fehler": fehler,
                               "schluessel": key}, inhalt if inhalt else None, endung)
     roh = e["antwort"]["rohdaten"]
-    try:
-        warten = float(drossel["retry-after"]) if "retry-after" in drossel else None
-    except ValueError:
-        warten = None
     return Antwort(e["id"], status, ergebnis, daten, text,
                    f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None)
 
@@ -694,8 +705,9 @@ class Vorgang:
         a = await abfrage(self.fall, zweck, werkzeug=self.abruf, quelle=quelle, ziel=ziel, ziel_typ=ziel_typ,
                           url=url, **angaben)
         self._merken(a, quelle, ziel)
-        if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504) and a.status not in nicht_wiederholen:
-            await schlaf(min(max(a.warten or 6.0, 1.0), 30.0) if a.status == 429 else 2.0)
+        zu_lang = a.status == 429 and (a.warten or 0) > HOECHSTWARTEZEIT
+        if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504) and a.status not in nicht_wiederholen and not zu_lang:
+            await schlaf(min(max(a.warten or 6.0, 1.0), HOECHSTWARTEZEIT) if a.status == 429 else 2.0)
             a = await abfrage(self.fall, zweck + " (zweiter Versuch)", werkzeug=self.abruf, quelle=quelle, ziel=ziel,
                               ziel_typ=ziel_typ, url=url, **angaben)
             self._merken(a, quelle, ziel)

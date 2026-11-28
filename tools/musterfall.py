@@ -616,8 +616,9 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
              "gegenpruefung": "bestaetigt"},
             {"id": "B-04", "titel": "Die Anmelde-IP ist der Ausgang eines VPN-Dienstes", "art": "bewertung", "sicherheit": "hoch", "quellenbewertung": "B2",
              "text": f"{IP_LOGIN} wird von {len(vpn['aussagen'])} Quellen als Ausgang eines VPN-Dienstes geführt ({', '.join(a['quelle'] for a in vpn['aussagen'])}; "
-                     f"als Dienst genannt: {', '.join(vpn['dienste'])}). Die Adresse war laut proxycheck.io schon vor der Tat und bis nach der Tat "
-                     "als VPN-Ausgang geführt. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der Adresse. Offen sind die Ports 443 und "
+                     f"als Dienst genannt: {', '.join(vpn['dienste'])}). proxycheck.io sah die Adresse erstmals vor der Tat und zuletzt danach "
+                     "als VPN-Ausgang. Ob sie genau zur Tatzeit geführt war, sagt diese Quelle nicht. Spur führt sie im Stand vom Tag der Tat "
+                     "als VPN-Ausgang. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der Adresse. Offen sind die Ports 443 und "
                      "1194, wie für VPN-Knoten üblich. Missbrauchsmeldungen gibt es wenige (Score 12 von 100).",
              "erlaeuterung": "Wer über einen VPN-Dienst ins Internet geht, tritt nach aussen mit der Adresse des Dienstes auf, zusammen mit "
                              "Hunderten anderer Kunden. Die Adresse aus dem Serverprotokoll gehört also dem VPN-Anbieter und nicht dem Täter. "

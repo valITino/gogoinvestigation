@@ -43,6 +43,9 @@ from .kern import FREMD, Abbruch, Antwort, Fall, Vorgang, Zweck, einstellung, pr
 ABRUF = "ip_abruf"
 QUELLEN = ("proxycheck", "ipapi", "ripestat", "abuseipdb", "spur")
 PC_FENSTER = 60                 # Tage, die proxycheck.io zurückreicht (Parameter days, höchstens 60)
+# Fassung der Schnittstelle v3, nach der pc_lesen die Antwort liest (Parameter ver). Ohne die Angabe gälte die Fassung, die im
+# Konto eingestellt ist: Eine andere Form der Antwort läse das Gateway dann still als «nicht geführt». Von Hand nachführen.
+PC_FASSUNG = "24-June-2026"
 RESIDENTIAL_NETZ = ("Residential", "Wireless")
 _ART_IPAPI = {"isp": "Zugangsanbieter", "hosting": "Rechenzentrum", "business": "Firma", "education": "Bildungseinrichtung",
               "government": "Behörde", "banking": "Bank"}
@@ -90,9 +93,13 @@ def _stimme(quelle: str, a: Antwort | None = None, grund: str = "") -> dict:
 # --------------------------------------------------------------------------- proxycheck.io
 
 def _pc_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
-    """proxycheck.io nennt den Ausgang im Feld «status»: ok, warning (Antwort mit Hinweis), denied, error."""
+    """proxycheck.io nennt den Ausgang im Feld «status»: ok, warning (Antwort mit Hinweis), denied, error. Ein erschöpftes
+    Tageskontingent kommt als HTTP 429 mit status denied («1,000 Free queries exhausted», proxycheck.io/api, gelesen am 28.11.2026)."""
     if isinstance(daten, dict) and daten.get("status") in ("denied", "error"):
-        return "fehler", f"proxycheck.io lehnt die Abfrage ab: «{saeubern(str(daten.get('message') or daten['status']), 200)}»"
+        zusatz = (" Schlüssel prüfen (PROXYCHECK_API_KEY)." if status == 401 else
+                  " Nicht wiederholen: Das Kontingent gilt je Tag." if status == 429 else "")
+        return "fehler", (f"proxycheck.io lehnt die Abfrage ab (HTTP {status}): "
+                          f"«{saeubern(str(daten.get('message') or daten['status']), 200)}»{zusatz}")
     if status == 200 and not isinstance(daten, dict):
         return "fehler", "proxycheck.io hat kein lesbares JSON geliefert. Details in den Rohdaten."
     return None
@@ -104,6 +111,8 @@ def pc_lesen(ip: str, daten: dict, s: dict, tat: datetime | None, im_fenster: bo
     e = daten.get(ip) if isinstance(daten.get(ip), dict) else {}
     netz, erk = e.get("network") or {}, e.get("detections") or {}
     hist, betreiber = e.get("detection_history") or {}, e.get("operator") if isinstance(e.get("operator"), dict) else None
+    if isinstance(hist.get("anonymous"), dict):     # in der Referenz des Anbieters steht die Löschung je Art der Erkennung
+        hist = hist["anonymous"]
     ort = e.get("location") or {}
     arten = [name for feld, name in (("tor", "Tor"), ("vpn", "VPN"), ("proxy", "Proxy"), ("compromised", "kompromittiertes Gerät"))
              if erk.get(feld) is True]
@@ -126,6 +135,8 @@ def pc_lesen(ip: str, daten: dict, s: dict, tat: datetime | None, im_fenster: bo
     if fuehrt:
         s["zuerst"], s["zuletzt"] = _iso(_zeit(erk.get("first_seen"))), _iso(_zeit(erk.get("last_seen")))
         s["risiko"], s["sicherheit_der_quelle"] = erk.get("risk"), erk.get("confidence")
+        if isinstance(erk.get("times_seen"), int) and not isinstance(erk.get("times_seen"), bool):
+            s["sichtungen"] = erk["times_seen"]        # laufende Gesamtzahl laut Anbieter, ohne genannten Zeitraum
         # Ein Privat- oder Mobilfunkanschluss, den die Quelle als Proxy führt: Der Inhaber ist voraussichtlich unbeteiligt.
         s["residential"] = netz.get("type") in RESIDENTIAL_NETZ
         s["heute"] = "geführt" if aktuell else "gelöscht"
@@ -138,6 +149,13 @@ def pc_lesen(ip: str, daten: dict, s: dict, tat: datetime | None, im_fenster: bo
                                                 f"als «{netz.get('type') or 'ohne Angabe'}».")
         if aktuell and not arten and not betreiber:
             s.setdefault("hinweise", []).append("Die Quelle führt die Adresse als anonym, nennt aber weder die Art noch einen Dienst.")
+            erst_, letzt_ = _zeit(erk.get("first_seen")), _zeit(erk.get("last_seen"))
+            if erst_ and erst_ == letzt_ and erk.get("times_seen") is None and 0 <= (kern.uhr() - erst_).total_seconds() <= 3900:
+                # Gesehen am 28.11.2026 für 8.8.8.8 (öffentlicher DNS-Dienst): anonymous true, Risiko 100, keine Art, kein Dienst,
+                # erste und letzte Sichtung gleich der Abfragezeit. Was «anonym» dann heisst, dokumentiert der Anbieter nicht.
+                s["hinweise"].append("Als erste und letzte Sichtung nennt die Quelle den Zeitpunkt dieser Abfrage, eine Zahl von Sichtungen "
+                                     "nennt sie nicht: Der Eintrag beruht nicht auf einer früheren Beobachtung. Was «anonym» hier heisst, "
+                                     "sagt die Quelle nicht. Ohne zweite Quelle ist das kein Beleg für einen Anonymisierungsdienst.")
         if aktuell and frueher:
             s.setdefault("hinweise", []).append(f"Die Quelle nennt zugleich eine Löschung des Eintrags am {_iso(geloescht)}. Beides steht so in der Antwort.")
         if frueher and not aktuell:
@@ -152,8 +170,10 @@ def pc_lesen(ip: str, daten: dict, s: dict, tat: datetime | None, im_fenster: bo
         else:
             erst, letzt = _zeit(erk.get("first_seen")), _zeit(erk.get("last_seen"))
             if fuehrt and erst and letzt and erst <= tat <= letzt:
-                s["zur_tatzeit"], s["tatzeit_gedeckt"] = (f"Die Tatzeit liegt zwischen der ersten ({_iso(erst)}) und der letzten Sichtung "
-                                                           f"({_iso(letzt)}): Die Adresse war zur Tatzeit geführt."), True
+                # Kein «war zur Tatzeit geführt»: Einträge laufen bei dieser Quelle zum Teil nach kurzer Zeit ab und werden bei einer
+                # neuen Sichtung wieder aufgenommen (Blog des Anbieters vom 10.10.2026). Belegt sind nur die beiden Zeitpunkte.
+                s["zur_tatzeit"] = (f"Die Tatzeit liegt zwischen der ersten ({_iso(erst)}) und der letzten Sichtung ({_iso(letzt)}). "
+                                    "Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht.")
             elif fuehrt and erst and tat < erst:
                 s["zur_tatzeit"] = f"Die Quelle hat die Adresse erst nach der Tatzeit zuerst gesehen ({_iso(erst)}). Für die Tatzeit sagt sie nichts."
             elif fuehrt:
@@ -170,7 +190,7 @@ async def _proxycheck(v: Vorgang, ip: str, tat: datetime | None) -> dict:
         return _stimme("proxycheck.io", grund=kern.ohne_grund("PROXYCHECK_API_KEY"))
     # tag=0: Die Quelle soll die Abfrage nicht in ihrem Erkennungslog des Kontos ablegen. Ohne das bliebe eine Adresse mit
     # Treffer dort 180 Tage lang stehen. Mit Tatzeit im Fenster: days und history, damit auch gelöschte Einträge erscheinen.
-    params: dict[str, Any] = {"key": key, "tag": "0"}
+    params: dict[str, Any] = {"key": key, "tag": "0", "ver": PC_FASSUNG}
     im_fenster = False
     if tat:
         tage = math.ceil((kern.uhr() - tat).total_seconds() / 86400) + 1
@@ -178,11 +198,16 @@ async def _proxycheck(v: Vorgang, ip: str, tat: datetime | None) -> dict:
             params.update(days=tage, history=1)
             im_fenster = True
     a = await v.hole("proxycheck.io", ip, "ip", f"https://proxycheck.io/v3/{ip}", schritt="Erkennungen und Betreiber", params=params,
-                     geheim=("key",), deutung=_pc_deutung, cache_h=1)
+                     geheim=("key",), deutung=_pc_deutung, cache_h=1, nicht_wiederholen=(429,))
     s = _stimme("proxycheck.io", a)
     if a.ergebnis != "ok" or not isinstance(a.daten, dict) or not isinstance(a.daten.get(ip), dict):
         if a.ergebnis == "ok":
             s.update(geantwortet=False, grund="Die Antwort enthält keinen Eintrag zur Adresse.")
+        return s
+    erkennungen = a.daten[ip].get("detections")
+    if not isinstance(erkennungen, dict) or not isinstance(erkennungen.get("anonymous"), bool):
+        # Ohne die Erkennungen läse pc_lesen die Adresse als «nicht geführt». Eine unbekannte Form ist keine Auskunft
+        s.update(geantwortet=False, grund="Die Antwort von proxycheck.io hat eine unbekannte Form (die Erkennungen fehlen). Rohdaten prüfen.")
         return s
     if a.daten.get("status") == "warning" and a.daten.get("message"):
         s.setdefault("hinweise", []).append(f"Hinweis der Quelle: «{saeubern(str(a.daten['message']), 160)}»")
@@ -258,7 +283,7 @@ async def _abuseipdb(v: Vorgang, ip: str) -> dict:
     if not key:
         return _stimme("AbuseIPDB", grund=kern.ohne_grund("ABUSEIPDB_API_KEY"))
     a = await v.hole("AbuseIPDB", ip, "ip", "https://api.abuseipdb.com/api/v2/check", schritt="Nutzungsart des Anschlusses",
-                     params={"ipAddress": ip, "maxAgeInDays": 90}, kopf={"Key": key})
+                     params={"ipAddress": ip, "maxAgeInDays": 90}, kopf={"Key": key}, kontingent=True)
     s = _stimme("AbuseIPDB", a)
     d = (a.daten or {}).get("data") if a.ergebnis == "ok" and isinstance(a.daten, dict) else None
     if not isinstance(d, dict):
@@ -532,7 +557,7 @@ def urteil(stimmen: list[dict]) -> dict:
     if ja and nein:
         ergebnis["vermerk"] = "Quellen uneinig"
     if ja:
-        ergebnis["aussagen"] = [{k: s[k] for k in ("quelle", "arten", "dienst", "rolle", "angebote", "weitere_dienste", "zuerst", "zuletzt", "heute",
+        ergebnis["aussagen"] = [{k: s[k] for k in ("quelle", "arten", "dienst", "rolle", "angebote", "weitere_dienste", "zuerst", "zuletzt", "sichtungen", "heute",
                                                    "geloescht_am", "austrag_geplant", "residential", "hinweise", "beleg") if s.get(k) not in (None, [], "")}
                                 for s in ja]
         # Nennt jede Quelle, die die Adresse führt, sie nur als Eingang eines Dienstes, ist sie kein belegter Ausgang

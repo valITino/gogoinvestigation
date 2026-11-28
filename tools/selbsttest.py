@@ -4685,6 +4685,112 @@ def _():
     assert kette_pruefen(FALL)["ok"]
 
 
+@test("AbuseIPDB und proxycheck.io: Ein leeres Tageskontingent wird nicht ein zweites Mal gefragt, und die Meldung sagt, was die Quelle sagt. "
+      "Meldungen kommen zu 100 je Seite und nach Zeit geordnet, die Fassung der Schnittstelle ist festgelegt, eine unbekannte Form ist keine Auskunft")
+def _():
+    from gateway import quellen as verzeichnis
+    # ---- AbuseIPDB schickt seine Fehler als Liste: Der erste sagt, woran es lag
+    assert kern._meldung_der_quelle({"errors": [{"detail": "The max age in days must be between 1 and 365.", "status": 422}]}, None) \
+        == "The max age in days must be between 1 and 365."
+    alt = (kern.transport, kern.schlaf, kern.uhr, os.environ.get("PROXYCHECK_API_KEY"))
+    os.environ["PROXYCHECK_API_KEY"] = "PC-GEHEIM-SCHLUESSEL-0123"
+    jetzt = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    rufe: list[httpx.URL] = []
+    pausen: list[float] = []
+    lage = {"abuse": "leer", "pc": "leer"}
+    meldungen = [{"reportedAt": f"2026-11-{tag:02d}T08:00:00+00:00", "comment": f"Meldung vom {tag}.", "categories": [14], "reporterCountryCode": "CH"}
+                 for tag in (3, 9, 1, 12, 5)]
+    erkennung = {"proxy": True, "vpn": False, "compromised": False, "tor": False, "anonymous": True, "risk": 66, "first_seen": "2026-10-20T06:00:00Z",
+                 "last_seen": "2026-11-10T18:00:00Z", "times_seen": 12}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url)
+        weg, frage = anfrage.url.path, anfrage.url.params
+        if anfrage.url.host == "api.abuseipdb.com" and weg.endswith("/check"):
+            if lage["abuse"] == "leer":
+                return httpx.Response(429, json={"errors": [{"detail": "Daily rate limit of 1000 requests exceeded for this endpoint. See headers for additional details.", "status": 429}]},
+                                      headers={"Retry-After": "29241", "X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "0"})
+            assert "verbose" in frage, "abuseipdb_pruefen fragt weiter mit verbose: Sonst fehlen die Einzelmeldungen"
+            return httpx.Response(200, json={"data": {"ipAddress": frage["ipAddress"], "abuseConfidenceScore": 40, "totalReports": 5, "reports": meldungen}},
+                                  headers={"X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "998"})
+        if anfrage.url.host == "api.abuseipdb.com" and weg.endswith("/reports"):
+            if lage["abuse"] == "form":
+                return httpx.Response(200, json={"data": {"gesamt": 3}})
+            return httpx.Response(200, json={"data": {"total": 5, "page": 1, "lastPage": 1, "results": meldungen}})
+        if anfrage.url.host == "proxycheck.io":
+            ip = weg.rsplit("/", 1)[1]
+            if lage["pc"] == "leer":
+                return httpx.Response(429, json={"status": "denied", "message": "1,000 Free queries exhausted. Please try the API again tomorrow or purchase a higher paid plan."})
+            if lage["pc"] == "schluessel":
+                return httpx.Response(401, json={"status": "error", "message": "Your API Key is invalid, please check your key and try again."})
+            if lage["pc"] == "form":
+                return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "risk": 0}})
+            if lage["pc"] == "geloescht":
+                return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "detections": {**erkennung, "proxy": False, "anonymous": False},
+                                                                      "detection_history": {"anonymous": {"delisted": True, "date": "2026-11-12T10:00:00Z"}}}})
+            return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "detections": erkennung, "detection_history": {"delisted": False}}})
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def einordnung(ip: str, quelle: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=[quelle])
+        assert r["ergebnis"] == "ok", r
+        return r["befund"]
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- AbuseIPDB, Tageskontingent leer: Retry-After nennt Stunden. Kein zweiter Versuch, und die Meldung sagt es
+        b = einordnung("198.51.100.50", "abuseipdb")
+        grund = b["quellenstand"]["AbuseIPDB"]["hinweis"]
+        assert len(rufe) == 1 and pausen == [], "bei einer Wartezeit von Stunden käme der zweite Versuch zu früh"
+        assert "Daily rate limit of 1000 requests exceeded" in grund and "Wartezeit von rund 8.1 Stunden" in grund, grund
+        e = letzter_eintrag() if letzter_eintrag()["quelle"] == "AbuseIPDB" else jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[-2]
+        assert e["antwort"]["drossel"]["retry-after"] == "29241" and e["antwort"]["drossel"]["x-ratelimit-remaining"] == "0", e["antwort"]
+        # ---- abuseipdb_pruefen: der Stand des Kontingents steht bei jeder Antwort im Protokoll, die Meldungen sind nach Zeit geordnet
+        lage["abuse"] = "ok"
+        r = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.51", meldungen=3)
+        assert [m["zeit"][:10] for m in r["befund"]["letzte_meldungen"]] == ["2026-11-12", "2026-11-09", "2026-11-05"] and r["befund"]["meldungen_in_der_antwort"] == 5, r["befund"]
+        assert letzter_eintrag()["antwort"]["drossel"] == {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "998"}, letzter_eintrag()["antwort"]
+        assert "IPinfo" in infra.abuseipdb_pruefen.__doc__ and "1'000 am Tag" in infra.abuseipdb_pruefen.__doc__
+        # ---- abuseipdb_meldungen: 100 je Seite, der Zeitraum steht im Befund, und eine geänderte Form ist ein Fehler, kein «nichts gemeldet»
+        r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.51")
+        assert rufe[-1].params["perPage"] == "100" and r["befund"]["zeitraum_tage"] == 30 and len(r["befund"]["meldungen"]) == 5 and r["befund"]["meldungen"][0]["zeit"].startswith("2026-11-12"), r
+        lage["abuse"] = "form"
+        r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.52")
+        assert r["ergebnis"] == "fehler" and "offene Beta" in r["fehler"], r
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "AbuseIPDB")
+        assert all(s in quelle.hinweis for s in ("1'000", "100 Abfragen reports", "00:00 UTC", "nicht für gewerbliche Zwecke")), quelle.hinweis
+        # ---- proxycheck.io, Tageskontingent leer: eine Anfrage, klare Meldung mit Status und Wortlaut der Quelle
+        rufe.clear()
+        b = einordnung("198.51.100.60", "proxycheck")
+        grund = b["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert len(rufe) == 1 and pausen == [] and "HTTP 429" in grund and "Free queries exhausted" in grund and "Nicht wiederholen" in grund, (len(rufe), pausen, grund)
+        assert rufe[0].params["ver"] == ipq.PC_FASSUNG == "24-June-2026" and rufe[0].params["tag"] == "0", "die Fassung der Antwort ist festgelegt"
+        lage["pc"] = "schluessel"
+        grund = einordnung("198.51.100.61", "proxycheck")["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert "HTTP 401" in grund and "Schlüssel prüfen (PROXYCHECK_API_KEY)" in grund, grund
+        # ---- Eine Antwort ohne Erkennungen ist keine Auskunft: «nicht geprüft», nie «kein Hinweis»
+        lage["pc"] = "form"
+        b = einordnung("198.51.100.62", "proxycheck")
+        assert b["anonymisierung"]["wert"] == "nicht geprüft" and b["quellenstand"]["proxycheck.io"]["ergebnis"] == "fehler" \
+            and "unbekannte Form" in b["quellenstand"]["proxycheck.io"]["hinweis"], b["quellenstand"]
+        # ---- Die Löschung steht in der Referenz des Anbieters je Art der Erkennung (detection_history.anonymous)
+        lage["pc"] = "geloescht"
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.63", quellen=["proxycheck"])
+        s = next(x for x in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if x["quelle"] == "proxycheck.io")
+        assert s["fuehrt"] is True and s["heute"] == "gelöscht" and s["geloescht_am"] == "2026-11-12T10:00:00Z", s
+        # ---- Eine Störung wird weiter genau einmal wiederholt
+        assert kern.HOECHSTWARTEZEIT == 30.0
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[:3]
+        if alt[3] is None:
+            os.environ.pop("PROXYCHECK_API_KEY", None)
+        else:
+            os.environ["PROXYCHECK_API_KEY"] = alt[3]
+
+
 @test("Spur: Ein Firmenzugang ist kein Anonymisierungsdienst, ein Eingang kein Ausgang. Der Stand zur Tatzeit gilt nur, wenn Spur den Tag bestätigt. "
       "HTTP 429 heisst «Kontingent leer» und wird nicht wiederholt, HTTP 404 mit Datum heisst «kein Stand gespeichert». spur_kontingent liest den Rest")
 def _():
@@ -4820,7 +4926,11 @@ def _():
         b, a = r["befund"], r["befund"]["anonymisierung"]
         assert a["wert"] == "ja" and a["residential"] is True and a["vermerk"] == "Quellen uneinig" and a["dienste"] == ["MusterProxy"], a
         assert b["tatzeit"] == "2026-11-01T10:00:00Z" and b["abfragezeit"] == "2026-11-16T12:00:00Z", (b["tatzeit"], b["abfragezeit"])
-        assert "war zur Tatzeit geführt" in b["erklaerung"] and "voraussichtlich unbeteiligt" in b["erklaerung"], b["erklaerung"]
+        # Erste und letzte Sichtung rahmen die Tatzeit ein. Mehr sagt die Quelle nicht: Einträge laufen bei ihr ab und kommen wieder
+        assert "Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht" in b["erklaerung"] and "war zur Tatzeit geführt" not in b["erklaerung"], b["erklaerung"]
+        assert "voraussichtlich unbeteiligt" in b["erklaerung"], b["erklaerung"]
+        stimme_pc = next(s for s in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if s["quelle"] == "proxycheck.io")
+        assert "tatzeit_gedeckt" not in stimme_pc and stimme_pc["sichtungen"] == 37 and a["aussagen"][0]["sichtungen"] == 37, stimme_pc
         assert b["ansatzpunkt"].startswith("Zuerst an den Betreiber MusterProxy") and "voraussichtlich unbeteiligt" in b["ansatzpunkt"], b["ansatzpunkt"]
         eintraege = {e["id"]: e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")}
         pc = next(eintraege[x] for x in r["belege"] if eintraege[x]["quelle"] == "proxycheck.io")

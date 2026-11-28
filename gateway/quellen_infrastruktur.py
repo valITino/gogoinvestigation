@@ -241,46 +241,73 @@ _KAT = {1: "DNS Compromise", 2: "DNS Poisoning", 3: "Fraud Orders", 4: "DDoS Att
 
 
 def _meldungen(liste: list | None, n: int) -> list:
+    """Die jüngsten n Meldungen. In welcher Reihenfolge AbuseIPDB die Liste liefert, ist nicht dokumentiert: Deshalb wird hier
+    nach dem Zeitpunkt der Meldung geordnet, bevor gekürzt wird."""
+    geordnet = sorted((m for m in liste or [] if isinstance(m, dict)), key=lambda m: str(m.get("reportedAt") or ""), reverse=True)
     return [{"zeit": m.get("reportedAt"), "kategorien": [_KAT.get(k, k) for k in m.get("categories") or []],
              "kommentar": saeubern(m.get("comment"), 200), "melder_land": m.get("reporterCountryCode")}
-            for m in (liste or [])[:n]]
+            for m in geordnet[:n]]
+
+
+def _reports_deutung(status: int, daten: object, text: str | None) -> tuple[str, str | None] | None:
+    """Der Endpunkt reports ist laut AbuseIPDB eine offene Beta («It may change without notice», docs.abuseipdb.com, gelesen am
+    28.11.2026). Eine geänderte Form der Antwort soll nicht aussehen wie «keine Meldungen»."""
+    if status == 200:
+        d = daten.get("data") if isinstance(daten, dict) else None
+        if not isinstance(d, dict) or not isinstance(d.get("results"), list):
+            return "fehler", ("AbuseIPDB hat die Meldungen nicht in der erwarteten Form geliefert (data.results fehlt). Der Endpunkt ist "
+                              "laut Anbieter eine offene Beta. Details in den Rohdaten.")
+    return None
 
 
 @werkzeug
 async def abuseipdb_pruefen(fall: Fall, zweck: Zweck, ip: str,
-                            tage: Annotated[int, Field(ge=1, le=365, description="Betrachteter Zeitraum in Tagen")] = 90) -> dict:
+                            tage: Annotated[int, Field(ge=1, le=365, description="Betrachteter Zeitraum in Tagen")] = 90,
+                            meldungen: Annotated[int, Field(ge=0, le=100, description=(
+                                "Wie viele der jüngsten Einzelmeldungen der Befund zeigt (Vorgabe 10, höchstens 100). Die Antwort "
+                                "enthält alle Meldungen des Zeitraums: Für eine Zeitachse hier mehr verlangen, statt abuseipdb_meldungen "
+                                "zu rufen. Das schont das knappere Kontingent."))] = 10) -> dict:
     """AbuseIPDB: Wurde die IP als missbräuchlich gemeldet? Liefert den Abuse-Score (0–100),
     Anzahl und Art der Meldungen, Provider und Nutzungsart. Der Score beruht auf Meldungen
-    Dritter und ist ein Hinweis, kein Beweis."""
+    Dritter und ist ein Hinweis, kein Beweis. Anbieter, Nutzungsart, Domain und Land bezieht AbuseIPDB
+    laut eigener Dokumentation von IPinfo: Sie bestätigen den Netzinhaber nicht als eigene Stimme.
+    Kostet eine Abfrage «check» (kostenloses Konto: 1'000 am Tag, Rücksetzung 00:00 UTC). Die Rohdatei enthält
+    alle Meldungen des Zeitraums (laut Anbieter bis 10'000) und kann gross werden."""
     ip = pruef_ip(ip)
     a = await abfrage(fall, zweck, werkzeug="abuseipdb_pruefen", quelle="AbuseIPDB", ziel=ip, ziel_typ="ip",
                       url=f"{ABUSE}/check", params={"ipAddress": ip, "maxAgeInDays": tage, "verbose": ""},
-                      kopf={"Key": schluessel("ABUSEIPDB_API_KEY", "AbuseIPDB")})
+                      kopf={"Key": schluessel("ABUSEIPDB_API_KEY", "AbuseIPDB")}, kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     d = (a.daten or {}).get("data") or {}
+    einzeln = d.get("reports") if isinstance(d.get("reports"), list) else []
     return a.als_dict({**nimm(d, "ipAddress", "abuseConfidenceScore", "totalReports", "numDistinctUsers",
                               "lastReportedAt", "isp", "usageType", "domain", "countryCode", "hostnames",
                               "isTor", "isWhitelisted", "isPublic"),
                        "zeitraum_tage": tage,       # Zahl und Score gelten für diesen Zeitraum, nicht für immer
-                       "letzte_meldungen": _meldungen(d.get("reports"), 10)})
+                       "letzte_meldungen": _meldungen(einzeln, meldungen),
+                       # Wie viele Einzelmeldungen die Antwort trägt: Der Befund zeigt davon die jüngsten
+                       **({"meldungen_in_der_antwort": len(einzeln)} if len(einzeln) > meldungen else {})})
 
 
 @werkzeug
 async def abuseipdb_meldungen(fall: Fall, zweck: Zweck, ip: str,
                               tage: Annotated[int, Field(ge=1, le=365)] = 30,
                               seite: Annotated[int, Field(ge=1)] = 1) -> dict:
-    """AbuseIPDB: einzelne Missbrauchsmeldungen zu einer IP mit Zeit, Kategorie und Kommentar.
-    Für die Zeitachse: Wann fiel die IP womit auf?"""
+    """AbuseIPDB: einzelne Missbrauchsmeldungen zu einer IP mit Zeit, Kategorie und Kommentar, seitenweise zu 100.
+    Für die Zeitachse: Wann fiel die IP womit auf? Knappes Kontingent: im kostenlosen Konto 100 Abfragen am Tag, je Seite eine
+    (Rücksetzung 00:00 UTC). Zuerst abuseipdb_pruefen mit mehr Meldungen versuchen: Dessen Antwort enthält die Einzelmeldungen
+    schon. Der Endpunkt ist laut Anbieter eine offene Beta. «total» gilt für den Zeitraum zeitraum_tage (Vorgabe 30, bei
+    abuseipdb_pruefen 90): Die Zahlen der beiden Werkzeuge lassen sich nur bei gleichem Zeitraum vergleichen."""
     ip = pruef_ip(ip)
     a = await abfrage(fall, zweck, werkzeug="abuseipdb_meldungen", quelle="AbuseIPDB", ziel=ip, ziel_typ="ip",
                       url=f"{ABUSE}/reports",
-                      params={"ipAddress": ip, "maxAgeInDays": tage, "page": seite, "perPage": 50},
-                      kopf={"Key": schluessel("ABUSEIPDB_API_KEY", "AbuseIPDB")})
+                      params={"ipAddress": ip, "maxAgeInDays": tage, "page": seite, "perPage": 100},
+                      kopf={"Key": schluessel("ABUSEIPDB_API_KEY", "AbuseIPDB")}, kontingent=True, deutung=_reports_deutung)
     if a.ergebnis != "ok":
         return a.als_dict()
     d = (a.daten or {}).get("data") or {}
-    return a.als_dict({**nimm(d, "total", "page", "lastPage"), "meldungen": _meldungen(d.get("results"), 50)})
+    return a.als_dict({**nimm(d, "total", "page", "lastPage"), "zeitraum_tage": tage, "meldungen": _meldungen(d.get("results"), 100)})
 
 
 # --------------------------------------------------------------------------- VirusTotal
