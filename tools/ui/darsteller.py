@@ -276,8 +276,10 @@ _QUELLENSTAND = T("Stand der befragten Quellen", "quellenstand", (
     F("Hinweis", "hinweis"), F("Meldung", "fehler")), h="Welche Quellen für diese Auswertung befragt wurden und was sie geantwortet haben. «aus» heisst: nicht eingerichtet.")
 
 _SPUR = (A("Einordnung", (F("Art der Infrastruktur", "infrastructure", s="netz.anschlussart_spur", h="Wie Spur die Adresse einordnet, zum Beispiel Rechenzentrum."),
-                          F("Anonymisierungsdienste", "tunnels.*.operator", "liste", "anon.dienste_spur"),
-                          F("Art des Tunnels", "tunnels.*.type", "liste"), F("Risiken", "risks", "liste", "ruf.risiken_spur"),
+                          F("Betreiber des Tunnels", "tunnels.*.operator", "liste", "anon.dienste_spur",
+                            h="Ob der Tunnel ein Anonymisierungsdienst ist, sagt die Zeile «Anonymisierend»: «nein» heisst Firmenzugang."),
+                          F("Art des Tunnels", "tunnels.*.type", "liste"), F("Anonymisierend", "tunnels.*.anonymous", "liste", "anon.tunnel_anonym_spur"),
+                          F("Risiken", "risks", "liste", "ruf.risiken_spur"),
                           F("Dienste auf der Adresse", "services", "liste"))),
          A("Netz und Standort", (F("IP-Adresse", "ip"), F("AS-Nummer", "as.number", "zahl", "netz.as"), F("AS-Inhaber", "as.organization", s="netz.as_inhaber"),
                                  F("Organisation", "organization", s="netz.inhaber"), F("Land", "location.country", s="ort.land_code"),
@@ -431,6 +433,10 @@ _D = (
                                    F("Freigeschaltet", "unlocked", "ja_nein"), F("Freischaltungen übrig", "unlocked_left", "zahl"),
                                    F("HTTPS", "https", "ja_nein"), F("Telnet", "telnet", "ja_nein"))),)),
     Darsteller("spur_kontext", "Spur: VPN, Proxy, Tor", ("ip",), _SPUR),
+    Darsteller("spur_kontingent", "Spur: Kontingent", ("sonstiges",), (
+        A("Kontingent des Tokens", (F("Konto aktiv", "active", "ja_nein"), F("Abfragen übrig", "queriesRemaining", "zahl",
+                                                                              h="Für die laufende Abrechnungsperiode des Kontos, oder das Limit des Tokens, wenn es kleiner ist."),
+                                    F("Stufe des Dienstes", "serviceTier"))),)),
     Darsteller("abuseipdb_pruefen", "AbuseIPDB: Missbrauchsmeldungen zu einer IP", ("ip",), _ABUSE),
     Darsteller("abuseipdb_meldungen", "AbuseIPDB: einzelne Meldungen", ("ip",), (
         A("Meldungen", (F("Zahl der Meldungen", "data.total", "zahl", "ruf.meldungen"), F("Seite", "data.page", "zahl"), F("Meldungen auf dieser Seite", "data.count", "zahl"),

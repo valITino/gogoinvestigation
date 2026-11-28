@@ -25,9 +25,7 @@ from .kern import (Abbruch, Antwort, Fall, Zweck, abfrage, nimm, pruef_domain, p
 SHODAN = "https://api.shodan.io"
 
 
-def _quelle_sagt(daten: object, text: str | None) -> str:
-    meldung = kern._meldung_der_quelle(daten, text)
-    return f" Die Quelle meldet: «{meldung}»" if meldung else ""
+_quelle_sagt = kern.quelle_sagt
 
 
 def _shodan_deutung(status: int, daten: object, text: str | None) -> tuple[str, str | None] | None:
@@ -180,24 +178,55 @@ async def shodan_kontingent(fall: Fall, zweck: Zweck) -> dict:
 @werkzeug
 async def spur_kontext(fall: Fall, zweck: Zweck, ip: str,
                        datum: Annotated[str | None, Field(description=(
-                           "Optional JJJJMMTT für den Stand an einem früheren Tag "
-                           "(braucht ein Spur-Abo mit historischen Abfragen)"))] = None) -> dict:
+                           "Optional JJJJMMTT für den Stand an einem früheren Tag. Braucht bei Spur den Plan Pro oder höher "
+                           "(bei Enterprise als Zusatz) und am Token die Berechtigung «Context API Historical Query». "
+                           "Die Historie reicht laut Spur rund zwei Jahre zurück."))] = None) -> dict:
     """Spur: Ist die IP ein VPN-, Proxy- oder Tor-Ausgang, ein Rechenzentrum oder ein
     Privatanschluss? Nennt Anonymisierungsdienst, Betreiber und beobachtetes Nutzerverhalten.
-    Entscheidend für die Frage, ob eine IP einer Person zugeordnet werden kann."""
+    Entscheidend für die Frage, ob eine IP einer Person zugeordnet werden kann.
+    Lesehilfe: Unter tunnels heisst anonymous false «Tunnel eines Firmenzugangs, kein Anonymisierungsdienst». Nennt ein Tunnel
+    exits, ist die Adresse ein Eingang des Dienstes, nennt er entries, ein Ausgang. client.proxies nennt Proxy-Netze, deren
+    Verkehr Spur von der Adresse aus beobachtet hat: Das sagt nicht, wem die Adresse gehört. Der Ort ist gemessen, nicht aus
+    dem Register. Jede Abfrage zählt gegen das Kontingent der Abrechnungsperiode (Stand: spur_kontingent)."""
+    from .quellen_ip import SPUR_404, spur_deutung
     ip = pruef_ip(ip)
     if datum:
         pruef_muster(datum, r"20\d{6}", "datum (JJJJMMTT)")
     a = await abfrage(fall, zweck, werkzeug="spur_kontext", quelle="Spur", ziel=ip, ziel_typ="ip",
                       url=f"https://api.spur.us/v2/context/{ip}", params={"dt": datum},
-                      kopf={"Token": schluessel("SPUR_TOKEN", "Spur")})
+                      kopf={"Token": schluessel("SPUR_TOKEN", "Spur")}, kontingent=True, merke_kopf=("x-result-dt",),
+                      # 404 dokumentiert Spur nur für die Abfrage mit Datum («kein Stand für diesen Tag gespeichert»)
+                      kein_treffer=(404,) if datum else (), deutung=spur_deutung(bool(datum)))
+    if a.ergebnis == "kein_treffer":
+        return a.als_dict(erklaerung=SPUR_404)
     if a.ergebnis != "ok":
         return a.als_dict()
     d = a.daten
+    stand = (a.kopf or {}).get("x-result-dt")
     return a.als_dict({**nimm(d, "ip", "as", "organization", "infrastructure", "location", "risks",
                               "services", "tunnels"),
                        "client": nimm(d.get("client"), "behaviors", "types", "proxies", "count",
-                                      "countries", "spread", "concentration")})
+                                      "countries", "spread", "concentration"),
+                       # Der Tag, für den die Antwort laut Spur gilt. Bei einer Abfrage mit Datum muss er dem verlangten entsprechen
+                       **({"stand_vom": stand} if stand else {}),
+                       **({"hinweis_datum": f"Verlangt war der Stand vom {datum}. Spur nennt für die Antwort "
+                                            + (f"den {stand}." if stand else "keinen Tag (Kopfzeile x-result-dt fehlt).")}
+                          if datum and stand != datum else {})})
+
+
+@werkzeug
+async def spur_kontingent(fall: Fall, zweck: Zweck) -> dict:
+    """Spur: Wie viele Abfragen bleiben dem Token in dieser Abrechnungsperiode (Endpunkt status)? Verbraucht laut Spur selbst
+    keine Abfrage. HTTP 429 bei spur_kontext oder ip_einordnung heisst bei Spur «Kontingent leer»: Dann zeigt dieses Werkzeug
+    den Stand. Braucht am Token die Berechtigung «Context API»."""
+    from .quellen_ip import spur_deutung
+    a = await abfrage(fall, zweck, werkzeug="spur_kontingent", quelle="Spur", ziel="Kontingent", ziel_typ="konto",
+                      url="https://api.spur.us/status", kopf={"Token": schluessel("SPUR_TOKEN", "Spur")}, cache_h=0,
+                      kein_treffer=(), deutung=spur_deutung(False))
+    if a.ergebnis != "ok" or not isinstance(a.daten, dict):
+        return a.als_dict()
+    stand = nimm(a.daten, "active", "queriesRemaining", "serviceTier")
+    return a.als_dict({**stand, "kurz": f"Abfragen übrig in dieser Abrechnungsperiode: {stand.get('queriesRemaining')}"})
 
 
 # --------------------------------------------------------------------------- AbuseIPDB

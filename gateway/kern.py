@@ -259,6 +259,7 @@ class Antwort:
     quelle: str | None = None
     warten: float | None = None   # Sekunden, die die Quelle bei Überlast zu warten bittet (Kopfzeile Retry-After)
     drossel: dict | None = None   # Kopfzeilen der Quelle zu Drossel und Kontingent, wenn sie welche schickte (nicht aus dem Cache)
+    kopf: dict | None = None      # Kopfzeilen, die das Werkzeug zum Verständnis der Antwort braucht (merke_kopf), auch aus dem Cache
 
     def als_dict(self, befund: Any = None, **zusatz: Any) -> dict:
         d: dict[str, Any] = {"protokoll_id": self.id, "ergebnis": self.ergebnis, "status": self.status}
@@ -463,6 +464,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                   endung: str = "json", kein_treffer: tuple[int, ...] = (404,),
                   zeitlimit: float = 45.0, hilfe: str = "", kontingent: bool = False,
                   eigene_angaben: tuple[str, ...] = (), pfad_geheim: tuple[str, ...] = (),
+                  merke_kopf: tuple[str, ...] = (),
                   deutung: Callable[[int, Any, str | None], tuple[str, str | None] | None] | None = None) -> Antwort:
     """Führt eine protokollierte Abfrage aus. ``art``: passiv | aktiv.
 
@@ -475,6 +477,9 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     nicht nur bei HTTP 429.
     ``pfad_geheim`` nennt Werte, die im Pfad der Adresse stehen und nie ins Protokoll gehören (ein Schlüssel als Teil
     des Pfads). Sie werden dort durch *** ersetzt und gelten in Rohdatei und Fehlertext als Schlüssel.
+    ``merke_kopf`` nennt Kopfzeilen der Antwort, ohne die sich die Antwort nicht einordnen lässt (Spur nennt den Tag,
+    für den eine historische Antwort gilt, nur dort). Sie stehen im Protokoll unter antwort.kopf und kommen mit der
+    Antwort zurück, auch aus dem Fall-Cache.
     ``deutung`` liest den Inhalt der Antwort, wo der HTTP-Status allein nichts sagt (manche Dienste
     melden Fehler oder «unbekannt» mit Status 200). Sie bekommt (status, daten, text) und gibt
     (ergebnis, fehlertext) zurück oder None, wenn es beim Urteil nach Status bleibt.
@@ -525,10 +530,10 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
             urteil = deutung(alt.get("status") or 0, daten, text)
             if urteil and urteil[0] != treffer["ergebnis"]:
                 return Antwort(e["id"], alt["status"], urteil[0], daten, text, f"faelle/{akte.id}/{alt['rohdaten']}" if alt.get("rohdaten") else None,
-                               treffer["id"], urteil[1] if urteil[0] == "fehler" else None, quelle)
+                               treffer["id"], urteil[1] if urteil[0] == "fehler" else None, quelle, kopf=alt.get("kopf"))
         return Antwort(e["id"], alt["status"], treffer["ergebnis"], daten, text,
                        f"faelle/{akte.id}/{alt['rohdaten']}" if alt.get("rohdaten") else None,
-                       treffer["id"], None, quelle)
+                       treffer["id"], None, quelle, kopf=alt.get("kopf"))
 
     await _takt(quelle)
     kopfzeilen = {"User-Agent": einstellung("OSINT_USER_AGENT", "osint-gateway/1.0"),
@@ -541,6 +546,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
 
     start = stoppuhr()
     drossel: dict[str, str] = {}
+    gemerkt: dict[str, str] = {}
     roh_koerper = json_koerper if json_koerper is not None else form
     adresse, vermittler = urlsplit(url), urlsplit(proxy) if proxy else None
     geheimnisse = _geheimnisse(params, kopf, geheim, roh_koerper if isinstance(roh_koerper, dict) else None,
@@ -551,6 +557,7 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         inhalt, status, fehler = r.content, r.status_code, None
         if status == 429 or kontingent:     # was die Quelle zu Drossel und Kontingent sagt, gehört ins Protokoll: Es erklärt die Lücke
             drossel = {name: r.headers[name][:40] for name in _DROSSEL_KOPF if name in r.headers}
+        gemerkt = {name: r.headers[name][:80] for name in merke_kopf if name in r.headers}
     except Umleitung as exc:
         inhalt, status, fehler = b"", 0, f"{quelle}: {exc}"
     except (httpx.HTTPError, OSError, ValueError) as exc:
@@ -607,6 +614,8 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                "rohdaten": None, "dauer_ms": dauer, "aus_cache": None}
     if drossel:
         antwort["drossel"] = drossel
+    if gemerkt:
+        antwort["kopf"] = gemerkt
     if bereinigt:
         antwort["bereinigt"] = (f"Die Quelle hat in ihrer Antwort {' und '.join(dict.fromkeys(bereinigt))} wiederholt. "
                                 "In der Rohdatei steht dafür ***, sonst ist sie unverändert.")
@@ -618,10 +627,18 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     except ValueError:
         warten = None
     return Antwort(e["id"], status, ergebnis, daten, text,
-                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None)
+                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None)
+
+
+def quelle_sagt(daten: Any, text: str | None) -> str:
+    """Der Zusatz «Die Quelle meldet: …» für eine eigene Deutung, die den Fehlertext ersetzt. Leer, wenn die Quelle nichts sagt."""
+    meldung = _meldung_der_quelle(daten, text)
+    return f" Die Quelle meldet: «{meldung}»" if meldung else ""
 
 
 _DROSSEL_KOPF = ("retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset",
+                 # Spur nennt an jeder Antwort, wie viele Abfragen dem Token in der Abrechnungsperiode bleiben
+                 "x-balance-remaining",
                  # urlscan.io schreibt die Namen mit Bindestrich und nennt dazu Aktion, Fenster und Geltungsbereich
                  "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset", "x-rate-limit-reset-after",
                  "x-rate-limit-action", "x-rate-limit-window", "x-rate-limit-scope")
@@ -669,14 +686,15 @@ class Vorgang:
         return self.budget is not None and self.ausgefuehrt >= self.budget
 
     async def hole(self, quelle: str, ziel: str, ziel_typ: str, url: str, *, schritt: str = "",
-                   nochmal: bool = True, **angaben: Any) -> Antwort:
+                   nochmal: bool = True, nicht_wiederholen: tuple[int, ...] = (), **angaben: Any) -> Antwort:
         """Eine Abfrage dieses Vorgangs. ``schritt`` sagt im Protokoll, wozu sie innerhalb des Vorgangs dient.
-        Bei Überlast oder Störung der Quelle folgt nach einer Pause genau ein zweiter Versuch."""
+        Bei Überlast oder Störung der Quelle folgt nach einer Pause genau ein zweiter Versuch. ``nicht_wiederholen`` nennt
+        Statuswerte, bei denen ein zweiter Versuch bei dieser Quelle nichts bringt (bei Spur heisst 429 «Kontingent leer»)."""
         zweck = f"{self.zweck} · {schritt}" if schritt else self.zweck
         a = await abfrage(self.fall, zweck, werkzeug=self.abruf, quelle=quelle, ziel=ziel, ziel_typ=ziel_typ,
                           url=url, **angaben)
         self._merken(a, quelle, ziel)
-        if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504):
+        if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504) and a.status not in nicht_wiederholen:
             await schlaf(min(max(a.warten or 6.0, 1.0), 30.0) if a.status == 429 else 2.0)
             a = await abfrage(self.fall, zweck + " (zweiter Versuch)", werkzeug=self.abruf, quelle=quelle, ziel=ziel,
                               ziel_typ=ziel_typ, url=url, **angaben)

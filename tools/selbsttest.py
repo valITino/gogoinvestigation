@@ -4685,6 +4685,133 @@ def _():
     assert kette_pruefen(FALL)["ok"]
 
 
+@test("Spur: Ein Firmenzugang ist kein Anonymisierungsdienst, ein Eingang kein Ausgang. Der Stand zur Tatzeit gilt nur, wenn Spur den Tag bestätigt. "
+      "HTTP 429 heisst «Kontingent leer» und wird nicht wiederholt, HTTP 404 mit Datum heisst «kein Stand gespeichert». spur_kontingent liest den Rest")
+def _():
+    from gateway import quellen as verzeichnis
+    adresse = "198.51.100.30"
+    vpn = {"operator": "MUSTER_VPN", "type": "VPN"}
+    ztna = {"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}
+
+    def gelesen(tunnels: list, **mehr) -> dict:
+        return ipq.spur_lesen({"ip": adresse, "infrastructure": "DATACENTER", "tunnels": tunnels, **mehr}, ipq._stimme("Spur", kern.Antwort("P-0000", 200, "ok")), None)
+    # ---- anonymous trennt den Anonymisierungsdienst vom Tunnel eines Firmenzugangs (docs.spur.us, gelesen am 28.11.2026)
+    echt, firma, offen, gemischt = gelesen([{**vpn, "anonymous": True}]), gelesen([ztna]), gelesen([vpn]), gelesen([ztna, {**vpn, "anonymous": True}])
+    assert (echt["fuehrt"], firma["fuehrt"], offen["fuehrt"], gemischt["fuehrt"]) == (True, False, True, True), "nur ein Tunnel mit anonymous false zählt nicht"
+    assert firma["arten"] == [] and "dienst" not in firma and "Firmenzugang" in firma["hinweise"][0] and "MUSTER_ZTNA" in firma["hinweise"][0], firma
+    assert "Feld anonymous fehlt" in offen["hinweise"][0] and "hinweise" not in echt and gemischt["dienst"] == "MUSTER_VPN" and gemischt["arten"] == ["VPN"], (offen, gemischt)
+    assert ipq.urteil([firma])["wert"] == "kein Hinweis", "ein Firmenzugang allein ergibt kein «ja»"
+    # ---- exits und entries nennen das andere Ende des Tunnels: Wer Ausgänge nennt, ist selbst ein Eingang
+    eingang, ausgang = gelesen([{**vpn, "anonymous": True, "exits": ["198.51.100.40"]}]), gelesen([{**vpn, "anonymous": True, "entries": ["198.51.100.41"]}])
+    assert eingang["rolle"] == "Eingang" and any("als Eingang des Dienstes" in h for h in eingang["hinweise"]) and ausgang["rolle"] == "Ausgang" and "rolle" not in echt
+    u = ipq.urteil([eingang])
+    erklaert = ipq.erklaerung(adresse, u, [eingang], None, kern.uhr())
+    assert u["rolle"] == "Eingang" and "ein Eingang eines Anonymisierungsdienstes" in erklaert and "der Ausgang eines" not in erklaert and "vieler Unbekannter" not in erklaert, erklaert
+    assert "kommt deshalb ebenso in Frage" in ipq.ansatz(adresse, u, {"betreiber": "Musternetz AG"})
+    u = ipq.urteil([ausgang])
+    assert "rolle" not in u and "der Ausgang eines Anonymisierungsdienstes" in ipq.erklaerung(adresse, u, [ausgang], None, kern.uhr())
+    # ---- client.proxies: beobachteter Verkehr eines Proxy-Netzes, keine Aussage darüber, wem die Adresse gehört
+    resi = gelesen([], client={"proxies": ["MUSTER_PROXYNETZ"]}, infrastructure="RESIDENTIAL")
+    assert resi["fuehrt"] and resi["arten"] == ["Residential Proxy"] and resi["residential"] and "sagt nicht, wem die Adresse gehört" in resi["hinweise"][0], resi
+
+    alt = (kern.transport, kern.schlaf, kern.uhr, os.environ.get("SPUR_TOKEN"), os.environ.get("SPUR_HISTORISCH"))
+    os.environ["SPUR_TOKEN"] = "SPUR-GEHEIM-TOKEN-0123456789"
+    os.environ.pop("SPUR_HISTORISCH", None)
+    jetzt = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    rufe: list[str] = []
+    pausen: list[float] = []
+    lage = {"kopf": "gleich", "status": 200}
+    koerper = {"ip": adresse, "infrastructure": "DATACENTER", "tunnels": [{**vpn, "anonymous": True, "entries": ["198.51.100.41"]}]}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(str(anfrage.url))
+        if anfrage.url.path == "/status":
+            return httpx.Response(200, json=json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "spur_kontingent.json")))
+        if lage["status"] != 200:
+            return httpx.Response(lage["status"], json={"error": "abgewiesen"})
+        dt = anfrage.url.params.get("dt")
+        kopf = {"x-balance-remaining": "49282"}
+        if dt and lage["kopf"] != "fehlt":
+            kopf["x-result-dt"] = dt if lage["kopf"] == "gleich" else "20200101"
+        return httpx.Response(200, json=koerper, headers=kopf)
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def einordnung(ip: str, **mehr) -> tuple[dict, dict]:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["spur"], **mehr)
+        assert r["ergebnis"] == "ok", r
+        stimme = next(s for s in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if s["quelle"] == "Spur")
+        return r, stimme
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Der Stand zur Tatzeit zählt nur, wenn Spur den Tag der Antwort bestätigt (Kopfzeile x-result-dt)
+        r, s = einordnung("198.51.100.31", tatzeit="2026-11-13")
+        e = next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if x["id"] == s["beleg"])
+        assert "dt=20261113" in rufe[-1] and e["antwort"]["kopf"] == {"x-result-dt": "20261113"} and e["antwort"]["drossel"] == {"x-balance-remaining": "49282"}, e["antwort"]
+        assert s["tatzeit_gedeckt"] is True and s["zur_tatzeit"].startswith("Stand der Quelle am 13.11.2026") and s["heute"] is None and s["rolle"] == "Ausgang", s
+        r2, s2 = einordnung("198.51.100.31", tatzeit="2026-11-13")         # dieselbe Frage aus dem Fall-Cache: dieselbe Auskunft
+        assert len(rufe) == 1 and s2["tatzeit_gedeckt"] is True and s2["zur_tatzeit"] == s["zur_tatzeit"], "aus dem Cache geht die Bestätigung des Tages nicht verloren"
+        lage["kopf"] = "anders"
+        r, s = einordnung("198.51.100.32", tatzeit="2026-11-13")
+        assert "tatzeit_gedeckt" not in s and "gilt laut Spur für den 01.01.2020" in s["zur_tatzeit"] and "kein Beleg" in s["zur_tatzeit"], s
+        lage["kopf"] = "fehlt"
+        r, s = einordnung("198.51.100.33", tatzeit="2026-11-13")
+        assert "tatzeit_gedeckt" not in s and "x-result-dt fehlt" in s["zur_tatzeit"] and "nicht belegt" in s["zur_tatzeit"], s
+        # ---- Ohne die Berechtigung für historische Abfragen: SPUR_HISTORISCH=0 fragt den heutigen Stand und sagt es
+        os.environ["SPUR_HISTORISCH"] = "0"
+        r, s = einordnung("198.51.100.34", tatzeit="2026-11-13")
+        assert "dt=" not in rufe[-1] and "tatzeit_gedeckt" not in s and s["heute"] == "geführt" and "Stand von heute, nicht der Tatzeit" in s["zur_tatzeit"], (rufe[-1], s)
+        os.environ.pop("SPUR_HISTORISCH")
+        # ---- 404 dokumentiert Spur nur für die Abfrage mit Datum: «kein Stand gespeichert», kein Urteil über die Adresse
+        lage["status"] = 404
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.35", datum="20261113")
+        assert r["ergebnis"] == "kein_treffer" and r["erklaerung"] == ipq.SPUR_404, r
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.36")
+        assert r["ergebnis"] == "fehler" and "HTTP 404" in r["fehler"], "ohne Datum ist 404 bei Spur nicht vorgesehen"
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.35", quellen=["spur"], tatzeit="2026-11-13")
+        offen = r["befund"]["anonymisierung"]
+        assert offen["wert"] == "nicht geprüft" and offen["nicht_geantwortet"] == [{"quelle": "Spur", "grund": ipq.SPUR_404}], offen
+        # ---- 429 heisst bei Spur «Kontingent leer»: eine Anfrage, keine Pause, klare Meldung. Eine Störung (503) wird weiter einmal wiederholt
+        lage["status"] = 429
+        rufe.clear()
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.37", quellen=["spur"])
+        grund = r["befund"]["anonymisierung"]["nicht_geantwortet"][0]["grund"]
+        assert len(rufe) == 1 and pausen == [] and grund == ipq.SPUR_429 and "Ratenlimit" not in grund and "spur_kontingent" in grund, (rufe, pausen, grund)
+        lage["status"] = 503
+        rufe.clear()
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.38", quellen=["spur"])
+        assert len(rufe) == 2 and len(pausen) == 1, "bei einer Störung folgt weiter genau ein zweiter Versuch"
+        # ---- Abweisung einer Abfrage mit Datum: Die Meldung nennt Plan, Berechtigung und den Ausweg
+        lage["status"] = 403
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.39", datum="20261113")
+        assert r["ergebnis"] == "fehler" and "Context API Historical Query" in r["fehler"] and "SPUR_HISTORISCH=0" in r["fehler"], r
+        # ---- spur_kontext nennt den Tag, für den die Antwort gilt
+        lage.update(status=200, kopf="gleich")
+        b = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.40", datum="20261113")["befund"]
+        assert b["stand_vom"] == "20261113" and "hinweis_datum" not in b, b
+        lage["kopf"] = "anders"
+        b = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.41", datum="20261113")["befund"]
+        assert b["stand_vom"] == "20200101" and "Verlangt war der Stand vom 20261113" in b["hinweis_datum"], b
+        # ---- spur_kontingent: der Rest, ohne Fall-Cache. Die Testabfrage der Quelle kostet keine Abfrage
+        rufe.clear()
+        r = aufruf(infra.spur_kontingent, zweck=ZWECK)
+        aufruf(infra.spur_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["queriesRemaining"] == 49283 and r["befund"]["active"] is True and "49283" in r["befund"]["kurz"], r
+        assert len(rufe) == 2 and all(u_.endswith("/status") for u_ in rufe) and "SPUR-GEHEIM" not in lesen(pfad / "protokoll" / "abfragen.jsonl")
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "Spur")
+        assert quelle.test == ("spur_kontingent", {}) and "kein kostenloser Zugang" in quelle.hinweis and "Historical Query" in quelle.hinweis, quelle
+        assert "x-balance-remaining" in kern._DROSSEL_KOPF
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[:3]
+        for name, wert in (("SPUR_TOKEN", alt[3]), ("SPUR_HISTORISCH", alt[4])):
+            if wert is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = wert
+
+
 @test("IP-Einordnung: Tatzeit im Fenster der Historie, Residential Proxy, frühere Zuteilung, nie eine Kontaktperson")
 def _():
     with ip_welt():

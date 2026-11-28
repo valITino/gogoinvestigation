@@ -14,7 +14,8 @@ Ein Werkzeug, mehrere Stimmen. ``ip_einordnung`` befragt, was eingerichtet ist:
     RIPEstat        was die Register sagen: Präfix, AS und Inhaber, Meldestelle für Missbrauch. Mit Tatzeit: wer das
                     Netz damals ankündigte, und wem es zugeteilt war (nur für die RIPE-Datenbank). Ohne Schlüssel.
     AbuseIPDB       Nutzungsart des Anschlusses, Tor-Ausgang ja oder nein. Mit Schlüssel.
-    Spur            falls ein Token eingetragen ist. Nie gegen den echten Dienst geprüft.
+    Spur            falls ein Token eingetragen ist. Gelesen nach der Dokumentation (docs.spur.us, 28.11.2026), nie gegen
+                    den echten Dienst geprüft. Mit Tatzeit fragt das Werkzeug den Stand des Tages (SPUR_HISTORISCH=0 stellt das ab).
 
 Das Ergebnis nennt für den Anonymisierungsdienst genau einen von drei Werten:
 
@@ -270,36 +271,126 @@ async def _abuseipdb(v: Vorgang, ip: str) -> dict:
     return s
 
 
-async def _spur(v: Vorgang, ip: str, tat: datetime | None) -> dict:
-    token = einstellung("SPUR_TOKEN")
-    if not token:
-        return _stimme("Spur", grund=kern.ohne_grund("SPUR_TOKEN"))
-    a = await v.hole("Spur", ip, "ip", f"https://api.spur.us/v2/context/{ip}", schritt="Anonymisierungsdienst und Nutzerverhalten",
-                     params={"dt": tat.strftime("%Y%m%d") if tat else None}, kopf={"Token": token})
-    s = _stimme("Spur", a)
-    d = a.daten if a.ergebnis == "ok" and isinstance(a.daten, dict) else None
-    if d is None:
-        return s
+SPUR_404 = ("Spur hat für diesen Tag keinen Stand gespeichert (HTTP 404). Das heisst nicht, dass die Adresse damals unauffällig war. "
+            "Die Historie reicht laut Spur rund zwei Jahre zurück.")
+SPUR_429 = ("Spur: Kontingent der Abrechnungsperiode oder Limit des Tokens aufgebraucht (HTTP 429). Nicht wiederholen: Es kommt mit dem "
+            "Abrechnungszyklus des Kontos zurück. Den Stand zeigt spur_kontingent.")
+SPUR_RECHT = (" Abfragen mit Datum brauchen bei Spur den Plan Pro oder höher (bei Enterprise als Zusatz) und am Token die Berechtigung "
+              "«Context API Historical Query». Ohne sie: SPUR_HISTORISCH=0 einstellen, dann fragt ip_einordnung den heutigen Stand.")
+_SPUR_ART = {"VPN": "VPN", "PROXY": "Proxy", "TOR": "Tor"}
+
+
+def spur_historisch() -> bool:
+    """Ob ip_einordnung Spur mit dem Tag der Tat fragt. Das braucht einen Plan und eine Berechtigung, die nicht jedes Konto hat.
+    SPUR_HISTORISCH=0 stellt es ab: Dann kommt der heutige Stand, und das Ergebnis sagt es."""
+    return einstellung("SPUR_HISTORISCH", "1").strip().lower() not in ("0", "nein", "aus", "false", "no", "off")
+
+
+def spur_deutung(mit_datum: bool):
+    """Was Spur mit dem Status sagt (docs.spur.us/context-api/endpoints, gelesen am 28.11.2026): 429 heisst «This token, or your
+    account, has no queries left for this billing period», nicht «zu dicht gefragt». Ein zweiter Versuch bringt nichts."""
+    def deutung(status: int, daten: Any, text: str | None) -> tuple[str, str | None] | None:
+        if status == 429:
+            return "fehler", SPUR_429
+        if status in (401, 403) and mit_datum:
+            return "fehler", kern._http_fehler("Spur", status) + SPUR_RECHT + kern.quelle_sagt(daten, text)
+        return None
+    return deutung
+
+
+def _tag(jjjjmmtt: str | None) -> str:
+    return f"{jjjjmmtt[6:8]}.{jjjjmmtt[4:6]}.{jjjjmmtt[:4]}" if jjjjmmtt and len(jjjjmmtt) == 8 and jjjjmmtt.isdigit() else str(jjjjmmtt)
+
+
+def spur_lesen(d: dict, s: dict, tat: datetime | None, verlangt: str | None = None, stand_vom: str | None = None) -> dict:
+    """Liest die Antwort der Context API von Spur (Form laut docs.spur.us, gelesen am 28.11.2026).
+
+    tunnels[].anonymous trennt den Anonymisierungsdienst (true) vom Tunnel eines Firmenzugangs (false, «corporate or ZTNA
+    infrastructure attributed as a tunnel but not anonymizing»). Bis zum 28.11.2026 zählte jeder Tunnel als Anonymisierungsdienst.
+    Fehlt das Feld, zählt der Tunnel weiter, mit Hinweis. tunnels[].exits und tunnels[].entries nennen das andere Ende: Stehen
+    dort Ausgänge, ist die abgefragte Adresse ein Eingang. Verkehr von einem Eingang stammt laut Spur nicht zwingend aus dem Dienst.
+    ``verlangt`` ist der Tag, mit dem gefragt wurde (JJJJMMTT), ``stand_vom`` der Tag, den Spur zur Antwort nennt (x-result-dt)."""
     tunnel = [t for t in d.get("tunnels") or [] if isinstance(t, dict)]
     kunde = d.get("client") if isinstance(d.get("client"), dict) else {}
     risiken = [str(r) for r in d.get("risks") or []]
-    arten = list(dict.fromkeys({"VPN": "VPN", "PROXY": "Proxy", "TOR": "Tor"}.get(str(t.get("type")).upper(), str(t.get("type"))) for t in tunnel))
+    arten: list[str] = []
+    dienste: list[str] = []
+    hinweise: list[str] = []
+    rollen: set[str] = set()
+    for t in tunnel:
+        art = _SPUR_ART.get(str(t.get("type")).upper(), saeubern(str(t.get("type")), 30))
+        betreiber = saeubern(str(t["operator"]), 60) if t.get("operator") else ""
+        if t.get("anonymous") is False:
+            hinweise.append(f"Spur führt die Adresse als Tunnel eines Firmenzugangs ({betreiber or 'Betreiber nicht genannt'}, {art}), "
+                            "nicht als Anonymisierungsdienst (anonymous: false).")
+            continue
+        if art not in arten:
+            arten.append(art)
+        if betreiber and betreiber not in dienste:
+            dienste.append(betreiber)
+        if t.get("anonymous") is None:
+            hinweise.append(f"Spur nennt für den Tunnel ({betreiber or art}) nicht, ob er anonymisiert (Feld anonymous fehlt). "
+                            "Er zählt hier als Anonymisierungsdienst.")
+        if t.get("exits"):
+            rollen.add("Eingang")
+        if t.get("entries"):
+            rollen.add("Ausgang")
     proxys = [saeubern(str(p), 40) for p in kunde.get("proxies") or []]
     if proxys or "CALLBACK_PROXY" in risiken:
         arten.append("Residential Proxy")
+    if proxys:
+        hinweise.append(f"Spur hat von dieser Adresse aus Verkehr des Proxy-Netzes {', '.join(proxys[:3])} beobachtet. Das sagt nicht, wem die "
+                        "Adresse gehört: Dieselbe Adresse kann daneben gewöhnlichen Verkehr tragen.")
     s.update(fuehrt=bool(arten), arten=arten, anschlussart=saeubern(d.get("infrastructure"), 40) or None,
              netz={k: w for k, w in {"as": f"AS{(d.get('as') or {}).get('number')}" if (d.get("as") or {}).get("number") else None,
                                      "betreiber": saeubern((d.get("as") or {}).get("organization"), 80),
                                      "organisation": saeubern(d.get("organization"), 80),
                                      "land": (d.get("location") or {}).get("country")}.items() if w})
     if s["fuehrt"]:
-        s["heute"] = "geführt" if not tat else None
-        s["dienst"] = saeubern(next((t.get("operator") for t in tunnel if t.get("operator")), None) or (proxys[0] if proxys else None), 60)
+        s["heute"] = "geführt" if not verlangt else None
+        s["dienst"] = dienste[0] if dienste else (proxys[0] if proxys else None)
         # Als Anschluss eines Unbeteiligten gilt die Adresse nur, wenn Spur sie nicht selbst einem Rechenzentrum zuordnet
         s["residential"] = "Residential Proxy" in arten and str(d.get("infrastructure") or "").upper() != "DATACENTER"
-        if tat:
+        rolle = "Eingang" if rollen == {"Eingang"} else "Ausgang" if rollen == {"Ausgang"} else "Eingang und Ausgang" if rollen else None
+        if rolle:
+            s["rolle"] = rolle
+        if rolle == "Eingang":
+            hinweise.append("Spur führt die Adresse als Eingang des Dienstes (die Antwort nennt Ausgänge am anderen Ende). Verkehr von einem "
+                            "Eingang stammt nicht zwingend aus dem Dienst.")
+    if tat and not verlangt:
+        s["zur_tatzeit"] = "Stand von heute, nicht der Tatzeit (historische Abfragen bei Spur sind ausgeschaltet: SPUR_HISTORISCH=0)."
+    elif tat and stand_vom == verlangt:
+        if s["fuehrt"]:
             s["zur_tatzeit"], s["tatzeit_gedeckt"] = f"Stand der Quelle am {tat.strftime('%d.%m.%Y')} (historische Abfrage).", True
+        else:
+            s["zur_tatzeit"], s["tatzeit_gedeckt"] = (f"Im Stand der Quelle vom {tat.strftime('%d.%m.%Y')} (historische Abfrage) ist die Adresse "
+                                                      "nicht als Anonymisierungsdienst geführt."), True
+    elif tat:
+        # Spur nennt den Tag, für den die Antwort gilt, in der Kopfzeile x-result-dt. Ohne diese Bestätigung ist nur belegt, was verlangt war
+        s["zur_tatzeit"] = (f"Verlangt war der Stand vom {_tag(verlangt)}. " + (
+            f"Die Antwort gilt laut Spur für den {_tag(stand_vom)}: Für die Tatzeit ist sie kein Beleg." if stand_vom else
+            "Spur nennt den Tag der Antwort nicht (Kopfzeile x-result-dt fehlt): Dass sie für die Tatzeit gilt, ist nicht belegt."))
+    if hinweise:
+        s.setdefault("hinweise", []).extend(hinweise)
     return s
+
+
+async def _spur(v: Vorgang, ip: str, tat: datetime | None) -> dict:
+    token = einstellung("SPUR_TOKEN")
+    if not token:
+        return _stimme("Spur", grund=kern.ohne_grund("SPUR_TOKEN"))
+    verlangt = tat.strftime("%Y%m%d") if tat and spur_historisch() else None
+    a = await v.hole("Spur", ip, "ip", f"https://api.spur.us/v2/context/{ip}", schritt="Anonymisierungsdienst und Nutzerverhalten",
+                     params={"dt": verlangt}, kopf={"Token": token}, kontingent=True, merke_kopf=("x-result-dt",),
+                     # 404 dokumentiert Spur nur für die Abfrage mit Datum. 429 heisst «Kontingent leer»: kein zweiter Versuch
+                     kein_treffer=(404,) if verlangt else (), deutung=spur_deutung(bool(verlangt)), nicht_wiederholen=(429,))
+    if a.ergebnis == "kein_treffer":
+        return _stimme("Spur", a, grund=SPUR_404)
+    s = _stimme("Spur", a)
+    d = a.daten if a.ergebnis == "ok" and isinstance(a.daten, dict) else None
+    if d is None:
+        return s
+    return spur_lesen(d, s, tat, verlangt, (a.kopf or {}).get("x-result-dt"))
 
 
 # --------------------------------------------------------------------------- RIPEstat
@@ -441,9 +532,12 @@ def urteil(stimmen: list[dict]) -> dict:
     if ja and nein:
         ergebnis["vermerk"] = "Quellen uneinig"
     if ja:
-        ergebnis["aussagen"] = [{k: s[k] for k in ("quelle", "arten", "dienst", "angebote", "weitere_dienste", "zuerst", "zuletzt", "heute",
+        ergebnis["aussagen"] = [{k: s[k] for k in ("quelle", "arten", "dienst", "rolle", "angebote", "weitere_dienste", "zuerst", "zuletzt", "heute",
                                                    "geloescht_am", "austrag_geplant", "residential", "hinweise", "beleg") if s.get(k) not in (None, [], "")}
                                 for s in ja]
+        # Nennt jede Quelle, die die Adresse führt, sie nur als Eingang eines Dienstes, ist sie kein belegter Ausgang
+        if all(s.get("rolle") == "Eingang" for s in ja):
+            ergebnis["rolle"] = "Eingang"
         ergebnis["residential"] = any(s.get("residential") for s in ja)
         ergebnis["dienste"] = list(dict.fromkeys(s["dienst"] for s in ja if s.get("dienst")))
         ergebnis["arten"] = list(dict.fromkeys(a for s in ja for a in s["arten"]))
@@ -466,10 +560,14 @@ def erklaerung(ip: str, u: dict, stimmen: list[dict], tat: datetime | None, jetz
         if not was and not dienst:      # geführt, aber ohne Art und ohne Dienst: genau so wiedergeben, nicht ausschmücken
             t = (f"{wer} führt die Adresse {ip} als anonym, nennt aber weder die Art noch einen Dienst. Mehr sagt die Quelle nicht. "
                  "Trifft der Eintrag zu, gehen über die Adresse die Verbindungen vieler Unbekannter.")
+        elif u.get("rolle") == "Eingang":
+            t = (f"Die Adresse {ip} ist laut {wer} ein Eingang eines Anonymisierungsdienstes ({was or 'ohne Angabe der Art'}).{dienst} "
+                 "Über einen Eingang verbinden sich Nutzer mit dem Dienst. Verkehr, der von dieser Adresse ausgeht, stammt nicht "
+                 "zwingend aus dem Dienst: Als Ausgang führt sie keine Quelle.")
         else:
             t = (f"Die Adresse {ip} ist laut {wer} der Ausgang eines Anonymisierungsdienstes ({was or 'ohne Angabe der Art'}).{dienst} "
                  "Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter.")
-        if not was and not dienst:
+        if (not was and not dienst) or u.get("rolle") == "Eingang":
             pass
         elif "Tor" in (u.get("arten") or []):
             t += (" Beim Tor-Netz kennt auch der Betreiber des Ausgangs die Herkunft einer Verbindung nicht: Sie läuft über mehrere "
@@ -521,6 +619,9 @@ def ansatz(ip: str, u: dict, netz: dict, anschlussart: list[dict] | None = None)
             dienste = ", ".join(u.get("dienste") or []) or "des Dienstes (von den Quellen nicht benannt)"
             t = (f"Zuerst an den Betreiber {dienste}: Nur er kann wissen, wer zur Tatzeit über die Adresse {ip} kam. "
                  f"Ein Editionsbegehren an den Netzbetreiber ({anbieter}) nennt nur den Kunden, dem die Adresse zugeteilt ist.")
+        if u.get("rolle") == "Eingang" and "Tor" not in (u.get("arten") or []):
+            t += (" Die Quellen führen die Adresse nur als Eingang des Dienstes: Verkehr von dieser Adresse stammt nicht zwingend aus dem Dienst. "
+                  f"Ein Editionsbegehren an den Netzbetreiber ({anbieter}) kommt deshalb ebenso in Frage.")
         if u.get("residential"):
             t += " Bei einem Residential Proxy ist der Anschlussinhaber voraussichtlich unbeteiligt. Das gehört ins Begehren und in die Würdigung der Antwort."
         if u.get("vermerk"):

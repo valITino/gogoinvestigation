@@ -31,6 +31,7 @@ GATEWAY_WORT: dict[str, tuple[str, str]] = {
     "shodan_dns": ("Shodan", "Subdomains und DNS-Einträge einer Domain"),
     "shodan_suche": ("Shodan", "Suche über alle Hosts (gleiches Zertifikat, Banner)"),
     "shodan_kontingent": ("Shodan", "Paket und Query-Credits des eigenen Schlüssels lesen"),
+    "spur_kontingent": ("Spur", "verbleibende Abfragen des eigenen Tokens lesen"),
     "spur_kontext": ("Spur", "VPN, Proxy, Tor oder Privatanschluss"),
     "abuseipdb_pruefen": ("AbuseIPDB", "Missbrauchsmeldungen zu einer IP (Übersicht)"),
     "abuseipdb_meldungen": ("AbuseIPDB", "einzelne Missbrauchsmeldungen zu einer IP"),

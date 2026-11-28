@@ -130,6 +130,7 @@
       "VPN"
      ],
      "dienst": "BEISPIEL_VPN",
+     "rolle": "Ausgang",
      "residential": false,
      "beleg": "P-0028"
     }
@@ -315,6 +316,7 @@
     "heute": null,
     "dienst": "BEISPIEL_VPN",
     "residential": false,
+    "rolle": "Ausgang",
     "zur_tatzeit": "Stand der Quelle am 29.09.2026 (historische Abfrage).",
     "tatzeit_gedeckt": true
    }

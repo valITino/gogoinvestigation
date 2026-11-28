@@ -54,9 +54,12 @@ QUELLEN: tuple[Quelle, ...] = (
            "mit VirusTotal klären. Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf. "
            "Die Testabfrage liest nur das Kontingent. Drossel über VT_INTERVALL."),
     Quelle("Spur", "SPUR_TOKEN", "https://docs.spur.us/context-api",
-           ("spur_kontext",),
+           ("spur_kontext", "spur_kontingent"),
            "VPN-, Proxy- und Tor-Erkennung: Lässt sich eine IP überhaupt einem Anschluss zuordnen?",
-           ("spur_kontext", {"ip": "8.8.8.8"}), "Kommerzieller Dienst. Historische Abfragen brauchen ein höheres Abo."),
+           ("spur_kontingent", {}),
+           "Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für "
+           "Abfragen mit Datum und Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher, bei Enterprise als Zusatz; "
+           "sonst SPUR_HISTORISCH=0). Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. Die Testabfrage liest nur das Kontingent."),
     Quelle("AbuseIPDB", "ABUSEIPDB_API_KEY", "https://www.abuseipdb.com/account/api",
            ("abuseipdb_pruefen", "abuseipdb_meldungen"),
            "Missbrauchsmeldungen zu IPs mit Score, Kategorien und Zeitpunkten.",

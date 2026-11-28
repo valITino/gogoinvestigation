@@ -250,7 +250,7 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `chan_thread` | ja | 36 | 17 | 19 | echte Antwort |
 | `ip_abruf (AbuseIPDB)` | ja | 14 | 14 | 0 | echte Antwort |
 | `ip_abruf (RIPEstat)` | ja | 42 | 9 | 33 | echte Antwort |
-| `ip_abruf (Spur)` | ja | 20 | 13 | 7 | erfunden nach Dokumentation |
+| `ip_abruf (Spur)` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
 | `ip_abruf (ipapi.is)` | ja | 52 | 26 | 26 | echte Antwort |
 | `ip_abruf (proxycheck.io)` | ja | 59 | 37 | 22 | echte Antwort |
 | `ip_einordnung` | ja | 138 | 49 | 89 | echte Antwort |
@@ -286,7 +286,8 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `shodan_internetdb` | ja | 8 | 8 | 0 | echte Antwort |
 | `shodan_kontingent` | ja | 11 | 11 | 0 | echte Antwort |
 | `shodan_suche` | ja | 14 | 13 | 1 | echte Antwort |
-| `spur_kontext` | ja | 20 | 13 | 7 | erfunden nach Dokumentation |
+| `spur_kontext` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
+| `spur_kontingent` | ja | 3 | 3 | 0 | erfunden nach Dokumentation |
 | `telegram_entitaet` | ja | 7 | 7 | 0 | erfunden nach Dokumentation |
 | `telegram_kanal` | ja | Text | – | – | Inhalt erfunden, Form der echten Antwort |
 | `telegram_kanalinfo` | ja | 6 | 6 | 0 | erfunden nach Dokumentation |

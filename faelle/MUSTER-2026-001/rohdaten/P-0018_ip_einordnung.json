@@ -110,7 +110,7 @@
     }
    ]
   },
-  "erklaerung": "Keine der befragten Quellen (proxycheck.io, ipapi.is, Spur) führt die Adresse 203.0.113.7 als Ausgang eines VPN, eines Proxys oder des Tor-Netzes. Das ist kein «nein». Die befragten Quellen erkennen Residential Proxies nur lückenhaft. Der Anschluss kann einem Unbeteiligten gehören, über dessen Gerät ein solcher Dienst läuft. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:14). proxycheck.io: Im abgefragten Zeitraum, der die Tatzeit einschliesst, führt die Quelle die Adresse nicht, auch nicht als inzwischen gelöschten Eintrag. Eine IP-Adresse identifiziert niemanden.",
+  "erklaerung": "Keine der befragten Quellen (proxycheck.io, ipapi.is, Spur) führt die Adresse 203.0.113.7 als Ausgang eines VPN, eines Proxys oder des Tor-Netzes. Das ist kein «nein». Die befragten Quellen erkennen Residential Proxies nur lückenhaft. Der Anschluss kann einem Unbeteiligten gehören, über dessen Gerät ein solcher Dienst läuft. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:14). proxycheck.io: Im abgefragten Zeitraum, der die Tatzeit einschliesst, führt die Quelle die Adresse nicht, auch nicht als inzwischen gelöschten Eintrag. Spur: Im Stand der Quelle vom 29.09.2026 (historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt. Eine IP-Adresse identifiziert niemanden.",
   "ansatzpunkt": "Editionsbegehren an den Betreiber des Netzes (BEISPIEL-HOSTING Beispiel Hosting AG) zur Adresse 203.0.113.7 und zur Tatzeit: Die Adresse liegt laut den Quellen in einem Rechenzentrum, der Betreiber kennt den Kunden, dem sie zugeteilt war. Vorbehalt: Auch ein gemieteter Server kann als Weiterleitung dienen (VPN, Proxy), ohne dass eine Quelle ihn führt.",
   "quellenstand": {
    "proxycheck.io": {
@@ -260,7 +260,9 @@
      "organisation": "Beispiel Hosting AG",
      "land": "NL"
     },
-    "anschlussart": "DATACENTER"
+    "anschlussart": "DATACENTER",
+    "zur_tatzeit": "Im Stand der Quelle vom 29.09.2026 (historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt.",
+    "tatzeit_gedeckt": true
    }
   ]
  }

@@ -400,7 +400,10 @@ def antworten(anfrage: httpx.Request) -> httpx.Response:
     if inhalt is None:
         return _json(404, {"fehler": "im Musterfall nicht vorgesehen", "host": host, "pfad": pfad})
     status, koerper = inhalt
-    return httpx.Response(status, content=koerper.encode()) if isinstance(koerper, str) else _json(status, koerper)
+    antwort = httpx.Response(status, content=koerper.encode()) if isinstance(koerper, str) else _json(status, koerper)
+    if host == "api.spur.us" and frage.get("dt"):       # Spur nennt den Tag, für den eine historische Antwort gilt, in dieser Kopfzeile
+        antwort.headers["x-result-dt"] = frage["dt"]
+    return antwort
 
 
 # --------------------------------------------------------------------------- Ablauf

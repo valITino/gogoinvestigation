@@ -396,6 +396,15 @@
   "art": "erfunden"
  },
  {
+  "name": "spur_kontingent",
+  "werkzeug": "spur_kontingent",
+  "quelle": "Spur",
+  "ziel": "Kontingent",
+  "datei": "spur_kontingent.json",
+  "herkunft": "erfunden nach Dokumentation (Beispielantwort auf docs.spur.us/context-api/endpoints, gelesen am 28.11.2026)",
+  "art": "erfunden"
+ },
+ {
   "name": "telegram_entitaet",
   "werkzeug": "telegram_entitaet",
   "quelle": "RapidAPI Telegram",
