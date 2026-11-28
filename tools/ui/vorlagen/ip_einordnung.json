@@ -2,17 +2,17 @@
  "werkzeug": "ip_einordnung",
  "parameter": {
   "ip": "185.220.101.1",
-  "tatzeit": "2026-11-14T12:00:00Z",
+  "tatzeit": "2026-11-14",
   "quellen": null
  },
  "grundlage": [
-  "P-0047",
-  "P-0048"
+  "P-0159",
+  "P-0160"
  ],
  "befund": {
   "ip": "185.220.101.1",
-  "abfragezeit": "2026-11-28T17:20:13Z",
-  "tatzeit": "2026-11-14T12:00:00Z",
+  "abfragezeit": "2026-11-28T23:57:02Z",
+  "tatzeit": "2026-11-14",
   "netz": {
    "praefix": "185.220.101.0/24",
    "as": "AS60729",
@@ -33,7 +33,7 @@
    "ort": "Hennigsdorf",
    "hostname": "berlin01.tor-exit.artikel10.org",
    "zur_tatzeit": {
-    "tatzeit": "2026-11-14T12:00:00Z",
+    "tatzeit": "2026-11-14",
     "angekuendigt_von": [
      {
       "as": "AS60729",
@@ -51,7 +51,8 @@
      "organisation": "ORG-AE101-RIPE",
      "land": "DE",
      "status": "ASSIGNED PA"
-    }
+    },
+    "hinweis_zeit": "Die Tatzeit ist nur als Tag angegeben. Für Routing und Registereintrag ist mit 12:00 UTC dieses Tages gerechnet."
    }
   },
   "anschlussart": [
@@ -92,19 +93,19 @@
       "wireless_proxies"
      ],
      "weitere_dienste": [
-      "PacketStream",
-      "ASocks"
+      "FlameProxies",
+      "PacketStream"
      ],
-     "zuerst": "2026-01-31T11:07:48Z",
-     "zuletzt": "2026-11-28T17:12:27Z",
-     "sichtungen": 19854,
+     "zuerst": "2026-01-31T13:10:48Z",
+     "zuletzt": "2026-11-28T23:49:11Z",
+     "sichtungen": 18239,
      "heute": "geführt",
-     "austrag_geplant": "2026-11-28T18:26:42Z",
+     "austrag_geplant": "2026-11-29T00:59:19Z",
      "residential": false,
      "hinweise": [
       "Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business»."
      ],
-     "beleg": "P-0047"
+     "beleg": "P-0159"
     },
     {
      "quelle": "ipapi.is",
@@ -114,7 +115,10 @@
      ],
      "heute": "geführt",
      "residential": false,
-     "beleg": "P-0048"
+     "hinweise": [
+      "ipapi.is führt unter «Tor» jeden Knoten des Netzes: einen Ausgang oder ein anderes Relay. Die Quelle unterscheidet das nicht."
+     ],
+     "beleg": "P-0160"
     }
    ],
    "residential": false,
@@ -126,24 +130,24 @@
     "Proxy"
    ]
   },
-  "erklaerung": "Die Adresse 185.220.101.1 ist laut proxycheck.io, ipapi.is und AbuseIPDB der Ausgang eines Anonymisierungsdienstes (Tor, Proxy, kompromittiertes Gerät). Als Dienst genannt: TOR. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Beim Tor-Netz kennt auch der Betreiber des Ausgangs die Herkunft einer Verbindung nicht: Sie läuft über mehrere Stationen, von denen jede nur die nächste kennt. Die Auskunft gilt für den Abfragezeitpunkt (28.11.2026, 18:20). Die Tat lag früher (14.11.2026, 13:00). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-01-31T11:07:48Z) und der let … (für die Vorlage gekürzt)",
-  "ansatzpunkt": "Die Adresse 185.220.101.1 ist ein Ausgang des Tor-Netzes. Ein Editionsbegehren an den Netzbetreiber (TORSERVERS-NET Stiftung Erneuerbare Freiheit) oder an den Betreiber des Ausgangs führt nicht zum Nutzer: Der Ausgang kennt die Herkunft der Verbindungen nicht.",
+  "erklaerung": "Die Adresse 185.220.101.1 gehört laut proxycheck.io, ipapi.is und AbuseIPDB zu einem Anonymisierungsdienst (Tor, Proxy, kompromittiertes Gerät). Als Dienst genannt: TOR. Ob die Adresse ein Ausgang des Tor-Netzes ist oder ein anderes Relay, nennen die Quellen nicht. Über einen Ausgang gehen die Verbindungen vieler Unbekannter, und auch sein Betreiber kennt ihre Herkunft nicht: Sie laufen über mehrere Stationen, von denen jede nur die nächste kennt. Ein Relay, das kein Ausgang ist, reicht Verkehr nur innerhalb des Tor-Netzes weiter. Die Auskunft gilt für den Abfragezeitpunkt (29.11.2026, 00:57). … (für die Vorlage gekürzt)",
+  "ansatzpunkt": "Die Quellen führen die Adresse 185.220.101.1 als Knoten des Tor-Netzes, ohne zu sagen, ob sie ein Ausgang ist. Ist sie ein Ausgang, führt ein Editionsbegehren an den Netzbetreiber (TORSERVERS-NET Stiftung Erneuerbare Freiheit) oder an den Betreiber des Knotens nicht zum Nutzer: Der Ausgang kennt die Herkunft der Verbindungen nicht. Ist sie kein Ausgang, stammt Verkehr von dieser Adresse nicht aus dem Tor-Netz, und der Netzbetreiber nennt den Kunden, dem sie zugeteilt ist. Das vorher klären: Das Tor-Projekt führt ein öffentliches Archiv (ExoneraTor), das für einen Tag zeigt, ob eine Adresse ein … (für die Vorlage gekürzt)",
   "quellenstand": {
    "proxycheck.io": {
     "ergebnis": "ok",
-    "beleg": "P-0047"
+    "beleg": "P-0159"
    },
    "ipapi.is": {
     "ergebnis": "ok",
-    "beleg": "P-0048"
+    "beleg": "P-0160"
    },
    "RIPEstat": {
     "ergebnis": "ok",
-    "beleg": "P-0049"
+    "beleg": "P-0161"
    },
    "AbuseIPDB": {
     "ergebnis": "ok",
-    "beleg": "P-0055"
+    "beleg": "P-0167"
    },
    "Spur": {
     "ergebnis": "aus",
@@ -151,14 +155,15 @@
    }
   },
   "hinweise": [
-   "proxycheck.io: Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business»."
+   "proxycheck.io: Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business».",
+   "ipapi.is: ipapi.is führt unter «Tor» jeden Knoten des Netzes: einen Ausgang oder ein anderes Relay. Die Quelle unterscheidet das nicht."
   ]
  },
  "details": {
   "stimmen": [
    {
     "quelle": "proxycheck.io",
-    "beleg": "P-0047",
+    "beleg": "P-0159",
     "geantwortet": true,
     "fuehrt": true,
     "arten": [
@@ -181,28 +186,28 @@
      "wireless_proxies"
     ],
     "weitere_dienste": [
-     "PacketStream",
-     "ASocks"
+     "FlameProxies",
+     "PacketStream"
     ],
-    "zuerst": "2026-01-31T11:07:48Z",
-    "zuletzt": "2026-11-28T17:12:27Z",
+    "zuerst": "2026-01-31T13:10:48Z",
+    "zuletzt": "2026-11-28T23:49:11Z",
     "risiko": 100,
     "sicherheit_der_quelle": 100,
-    "sichtungen": 19854,
+    "sichtungen": 18239,
     "residential": false,
     "heute": "geführt",
-    "austrag_geplant": "2026-11-28T18:26:42Z",
+    "austrag_geplant": "2026-11-29T00:59:19Z",
     "hinweise": [
      "Die Quelle nennt für diese Adresse Angebote von Residential Proxies, führt das Netz selbst aber als «Business»."
     ],
     "angriffsmeldungen": {
      "login_attempt": 10
     },
-    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-01-31T11:07:48Z) und der letzten Sichtung (2026-11-28T17:12:27Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht."
+    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-01-31T13:10:48Z) und der letzten Sichtung (2026-11-28T23:49:11Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht."
    },
    {
     "quelle": "ipapi.is",
-    "beleg": "P-0048",
+    "beleg": "P-0160",
     "geantwortet": true,
     "fuehrt": true,
     "arten": [
@@ -226,6 +231,9 @@
     "residential": false,
     "merkmale": [
      "als missbräuchlich aufgefallen"
+    ],
+    "hinweise": [
+     "ipapi.is führt unter «Tor» jeden Knoten des Netzes: einen Ausgang oder ein anderes Relay. Die Quelle unterscheidet das nicht."
     ]
    }
   ]

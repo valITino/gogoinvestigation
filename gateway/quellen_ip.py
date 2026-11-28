@@ -965,7 +965,9 @@ def ansatz(ip: str, u: dict, netz: dict, anschlussart: list[dict] | None = None)
             t = (f"Die Quellen führen die Adresse {ip} als Knoten des Tor-Netzes, ohne zu sagen, ob sie ein Ausgang ist. Ist sie ein Ausgang, "
                  f"führt ein Editionsbegehren an den Netzbetreiber ({anbieter}) oder an den Betreiber des Knotens nicht zum Nutzer: Der Ausgang "
                  "kennt die Herkunft der Verbindungen nicht. Ist sie kein Ausgang, stammt Verkehr von dieser Adresse nicht aus dem Tor-Netz, "
-                 "und der Netzbetreiber nennt den Kunden, dem sie zugeteilt ist. Das vorher klären.")
+                 "und der Netzbetreiber nennt den Kunden, dem sie zugeteilt ist. Das vorher klären: Das Tor-Projekt führt ein öffentliches "
+                 "Archiv (ExoneraTor), das für einen Tag zeigt, ob eine Adresse ein Knoten des Tor-Netzes war und ob sie Ausgang war. Die "
+                 "Abklärung von Hand erfasst der Sachbearbeiter mit tools/beleg.py.")
         else:
             wen = benannt or "des Dienstes (von den Quellen nicht benannt)"
             t = (f"Zuerst an den Betreiber {wen}: Nur er kann wissen, wer zur Tatzeit über die Adresse {ip} kam. "
