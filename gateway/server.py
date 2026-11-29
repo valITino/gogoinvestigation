@@ -10,7 +10,7 @@ from . import (kern, quellen_infrastruktur, quellen_ip, quellen_krypto, quellen_
 from . import pflichtquellen, plattform, robin
 from .akte import eingang_stand, extern_lesen
 from .kern import FREIGABEN, Fall, einstellung, fall_laden, protokoll_lesen, werkzeug
-from .quellen import QUELLEN
+from .quellen import QUELLEN, abfrage_werkzeuge
 
 try:
     from mcp.server.mcpserver import MCPServer            # MCP-SDK ab 2.0
@@ -58,8 +58,11 @@ async def fall_status(fall: Fall) -> dict:
             bereit = bool(einstellung(q.env)) or einstellung("RANSOMWARE_LIVE_V2") == "1"
         else:
             bereit = True if q.env is None or q.auch_ohne else bool(einstellung(q.env))
+        # Was der fehlende Schlüssel brächte, steht bei den Quellen da, die ein gebündeltes Werkzeug fragt: Dort zeigt kein eigenes
+        # Werkzeug, wozu die Quelle dient. Ein Werkzeug, das nur das Kontingent liest (ipapi.is, Etherscan), ändert daran nichts
+        gebuendelt = not abfrage_werkzeuge(q.werkzeuge)
         quellen.append({"quelle": q.name, "bereit": bereit, "werkzeuge": list(q.werkzeuge),
-                        **({} if bereit else {"fehlt": q.env, "bringt": q.zweck} if not q.werkzeuge else {"fehlt": q.env}),
+                        **({} if bereit else {"fehlt": q.env, "bringt": q.zweck} if gebuendelt else {"fehlt": q.env}),
                         **({"gedrosselt_ohne": q.env} if q.auch_ohne and not einstellung(q.env) else {}),
                         # Was der Schlüssel kostet und wie man sparsam fragt (gateway/quellen.py, Grenzen): ein Satz je Quelle
                         **({"haushalt": q.grenzen.kurz} if bereit and q.grenzen else {})})

@@ -290,7 +290,12 @@ def quellen_seite(knoepfe=None, verwalten=None, hinweis: str = "") -> str:
         schluessel = (f'<span class="quelle-schluessel"><span class="mono">{esc(q["schluessel"])}</span> '
                       + ("aus der Umgebung des Terminals" if q["aus_umgebung"] else "eingetragen" if q["gesetzt"] else "nicht eingetragen") + "</span>"
                       if q["schluessel"] else '<span class="quelle-schluessel">kein Schlüssel nötig</span>')
-        angaben = [("Werkzeuge", f'<span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if q["werkzeuge"] else "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)")]
+        # Ohne eigenes Werkzeug zum Abfragen fragt ein gebündeltes die Quelle. Das steht auch da, wenn es für sie ein Werkzeug gibt,
+        # das nur den Stand des Kontingents liest (ipapi.is, Etherscan): Sonst sähe es aus, als wäre das ihr einziges Werkzeug
+        from gateway.quellen import abfrage_werkzeuge
+        angaben = [("Werkzeuge", f'<span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if abfrage_werkzeuge(q["werkzeuge"]) else
+                    "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)"
+                    + (f', den Stand des Kontingents liest <span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if q["werkzeuge"] else ""))]
         if q["freigabe"]:
             angaben.append(("Freigabe nötig", esc(", ".join(f"{w}: Freigabe {f}" for w, f in q["freigabe"].items()))))
         if q["hinweis"]:

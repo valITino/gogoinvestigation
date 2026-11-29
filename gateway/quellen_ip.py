@@ -395,11 +395,14 @@ def _ipapi_halt(konto: bool = False):
 
 def _ipapi_aussetzen(a: Antwort, daten_code: Any, konto: bool = False) -> None:
     """Merkt sich eine Abweisung von ipapi.is (HTTP 403 oder 429). Ein leeres Tageskontingent (ERR_QUOTA_EXCEEDED an der
-    Schnittstelle) lässt die Kontoabfrage offen, jede andere Abweisung setzt auch sie aus."""
+    Schnittstelle) lässt die Kontoabfrage offen, jede andere Abweisung setzt auch sie aus. Wird die Kontoabfrage danach selbst
+    abgewiesen, ruht von da an auch sie: Sonst ginge sie nach einer Sperre des Anschlusses bei jedem Aufruf wieder hinaus."""
     global _IPAPI_AUS
-    if a.status not in (403, 429) or a.aus_cache or _IPAPI_AUS:
+    if a.status not in (403, 429) or a.aus_cache:
         return
     nur_kontingent = not konto and daten_code == "ERR_QUOTA_EXCEEDED"
+    if _IPAPI_AUS and (_IPAPI_AUS[2] or nur_kontingent):
+        return          # schon ausgesetzt, und diese Abweisung reicht nicht weiter als die erste
     _IPAPI_AUS = ((f"ipapi.is hat in dieser Sitzung eine Abfrage abgewiesen (HTTP {a.status}, Beleg {a.id}): {a.fehler} Danach wurde "
                    "ipapi.is nicht mehr gefragt, bis das Gateway neu startet: Der Anbieter sperrt Anschlüsse, die nach einer Abweisung "
                    "weiterfragen."), a.id, not nur_kontingent)
