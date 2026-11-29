@@ -8,7 +8,7 @@ from __future__ import annotations
 from . import (kern, quellen_infrastruktur, quellen_ip, quellen_krypto, quellen_szene, quellen_urlscan,  # noqa: F401  (registrieren die Werkzeuge)
                quellen_web)
 from . import pflichtquellen, plattform, robin
-from .akte import eingang_stand, extern_lesen
+from .akte import eingang_stand, extern_lesen, ist_abfrage
 from .kern import FREIGABEN, Fall, einstellung, fall_laden, protokoll_lesen, werkzeug
 from .quellen import QUELLEN, abfrage_werkzeuge
 
@@ -42,8 +42,8 @@ server = MCPServer("osint", instructions=ANLEITUNG)
 @werkzeug
 async def fall_status(fall: Fall) -> dict:
     """Stand eines Falls: Auftrag, Freigaben, Zahl der bisherigen Abfragen, welche Quellen eingerichtet sind und
-    welche der Sachbearbeiter vorgegeben hat (Pflichtquellen, mit dem, was davon noch offen ist). Je bereiter Quelle steht
-    unter 'haushalt', was ihr Schlüssel kostet und wie sparsam zu fragen ist. Immer als Erstes
+    welche der Sachbearbeiter vorgegeben hat (Pflichtquellen, mit dem, was davon noch offen ist). Bei einer bereiten Quelle
+    mit eingerichtetem Schlüssel steht unter 'haushalt', was der Schlüssel kostet und wie sparsam zu fragen ist. Immer als Erstes
     aufrufen. Löst keine externe Abfrage aus. Steht dort 'proxy_antwortet': false, käme keine Abfrage durch:
     nichts versuchen, anhalten und den Hinweis melden."""
     akte = fall_laden(fall)
@@ -65,7 +65,8 @@ async def fall_status(fall: Fall) -> dict:
                         **({} if bereit else {"fehlt": q.env, "bringt": q.zweck} if gebuendelt else {"fehlt": q.env}),
                         **({"gedrosselt_ohne": q.env} if q.auch_ohne and not einstellung(q.env) else {}),
                         # Was der Schlüssel kostet und wie man sparsam fragt (gateway/quellen.py, Grenzen): ein Satz je Quelle
-                        **({"haushalt": q.grenzen.kurz} if bereit and q.grenzen else {})})
+                        # Der Satz beschreibt die Grenzen des Schlüssels: Ohne Schlüssel gelten sie nicht (dann steht 'gedrosselt_ohne' da)
+                        **({"haushalt": q.grenzen.kurz} if bereit and q.grenzen and (not q.env or einstellung(q.env)) else {})})
     freigaben = {}
     for name in FREIGABEN:
         e = (akte.daten.get("freigaben") or {}).get(name) or {}
@@ -104,7 +105,11 @@ async def fall_status(fall: Fall) -> dict:
                                        "hinweis": "Diese Dokumente sind nicht durch die PII-Prüfung gegangen (von Hand kopiert oder nachträglich verändert). "
                                                   "Nicht lesen und nicht auflisten. Dem Sachbearbeiter melden: Er nimmt sie über die Oberfläche oder mit "
                                                   "tools/fall.py aufnehmen auf."}} if ungeprueft else {}),
-            "abfragen_bisher": len(eintraege), "letzte_protokoll_id": eintraege[-1]["id"] if eintraege else None,
+            # Abfragen sind Einträge, mit denen eine Quelle gefragt wurde. Auswertungen und nicht ausgeführte Aufrufe stehen auch
+            # im Protokoll, sind aber keine: Bis zum 29.11.2026 zählte die Zahl jeden Eintrag
+            "abfragen_bisher": len([e for e in eintraege if ist_abfrage(e)]),
+            "davon_aus_dem_fall_cache": len([e for e in eintraege if ist_abfrage(e) and (e.get("antwort") or {}).get("aus_cache")]),
+            "protokolleintraege": len(eintraege), "letzte_protokoll_id": eintraege[-1]["id"] if eintraege else None,
             "quellen": quellen,
             **({"pflichtquellen": pflicht} if pflicht else {}),
             "proxy_aktiv": bool(proxy),

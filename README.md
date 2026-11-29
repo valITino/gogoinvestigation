@@ -537,8 +537,8 @@ python3 tools/beleg.py zeigen 2026-0412
 ```
 
 Der Beleg bekommt eine Nummer `X-…`, steht hash-verkettet im Protokoll und ist überall als «von Hand erfasst»
-gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie der Ausgang eines Anonymisierungsdienstes
-ist («ja» oder «kein Hinweis», ein «nein» gibt es nicht). Das Werkzeug läuft nur am Terminal oder aus der
+gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie zu einem Anonymisierungsdienst gehört
+(«ja» oder «kein Hinweis», ein «nein» gibt es nicht). Das Werkzeug läuft nur am Terminal oder aus der
 Oberfläche, die Berechtigungen verbieten es für Agenten, und die PII-Prüfung liest den Wortlaut mit.
 
 **4. Ergebnis ansehen.** In der Oberfläche unter «Ergebnisse», dort auch zum Herunterladen. Ohne Oberfläche:
@@ -1193,7 +1193,7 @@ So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUE
 | VirusTotal | Gateway: `virustotal_ip`, `_domain`, `_datei`, `_url`, `_beziehungen`, dazu `virustotal_kontingent` (liest nur das Kontingent). Nur Abfragen, nie Uploads. | passiv, bei IP-Adressen und Domains mit Vorbehalt (siehe unter der Tabelle) |
 | Spur | Gateway: `spur_kontext`, dazu `spur_kontingent` (liest nur das Kontingent) | passiv |
 | AbuseIPDB | Gateway: `abuseipdb_pruefen`, `abuseipdb_meldungen` | passiv |
-| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse der Ausgang eines Anonymisierungsdienstes ist: «ja», «kein Hinweis» oder «nicht geprüft». Der Rapport verlangt den Wert für jede IP. Dazu `ipapi_kontingent` (liest nur das Kontingent von ipapi.is). | passiv |
+| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse zu einem Anonymisierungsdienst gehört: «ja», «kein Hinweis» oder «nicht geprüft». Ob als Ausgang oder als Eingang, steht bei der Quelle, die es nennt. Der Rapport verlangt den Wert für jede IP. Dazu `ipapi_kontingent` (liest nur das Kontingent von ipapi.is). | passiv |
 | urlscan.io | Gateway: `urlscan_suche`, `urlscan_ergebnis` (mit Seitentext und Bildschirmfoto), `urlscan_kontingent` und `urlscan_einreichen` | passiv, Einreichen aktiv und nur «private» |
 | web-check | Eigene Instanz per Docker. Gateway: `webcheck_passiv` (13 Prüfungen), `webcheck_aktiv` (27 Prüfungen) | passiv und aktiv |
 | Robin | Eigener MCP-Server des Projekts, läuft als Container mit Tor: suchen (16 Suchmaschinen) und Seiten lesen. Jeder Aufruf braucht die Zustimmung des Sachbearbeiters. Die Oberfläche prüft ihn stattdessen gegen die Freigabe `darkweb` und die Regeln für Robin (Untersuchungsbereich, Sperrliste vor dem Lesen). Der Hook sichert jede Antwort als Beleg `X-…` und hält fest, was sie belegt. `robin_investigate` und `robin_save_investigation` sind verboten: Sie öffneten Seiten ohne Prüfung gegen die Sperrliste und legten Ergebnisse ausserhalb der Fallakte ab. | Tor |

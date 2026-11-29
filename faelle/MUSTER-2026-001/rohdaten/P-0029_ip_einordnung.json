@@ -147,6 +147,14 @@
     "ipapi.is": "Ausgang",
     "Spur": "Ausgang"
    },
+   "rollen_arten": {
+    "ipapi.is": [
+     "VPN"
+    ],
+    "Spur": [
+     "VPN"
+    ]
+   },
    "residential": false,
    "dienste": [
     "Beispiel VPN",
@@ -217,7 +225,8 @@
     "residential": false,
     "heute": "geführt",
     "austrag_geplant": "2026-11-18T21:40:00Z",
-    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht."
+    "zur_tatzeit": "Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht.",
+    "abgefragt": "2026-11-12T08:03:26Z"
    },
    {
     "quelle": "ipapi.is",
@@ -244,6 +253,9 @@
     "zuletzt": "2026-11-11T21:40:00Z",
     "heute": "geführt",
     "rolle": "Ausgang",
+    "rolle_arten": [
+     "VPN"
+    ],
     "residential": false,
     "merkmale": [
      "Rechenzentrum"
@@ -251,7 +263,8 @@
     "hinweise": [
      "ipapi.is hat Verkehr des VPN-Dienstes von dieser Adresse ausgehen sehen (Eintrag der Art exit_node).",
      "Ein Eintrag bleibt bei ipapi.is nach der letzten Sichtung bis zu 45 Tage stehen: Die letzte Sichtung ist ein Hinweis, kein Beleg für einen bestimmten Tag."
-    ]
+    ],
+    "abgefragt": "2026-11-12T08:03:26Z"
    },
    {
     "quelle": "RIPEstat",
@@ -304,7 +317,8 @@
       "land": "DE",
       "status": "ASSIGNED PA"
      }
-    }
+    },
+    "abgefragt": "2026-11-12T08:03:26Z"
    },
    {
     "quelle": "AbuseIPDB",
@@ -317,7 +331,8 @@
      "land": "DE"
     },
     "anschlussart": "Data Center/Web Hosting/Transit",
-    "meldungen_90_tage": 3
+    "meldungen_90_tage": 3,
+    "abgefragt": "2026-11-12T08:03:26Z"
    },
    {
     "quelle": "Spur",
@@ -338,10 +353,14 @@
     "dienst": "BEISPIEL_VPN",
     "residential": false,
     "rolle": "Ausgang",
+    "rolle_arten": [
+     "VPN"
+    ],
     "stand_tag": "20260929",
     "stand_bestaetigt": true,
     "zur_tatzeit": "Stand der Quelle am 29.09.2026 (Tag in UTC, historische Abfrage).",
-    "tatzeit_gedeckt": true
+    "tatzeit_gedeckt": true,
+    "abgefragt": "2026-11-12T08:03:26Z"
    }
   ]
  }

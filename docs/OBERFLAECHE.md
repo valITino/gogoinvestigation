@@ -254,7 +254,7 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `ip_abruf (Spur)` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
 | `ip_abruf (ipapi.is)` | ja | 52 | 26 | 26 | echte Antwort |
 | `ip_abruf (proxycheck.io)` | ja | 59 | 37 | 22 | echte Antwort |
-| `ip_einordnung` | ja | 141 | 55 | 86 | echte Antwort |
+| `ip_einordnung` | ja | 224 | 71 | 153 | echte Antwort |
 | `ipapi_kontingent` | ja | 13 | 13 | 0 | echte Antwort |
 | `krypto_abruf (Blockscout)` | ja | 20 | 12 | 8 | echte Antwort |
 | `krypto_abruf (Blockstream)` | ja | 28 | 13 | 15 | echte Antwort |

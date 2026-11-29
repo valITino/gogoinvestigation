@@ -1,7 +1,7 @@
 """Verzeichnis aller Quellen. Eine Stelle für Gateway, Einrichtung, Selbsttest und Doku.
 
 Felder:
-  name       Anzeigename, identisch mit 'quelle' im Abfrageprotokoll
+  name       Anzeigename. Im Abfrageprotokoll steht unter 'quelle' dieser Name oder einer aus Vorgabe.im_protokoll
   env        Name des Schlüssels in .env, oder None wenn kein Schlüssel nötig ist
   woher      Wo man den Schlüssel bekommt
   werkzeuge  Werkzeugnamen des Gateways. Ein Name auf «_kontingent» liest nur den Stand des Kontingents. Ob eine Quelle eigene
@@ -190,7 +190,7 @@ QUELLEN: tuple[Quelle, ...] = (
            "Betreiber RIPE NCC, Amsterdam. Die frühere Zuteilung gibt es nur für Netze der RIPE-Datenbank. "
            "Die Anwendung nennt sich im Parameter sourceapp (OSINT_RIPESTAT_APP)."),
     Quelle("proxycheck.io", "PROXYCHECK_API_KEY", "https://proxycheck.io/dashboard (kostenlos, 1000 Abfragen am Tag)", (),
-           "Ist die IP der Ausgang eines VPN, Proxys oder des Tor-Netzes? Betreiber des Dienstes, erste und letzte Sichtung, 60 Tage Historie.",
+           "Führt die Quelle die IP als VPN, Proxy oder Tor? Betreiber des Dienstes, erste und letzte Sichtung, 60 Tage Historie.",
            ("ip_einordnung", {"ip": "8.8.8.8", "quellen": ["proxycheck"]}),
            "Der Dienst nennt weder Firma noch Sitz. Residential Proxies erkennt er nur lückenhaft. Im Konto keine eigenen Regeln und "
            "Listen führen: Sie verändern die Antwort der Schnittstelle.",
@@ -660,7 +660,9 @@ VORGABEN: dict[str, Vorgabe] = {
     "ransomware.live": Vorgabe(("gruppe",), einmal=True),
     "Ahmia": Vorgabe(("onion",)),
     "Telegram (Web-Vorschau)": Vorgabe(einmal=True),
-    "RapidAPI Telegram": Vorgabe(("konto",), einmal=True),
+    # Im Protokoll stehen die beiden Schnittstellen mit eigenem Namen. Ohne sie blieb die Pflichtquelle bis zum 29.11.2026 nach jeder
+    # gelungenen Abfrage «offen», und der Rapport meldete «im Fall nie abgefragt»
+    "RapidAPI Telegram": Vorgabe(("konto",), einmal=True, im_protokoll=("RapidAPI Telegram Channel", "RapidAPI Telegram Scraper")),
     "4chan": Vorgabe(einmal=True),
     "Mastodon": Vorgabe(("konto",), einmal=True),
     "Bitcoin (mempool.space)": Vorgabe(("wallet", "transaktion"), familie="bitcoin",

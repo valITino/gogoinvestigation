@@ -4847,8 +4847,13 @@ def _():
                           and "apikey=***" in e["anfrage"]["url"]]
         assert any("/api/v2/" in e["anfrage"]["url"] for e in mit_schluessel) and any("/api?" in e["anfrage"]["url"] for e in mit_schluessel), \
             [e["anfrage"]["url"] for e in mit_schluessel]
+        # Die Zusage gilt je Antwort der Quelle. Ein Eintrag aus dem Fall-Cache ist keine neue Antwort: Er verweist auf den Eintrag von
+        # damals und wiederholt dessen Rest nicht (sonst läse sich ein alter Rest als der von heute)
+        frisch = [e for e in mit_schluessel if not e["antwort"].get("aus_cache")]
+        assert frisch and any(e["antwort"].get("aus_cache") for e in mit_schluessel), "die Probe braucht frische Antworten und eine aus dem Fall-Cache"
         for e in mit_schluessel:
-            assert e["antwort"].get("drossel") == {"x-credits-remaining": "99980"}, (e["id"], e["anfrage"]["url"], e["antwort"])
+            erwartet = None if e["antwort"].get("aus_cache") else {"x-credits-remaining": "99980"}
+            assert e["antwort"].get("drossel") == erwartet, (e["id"], e["anfrage"]["url"], e["antwort"])
     finally:
         kern.transport = alt_transport
         os.environ.pop("BLOCKSCOUT_API_KEY", None)
@@ -4883,12 +4888,12 @@ def _():
     assert je["Etherscan"]["werkzeuge"] == ["etherscan_kontingent"] and je["ipapi.is"]["werkzeuge"] == ["ipapi_kontingent"]
     # Eine Quelle mit eigenen Werkzeugen zum Abfragen: Dort zeigen die Werkzeuge, wozu sie dient
     assert not je["Spur"]["bereit"] and je["Spur"]["fehlt"] == "SPUR_TOKEN" and "bringt" not in je["Spur"], je["Spur"]
-    # ---- Doku: «über gebündelte Werkzeuge» bleibt stehen, das Werkzeug für den Stand kommt dazu
+    # ---- Doku: Das gebündelte Werkzeug bleibt stehen, das Werkzeug für den Stand kommt dazu. Genannt ist das Werkzeug, das die Quelle wirklich fragt
     abschnitt_ = quellen_doku.abschnitt()
-    assert "Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `ipapi_kontingent`. Für" in abschnitt_
-    assert "Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: über das gebündelte Werkzeug `ip_einordnung`, den Stand des Kontingents liest `ipapi_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: über die gebündelten Werkzeuge `krypto_…`, den Stand des Kontingents liest `etherscan_kontingent`. Für" in abschnitt_
     assert "Werkzeuge: `ipapi_kontingent`." not in abschnitt_ and "Werkzeuge: `etherscan_kontingent`." not in abschnitt_
-    assert quellen_doku.werkzeuge_satz(je_q["proxycheck.io"].werkzeuge) == "über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`)"
+    assert quellen_doku.werkzeuge_satz(je_q["proxycheck.io"].werkzeuge, "proxycheck.io") == "über das gebündelte Werkzeug `ip_einordnung`"
     assert quellen_doku.werkzeuge_satz(je_q["Shodan"].werkzeuge) == "`shodan_host`, `shodan_dns`, `shodan_suche`, `shodan_kontingent`"
     # ---- Oberfläche, Seite «Quellen»
     je_html = {m.group(1): teil for teil in ui_seiten.quellen_seite().split('<li class="quelle ')[1:] if (m := re.search(r'data-name="([^"]+)"', teil))}
@@ -5596,7 +5601,10 @@ def _():
         kopf = {"x-balance-remaining": "49282"}
         if dt and lage["kopf"] != "fehlt":
             kopf["x-result-dt"] = dt if lage["kopf"] == "gleich" else "20200101"
-        return httpx.Response(200, json=koerper, headers=kopf)
+        if lage.get("form") == "leer":
+            return httpx.Response(200, json={}, headers=kopf)
+        fremd = "198.51.100.99" if lage.get("form") == "fremd" else anfrage.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, json={**koerper, "ip": fremd}, headers=kopf)
 
     async def schlaf(sekunden: float) -> None:
         pausen.append(sekunden)
@@ -5612,19 +5620,28 @@ def _():
         r, s = einordnung("198.51.100.31", tatzeit="2026-11-13")
         e = next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if x["id"] == s["beleg"])
         assert "dt=20261113" in rufe[-1] and e["antwort"]["kopf"] == {"x-result-dt": "20261113"} and e["antwort"]["drossel"] == {"x-balance-remaining": "49282"}, e["antwort"]
-        assert s["tatzeit_gedeckt"] is True and s["zur_tatzeit"].startswith("Stand der Quelle am 13.11.2026") and s["heute"] is None and s["rolle"] == "Ausgang", s
+        assert s["zur_tatzeit"].startswith("Stand der Quelle am 13.11.2026") and s["heute"] is None and s["rolle"] == "Ausgang" and s["stand_bestaetigt"] is True, s
+        # Ohne Uhrzeit deckt der gefragte UTC-Tag den Tag am Ort nicht ganz: Das Merkmal «gedeckt» fehlt, und ein Hinweis sagt, was offen ist
+        assert "tatzeit_gedeckt" not in s and any("nur als Tag angegeben" in h for h in s["hinweise"]), s
         # Gefragt war der Stand des Tattags: Die Auskunft gilt für diesen Tag, nicht für den Abfragezeitpunkt
         assert "Die Auskunft von Spur gilt für den 13.11.2026 (Tag in UTC), nicht für den Abfragezeitpunkt" in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
         assert "(13.11.2026, Uhrzeit nicht angegeben)" in r["befund"]["erklaerung"] and r["befund"]["tatzeit"] == "2026-11-13", r["befund"]["erklaerung"]
         r2, s2 = einordnung("198.51.100.31", tatzeit="2026-11-13")         # dieselbe Frage aus dem Fall-Cache: dieselbe Auskunft
-        assert len(rufe) == 1 and s2["tatzeit_gedeckt"] is True and s2["zur_tatzeit"] == s["zur_tatzeit"], "aus dem Cache geht die Bestätigung des Tages nicht verloren"
+        assert len(rufe) == 1 and s2["stand_bestaetigt"] is True and s2["zur_tatzeit"] == s["zur_tatzeit"], "aus dem Cache geht die Bestätigung des Tages nicht verloren"
+        r3, s3 = einordnung("198.51.100.45", tatzeit="2026-11-13T10:00:00Z")      # mit Uhrzeit: Der gefragte Tag enthält den Zeitpunkt der Tat
+        assert s3["tatzeit_gedeckt"] is True and "nur als Tag angegeben" not in json.dumps(s3, ensure_ascii=False), s3
         lage["kopf"] = "anders"
         r, s = einordnung("198.51.100.32", tatzeit="2026-11-13")
         assert "tatzeit_gedeckt" not in s and "gilt laut Spur für den 01.01.2020" in s["zur_tatzeit"] and "kein Beleg" in s["zur_tatzeit"], s
         # Eine Antwort für einen anderen Tag gilt weder für heute noch für die Tatzeit: Sie zählt nicht für den Wert
         assert s["fuehrt"] is None and "rolle" not in s and "anderen Tag geantwortet" in s["grund"], s
         offen = r["befund"]["anonymisierung"]
-        assert offen["wert"] == "nicht geprüft" and offen["nicht_geantwortet"][0]["grund"] == s["grund"] and r["befund"]["quellenstand"]["Spur"]["ergebnis"] == "ok", offen
+        assert offen["wert"] == "nicht geprüft" and offen["nicht_geantwortet"][0]["grund"] == s["grund"], offen
+        # Sie stützt auch weder Netz noch Anschlussart noch Ansatzpunkt, und im Quellenstand steht sie nicht als «ok»
+        stand = r["befund"]["quellenstand"]["Spur"]
+        assert stand["ergebnis"] == "fehler" and stand["hinweis"] == s["grund"] and stand["beleg"] == s["beleg"], stand
+        assert s["geantwortet"] is False and s["netz"] == {} and s["anschlussart"] is None and r["befund"]["anschlussart"] == [], (s, r["befund"])
+        assert "Rechenzentrum" not in r["befund"]["ansatzpunkt"] and letzter_eintrag()["quellen"] == [], r["befund"]["ansatzpunkt"]
         lage["kopf"] = "fehlt"
         r, s = einordnung("198.51.100.33", tatzeit="2026-11-13")
         assert "tatzeit_gedeckt" not in s and "x-result-dt fehlt" in s["zur_tatzeit"] and "nicht belegt" in s["zur_tatzeit"], s
@@ -5632,6 +5649,15 @@ def _():
         assert r["befund"]["anonymisierung"]["wert"] == "ja" and s["stand_bestaetigt"] is False, s
         assert "für einen Tag, den die Quelle nicht bestätigt hat (verlangt war der 13.11.2026)" in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
         assert "Die Auskunft gilt für den Abfragezeitpunkt" not in r["befund"]["erklaerung"]
+        # ---- Eine leere Antwort oder eine für eine andere Adresse ist keine Auskunft: «nicht geprüft», nie «kein Hinweis»
+        lage["kopf"] = "gleich"
+        for form, wort in (("leer", "keines der bekannten Felder"), ("fremd", "eine andere Adresse als die abgefragte")):
+            lage["form"] = form
+            r, s = einordnung("198.51.100.43" if form == "leer" else "198.51.100.44")
+            offen = r["befund"]["anonymisierung"]
+            assert offen["wert"] == "nicht geprüft" and wort in offen["nicht_geantwortet"][0]["grund"] and s["geantwortet"] is False, (form, offen)
+            assert r["befund"]["quellenstand"]["Spur"]["ergebnis"] == "fehler", r["befund"]["quellenstand"]
+        lage.pop("form")
         # ---- Ohne die Berechtigung für historische Abfragen: SPUR_HISTORISCH=0 fragt den heutigen Stand und sagt es
         os.environ["SPUR_HISTORISCH"] = "0"
         r, s = einordnung("198.51.100.34", tatzeit="2026-11-13")
@@ -6057,8 +6083,19 @@ def _():
         # Was ein Residential Proxy bedeutet, steht trotzdem da, mit dem Vorbehalt zur Anschlussart
         assert "über das Gerät eines Anschlussinhabers" in erklaert and "sagt die Quelle nicht ausdrücklich" in erklaert, erklaert
     assert spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, infrastructure="MOBILE")["residential"] is True
+    # CALLBACK_PROXY ohne beobachtetes Proxy-Netz ist eine Eigenschaft des Netzes, kein Eintrag: Der Wert bleibt «kein Hinweis»,
+    # das Merkmal steht in Erklärung und Ansatzpunkt, und einen «Betreiber des Dienstes» gibt es dafür nicht
     merkmal = spur([], risks=["CALLBACK_PROXY"])
-    assert merkmal["fuehrt"] and merkmal["residential"] is False and any("nicht, dass solcher Verkehr von dieser Adresse ausging" in h for h in merkmal["hinweise"]), merkmal
+    assert merkmal["fuehrt"] is False and merkmal["arten"] == [] and merkmal["proxy_netz"] is True and "residential" not in merkmal, merkmal
+    assert any("nicht, dass solcher Verkehr von dieser Adresse ausging" in h and "zählt deshalb nicht als Eintrag" in h for h in merkmal["hinweise"]), merkmal
+    u = ipq.urteil([merkmal])
+    erklaert, wo = ipq.erklaerung(adresse, u, [merkmal], None, kern.uhr()), ipq.ansatz(adresse, u, netz)
+    assert u["wert"] == "kein Hinweis" and u["proxy_netz"] == ["Spur"] and "aussagen" not in u, u
+    assert "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies (CALLBACK_PROXY)" in erklaert and "als Eintrag zählt es deshalb nicht" in erklaert, erklaert
+    assert "Merkmal für Residential Proxies (CALLBACK_PROXY), ohne beobachteten Verkehr" in wo and "Betreiber des Dienstes" not in wo and "Zuerst an den Betreiber" not in wo, wo
+    # Mit beobachtetem Proxy-Netz daneben zählt die Beobachtung, das Merkmal fügt nichts hinzu
+    beides = spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, risks=["CALLBACK_PROXY"])
+    assert beides["fuehrt"] and "proxy_netz" not in beides and "proxy_netz" not in ipq.urteil([beides]), beides
     # ---- Ein Tunnel ohne Art heisst nicht «None», und jeder andere Wert von anonymous als true und false bekommt einen Hinweis
     ohne_art = spur([{"anonymous": True}])
     assert ohne_art["arten"] == ["Tunnel (Art nicht genannt)"] and "None" not in json.dumps(ohne_art, ensure_ascii=False), ohne_art
@@ -6082,6 +6119,245 @@ def _():
     damals = spur([b], tat, "20261001", "20261001")
     erklaert = ipq.erklaerung(adresse, ipq.urteil([heute, damals]), [heute, damals], tat, kern.uhr(), "2026-10-01T22:30:00Z")
     assert "Die Auskunft von proxycheck.io gilt für den Abfragezeitpunkt (" in erklaert and "die von Spur für den 01.10.2026 (Tag in UTC)." in erklaert, erklaert
+
+
+@test("IP-Einordnung, Rolle und Zeit: Der Ausgang eines VPN ist kein Ausgang des Tor-Netzes. Eine Antwort aus dem Fall-Cache gilt für die Abfrage von "
+      "damals. Die Tatzeit als Tag gilt in jeder Schreibweise als Tag, und der Anschluss eines Unbeteiligten ist nur, was die Quelle so nennt. Der "
+      "Rapport übernimmt den Ansatzpunkt des Gateways und nennt hinter «laut» nur die Quellen, die die Adresse führen")
+def _():
+    adresse = "198.51.100.60"
+    netz = {"betreiber": "Musternetz AG"}
+    jetzt = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+    def stimme(quelle: str) -> dict:
+        return ipq._stimme(quelle, kern.Antwort("P-0000", 200, "ok"))
+
+    def ipapi(**mehr) -> dict:
+        return ipq.ipapi_lesen({"ip": adresse, "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                "company": {"name": "Beispielnetz AG", "type": "hosting"}, **mehr}, stimme("ipapi.is"))
+
+    def spur(tunnels: list, tat: datetime | None = None, verlangt: str | None = None, stand_vom: str | None = None, ohne_uhrzeit: bool = False, **mehr) -> dict:
+        return ipq.spur_lesen({"ip": adresse, "tunnels": tunnels, **mehr}, stimme("Spur"), tat, verlangt, stand_vom, ohne_uhrzeit)
+
+    def pc(netzart: str, erk: dict, dienst: dict | None = None, geschichte: dict | None = None) -> dict:
+        daten = {adresse: {"network": {"type": netzart}, "detection_history": geschichte, "operator": dienst,
+                           "detections": {"anonymous": True, "risk": 66, "first_seen": "2026-11-01T08:00:00Z", "last_seen": "2026-11-27T08:00:00Z",
+                                          "times_seen": 12, **erk}}}
+        return ipq.pc_lesen(adresse, daten, stimme("proxycheck.io"), None, False, None, jetzt)
+
+    def alles(*stimmen: dict) -> tuple[dict, str, str]:
+        u = ipq.urteil(list(stimmen))
+        return u, ipq.erklaerung(adresse, u, list(stimmen), None, jetzt), ipq.ansatz(adresse, u, netz)
+
+    # ---- (1) Die Rolle gilt für die Art, zu der die Quelle sie nennt. ipapi.is: Tor-Knoten und zugleich beobachteter Ausgang eines VPN
+    knoten = ipapi(is_tor=True, is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "exit_node"})
+    assert knoten["rolle"] == "Ausgang" and knoten["rolle_arten"] == ["VPN"] and set(knoten["arten"]) == {"Tor", "VPN"}, knoten
+    u, erklaert, wo = alles(knoten)
+    assert u["rollen_arten"] == {"ipapi.is": ["VPN"]} and ipq._ausgang_belegt(u) == ["ipapi.is"] and ipq._ausgang_belegt(u, "Tor") == [], u
+    assert "Als Ausgang (VPN) führt sie ipapi.is." in erklaert and "oder ein anderes Relay, nennen die Quellen nicht" in erklaert, erklaert
+    assert "Auch der Betreiber des Ausgangs kennt" not in erklaert and "ein Ausgang des Tor-Netzes. Ein Editionsbegehren" not in wo, (erklaert, wo)
+    assert "ohne zu sagen, ob sie ein Ausgang ist" in wo and "Das vorher klären" in wo, wo
+    # Der Dienst, dessen Ausgang die Quelle beobachtet hat, steht auch im Ansatzpunkt. «TOR» als Betreiber (proxycheck.io) ist kein solcher Dienst
+    assert "Daneben nennen die Quellen den Dienst MUSTER_VPN (VPN): Auch dessen Betreiber kann wissen" in wo, wo
+    assert "Daneben nennen die Quellen den Dienst" not in ipq.ansatz(adresse, ipq.urteil([{**stimme("proxycheck.io"), "fuehrt": True, "arten": ["Tor", "Proxy"],
+                                                                                           "dienst": "TOR", "heute": "geführt"}]), netz)
+    relay = ipapi(egress_service={"type": "private_relay", "provider": "MUSTER_RELAY"})
+    assert relay["rolle_arten"] == ["Privacy-Relay"], relay
+    # proxycheck.io führt die Adresse als Tor, Spur als Ausgang eines VPN: «Ausgang des Tor-Netzes» sagt keine der beiden
+    tor_pc = pc("Business", {"tor": True, "proxy": True})
+    vpn_aus = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True, "entries": ["198.51.100.41"]}])
+    u, erklaert, wo = alles(tor_pc, vpn_aus)
+    assert u["rollen_arten"] == {"Spur": ["VPN"]} and ipq._ausgang_belegt(u, "Tor") == [], u
+    assert "Als Ausgang (VPN) führt sie Spur, proxycheck.io nennt die Rolle nicht." in erklaert and "ist laut Spur ein Ausgang des Tor-Netzes" not in wo, (erklaert, wo)
+    assert "Auch der Betreiber des Ausgangs kennt" not in erklaert, erklaert
+    # Nennt Spur den Ausgang für einen Tunnel des Tor-Netzes, gilt er für Tor
+    tor_aus = spur([{"type": "TOR", "anonymous": True, "entries": ["198.51.100.41"]}])
+    u, erklaert, wo = alles(tor_pc, tor_aus)
+    assert ipq._ausgang_belegt(u, "Tor") == ["Spur"] and wo.startswith(f"Die Adresse {adresse} ist laut Spur ein Ausgang des Tor-Netzes"), wo
+    assert "Auch der Betreiber des Ausgangs kennt" in erklaert, erklaert
+
+    # ---- (2) Der Anschluss eines Unbeteiligten: nur, wo die Quelle einen Proxy an einem Privat- oder Mobilfunkanschluss führt
+    isp_vpn = ipapi(is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "vpn_server"}, company={"name": "Beispielnetz AG", "type": "isp"})
+    assert isp_vpn["residential"] is False and isp_vpn["zugangsnetz"] is True, isp_vpn
+    u, erklaert, wo = alles(isp_vpn)
+    assert u["residential"] is False and u["zugangsnetz"] == ["ipapi.is"], u
+    assert "Laut ipapi.is liegt die Adresse im Netz eines Zugangsanbieters" in erklaert and "voraussichtlich unbeteiligt" not in erklaert + wo, (erklaert, wo)
+    assert "zugangsnetz" not in ipapi(is_tor=True, company={"name": "Beispielnetz AG", "type": "isp"}), "aus «Tor» folgt keine Lage beim Zugangsanbieter"
+    resi_vpn, resi_proxy = pc("Residential", {"vpn": True}), pc("Residential", {"proxy": True})
+    assert resi_vpn["residential"] is False and resi_vpn["zugangsnetz"] is True, resi_vpn
+    assert resi_proxy["residential"] is True and "zugangsnetz" not in resi_proxy, resi_proxy
+    resi_tor = pc("Wireless", {"tor": True, "proxy": True})
+    assert resi_tor["residential"] is False and resi_tor["zugangsnetz"] is True, "ein Knoten des Tor-Netzes am Privatanschluss ist kein Residential Proxy"
+    assert "voraussichtlich unbeteiligt" in alles(resi_proxy)[1] and "voraussichtlich unbeteiligt" not in alles(resi_vpn)[1] + alles(resi_tor)[1]
+    angebot = pc("Residential", {"vpn": True}, {"name": "MusterProxy", "services": ["residential_proxies"]})
+    assert angebot["residential"] is True, "nennt die Quelle am Privatanschluss Angebote von Residential Proxies, gilt er als solcher"
+    # Ein gelöschter Eintrag ohne Datum: kein «am None»
+    ohne_datum = pc("Business", {"anonymous": False}, None, {"delisted": True})
+    assert ohne_datum["heute"] == "gelöscht" and any("gelöscht (Datum nicht genannt)" in h for h in ohne_datum["hinweise"]), ohne_datum
+    assert "None" not in json.dumps(ohne_datum["hinweise"], ensure_ascii=False), ohne_datum["hinweise"]
+
+    # ---- (3) Die Tatzeit als Tag: 2026-10-02 und 20261002 sind dasselbe. Was weder Tag noch Zeitpunkt mit Uhrzeit ist, wird abgewiesen
+    for angabe in ("2026-10-02", "20261002", " 2026-10-02 "):
+        assert ipq.nur_tag(angabe) and ipq.zeit_lesen(angabe) == datetime(2026, 10, 2, 12, 0, tzinfo=timezone.utc), angabe
+    assert ipq.tatspanne("20261002", ipq.zeit_lesen("20261002")) == ipq.tatspanne("2026-10-02", ipq.zeit_lesen("2026-10-02"))
+    assert "Uhrzeit nicht angegeben" in ipq.tat_zeigen("20261002", ipq.zeit_lesen("20261002"))
+    assert not ipq.nur_tag("2026-10-02T14:10:00Z") and ipq.zeit_lesen("2026-10-02T14:10") == datetime(2026, 10, 2, 14, 10, tzinfo=timezone.utc)
+    for unlesbar in ("2026-10", "2026-W40", "2026-W40-5", "02.10.2026", "gestern", "2026-10-02T"):
+        try:
+            ipq.zeit_lesen(unlesbar)
+            raise AssertionError(f"als Zeit angenommen: {unlesbar}")
+        except kern.Abbruch as e:
+            assert "keine lesbare Zeit" in str(e), str(e)
+    # Spur wurde nach dem Stand eines Tages gefragt, die Tatzeit hatte keine Uhrzeit: Der Hinweis sagt, was am Rand des Tages offen ist
+    tag = ipq.zeit_lesen("2026-10-02")
+    ganzer_tag = spur([], tag, "20261002", "20261002", True)
+    assert any("nur als Tag angegeben" in h and "Stand des Nachbartags" in h for h in ganzer_tag["hinweise"]), ganzer_tag
+    assert not any("nur als Tag angegeben" in h for h in spur([], tag, "20261002", "20261002").get("hinweise") or [])
+
+    # ---- (4) Quellen sind nur uneinig, wenn sie für denselben Zeitpunkt sprechen
+    heute_nein = {**stimme("proxycheck.io"), "fuehrt": False}
+    damals_ja = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True}], tag, "20261002", "20261002")
+    u = ipq.urteil([heute_nein, damals_ja])
+    erklaert, wo = ipq.erklaerung(adresse, u, [heute_nein, damals_ja], tag, jetzt, "2026-10-02"), ipq.ansatz(adresse, u, netz)
+    assert u["wert"] == "ja" and "vermerk" not in u and u["verschiedene_zeitpunkte"] is True, u
+    assert "Das ist kein Widerspruch: Die Auskünfte gelten für verschiedene Zeitpunkte." in erklaert and "uneinig" not in erklaert + wo, (erklaert, wo)
+    assert "Die Quellen sprechen für verschiedene Zeitpunkte, siehe Einordnung." in wo, wo
+    heute_ja = {**stimme("ipapi.is"), "fuehrt": True, "arten": ["VPN"], "heute": "geführt"}
+    assert ipq.urteil([heute_nein, heute_ja])["vermerk"] == "Quellen uneinig" and "verschiedene_zeitpunkte" not in ipq.urteil([heute_nein, heute_ja])
+
+    # ---- (5) Der Zugang einer Firma steht auch bei «ja» im Ansatzpunkt und in der Erklärung
+    firma = spur([{"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}, {"operator": "DIENST_A", "type": "VPN", "anonymous": True}])
+    u, erklaert, wo = alles(firma)
+    assert u["wert"] == "ja" and "Spur führt die Adresse als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in erklaert, erklaert
+    assert "führt die Adresse daneben als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in wo and "Auch dessen Betreiber kann wissen" in wo, wo
+
+    # ---- (6) Im Werkzeug: Eine Tat von heute liegt nicht in der Zukunft, und das Fenster von proxycheck.io reicht 60 Tage zurück
+    alt = (kern.transport, kern.uhr, os.environ.get("PROXYCHECK_API_KEY"))
+    os.environ["PROXYCHECK_API_KEY"] = vorlagen.PC_SCHLUESSEL
+    fragen: list[dict] = []
+    tabelle = {ip: ("Hosting", "Musterhosting AG", {"vpn": True, "anonymous": True, "risk": 66, "first_seen": "2026-06-01T08:00:00Z",
+                                                    "last_seen": "2027-03-01T09:00:00Z", "times_seen": 420},
+                    None, ("MusterVPN", ["datacenter_vpns"], []), None) for ip in ("203.0.113.160", "203.0.113.161", "203.0.113.162", "203.0.113.163")}
+
+    warnung = {"text": ""}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        fragen.append(dict(anfrage.url.params))
+        r = vorlagen.pc_antwort(anfrage.url.path.rsplit("/", 1)[-1], dict(anfrage.url.params), tabelle=tabelle)
+        if warnung["text"]:         # laut Anbieter: eine Antwort mit Hinweis (status warning). Der Eintrag zur Adresse steht trotzdem da
+            return httpx.Response(200, json={**json.loads(r.content), "status": "warning", "message": warnung["text"]})
+        return r
+
+    def einordnen(ip: str, **mehr) -> dict:
+        return aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["proxycheck"], **mehr)
+    # Die Uhr steht nach jeder anderen im Selbsttest: Kein früherer Eintrag gilt hier als Fall-Cache
+    frueh = datetime(2027, 3, 1, 6, 0, tzinfo=timezone.utc)
+    kern.transport, kern.uhr = httpx.MockTransport(gegenstelle), lambda: frueh
+    try:
+        r = einordnen("203.0.113.160", tatzeit="2027-03-01")
+        assert r["ergebnis"] == "ok" and r["befund"]["tatzeit"] == "2027-03-01", "eine Tat von heute, ohne Uhrzeit, um sieben Uhr früh gefragt"
+        r = einordnen("203.0.113.160", tatzeit="20270301")
+        assert r["ergebnis"] == "ok" and r["befund"]["tatzeit"] == "2027-03-01" and "Uhrzeit nicht angegeben" in r["befund"]["erklaerung"], r["befund"]
+        r = einordnen("203.0.113.160", tatzeit="2027-03-02")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "Zukunft" in r["fehler"], r
+        # Eine Tat vor 59 Tagen und zwölf Stunden liegt im Fenster: Gefragt wird mit dem ganzen Fenster. Vor 61 Tagen liegt sie davor
+        fragen.clear()
+        r = einordnen("203.0.113.161", tatzeit=(frueh - timedelta(days=59, hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert fragen[-1].get("days") == "60" and fragen[-1].get("history") == "1", fragen[-1]
+        assert "vor dem Fenster der Historie" not in json.dumps(r["befund"], ensure_ascii=False), r["befund"]["erklaerung"]
+        r = einordnen("203.0.113.162", tatzeit=(frueh - timedelta(days=61)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert "days" not in fragen[-1] and "vor dem Fenster der Historie (60 Tage)" in r["befund"]["erklaerung"], (fragen[-1], r["befund"]["erklaerung"])
+
+        # Antwortet die Quelle mit einem Hinweis (status warning) und dem Eintrag zur Adresse, zählt die Antwort, und der Hinweis steht dabei
+        warnung["text"] = "You are within 10% of your query limit for today."
+        r = einordnen("203.0.113.163")
+        warnung["text"] = ""
+        assert r["befund"]["anonymisierung"]["wert"] == "ja", r["befund"]["anonymisierung"]
+        assert "proxycheck.io: Hinweis der Quelle: «You are within 10% of your query limit for today.»" in r["befund"]["hinweise"], r["befund"]["hinweise"]
+
+        # ---- (7) Aus dem Fall-Cache: Die Auskunft gilt für die Abfrage von damals. Erklärung und Befund nennen die Zeit
+        erst = einordnen("203.0.113.161")
+        assert "aus_cache" not in erst and "aelteste_antwort" not in erst["befund"], erst["befund"]
+        assert "Die Auskunft gilt für den Abfragezeitpunkt (01.03.2027, 07:00)." in erst["befund"]["erklaerung"], erst["befund"]["erklaerung"]
+        kern.uhr = lambda: frueh + timedelta(minutes=40)
+        spaeter = einordnen("203.0.113.161")
+        assert "aus_cache" in spaeter and spaeter["befund"]["aelteste_antwort"] == "2027-03-01T06:00:00Z", spaeter["befund"]
+        assert "Die Auskunft gilt für den Zeitpunkt der jeweiligen Abfrage (proxycheck.io: 01.03.2027, 07:00; frühere Antworten stammen aus dem Fall-Cache)." \
+            in spaeter["befund"]["erklaerung"], spaeter["befund"]["erklaerung"]
+        assert "für den Abfragezeitpunkt (01.03.2027, 07:40)" not in spaeter["befund"]["erklaerung"]
+        roh = json.loads(lesen(PROJEKT / spaeter["rohdaten"]))
+        assert roh["details"]["stimmen"][0]["abgefragt"] == "2027-03-01T06:00:00Z", roh["details"]["stimmen"][0]
+
+        # ---- (8) Der Rapport liest daraus: führende Quellen, Rolle je Quelle, älteste Antwort, und den Ansatzpunkt als Satz zur Empfehlung
+        protokoll = {e["id"]: e for e in belege_lesen(FALL)}
+        stand = rapport.ip_stand("203.0.113.161", protokoll, pfad)
+        assert stand["wert"] == "ja" and stand["quellen"] == ["proxycheck.io"] and stand["ansatzpunkt"] == spaeter["befund"]["ansatzpunkt"], stand
+        assert stand["rollen"] == {} and stand["rolle"] is None and stand["nur_geloescht"] is False, stand
+        satz = rapport.ip_vorbehalt("203.0.113.161", stand, True)
+        assert satz == f"Zu 203.0.113.161: {spaeter['befund']['ansatzpunkt']}" and "der Ausgang eines" not in satz, satz
+        tabelle_html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": "203.0.113.161"}], protokoll, pfad)
+        assert "älteste Antwort 01.03.2027, 07:00 (Fall-Cache)" in tabelle_html and "Laut proxycheck.io" in tabelle_html, tabelle_html
+    finally:
+        kern.transport, kern.uhr = alt[:2]
+        os.environ.pop("PROXYCHECK_API_KEY", None) if alt[2] is None else os.environ.__setitem__("PROXYCHECK_API_KEY", alt[2])
+
+    # ---- (9) ip_stand ohne Netz: Rolle «Eingang», gelöschter Eintrag, Firmenzugang und Merkmal kommen aus der Auswertung, nicht aus eigenen Sätzen
+    with tempfile.TemporaryDirectory() as ordner:
+        ablage = Path(ordner)
+
+        def auswertung(nummer: str, ip: str, anonymisierung: dict, ansatzpunkt: str) -> dict:
+            (ablage / f"{nummer}.json").write_text(json.dumps({"befund": {"ip": ip, "abfragezeit": "2026-11-28T12:00:00Z", "anonymisierung": anonymisierung,
+                                                                       "ansatzpunkt": ansatzpunkt, "erklaerung": "x"}}), encoding="utf-8")
+            return {"id": nummer, "ziel": ip, "ergebnis": "ok", "art": "auswertung", "werkzeug": "ip_einordnung", "antwort": {"rohdaten": f"{nummer}.json"}}
+        eingang = spur([{"operator": "DIENST_B", "type": "VPN", "anonymous": True, "exits": ["198.51.100.40"]}])
+        u = ipq.urteil([heute_nein, eingang, {**spur([], risks=["CALLBACK_PROXY"]), "quelle": "Spur (Merkmal)"}])
+        wo = ipq.ansatz(adresse, u, netz)
+        akte = {"P-0001": auswertung("P-0001", adresse, u, wo)}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        assert stand["wert"] == "ja" and stand["quellen"] == ["Spur"], "hinter «laut» steht nur die Quelle, die die Adresse führt, nicht jede befragte"
+        assert stand["rolle"] == "Eingang" and stand["rollen"] == {"Spur": "Eingang"} and stand["proxy_netz"] == ["Spur (Merkmal)"], stand
+        satz = rapport.ip_vorbehalt(adresse, stand, True)
+        assert satz.startswith(f"Zu {adresse}: Zuerst an den Betreiber DIENST_B") and "nur als Eingang des Dienstes" in satz, satz
+        assert "der Ausgang eines Anonymisierungsdienstes" not in satz and "uneinig" in satz, satz
+        html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        for erwartet in ("Laut Spur. ", "Als Eingang geführt von Spur", "Als Ausgang führt sie keine Quelle",
+                         "Merkmal für Residential Proxies am Netz der Adresse (Spur (Merkmal)), kein Eintrag"):
+            assert erwartet in html, f"in der Tabelle fehlt: {erwartet}"
+        # Ein gelöschter Eintrag: Der Satz ist der des Gateways, mit dem Netzbetreiber als Ansatzpunkt
+        weg = pc("Business", {"anonymous": False}, None, {"delisted": True, "delist_datetime": "2026-10-25T10:00:00Z"})
+        u = ipq.urteil([weg])
+        akte = {"P-0002": auswertung("P-0002", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        satz = rapport.ip_vorbehalt(adresse, stand, True)
+        assert stand["nur_geloescht"] is True and satz.startswith(f"Zu {adresse}: Editionsbegehren an den Netzbetreiber (Musternetz AG)"), satz
+        assert "Eintrag gelöscht" in rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        # CALLBACK_PROXY allein: Der Wert bleibt «kein Hinweis», das Merkmal steht aber bei jeder Empfehlung zu dieser Adresse
+        nur_merkmal = spur([], risks=["CALLBACK_PROXY"])
+        u = ipq.urteil([nur_merkmal])
+        akte = {"P-0004": auswertung("P-0004", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        for an_zugang in (True, False):
+            satz = rapport.ip_vorbehalt(adresse, stand, an_zugang)
+            assert stand["wert"] == "kein Hinweis" and satz.startswith(f"Zu {adresse}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: Spur)"), satz
+            assert "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies (CALLBACK_PROXY)" in satz, satz
+        assert rapport.ip_vorbehalt(adresse, {**stand, "proxy_netz": []}, False) is None, "ohne Merkmal und ohne Zugangsanbieter bleibt es ohne Vorbehalt"
+        # Tor ohne genannte Rolle: nie «ist laut … ein Ausgang des Tor-Netzes»
+        u = ipq.urteil([ipapi(is_tor=True)])
+        akte = {"P-0003": auswertung("P-0003", adresse, u, ipq.ansatz(adresse, u, netz))}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "ohne zu sagen, ob sie ein Ausgang ist" in satz and "ist laut ipapi.is ein Ausgang des Tor-Netzes" not in satz, satz
+        # Nur von Hand erfasst: neutraler Wortlaut, weil die Abklärung keine Rolle nennt
+        (ablage / "X-0001.json").write_text(json.dumps({"quelle": "Beispieldienst", "abgeklaert_am": "2026-11-28T09:00:00Z", "erfasst_durch": "sb-01",
+                                                        "anonymisierung": {"wert": "ja", "art": "Tor"}}), encoding="utf-8")
+        akte = {"X-0001": {"id": "X-0001", "ziel": adresse, "ergebnis": "ok", "art": "von_hand", "werkzeug": "abklaerung_von_hand",
+                           "antwort": {"rohdaten": "X-0001.json"}}}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "gehört laut Beispieldienst (von Hand erfasst) zu einem Anonymisierungsdienst (Tor)" in satz and "Ist die Adresse ein Ausgang des Tor-Netzes" in satz, satz
+
+    # ---- (10) Ein ausgesetzter Eintrag zählt im Vorgang nicht als ausgeführte Abfrage und nicht als Antwort aus dem Fall-Cache
+    v = kern.Vorgang(FALL, ZWECK, "ip_einordnung", abruf="ip_abruf")
+    v._merken(kern.Antwort("P-9999", 0, "nicht_ausgefuehrt", fehler="ausgesetzt"), "ipapi.is", adresse)
+    assert v.ausgefuehrt == 0 and v.aus_cache == 0 and v.genutzt == set() and v.fehlschlaege[0]["beleg"] == "P-9999" and v.belege == ["P-9999"], vars(v)
 
 
 IP_OFFEN = "198.51.100.77"        # eine IP, zu der die Fallakte keine Einordnung enthält
@@ -6137,12 +6413,16 @@ def _():
                      "Laut proxycheck.io, ipapi.is", "Befragt: proxycheck.io, ipapi.is", "Keine Quelle konnte befragt werden", "203.0.113.0/24 · AS64500",
                      "Tatzeit 01.11.2026, 11:00", "Inhaber voraussichtlich unbeteiligt", "Quellen uneinig",
                      # die festen Sätze zu den Empfehlungen: je Wert einer
-                     f"Zu {vorlagen.IP_VPN}: Die Adresse ist laut proxycheck.io, ipapi.is der Ausgang eines Anonymisierungsdienstes (VPN). "
-                     "Zuerst ist der Betreiber des Dienstes anzugehen (MusterVPN)",
+                     "Als Ausgang geführt von ipapi.is", "Ob als Ausgang oder als Eingang des Dienstes, steht dabei, wenn eine Quelle es nennt.",
+                     f"Zu {vorlagen.IP_VPN}: Zuerst an den Betreiber MusterVPN: Nur er kann wissen, wer zur Tatzeit über die Adresse {vorlagen.IP_VPN} kam.",
                      f"Zu {vorlagen.IP_SAUBER}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: proxycheck.io, ipapi.is). Das ist kein «nein».",
                      f"Zu {IP_OFFEN}: Ob die Adresse zu einem Anonymisierungsdienst gehört, ist nicht geprüft.", "tools/beleg.py",
-                     f"Zu {vorlagen.IP_RESI}: ", "Er ist voraussichtlich unbeteiligt. Die Quellen sind uneinig."):
+                     f"Zu {vorlagen.IP_RESI}: Zuerst an den Betreiber MusterProxy",
+                     "Bei einem Residential Proxy ist der Anschlussinhaber voraussichtlich unbeteiligt. Das gehört ins Begehren und in die "
+                     "Würdigung der Antwort. Die Quellen sind uneinig, siehe Einordnung."):
         assert erwartet in html, f"im Rapport fehlt: {erwartet}"
+    # Hinter «laut» stehen nur die Quellen, die die Adresse führen: ipapi.is führt die zweite Adresse nicht
+    assert "Laut proxycheck.io. " in html and "der Ausgang eines Anonymisierungsdienstes" not in html, "der Rapport bildet wieder eigene Sätze zur Rolle"
     assert html.count(rapport.esc(rapport.IP_VORBEHALT)) >= 3, "der Vorbehalt steht nicht bei jeder Empfehlung, zu der er gehört"
     assert "Zugangsdaten zurücksetzen.</td>" in html, "eine Empfehlung ohne IP bekommt keinen Vorbehalt"
     import csv as csvmodul
@@ -6315,6 +6595,179 @@ def _():
     finally:
         kern.transport = alt[0]
         os.environ.pop("URLSCAN_API_KEY", None) if alt[1] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[1])
+
+
+@test("Kern, Kontoangaben und Wartezeit: Die Kennung des eigenen Kontos fehlt in Rohdatei, Protokoll und Fehlertext, als Liste, mit anderer "
+      "Schreibweise des Feldnamens, hinter einer Byte-Order-Mark und mitten in einem Text. Ein Schlüssel fehlt auch mit klein geschriebenen "
+      "Prozentfolgen. HTTP 503 mit langer Wartezeit wird nicht wiederholt, und in einer anderen Fallakte steht keine fremde Belegnummer")
+def _():
+    from gateway import pflichtquellen as pq
+    alt = (kern.transport, kern.schlaf, os.environ.get("IPAPI_API_KEY"))
+    konto = "konto@example.org"
+    lage: dict = {}
+    rufe: list[str] = []
+    pausen: list[float] = []
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "api.ipapi.is":
+            return httpx.Response(429, json=lage.get("ipapi") or {"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+        return httpx.Response(lage.get("status", 200), content=lage["inhalt"], headers={"content-type": "application/json", **lage.get("kopf", {})})
+
+    def frage(inhalt: bytes, status: int = 200, **mehr) -> tuple[kern.Antwort, dict, str]:
+        lage.update(inhalt=inhalt, status=status, kopf={})
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_konto", quelle="Probe", ziel="Konto", ziel_typ="konto", url="https://probe.example.org/konto",
+                                     cache_h=0, kein_treffer=(), **{"eigene_angaben": ("**.email",), **mehr}))
+        e = letzter_eintrag()
+        return a, e, lesen(pfad / e["antwort"]["rohdaten"]) if e["antwort"]["rohdaten"] else ""
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Mehrere Adressen zum selben Konto (Liste), und ein Feldname in anderer Gross- und Kleinschreibung
+        a, e, roh = frage(json.dumps({"plan": "free", "email": [konto, "zweit@example.org"]}).encode())
+        assert a.ergebnis == "ok" and a.daten["email"] == ["***", "***"] and "@example.org" not in roh + json.dumps(e), roh
+        a, e, roh = frage(json.dumps({"account": {"Email": konto, "plan": "free"}}).encode())
+        assert a.daten["account"]["Email"] == "***" and konto not in roh and "Feld «email»" in e["antwort"]["bereinigt"], (roh, e["antwort"])
+        assert "sonst ist sie unverändert" in e["antwort"]["bereinigt"], "ohne Neuschreiben bleibt die Rohdatei sonst, wie sie kam"
+        # ---- JSON hinter einer Byte-Order-Mark: Die Antwort wird gelesen, die Adresse ersetzt
+        a, e, roh = frage(b"\xef\xbb\xbf" + json.dumps({"plan": "free", "email": konto}).encode())
+        assert a.ergebnis == "ok" and isinstance(a.daten, dict) and a.daten["email"] == "***" and konto not in roh, (a.daten, roh)
+        # ---- Wörtlich im Feld und als \u-Folge in einem längeren Text: Auch dort steht danach ***, nie der Klartext
+        a, e, roh = frage(b'{"email":"konto@example.org","hinweis":"Angemeldet als konto\\u0040example.org, Paket free"}')
+        assert json.loads(roh) == {"email": "***", "hinweis": "Angemeldet als ***, Paket free"} and "example.org" not in roh, roh
+        vermerk = e["antwort"]["bereinigt"]
+        assert "neu geschrieben" in vermerk and "entsprechen nicht mehr der Antwort" in vermerk and "sonst ist sie unverändert" not in vermerk, vermerk
+        a, e, roh = frage(b'{"email":"konto\\u0040example.org","hinweis":"Angemeldet als konto\\u0040example.org."}')
+        assert json.loads(roh) == {"email": "***", "hinweis": "Angemeldet als ***."} and a.daten["hinweis"] == "Angemeldet als ***.", roh
+        # ---- Nennt die Meldung einer Abweisung das Konto, steht es weder im Fehlertext noch im Protokoll
+        a, e, roh = frage(b'{"email":"konto\\u0040example.org","message":"Account konto\\u0040example.org is suspended"}', 403)
+        assert a.ergebnis == "fehler" and "Account *** is suspended" in a.fehler and "@example.org" not in a.fehler + json.dumps(e) + roh, (a.fehler, roh)
+        # Auch eine eigene Deutung des Werkzeugs, die das Konto nennt, kommt ohne die Kennung in Ergebnis und Protokoll
+        a, e, roh = frage(json.dumps({"email": konto, "message": "gesperrt"}).encode(), 403,
+                          deutung=lambda status, daten, text: ("fehler", f"Konto {konto} ist gesperrt."))
+        assert a.fehler == "Konto *** ist gesperrt." and konto not in json.dumps(e), a.fehler
+        # ---- Keine lesbare Antwort: Wo das Werkzeug die E-Mail-Adresse des Kontos erwartet, wird ersetzt, was wie eine aussieht. Sonst nicht
+        a, e, roh = frage(b"<html>Konto konto@example.org gesperrt</html>")
+        assert roh == "<html>Konto *** gesperrt</html>" and "nicht als JSON lesbar" in e["antwort"]["bereinigt"], (roh, e["antwort"])
+        a, e, roh = frage(b"<html>Meldung an abuse@example.org</html>", eigene_angaben=("**.inherited_from",))
+        assert "abuse@example.org" in roh and "bereinigt" not in e["antwort"], "ohne erwartete E-Mail-Adresse des Kontos bleibt eine unlesbare Antwort, wie sie kam"
+        # ---- Ein Schlüssel, den die Quelle mit klein geschriebenen Prozentfolgen wiederholt
+        geheim = "PROBE/SCHLUESSEL+0123=abc"
+        lage.update(inhalt=json.dumps({"anfrage": "https://probe.example.org/stand?key=PROBE%2fSCHLUESSEL%2b0123%3dabc"}).encode(), status=200, kopf={})
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_konto", quelle="Probe", ziel="Stand", ziel_typ="konto", url="https://probe.example.org/stand",
+                                     params={"key": geheim}, geheim=("key",), cache_h=0))
+        roh = lesen(PROJEKT / a.rohdaten)
+        assert "SCHLUESSEL" not in roh and json.loads(roh) == {"anfrage": "https://probe.example.org/stand?key=***"}, roh
+        assert {"a%2fb", "a%2Fb"} <= kern._varianten("a/b"), kern._varianten("a/b")
+
+        # ---- Wartezeit: Die Meldung nennt sie auch unter einer Sekunde und bei einer Störung (HTTP 503)
+        a, _, _ = frage(b'{"message":"zu dicht"}', 429, eigene_angaben=())
+        assert a.warten is None and "Die Quelle nennt eine Wartezeit" not in a.fehler, a.fehler
+
+        def gestoert(status: int, kopf: dict) -> tuple[kern.Antwort, int]:
+            lage.update(inhalt=b'{"message":"gerade nicht"}', status=status, kopf=kopf)
+            rufe.clear()
+            pausen.clear()
+            v = kern.Vorgang(FALL, ZWECK, "probe_wartezeit", abruf="probe_abruf")
+            return asyncio.run(v.hole("Probe", "Stand", "probe", "https://probe.example.org/stand", cache_h=0)), len(rufe)
+        a, zahl = gestoert(429, {"Retry-After": "0.4"})
+        assert "Die Quelle nennt eine Wartezeit von unter einer Sekunde." in a.fehler and "0 Sekunden" not in a.fehler and (zahl, pausen) == (2, [1.0]), (a.fehler, zahl, pausen)
+        a, zahl = gestoert(503, {})
+        assert (zahl, pausen) == (2, [2.0]) and "Die Quelle nennt eine Wartezeit" not in a.fehler, "eine Störung ohne Angabe wird nach zwei Sekunden einmal wiederholt"
+        a, zahl = gestoert(503, {"Retry-After": "5"})
+        assert (zahl, pausen) == (2, [5.0]) and "Die Quelle nennt eine Wartezeit von 5 Sekunden." in a.fehler, (zahl, pausen, a.fehler)
+        a, zahl = gestoert(503, {"Retry-After": "3600"})
+        assert (zahl, pausen) == (1, []) and "Die Quelle nennt eine Wartezeit von rund 60 Minuten." in a.fehler, (zahl, pausen, a.fehler)
+        assert letzter_eintrag()["antwort"]["drossel"] == {"retry-after": "3600"}, letzter_eintrag()["antwort"]
+        a, zahl = gestoert(503, {"Retry-After": "bald"})
+        assert (zahl, pausen) == (1, []) and "die sich nicht lesen lässt" in a.fehler, (zahl, pausen, a.fehler)
+
+        # ---- ipapi.is ausgesetzt, zwei Fallakten: Der Beleg der Abweisung steht nur in der Akte, in der er liegt
+        zweiter = "AUSSETZ-0001"
+        ordner = PROJEKT / "faelle" / zweiter
+        for name in fallwerkzeug.UNTERORDNER:
+            (ordner / name).mkdir(parents=True)
+        fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": zweiter, "titel": "Selbsttest Aussetzung in zwei Fallakten", "freigaben": {}})
+        os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0456"
+        ipq._IPAPI_AUS = None
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.130", quellen=["ipapi"])
+        abweisung = r["befund"]["quellenstand"]["ipapi.is"]["beleg"]
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[1] == abweisung and ipq._IPAPI_AUS[3] == FALL, ipq._IPAPI_AUS
+        assert ipq._IPAPI_AUS[2] is False, "ein leeres Tageskontingent lässt die Kontoabfrage offen"
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.131", quellen=["ipapi"])
+        hier = [e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert hier["ausgesetzt"] == {"wegen": abweisung} and f"Beleg {abweisung}" in hier["fehler"], hier
+        vorher = len(rufe)
+        asyncio.run(ipq.ip_einordnung(zweiter, zweck=ZWECK, ip="198.51.100.132", quellen=["ipapi"]))
+        dort = [e for e in jsonl_lesen(ordner / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert len(rufe) == vorher and dort["ergebnis"] == "nicht_ausgefuehrt" and dort["ausgesetzt"] == {"wegen": None}, dort
+        assert abweisung not in dort["fehler"] and "im Protokoll einer anderen Fallakte dieses Laufs" in dort["fehler"], dort["fehler"]
+        # Für die Pflichtquelle gilt auch dieser Eintrag als gefragt und gescheitert, nicht als nie gesendet
+        assert not pq._nie_gesendet(dort) and kette_pruefen(zweiter)["ok"] and kette_pruefen(FALL)["ok"]
+        # Ein HTTP 429 ohne den Code für das leere Tageskontingent ist eine Abweisung unbekannter Art: Dann ruht auch die Kontoabfrage
+        ipq._IPAPI_AUS, lage["ipapi"] = None, {"error": "Too many requests."}
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.133", quellen=["ipapi"])
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport, kern.schlaf = alt[:2]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[2] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[2])
+
+
+@test("fall_status und Verzeichnis: «haushalt» steht nur bei einer Quelle mit eingerichtetem Schlüssel, die Zahl der Abfragen zählt keine "
+      "Auswertungen, RapidAPI Telegram lässt sich als Pflichtquelle erfüllen, ein Eintrag aus dem Fall-Cache wiederholt keinen alten Rest des "
+      "Kontingents, und die Doku nennt je Quelle das gebündelte Werkzeug, das sie fragt")
+def _():
+    from gateway import pflichtquellen as pq, server as gateway_server
+    from gateway.akte import ist_abfrage
+    from tools import quellen_doku
+    alt = (kern.transport, os.environ.get("BLOCKSCOUT_API_KEY"))
+    os.environ.pop("BLOCKSCOUT_API_KEY", None)
+    try:
+        # ---- Der Satz unter «haushalt» beschreibt die Grenzen des Schlüssels: Ohne Schlüssel steht er nicht da
+        stand = asyncio.run(gateway_server.fall_status(FALL))
+        ohne = {q["quelle"]: q for q in stand["quellen"]}["Ethereum (Blockscout)"]
+        assert ohne["bereit"] and ohne["gedrosselt_ohne"] == "BLOCKSCOUT_API_KEY" and "haushalt" not in ohne, ohne
+        os.environ["BLOCKSCOUT_API_KEY"] = "BLOCKSCOUT-TESTSCHLUESSEL-0001"
+        mit = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}["Ethereum (Blockscout)"]
+        assert "Credits" in mit["haushalt"] and "gedrosselt_ohne" not in mit, mit
+        # ---- Abfragen sind nicht Protokolleinträge: Auswertungen und nicht ausgeführte Aufrufe zählen nicht mit
+        eintraege = jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")
+        abfragen = [e for e in eintraege if ist_abfrage(e)]
+        assert stand["protokolleintraege"] == len(eintraege) and stand["abfragen_bisher"] == len(abfragen) < len(eintraege), \
+            (stand["abfragen_bisher"], stand["protokolleintraege"], len(eintraege))
+        assert stand["davon_aus_dem_fall_cache"] == len([e for e in abfragen if (e.get("antwort") or {}).get("aus_cache")]) > 0, stand
+        # ---- RapidAPI Telegram steht im Protokoll unter den Namen der beiden Schnittstellen: Eine gelungene Abfrage erfüllt die Vorgabe
+        fall = {"pflichtquellen": {"quellen": ["RapidAPI Telegram"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        ind = [{"id": "I-01", "typ": "konto", "wert": "beispielkanal", "herkunft": "Rapport Ziff. 2"}]
+        for im_protokoll in ("RapidAPI Telegram Scraper", "RapidAPI Telegram Channel"):
+            eintrag = {"id": "P-0001", "art": "abfrage", "werkzeug": "telegram_suche", "quelle": im_protokoll, "ziel": "beispielkanal", "ziel_typ": "konto",
+                       "ergebnis": "ok", "antwort": {"status": 200, "rohdaten": None}}
+            zeile = pq.stand(fall, ind, [eintrag])["zeilen"][0]
+            assert zeile["stand"] == "erfuellt" and zeile["belege"] == {"Fall": ["P-0001"]}, (im_protokoll, zeile)
+        assert pq.stand(fall, ind, [])["zeilen"][0]["stand"] == "offen"
+        # ---- Ein Eintrag aus dem Fall-Cache trägt die Kopfzeilen zum Kontingent nicht noch einmal: Der Rest von damals ist nicht der von heute
+        kern.transport = httpx.MockTransport(lambda anfrage: httpx.Response(200, json={"stand": 1}, headers={"X-RateLimit-Remaining": "999"}))
+
+        def fragen() -> dict:
+            asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_cache", quelle="Probe", ziel="Stand", ziel_typ="probe",
+                                     url="https://probe.example.org/cache-kopf", kontingent=True))
+            return letzter_eintrag()
+        erster, zweiter = fragen(), fragen()
+        assert erster["antwort"]["drossel"] == {"x-ratelimit-remaining": "999"} and zweiter["antwort"]["aus_cache"] == erster["id"], (erster, zweiter)
+        assert "drossel" not in zweiter["antwort"] and zweiter["antwort"]["sha256"] == erster["antwort"]["sha256"], zweiter["antwort"]
+    finally:
+        kern.transport = alt[0]
+        os.environ.pop("BLOCKSCOUT_API_KEY", None) if alt[1] is None else os.environ.__setitem__("BLOCKSCOUT_API_KEY", alt[1])
+    # ---- Die Doku nennt je Quelle das gebündelte Werkzeug, das sie wirklich fragt
+    doku = quellen_doku.abschnitt()
+    je = {teil.split("\n", 1)[0]: teil for teil in doku.split("### ")[1:]}
+    kopf = lambda name: next(t for k, t in je.items() if k.startswith(name))      # noqa: E731
+    assert "über das gebündelte Werkzeug `ip_einordnung`" in kopf("proxycheck.io") and "krypto_" not in kopf("proxycheck.io").split("Für die Ermittlung")[0]
+    assert "über die gebündelten Werkzeuge `krypto_…`" in kopf("Chainabuse") and "ip_einordnung" not in kopf("Chainabuse").split("Für die Ermittlung")[0]
+    assert "den Stand des Kontingents liest `ipapi_kontingent`" in kopf("ipapi.is") and "`ip_einordnung`, `krypto_…`" not in doku
 
 
 @test("urlscan.io: «has_more» sagt nicht, ob Treffer fehlen. Ein laufender Scan wird nicht 30 Tage als «kein Treffer» gespeichert, "
@@ -8281,6 +8734,42 @@ def _():
     # Ein Werkzeug ohne eigenen Darsteller: Die ganze Antwort steht unter «Weitere Angaben»
     blatt = ui_ds.darstellen({"werkzeug": "ganz_neu", "quelle": "Neu", "ziel": "x"}, {"a": [1, {"b": None}], "c": {}}, "json")
     assert not blatt.eigen and blatt.gesamt == 3 == len(blatt.weitere) and blatt.zugeordnet == 0
+
+
+@test("Oberfläche, Datenblatt der IP-Einordnung: Stand und Meldung jeder befragten Quelle stehen da, ebenso Rolle je Quelle, ob Spur den Tag "
+      "bestätigt hat, und von wann die älteste Antwort ist. Keine Angabe fällt unter «Weitere Angaben»")
+def _():
+    roh = {"werkzeug": "ip_einordnung", "parameter": {"ip": "198.51.100.60"}, "grundlage": ["P-0001", "P-0002"], "befund": {
+        "ip": "198.51.100.60", "abfragezeit": "2026-11-28T12:00:00Z", "aelteste_antwort": "2026-11-28T11:20:00Z", "netz": {"as": "AS64500"},
+        "anschlussart": [{"quelle": "Spur", "art": "DATACENTER"}],
+        "anonymisierung": {"wert": "ja", "vermerk": "Quellen uneinig", "geantwortet": ["Spur", "proxycheck.io"],
+                           "nicht_geantwortet": [{"quelle": "AbuseIPDB", "grund": "ABUSEIPDB_API_KEY fehlt"}],
+                           "aussagen": [{"quelle": "Spur", "arten": ["VPN"], "dienst": "DIENST_A", "rolle": "Ausgang", "stand_tag": "20261002",
+                                         "stand_bestaetigt": False, "beleg": "P-0001"}],
+                           "rollen": {"Spur": "Ausgang"}, "rollen_arten": {"Spur": ["VPN"]}, "residential": False, "zugangsnetz": ["ipapi.is"],
+                           "proxy_netz": ["Spur"], "dienste": ["DIENST_A"], "arten": ["VPN"], "ohne_eintrag": [{"quelle": "proxycheck.io", "beleg": "P-0002"}]},
+        "erklaerung": "x", "ansatzpunkt": "y",
+        "quellenstand": {"Spur": {"ergebnis": "ok", "beleg": "P-0001"}, "proxycheck.io": {"ergebnis": "ok", "beleg": "P-0002"},
+                         "ipapi.is": {"ergebnis": "fehler", "hinweis": "ipapi.is hat in dieser Sitzung eine Abfrage abgewiesen", "beleg": "P-0003"},
+                         "AbuseIPDB": {"ergebnis": "aus", "hinweis": "ABUSEIPDB_API_KEY fehlt"}}}}
+    blatt = ui_ds.darstellen({"werkzeug": "ip_einordnung", "quelle": "Gateway", "ziel": "198.51.100.60", "art": "auswertung"}, roh, "json")
+    listen = {teil.name: teil for _, teile in blatt.abschnitte for teil in teile if isinstance(teil, ui_ds.Liste)}
+    einzeln = {a.name: a.wert for _, teile in blatt.abschnitte for a in teile if isinstance(a, ui_ds.Angabe)}
+
+    def zeilen(name: str) -> list[dict]:
+        return [{spalte: (zelle.wert if zelle is not None else None) for spalte, zelle in zip(listen[name].spalten, zeile)} for zeile in listen[name].zeilen]
+    befragt = {z["Quelle"]: z for z in zeilen("Befragte Quellen")}
+    # Bis zum 29.11.2026 las die Tabelle «status» und «fehler»: Stand und Meldung blieben bei jeder Quelle leer
+    assert befragt["ipapi.is"]["Stand"] == "fehler" and "abgewiesen" in befragt["ipapi.is"]["Meldung"] and befragt["ipapi.is"]["Beleg"] == "P-0003", befragt
+    assert befragt["AbuseIPDB"]["Stand"] == "aus" and befragt["AbuseIPDB"]["Meldung"] == "ABUSEIPDB_API_KEY fehlt" and befragt["Spur"]["Stand"] == "ok", befragt
+    aussage = zeilen("Aussagen der Quellen")[0]
+    assert aussage["Tag von der Quelle bestätigt"] is False and aussage["Gefragt nach dem Stand des Tages (JJJJMMTT, UTC)"] == "20261002", aussage
+    assert zeilen("Rolle je Quelle") == [{"Quelle": "Spur", "Rolle": "Ausgang"}] and zeilen("Die Rolle gilt für die Art") == [{"Quelle": "Spur", "Arten": ["VPN"]}]
+    assert einzeln["Älteste Antwort (aus dem Fall-Cache)"] == "2026-11-28T11:20:00Z" and einzeln["Gehört zu einem Anonymisierungsdienst"] == "ja", einzeln
+    assert einzeln["Merkmal für Residential Proxies am Netz laut"] == ["Spur"] and einzeln["Im Netz eines Zugangsanbieters laut"] == ["ipapi.is"], einzeln
+    assert einzeln["Vermerk"] == "Quellen uneinig" and zeilen("Ohne Eintrag bei") == [{"Quelle": "proxycheck.io", "Beleg": "P-0002"}], einzeln
+    offen = [stelle for stelle, _ in blatt.weitere if stelle.startswith("/befund")]
+    assert not offen, f"Angaben des Befunds ohne Beschreibung: {offen}"
 
 
 @test("Oberfläche, Genauigkeit: Jeder gezeigte Wert steht an der genannten Stelle der Rohdatei. Zahlen ohne Rundung, Zeiten mit Original, gekürzt wird nur die Anzeige")

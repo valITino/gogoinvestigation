@@ -248,7 +248,7 @@ Werkzeuge: `abuseipdb_pruefen`, `abuseipdb_meldungen`. Für die Ermittlung in ei
 
 ### proxycheck.io (`PROXYCHECK_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: 1'000 Abfragen je Tag, 1 je Adresse. Erste und letzte Sichtung rahmen eine Tatzeit nur ein: Ob die Adresse genau dann geführt war, sagt die Quelle nicht. Historie nur 60 Tage zurück.
+Werkzeuge: über das gebündelte Werkzeug `ip_einordnung`. Für die Ermittlung in einem Satz: 1'000 Abfragen je Tag, 1 je Adresse. Erste und letzte Sichtung rahmen eine Tatzeit nur ein: Ob die Adresse genau dann geführt war, sagt die Quelle nicht. Historie nur 60 Tage zurück.
 
 | | |
 |---|---|
@@ -262,7 +262,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### ipapi.is (`IPAPI_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen Adressen ipapi_kontingent ansehen (kostet nichts).
+Werkzeuge: über das gebündelte Werkzeug `ip_einordnung`, den Stand des Kontingents liest `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen Adressen ipapi_kontingent ansehen (kostet nichts).
 
 | | |
 |---|---|
@@ -332,7 +332,7 @@ Werkzeuge: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Für die
 
 ### Ethereum (Blockscout) (`BLOCKSCOUT_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Blockscout: 100'000 Credits am Tag, 20 je Abfrage, 5 Anfragen je Sekunde. Tiefe und Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`. Für die Ermittlung in einem Satz: Blockscout: 100'000 Credits am Tag, 20 je Abfrage, 5 Anfragen je Sekunde. Tiefe und Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.
 
 | | |
 |---|---|
@@ -346,7 +346,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### TRON (TronGrid) (`TRONGRID_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: TronGrid: Grenze je Sekunde und Tageskontingent, Zahlen nicht belegt. Meldet ein Lauf Drossel oder Abweisung, nicht sofort wiederholen: später an derselben Stelle fortsetzen.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`. Für die Ermittlung in einem Satz: TronGrid: Grenze je Sekunde und Tageskontingent, Zahlen nicht belegt. Meldet ein Lauf Drossel oder Abweisung, nicht sofort wiederholen: später an derselben Stelle fortsetzen.
 
 | | |
 |---|---|
@@ -360,7 +360,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Etherscan (`ETHERSCAN_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, sagt die Meldung, ob Blockscout sie bedient oder ob es eine Lücke ist.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`, den Stand des Kontingents liest `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, sagt die Meldung, ob Blockscout sie bedient oder ob es eine Lücke ist.
 
 | | |
 |---|---|
@@ -374,7 +374,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stan
 
 ### Tronscan (`TRONSCAN_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Tronscan: Grenzen unbekannt. Je TRON-Adresse zwei Abfragen, ein Etikett ist eine Angabe ohne Gewähr.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`. Für die Ermittlung in einem Satz: Tronscan: Grenzen unbekannt. Je TRON-Adresse zwei Abfragen, ein Etikett ist eine Angabe ohne Gewähr.
 
 | | |
 |---|---|
@@ -388,7 +388,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Chainabuse (`CHAINABUSE_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Nur die wichtigsten Adressen fragen, nie eine ganze Liste.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`. Für die Ermittlung in einem Satz: Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Nur die wichtigsten Adressen fragen, nie eine ganze Liste.
 
 | | |
 |---|---|
@@ -402,7 +402,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Iknaio GraphSense (`IKNAIO_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die Ermittlung in einem Satz: Iknaio: Grenzen unbekannt, nie mit Schlüssel am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.
+Werkzeuge: über die gebündelten Werkzeuge `krypto_…`. Für die Ermittlung in einem Satz: Iknaio: Grenzen unbekannt, nie mit Schlüssel am echten Dienst geprüft. Antworten als ungeprüfte Angabe Dritter behandeln.
 
 | | |
 |---|---|
@@ -425,7 +425,7 @@ Passiv heisst nicht unsichtbar. Jede Abfrage hinterlässt beim Anbieter eine Spu
 | VirusTotal | euren Schlüssel, eure Adresse, den Indikator. Laut VirusTotal wird jede abgefragte IP-Adresse und Domain gescannt und in den Datenbestand aufgenommen, den die Nutzer des Dienstes einsehen (Warnkasten der Referenz, gelesen am 23.11.2026). | Laut Anbieter nicht ausgeschlossen: Was «gescannt» am Ziel auslöst, sagt er nicht. Bei Datei-Hashes und URLs steht der Warnkasten nicht. |
 | Shodan InternetDB, Wayback Machine | eure Adresse, den Indikator | nichts |
 | `ip_einordnung`: proxycheck.io, ipapi.is; `ipapi_kontingent` | euren Schlüssel, eure Adresse, die IP-Adresse (bei `ipapi_kontingent` nur Schlüssel und Adresse). proxycheck.io legt eine Adresse mit Treffer sonst 180 Tage im Konto ab: Das Gateway bittet mit `tag=0` darum, das zu lassen. Die Tatzeit erfährt proxycheck.io nur als Zahl von Tagen (`days`). | nichts |
-| `ip_einordnung`: RIPEstat | eure Adresse, die IP-Adresse oder ihr Netz, bei einer Tatzeit den Tag, und den Namen der Anwendung (`sourceapp`) | nichts |
+| `ip_einordnung`: RIPEstat | eure Adresse, die IP-Adresse oder ihr Netz, bei einer Tatzeit ein Zeitfenster von 24 Stunden, dessen Mitte die Tatzeit ist (ohne Uhrzeit: 12:00 UTC des Tages), und den Namen der Anwendung (`sourceapp`) | nichts |
 | `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent` | urlscan.io: euren Schlüssel, eure Adresse, den Suchbegriff oder die Kennung des Scans | nichts |
 | `urlscan_einreichen` | urlscan.io: die URL. Der Scan ist «private»: sichtbar für das eigene Konto und für urlscan.io, nicht in der öffentlichen Suche. | einen Besuch von einem Server von urlscan.io |
 | Web-Check passiv | je nach Prüfung DNS-Resolver, RDAP, crt.sh, Tranco und weitere Dritte: eure Adresse und die Domain | nichts vom Webserver. Die Nameserver des Ziels sehen DNS-Anfragen der Resolver. |
@@ -624,8 +624,8 @@ da. Das Gateway rechnet das selbst aus: Das Feld `has_more` der Quelle sagt etwa
 gekappt ist (am 16.11.2026 bei 10'000). Dann ist `gesamt` eine Untergrenze (`gesamt_ist_untergrenze`). Im Urteil eines
 Scans steht die Zeile «Prüfdienste» auch dann, wenn kein Prüfdienst geurteilt hat (`enginesTotal: 0`, so am 16. und
 28.11.2026 gesehen, mit einer Punktzahl von -99): Das Gateway schreibt das dazu, die Zeile entlastet nichts. Ein
-fertiges Ergebnis gilt im Fall 30 Tage. Ein «kein Treffer» beim Ergebnis wird nie gespeichert: Solange ein Scan läuft,
-gibt es sein Ergebnis noch nicht, der nächste Abruf fragt wieder nach. Lehnt urlscan.io eine Suche oder Einreichung ab
+fertiges Ergebnis gilt im Fall 30 Tage. Ein «kein Treffer» beim Ergebnis wird nie aus dem Fall-Cache bedient (im Protokoll
+steht er): Solange ein Scan läuft, gibt es sein Ergebnis noch nicht, der nächste Abruf fragt wieder nach. Lehnt urlscan.io eine Suche oder Einreichung ab
 (HTTP 400), steht der Wortlaut der Quelle in der Meldung. Der Seitentext (`/dom/`) ist Fremdinhalt: Das Werkzeug gibt ihn als Text zurück, gekürzt und
 gekennzeichnet, nie als HTML. Das Bildschirmfoto liegt als PNG in den Rohdaten. Einreichen: nur mit Freigabe
 `aktiv`, nach einer Suche nach vorhandenen Scans, nach einem Blick aufs Kontingent, und immer mit
