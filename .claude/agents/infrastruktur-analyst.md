@@ -52,7 +52,9 @@ hältst dich an den Ermittlungsstandard.
   - AbuseIPDB: Für eine Zeitachse zuerst `abuseipdb_pruefen` mit `meldungen` bis 100. `abuseipdb_meldungen` hat nur
     100 Abfragen am Tag.
   - ipapi.is: 1'000 Abfragen am Tag, je `ip_einordnung` eine. Bei vielen IP-Adressen vorher `ipapi_kontingent` (kostet nichts).
-    Steht ipapi.is im `quellenstand` als abgewiesen, fragt das Gateway dort nicht weiter: Die Stimme fehlt dann, melde das.
+    Weist ipapi.is eine Abfrage ab, fragt das Gateway dort bis zu seinem Neustart nicht mehr: Für jede weitere IP nennt der
+    `quellenstand` den Grund, die Stimme fehlt dann, melde das. Nach einem leeren Tageskontingent zeigt `ipapi_kontingent`
+    weiter den Stand. Nach einer Sperre ruht auch `ipapi_kontingent`: nicht wiederholen.
   - urlscan.io und urlquery: Eine Suche zählt, ein Abruf auch. Erst suchen, dann nur holen, was den Fall betrifft.
   - Spur: Jede Abfrage zählt gegen ein Kontingent. `ip_einordnung` fragt Spur schon mit: `spur_kontext` nur, wenn
     du die Einzelheiten brauchst. HTTP 429 heisst dort «Kontingent leer»: nicht wiederholen.

@@ -379,7 +379,7 @@ Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schl�
 | Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen mit Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher), sonst `SPUR_HISTORISCH=0`. Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. |
 | AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | Kostenlos: 1'000 Abfragen `check` und 100 Abfragen `reports` am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze mit demselben Schlüssel zusammen. Kostenlose Pläne sind laut Nutzungsbedingungen nicht für gewerbliche Zwecke: vor echten Fällen klären oder das Abo Basic lösen. |
 | proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. Im Konto keine eigenen Regeln und Listen führen (sie verändern die Antwort) und den Schalter «Dashboard API» aus lassen. |
-| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. 1'000 Abfragen am Tag, den Stand zeigt `ipapi_kontingent` (kostet nichts). Nach einer Abweisung fragt das Gateway bis zum Neustart nicht weiter: Der Anbieter sperrt Anschlüsse, die weiterfragen. |
+| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. 1'000 Abfragen am Tag, den Stand zeigt `ipapi_kontingent` (kostet nichts). Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is bis zum Neustart nicht mehr: Der Anbieter sperrt Anschlüsse, die weiterfragen. Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht ausgeführt» im Protokoll. Nur `ipapi_kontingent` geht nach einem leeren Tageskontingent weiter hinaus und zeigt den Stand. |
 | urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16. und 28.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag (Rücksetzung 00:00 UTC), Suche über 365 Tage. Die Nutzungsbedingungen nennen nur «personal, non-commercial use»: vor echten Fällen klären. |
 | urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | Kostenlos am 28.11.2026: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung mit dem Anbieter einholen. |
 | ransomware.live | `RANSOMWARE_LIVE_API_KEY` | [my.ransomware.live](https://my.ransomware.live) | API PRO: 60 Anfragen je Minute (gesehen am 28.11.2026). Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung, darum hier nur mit `RANSOMWARE_LIVE_V2=1`. Die Bedingungen verlangen die Quellenangabe mit Verweis: Rapport und Datenblätter nennen Quelle und Adresse, als Text. |
@@ -1164,8 +1164,9 @@ beide Angaben da. Ein neuer Stand der Liste ist ein bewusster Schritt (`tools/li
   Adresse), und als zweiten Versuch, wenn die REST-Schnittstelle bei einer sehr grossen Adresse nicht antwortet.
   Weist eine Quelle ab, wartet das Werkzeug einmal, so lange sie es verlangt, und fragt dann nicht weiter: Die
   offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht. Mit dem
-  kostenlosen `BLOCKSCOUT_API_KEY` gilt laut Anbieter ein Tageskontingent statt der Drossel (100'000 Credits,
-  20 bis 30 je Abfrage, also mehrere tausend Abfragen).
+  kostenlosen `BLOCKSCOUT_API_KEY` gilt laut Anbieter ein Tageskontingent statt der Drossel: 100'000 Credits, je
+  Abfrage 20 und für eine Seite Token-Zahlungen 30, also mehrere tausend Abfragen. Gesehen am 28.11.2026: fünf
+  Abfragen zu je 20 Credits.
 - TRM Labs erlaubt ohne Schlüssel 100 Anfragen am Tag je Internetanschluss. Ein Geldfluss auf Bitcoin braucht
   davon in der Regel eine, auf Ethereum und TRON eine je Stufe, bei vielen Stationen mehr. Ist das Kontingent
   erschöpft, steht TRM im Ergebnis als «nicht geprüft». Die Sanktionsliste von OFAC lädt das Gateway selbst, sie
@@ -1188,11 +1189,11 @@ So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUE
 
 | Quelle | Einbindung | Art |
 |---|---|---|
-| Shodan | Gateway: `shodan_host`, `shodan_internetdb`, `shodan_dns`, `shodan_suche` | passiv |
-| VirusTotal | Gateway: `virustotal_ip`, `_domain`, `_datei`, `_url`, `_beziehungen`. Nur Abfragen, nie Uploads. | passiv |
-| Spur | Gateway: `spur_kontext` | passiv |
+| Shodan | Gateway: `shodan_host`, `shodan_internetdb`, `shodan_dns`, `shodan_suche`, dazu `shodan_kontingent` (liest nur das Kontingent) | passiv |
+| VirusTotal | Gateway: `virustotal_ip`, `_domain`, `_datei`, `_url`, `_beziehungen`, dazu `virustotal_kontingent` (liest nur das Kontingent). Nur Abfragen, nie Uploads. | passiv, bei IP-Adressen und Domains mit Vorbehalt (siehe unter der Tabelle) |
+| Spur | Gateway: `spur_kontext`, dazu `spur_kontingent` (liest nur das Kontingent) | passiv |
 | AbuseIPDB | Gateway: `abuseipdb_pruefen`, `abuseipdb_meldungen` | passiv |
-| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse der Ausgang eines Anonymisierungsdienstes ist: «ja», «kein Hinweis» oder «nicht geprüft». Der Rapport verlangt den Wert für jede IP. | passiv |
+| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse der Ausgang eines Anonymisierungsdienstes ist: «ja», «kein Hinweis» oder «nicht geprüft». Der Rapport verlangt den Wert für jede IP. Dazu `ipapi_kontingent` (liest nur das Kontingent von ipapi.is). | passiv |
 | urlscan.io | Gateway: `urlscan_suche`, `urlscan_ergebnis` (mit Seitentext und Bildschirmfoto), `urlscan_kontingent` und `urlscan_einreichen` | passiv, Einreichen aktiv und nur «private» |
 | web-check | Eigene Instanz per Docker. Gateway: `webcheck_passiv` (13 Prüfungen), `webcheck_aktiv` (27 Prüfungen) | passiv und aktiv |
 | Robin | Eigener MCP-Server des Projekts, läuft als Container mit Tor: suchen (16 Suchmaschinen) und Seiten lesen. Jeder Aufruf braucht die Zustimmung des Sachbearbeiters. Die Oberfläche prüft ihn stattdessen gegen die Freigabe `darkweb` und die Regeln für Robin (Untersuchungsbereich, Sperrliste vor dem Lesen). Der Hook sichert jede Antwort als Beleg `X-…` und hält fest, was sie belegt. `robin_investigate` und `robin_save_investigation` sind verboten: Sie öffneten Seiten ohne Prüfung gegen die Sperrliste und legten Ergebnisse ausserhalb der Fallakte ab. | Tor |
@@ -1204,13 +1205,16 @@ So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUE
 | TeleGramSint | Menügesteuert. Drei seiner Abfragen sind nachgebaut: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Die Suche nach Telefonnummern ist bewusst weggelassen. | passiv, teils Personenbezug |
 | OSINT-Chan | Nachgebaut über die offizielle Lese-API: `chan_katalog`, `chan_thread`. Stichworte werden lokal gefiltert. | passiv |
 | Masto | Nachgebaut: `mastodon_instanz`, `mastodon_konto` | passiv, Konto mit Personenbezug |
-| Blockchain: mempool.space, Blockstream, Blockscout, Etherscan, TronGrid | Gateway: `krypto_adresse_pruefen`, `krypto_adresse`, `krypto_transaktionen`, `krypto_transaktion`, `krypto_geldfluss` | passiv |
+| Blockchain: mempool.space, Blockstream, Blockscout, Etherscan, TronGrid | Gateway: `krypto_adresse_pruefen`, `krypto_adresse`, `krypto_transaktionen`, `krypto_transaktion`, `krypto_geldfluss`, dazu `etherscan_kontingent` (liest nur das Kontingent von Etherscan) | passiv |
 | Zuordnung: OFAC, TRM Labs, Ransomwhere, WalletExplorer, Blockscout, Tronscan, Chainabuse, Iknaio | Gateway: `krypto_zuordnung`, und eingebaut in die übrigen Krypto-Werkzeuge | passiv |
 | Etikettenliste: GraphSense TagPacks | Lokale Liste im Repo (`gateway/listen`), fester Stand mit Prüfsumme. `krypto_zuordnung` und die übrigen Krypto-Werkzeuge schlagen darin nach, ohne dass eine Adresse den Rechner verlässt. Verwaltung: `python3 tools/listen.py` | lokal |
 | Kurse: DefiLlama, Europäische Zentralbank | Gateway: `krypto_kurs`, und eingebaut in die übrigen Krypto-Werkzeuge | passiv |
 
 **Passiv** heisst: Die Datenbank eines Dritten wird befragt, das Ziel merkt nichts. Der Anbieter sieht aber
-den Indikator. **Aktiv** heisst: Das Ziel wird aufgerufen und kann das bemerken.
+den Indikator. Bei VirusTotal ist «das Ziel merkt nichts» für IP-Adressen und Domains nicht zugesichert: Laut
+Anbieter wird jede abgefragte IP-Adresse und Domain gescannt, und was das am Ziel auslöst, sagt er nicht (siehe
+[docs/QUELLEN.md, «Was der Anbieter erfährt»](docs/QUELLEN.md#was-der-anbieter-erfährt)). **Aktiv** heisst: Das
+Ziel wird aufgerufen und kann das bemerken.
 
 Warum ein eigenes Gateway statt je eines fertigen MCP-Servers pro Dienst: eine Stelle für Protokoll, Rohdaten,
 Drossel und Cache, ein überschaubarer Code statt eines Dutzends fremder Server mit euren Schlüsseln, und kurze

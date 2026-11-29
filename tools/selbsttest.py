@@ -4575,6 +4575,317 @@ def _():
     assert "haushalt" not in je["4chan"], "ohne geprüfte Grenzen steht kein Satz da"
 
 
+@test("Schlüssel und Kontingente, Abstand: Was die Doku je Quelle als Abstand des Gateways nennt, ist der Wert, mit dem der Kern die Abfragen "
+      "dieser Quelle taktet")
+def _():
+    from gateway import quellen as verzeichnis
+    # Unter diesem Namen stehen die Abfragen im Protokoll, und unter ihm taktet der Kern, wo er vom Namen im Verzeichnis abweicht
+    im_protokoll = {"Ethereum (Blockscout)": ("Blockscout",), "TRON (TronGrid)": ("TronGrid",), "Iknaio GraphSense": ("Iknaio",),
+                    "RapidAPI Telegram": ("RapidAPI Telegram Channel", "RapidAPI Telegram Scraper")}
+    quelltext = lesen(PROJEKT / "gateway" / "kern.py")
+
+    def zahl(text: str) -> float:
+        return float(text.replace(",", "."))
+    geprueft, ohne_angabe = [], []
+    for q in verzeichnis.QUELLEN:
+        if not q.grenzen:
+            continue
+        m = re.search(r"hält (\d+(?:,\d+)?) Sekunden? Abstand(?: mit Schlüssel und (\d+(?:,\d+)?)(?: Sekunden?)? ohne)?", q.grenzen.rate)
+        if not m:
+            ohne_angabe.append(q.name)
+            continue
+        for name in im_protokoll.get(q.name, (q.name,)):
+            laeuft = kern.INTERVALL.get(name, 0.3)
+            if m.group(2):
+                # Zwei Werte, je nachdem ob der Schlüssel beim Start gesetzt ist: In einem Prozess gilt nur einer, der andere steht im Kern
+                zeile = re.search(rf'"{re.escape(name)}": ([\d.]+) if einstellung\("{q.env}"\) else ([\d.]+),', quelltext)
+                assert zeile, f"{q.name}: Im Kern steht für «{name}» kein Abstand mit und ohne Schlüssel"
+                assert (float(zeile.group(1)), float(zeile.group(2))) == (zahl(m.group(1)), zahl(m.group(2))) and laeuft in (zahl(m.group(1)), zahl(m.group(2))), \
+                    f"{q.name}: Die Doku nennt {m.group(1)} und {m.group(2)} Sekunden Abstand, der Kern {zeile.group(1)} und {zeile.group(2)}"
+            elif name == "VirusTotal" and os.environ.get("VT_INTERVALL"):
+                # Der Abstand ist an diesem Arbeitsplatz verstellt: Dann zählt die Vorgabe im Kern
+                vorgabe = re.search(r'einstellung\("VT_INTERVALL", "([\d.]+)"\)', quelltext)
+                assert vorgabe and float(vorgabe.group(1)) == zahl(m.group(1)), f"VirusTotal: Die Doku nennt {m.group(1)} Sekunden, die Vorgabe im Kern ist eine andere"
+            else:
+                assert laeuft == zahl(m.group(1)), f"{q.name}: Die Doku nennt {m.group(1)} Sekunden Abstand, der Kern hält für «{name}» {laeuft}"
+            geprueft.append(name)
+    # Jede Quelle mit Schlüssel nennt ihren Abstand, und jeder ist geprüft. Ohne Angabe bleibt nur, was keinen Schlüssel hat
+    assert ohne_angabe == ["Shodan InternetDB"] and len(geprueft) >= 16, (ohne_angabe, geprueft)
+    assert {"Shodan", "Spur", "Blockscout", "TronGrid", "Iknaio", "RapidAPI Telegram Scraper"} <= set(geprueft), geprueft
+
+
+@test("Kopfzeilen zum Kontingent: Wo «Stand sehen» zusagt, dass Grenze oder Rest im Protokoll stehen, schreibt jedes Werkzeug der Quelle sie "
+      "bei jeder Antwort mit. Das gilt auch für telegram_suche, die Reputationsabfrage von urlquery und Blockscout mit Schlüssel")
+def _():
+    from gateway import quellen as verzeichnis
+    fall = "KOPFZEILEN-0001"
+    ordner = PROJEKT / "faelle" / fall
+    for name in fallwerkzeug.UNTERORDNER:
+        (ordner / name).mkdir(parents=True)
+    erteilt = {"erteilt": True, "durch": "Selbsttest", "am": "2026-01-01T00:00:00+00:00", "vermerk": "Test"}
+    fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": fall, "titel": "Selbsttest Kopfzeilen", "freigaben": {"personenbezug": erteilt, "aktiv": erteilt}})
+    zaehler = {"x-apirate-day": "2", "x-apirate-hour": "1", "x-apirate-minute": "0"}       # urlquery: so gesehen an der Reputationsabfrage vom 28.11.2026
+    rapid = {"x-ratelimit-requests-limit": "100", "x-ratelimit-requests-remaining": "97", "x-ratelimit-requests-reset": "3600"}
+    kopf_je_host = {
+        "api.spur.us": {"x-balance-remaining": "49282"},
+        "api.abuseipdb.com": {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "997"},
+        "api.urlquery.net": zaehler,
+        "urlscan.io": {"x-rate-limit-limit": "120", "x-rate-limit-remaining": "119", "x-rate-limit-window": "minute"},
+        "api-pro.ransomware.live": {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "59", "retry-after": "60"},
+        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        kopf = dict(kopf_je_host.get(anfrage.url.host) or {})
+        if anfrage.url.host == "api.urlquery.net" and "/search/" in anfrage.url.path:      # nur die Suche nennt Grenze und Rest
+            kopf.update({"x-ratelimit-limit-day": "500", "x-ratelimit-remaining-day": "498"})
+        return httpx.Response(200, json={}, headers=kopf)
+    # Quelle -> (Schlüssel, Namen im Protokoll, Aufrufe als (Werkzeug, Angaben, erwartete Kopfzeile), ausgenommene Werkzeuge mit Grund)
+    ip, kennung = "198.51.100.201", "0a1b2c3d-4e5f-6071"
+    plan = {
+        "Spur": ("SPUR_TOKEN", ("Spur",), [(infra.spur_kontext, {"ip": ip}, "x-balance-remaining"),
+                                           (ipq.ip_einordnung, {"ip": ip, "quellen": ["spur"]}, "x-balance-remaining")],
+                 {"spur_kontingent": "liest den Stand selbst, ihre Antwort ist der Stand"}),
+        "AbuseIPDB": ("ABUSEIPDB_API_KEY", ("AbuseIPDB",), [(infra.abuseipdb_pruefen, {"ip": ip}, "x-ratelimit-remaining"),
+                                                            (infra.abuseipdb_meldungen, {"ip": ip}, "x-ratelimit-remaining"),
+                                                            (ipq.ip_einordnung, {"ip": ip, "quellen": ["abuseipdb"]}, "x-ratelimit-remaining")], {}),
+        # Bericht, Einreichung und Stand der Einreichung sind am echten Dienst nicht gesehen: Geprüft ist hier, dass mitgeschrieben wird, was kommt
+        "urlquery": ("URLQUERY_API_KEY", ("urlquery",), [(web.urlquery_suche, {"suchtext": "kopfzeilen.example.org"}, "x-ratelimit-remaining-day"),
+                                                         (web.urlquery_reputation, {"url": "https://kopfzeilen.example.org/"}, "x-apirate-day"),
+                                                         (web.urlquery_bericht, {"bericht_id": kennung}, "x-apirate-day"),
+                                                         (web.urlquery_status, {"queue_id": kennung}, "x-apirate-day"),
+                                                         (web.urlquery_einreichen, {"url": "https://kopfzeilen.example.org/"}, "x-apirate-day")], {}),
+        "urlscan.io": ("URLSCAN_API_KEY", ("urlscan.io",), [(us.urlscan_suche, {"suchtext": "kopfzeilen.example.org"}, "x-rate-limit-remaining"),
+                                                            (us.urlscan_ergebnis, {"uuid": vorlagen.US_UUID, "seitentext": False, "bildschirmfoto": False}, "x-rate-limit-remaining")],
+                       {"urlscan_kontingent": "liest den Stand selbst", "urlscan_einreichen": "zugesagt sind Suche und Abruf"}),
+        "ransomware.live": ("RANSOMWARE_LIVE_API_KEY", ("ransomware.live",), [(szene.ransomware_opfer, {"land": "CH"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_gruppe, {"gruppe": "musterlocker"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_iocs, {"gruppe": "musterlocker"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_aktuell, {}, "x-ratelimit-remaining")], {}),
+        "RapidAPI Telegram": ("RAPIDAPI_KEY", ("RapidAPI Telegram Channel", "RapidAPI Telegram Scraper"),
+                              [(szene.telegram_kanalinfo, {"kanal": "musterkanal"}, "x-ratelimit-requests-remaining"),
+                               (szene.telegram_entitaet, {"name": "musterkonto"}, "x-ratelimit-requests-remaining"),
+                               (szene.telegram_suche, {"suchtext": "musterlocker"}, "x-ratelimit-requests-remaining")], {}),
+    }
+    je_quelle = {q.name: q for q in verzeichnis.QUELLEN}
+    alt_transport = kern.transport
+    alt_env = {schluessel: os.environ.get(schluessel) for schluessel, *_ in plan.values()}
+    kern.transport = httpx.MockTransport(gegenstelle)
+
+    def protokoll() -> list[dict]:
+        return jsonl_lesen(ordner / "protokoll" / "abfragen.jsonl")
+    try:
+        # Die Zusage steht im Verzeichnis. Jede Quelle, die sie macht, ist hier geprüft: Eine neue Zusage braucht eine neue Zeile
+        zusage = {q.name for q in verzeichnis.QUELLEN if q.grenzen and re.search(r"\b(im|ins) Protokoll\b", q.grenzen.stand)}
+        assert zusage == set(plan) | {"Ethereum (Blockscout)"}, f"Zusage ohne Prüfung oder Prüfung ohne Zusage: {sorted(zusage ^ (set(plan) | {'Ethereum (Blockscout)'}))}"
+        for quelle, (schluessel, namen, rufe, ausgenommen) in plan.items():
+            os.environ[schluessel] = "KOPFZEILEN-TESTSCHLUESSEL-0001"
+            eigene = {fn.__name__ for fn, _, _ in rufe} & set(je_quelle[quelle].werkzeuge)
+            assert eigene | set(ausgenommen) == set(je_quelle[quelle].werkzeuge), \
+                f"{quelle}: Werkzeuge ohne Prüfung und ohne Grund: {sorted(set(je_quelle[quelle].werkzeuge) - eigene - set(ausgenommen))}"
+            for fn, angaben, erwartet in rufe:
+                vorher = len(protokoll())
+                asyncio.run(fn(fall, zweck=ZWECK, **angaben))
+                hinaus = [e for e in protokoll()[vorher:] if e["quelle"] in namen and (e.get("antwort") or {}).get("status")]
+                assert hinaus, f"{fn.__name__}: Im Protokoll steht keine Abfrage bei {quelle}: {[(e['quelle'], e['ergebnis'], e.get('fehler')) for e in protokoll()[vorher:]]}"
+                for e in hinaus:
+                    assert erwartet in (e["antwort"].get("drossel") or {}), \
+                        f"{fn.__name__} ({e['id']}): Die Kopfzeile {erwartet} fehlt im Protokoll, obwohl «Stand sehen» bei {quelle} sie zusagt: {e['antwort']}"
+        # Die Reputationsabfrage von urlquery trägt nur Zähler: Genau die stehen da, keine Grenze
+        e = next(e for e in protokoll() if e["werkzeug"] == "urlquery_reputation")
+        assert e["antwort"]["drossel"] == zaehler, e["antwort"]
+        assert all(name in kern._DROSSEL_KOPF for kopf in kopf_je_host.values() for name in kopf)
+        assert kette_pruefen(fall)["ok"], kette_pruefen(fall)["fehler"]
+        # ---- Blockscout hat kein eigenes Werkzeug: Mit Schlüssel trägt jede Abfrage der Blockchain-Werkzeuge den Rest der Credits,
+        # über die Schnittstelle v2 und in der Listenform
+        w = kwelt()
+        w.evm_zahlung("k0", "boerse", "taeter", 3 * ETH1, T0, 60_000_000)
+        w.evm_konto("taeter", wei=3 * ETH1)
+        os.environ["BLOCKSCOUT_API_KEY"] = w.blockscout_key
+
+        def mit_rest(anfrage: httpx.Request) -> httpx.Response:
+            r = w.antwort(anfrage)
+            if anfrage.url.host == "api.blockscout.com":
+                r.headers["x-credits-remaining"] = "99980"
+            return r
+        kern.transport = httpx.MockTransport(mit_rest)
+        assert kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="ethereum")["ergebnis"] == "ok"
+        w.gestoert.add(f"/addresses/{kw.evm('boerse')}/transactions")       # die REST-Liste fällt aus: Das Gateway fragt in der Listenform nach
+        assert kruf(krypto.krypto_transaktionen, kw.evm("boerse"), kette="ethereum")["ergebnis"] == "ok"
+        # Die Etiketten holt das Gateway ohne Schlüssel von einem anderen Rechner: Sie gehören nicht zur Zusage
+        mit_schluessel = [e for e in kprotokoll().values() if e["quelle"] == "Blockscout" and (e.get("antwort") or {}).get("status") == 200
+                          and "apikey=***" in e["anfrage"]["url"]]
+        assert any("/api/v2/" in e["anfrage"]["url"] for e in mit_schluessel) and any("/api?" in e["anfrage"]["url"] for e in mit_schluessel), \
+            [e["anfrage"]["url"] for e in mit_schluessel]
+        for e in mit_schluessel:
+            assert e["antwort"].get("drossel") == {"x-credits-remaining": "99980"}, (e["id"], e["anfrage"]["url"], e["antwort"])
+    finally:
+        kern.transport = alt_transport
+        os.environ.pop("BLOCKSCOUT_API_KEY", None)
+        for name, wert in alt_env.items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+        plattform.baum_loeschen(ordner)
+
+
+@test("Quellen ohne eigenes Werkzeug zum Abfragen: Liest ein Werkzeug nur das Kontingent (ipapi.is, Etherscan), sagen fall_status, Doku und "
+      "Oberfläche weiter, dass ein gebündeltes Werkzeug die Quelle fragt, und fall_status nennt, was der fehlende Schlüssel brächte")
+def _():
+    from gateway import quellen as verzeichnis, server as gateway_server
+    from tools import quellen_doku
+    from tools.ui import seiten as ui_seiten
+    je_q = {q.name: q for q in verzeichnis.QUELLEN}
+    assert verzeichnis.abfrage_werkzeuge(je_q["ipapi.is"].werkzeuge) == () and verzeichnis.kontingent_werkzeuge(je_q["ipapi.is"].werkzeuge) == ("ipapi_kontingent",)
+    assert verzeichnis.abfrage_werkzeuge(je_q["Shodan"].werkzeuge) == ("shodan_host", "shodan_dns", "shodan_suche")
+    assert verzeichnis.kontingent_werkzeuge(je_q["Shodan"].werkzeuge) == ("shodan_kontingent",) and verzeichnis.abfrage_werkzeuge(()) == ()
+    gebuendelt = {q.name for q in verzeichnis.QUELLEN if not verzeichnis.abfrage_werkzeuge(q.werkzeuge)}
+    assert {"proxycheck.io", "ipapi.is", "Etherscan", "Tronscan"} <= gebuendelt and not {"Shodan", "VirusTotal", "Spur", "urlscan.io"} & gebuendelt, gebuendelt
+    # ---- fall_status ohne die Schlüssel: Was die Quelle brächte, steht bei jeder da, die ein gebündeltes Werkzeug fragt
+    alt = {name: os.environ.pop(name, None) for name in ("ETHERSCAN_API_KEY", "IPAPI_API_KEY", "PROXYCHECK_API_KEY", "SPUR_TOKEN")}
+    try:
+        je = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}
+    finally:
+        for name, wert in alt.items():
+            if wert is not None:
+                os.environ[name] = wert
+    for name in ("Etherscan", "ipapi.is", "proxycheck.io"):
+        assert not je[name]["bereit"] and je[name]["fehlt"] == je_q[name].env and je[name].get("bringt") == je_q[name].zweck, \
+            f"{name}: fall_status nennt nicht mehr, was der Schlüssel brächte: {je[name]}"
+    assert je["Etherscan"]["werkzeuge"] == ["etherscan_kontingent"] and je["ipapi.is"]["werkzeuge"] == ["ipapi_kontingent"]
+    # Eine Quelle mit eigenen Werkzeugen zum Abfragen: Dort zeigen die Werkzeuge, wozu sie dient
+    assert not je["Spur"]["bereit"] and je["Spur"]["fehlt"] == "SPUR_TOKEN" and "bringt" not in je["Spur"], je["Spur"]
+    # ---- Doku: «über gebündelte Werkzeuge» bleibt stehen, das Werkzeug für den Stand kommt dazu
+    abschnitt_ = quellen_doku.abschnitt()
+    assert "Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `ipapi_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: `ipapi_kontingent`." not in abschnitt_ and "Werkzeuge: `etherscan_kontingent`." not in abschnitt_
+    assert quellen_doku.werkzeuge_satz(je_q["proxycheck.io"].werkzeuge) == "über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`)"
+    assert quellen_doku.werkzeuge_satz(je_q["Shodan"].werkzeuge) == "`shodan_host`, `shodan_dns`, `shodan_suche`, `shodan_kontingent`"
+    # ---- Oberfläche, Seite «Quellen»
+    je_html = {m.group(1): teil for teil in ui_seiten.quellen_seite().split('<li class="quelle ')[1:] if (m := re.search(r'data-name="([^"]+)"', teil))}
+    for name, werkzeug_ in (("ipapi.is", "ipapi_kontingent"), ("Etherscan", "etherscan_kontingent")):
+        assert "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)" in je_html[name] \
+            and f'den Stand des Kontingents liest <span class="mono">{werkzeug_}</span>' in je_html[name], je_html[name][:900]
+    assert "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)</dd>" in je_html["proxycheck.io"], je_html["proxycheck.io"][:900]
+    assert "gebündeltes Werkzeug" not in je_html["Shodan"] and '<span class="mono">shodan_host, shodan_dns, shodan_suche, shodan_kontingent</span>' in je_html["Shodan"]
+
+
+@test("Quellenangaben nur mit Ergebnis: Ist jede Abfrage bei einem Anbieter gescheitert, nennen Rapport und Datenblätter ihn nicht, auch wenn "
+      "die gescheiterte Abfrage zur Grundlage einer zitierten Auswertung gehört. Sobald eine Abfrage etwas liefert, steht die Angabe da")
+def _():
+    from gateway import quellen as verzeichnis
+    from tools import anhang
+    fall = "NENNUNG-0001"
+    ordner = PROJEKT / "faelle" / fall
+    for name in fallwerkzeug.UNTERORDNER:
+        (ordner / name).mkdir(parents=True)
+    fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": fall, "titel": "Selbsttest Quellenangaben", "freigaben": {}})
+    tx = "0x" + "ab" * 32
+    lage = {"etherscan": 500}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":
+            return httpx.Response(lage["etherscan"], json={"status": "1", "message": "OK", "result": {"hash": tx}})
+        return httpx.Response(200, json={"hash": tx})
+
+    def auswertung() -> str:
+        """Eine Auswertung wie die der Blockchain-Werkzeuge: Blockscout liefert, Etherscan wird zur Gegenprüfung gefragt."""
+        v = kern.Vorgang(fall, ZWECK, "krypto_transaktion", abruf="krypto_abruf")
+
+        async def lauf() -> None:
+            await v.hole("Blockscout", tx, "transaktion", f"https://eth.blockscout.com/api/v2/transactions/{tx}", schritt="Transaktion", cache_h=0)
+            await v.hole("Etherscan", tx, "transaktion", "https://api.etherscan.io/v2/api", schritt="Gegenprüfung", cache_h=0, nochmal=False,
+                         params={"chainid": 1, "module": "proxy", "action": "eth_getTransactionByHash", "txhash": tx})
+        asyncio.run(lauf())
+        return v.abschluss(tx, "transaktion", {"kette": "ethereum"}, quellen=sorted(v.genutzt))["protokoll_id"]
+
+    def dokumente(b: dict) -> tuple[str, str]:
+        return rapport.bauen(fall, {"titel": "Selbsttest Quellenangaben"}, b, belege_lesen(fall), kette_pruefen(fall), [], [], True), anhang.bauen(fall)
+    alt_transport = kern.transport
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Die einzige Abfrage bei Etherscan scheitert. Sie gehört zur Grundlage der Auswertung, auf die der Rapport verweist
+        pid = auswertung()
+        protokoll = {e["id"]: e for e in belege_lesen(fall)}
+        gescheitert = [e for e in protokoll.values() if e["quelle"] == "Etherscan"]
+        assert len(gescheitert) == 1 and gescheitert[0]["ergebnis"] == "fehler" and gescheitert[0]["id"] in protokoll[pid]["grundlage"], gescheitert
+        b = {"kernaussagen": [{"text": "Die Zahlung ist in der Kette bestätigt.", "sicherheit": "mittel", "belege": [pid]}]}
+        assert gescheitert[0]["id"] in rapport.verwendete_belege(b, protokoll), "die Grundlage einer zitierten Auswertung gilt als verwendet"
+        for html in dokumente(b):
+            assert "Etherscan.io" not in html and "Quellenangaben nach den Bedingungen" not in html, "eine gescheiterte Abfrage macht den Anbieter nicht zur Quelle"
+        # Gegenprobe: Nach dem Namen allein stünde die Angabe da (so bis zum 28.11.2026)
+        assert "Powered by Etherscan.io APIs" in verzeichnis.nennungen_html(e["quelle"] for e in protokoll.values())
+        assert verzeichnis.nennungen_fuer(protokoll.values()) == "" and verzeichnis.nennungen_fuer([None, {}, {"quelle": None, "ergebnis": "ok"}]) == ""
+        # ---- Was als Ergebnis zählt: ein Treffer und «kein Treffer». Gescheitert, abgelehnt und nicht ausgeführt zählen nicht
+        for ergebnis, zaehlt in (("ok", True), ("kein_treffer", True), ("fehler", False), ("abgelehnt", False), ("nicht_ausgefuehrt", False), (None, False)):
+            assert bool(verzeichnis.nennungen_fuer([{"quelle": "ransomware.live", "ergebnis": ergebnis}])) is zaehlt, ergebnis
+        # ---- Liefert Etherscan in einer zweiten Auswertung etwas, steht die Angabe in beiden Dokumenten
+        lage["etherscan"] = 200
+        b["kernaussagen"][0]["belege"] = [auswertung()]
+        for html in dokumente(b):
+            assert "Quellenangaben nach den Bedingungen der Anbieter:</b> Powered by Etherscan.io APIs (etherscan.io).</p>" in html, "die verlangte Angabe fehlt"
+    finally:
+        kern.transport = alt_transport
+        plattform.baum_loeschen(ordner)
+
+
+@test("ipapi.is, Kontoabfrage: Wird ipapi_kontingent selbst abgewiesen, ruhen danach beide Wege. Nach einem leeren Tageskontingent zeigt die "
+      "Kontoabfrage den Stand, bis auch sie abgewiesen wird: Dann ruht sie ebenfalls")
+def _():
+    alt = (kern.transport, os.environ.get("IPAPI_API_KEY"))
+    os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0789"
+    rufe: list[str] = []
+    lage = {"konto": "gut", "abfrage": "gut"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "ipapi.is":      # die Kontoabfrage. Abweisungen in der Form laut Dokumentation des Anbieters (nicht gesehen)
+            if lage["konto"] == "schluessel":
+                return httpx.Response(403, json={"error": "Invalid API key.", "error_code": "ERR_FORBIDDEN_INVALID_API_KEY"})
+            if lage["konto"] == "sperre":
+                return httpx.Response(403, content=b"")
+            return httpx.Response(200, json={"plan": "free", "dailyLimit": 1000, "usedToday": 1000})
+        if lage["abfrage"] == "leer":
+            return httpx.Response(429, json={"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+        return httpx.Response(200, json={"ip": json.loads(anfrage.content)["q"], "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                         "company": {"name": "Beispielnetz AG", "type": "hosting"}, "asn": {"asn": 64500, "org": "Beispielnetz AG"}})
+
+    def stimme(ip: str) -> dict:
+        return aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["ipapi"])["befund"]["quellenstand"]["ipapi.is"]
+    kern.transport = httpx.MockTransport(gegenstelle)
+    ipq._IPAPI_AUS = None
+    try:
+        # ---- 1. Die Kontoabfrage wird abgewiesen (Schlüssel ungültig): Danach geht weder sie noch eine Einordnung hinaus
+        lage["konto"] = "schluessel"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "fehler" and "nimmt den Schlüssel nicht an" in r["fehler"], r
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[1] == r["protokoll_id"] and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+        vorher = len(rufe)
+        s = stimme("198.51.100.120")
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert len(rufe) == vorher and s["ergebnis"] == "fehler" and "nicht mehr gefragt" in s["hinweis"] and r["ergebnis"] == "nicht_ausgefuehrt", (s, r)
+        # ---- 2. Tageskontingent leer: Die Einordnungen ruhen, die Kontoabfrage geht weiter hinaus und zeigt den Stand
+        ipq._IPAPI_AUS, lage["konto"], lage["abfrage"] = None, "gut", "leer"
+        assert "Tageskontingent bei ipapi.is ist aufgebraucht" in stimme("198.51.100.121")["hinweis"]
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is False, ipq._IPAPI_AUS
+        vorher = len(rufe)
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["usedToday"] == 1000 and len(rufe) == vorher + 1, r
+        # ---- 3. … bis auch sie abgewiesen wird (Sperre des Anschlusses, HTTP 403 ohne Inhalt): Von da an ruht sie ebenfalls.
+        # Bis zum 28.11.2026 blieb die erste Aussetzung stehen, und die Kontoabfrage ging nach der Sperre jedes Mal wieder hinaus
+        lage["konto"] = "sperre"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "fehler" and "Sperre an seiner Firewall" in r["fehler"] and len(rufe) == vorher + 2, r
+        assert ipq._IPAPI_AUS[2] is True and ipq._IPAPI_AUS[1] == r["protokoll_id"], ipq._IPAPI_AUS
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        e = letzter_eintrag()
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and len(rufe) == vorher + 2 and e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"]["wegen"] == ipq._IPAPI_AUS[1], (r, e)
+        assert "nicht mehr gefragt" in stimme("198.51.100.122")["hinweis"] and len(rufe) == vorher + 2
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport = alt[0]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[1] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[1])
+
+
 @test("ransomware.live: Zähler aus der Quelle, das eigene Konto bleibt draussen, Steckbrief in der Form der API PRO")
 def _():
     vorlagen_welt()

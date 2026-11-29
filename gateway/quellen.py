@@ -4,7 +4,8 @@ Felder:
   name       Anzeigename, identisch mit 'quelle' im Abfrageprotokoll
   env        Name des Schlüssels in .env, oder None wenn kein Schlüssel nötig ist
   woher      Wo man den Schlüssel bekommt
-  werkzeuge  Werkzeugnamen des Gateways
+  werkzeuge  Werkzeugnamen des Gateways. Ein Name auf «_kontingent» liest nur den Stand des Kontingents. Ob eine Quelle eigene
+             Werkzeuge zum Abfragen hat oder über ein gebündeltes gefragt wird, sagt abfrage_werkzeuge()
   zweck      Wozu die Quelle dient, in einem Satz
   test       Harmlose Testabfrage für 'tools/pruefen.py --live': (werkzeug, argumente). Sie geht jedes Mal hinaus, nie aus dem
              Fall-Cache. Wo der Anbieter den Stand des Kontingents ohne Verbrauch zeigt, ist das die Testabfrage.
@@ -144,7 +145,8 @@ QUELLEN: tuple[Quelle, ...] = (
                           "Abrechnungszyklus des Kontos (Uhrzeit nicht genannt). Wie viele Abfragen ein Plan enthält: nicht belegt.",
                kosten="Jede Abfrage von spur_kontext und jede Spur-Abfrage in ip_einordnung zählt gegen das Kontingent. spur_kontingent "
                       "zählt nicht. Ob eine Abfrage mit Datum mehr kostet: nicht belegt.",
-               stand="spur_kontingent. Dazu steht der Rest bei jeder Abfrage im Protokoll (Kopfzeile x-balance-remaining).",
+               stand="spur_kontingent. Dazu steht der Rest bei jeder Abfrage von spur_kontext und ip_einordnung im Protokoll "
+                     "(Kopfzeile x-balance-remaining).",
                bei_429="Kontingent der Abrechnungsperiode oder Limit des Tokens leer, keine Drossel. Das Gateway wiederholt nicht. "
                        "Nachverrechnet wird laut Spur nicht: Bis zur Rücksetzung kommt nichts mehr.",
                bedingungen="Kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen "
@@ -216,8 +218,9 @@ QUELLEN: tuple[Quelle, ...] = (
            ("ipapi_kontingent", {}),
            "Ohne Schlüssel liefert der Dienst die Merkmale nicht. Residential Proxies erkennt er laut eigener Doku meist nicht. "
            "Kostenloses Konto: 1'000 Abfragen am Tag, ein Konto je Person oder Organisation. Die Testabfrage liest nur das Kontingent "
-           "und kostet nichts. Nach einer Abweisung fragt das Gateway bis zum Neustart nicht weiter: Der Anbieter sperrt Anschlüsse, "
-           "die weiterfragen.",
+           "und kostet nichts. Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is bis zum Neustart nicht mehr: Der "
+           "Anbieter sperrt Anschlüsse, die weiterfragen. Nur ipapi_kontingent geht nach einem leeren Tageskontingent weiter hinaus "
+           "und zeigt den Stand.",
            grenzen=Grenzen(
                rate="Für Abfragen mit Schlüssel nennt der Anbieter keine Grenze je Sekunde oder Minute (nicht belegt). Das Gateway "
                     "hält 0,3 Sekunden Abstand.",
@@ -228,7 +231,11 @@ QUELLEN: tuple[Quelle, ...] = (
                stand="ipapi_kontingent: Paket, Grenze je Tag und Verbrauch von heute.",
                bei_429="Tageskontingent aufgebraucht (error_code ERR_QUOTA_EXCEEDED). HTTP 403 heisst Schlüssel ungültig oder Konto "
                        "gesperrt, HTTP 403 ohne Inhalt eine Sperre des Anschlusses an der Firewall des Anbieters. Das Gateway "
-                       "wiederholt nie und fragt ipapi.is nach einer Abweisung bis zum Neustart nicht mehr.",
+                       "wiederholt nie. Nach einer Abweisung (HTTP 403 oder 429) fragt es ipapi.is bis zum Neustart nicht mehr: Für "
+                       "jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll. Eine "
+                       "gültige Antwort aus dem Fall-Cache gilt weiter. ipapi_kontingent geht nach einem leeren Tageskontingent "
+                       "weiter hinaus und zeigt den Stand. Nach jeder anderen Abweisung (Schlüssel ungültig, Konto oder Anschluss "
+                       "gesperrt) ruht auch ipapi_kontingent, ebenso, sobald es selbst abgewiesen wird.",
                bedingungen="Bedingungen vom 3.10.2026: nur interner Gebrauch, keine Weitergabe der Daten an Dritte, Berichte nach "
                            "aussen müssen die Daten mit anderen Quellen verbinden, kein alleiniges Beweismittel. Keine eigene Regel "
                            "für Behörden. Ohne anderen Rechnernamen kann die Abfrage ausserhalb des EWR verarbeitet werden.",
@@ -255,17 +262,19 @@ QUELLEN: tuple[Quelle, ...] = (
                       "503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts.",
                stand="Kein eigener Endpunkt. Bei der Suche stehen Grenze und Rest im Protokoll (Kopfzeilen X-RateLimit-Limit-… und "
                      "X-RateLimit-Remaining-… je Minute, Stunde und Tag). Die Reputationsabfrage trägt nur Zähler ohne Grenze "
-                     "(X-ApiRate-…). Bericht, Einreichung und Stand der Einreichung: nicht geprüft.",
+                     "(X-ApiRate-…). Welche Kopfzeilen Bericht, Einreichung und Stand der Einreichung tragen, ist nicht gesehen: "
+                     "Das Gateway schreibt mit, was kommt.",
                bei_429="Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je "
-                       "Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll.",
+                       "Fenster steht in den Kopfzeilen der letzten Suche im Protokoll, die Reputationsabfrage nennt nur Zähler.",
                bedingungen="Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise "
                            "agreed with us in writing». Behörden sind nicht erwähnt. Wiedergabe und Weitergabe von Daten nur mit "
                            "schriftlicher Erlaubnis. Die Dokumentation beschreibt nur noch die Fassung v2 der Schnittstelle und "
                            "nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1.",
                beleg="docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am "
                      "23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 "
-                     "und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu zwei Reputationsabfragen "
-                     "über v1 (nur Zähler). Nicht gesehen: HTTP 429, Bericht, Einreichung.",
+                     "und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu die Reputationsabfrage "
+                     "über v1 (nur Zähler). Nicht gesehen: HTTP 429, die Kopfzeilen von Bericht, Einreichung und Stand der "
+                     "Einreichung.",
                kurz="urlquery: 500 Anfragen am Tag für alle Werkzeuge zusammen. Erst suchen, dann nur die Berichte holen, die den "
                     "Fall betreffen.")),
     Quelle("urlscan.io", "URLSCAN_API_KEY", "https://urlscan.io/user/profile (kostenlos)",
@@ -287,7 +296,8 @@ QUELLEN: tuple[Quelle, ...] = (
                stand="urlscan_kontingent: je Aktion und Fenster Grenze, Verbrauch, Rest und Ende des Fensters. Dazu steht bei jeder "
                      "Suche und jedem Abruf das knappste Fenster im Protokoll (Kopfzeilen X-Rate-Limit-…).",
                bei_429="Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. "
-                       "urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach, sonst nennt die Meldung die Wartezeit. Eine "
+                       "urlscan_suche wiederholt nicht. urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach. Verlangt "
+                       "die Quelle mehr, fragt es nicht nach. Die Meldung nennt die Wartezeit, wenn die Quelle eine nennt. Eine "
                        "Antwort 429 war in der Prüfung nie zu sehen.",
                bedingungen="Die Nutzungsbedingungen vom 22.7.2020 erlauben nur «personal, non-commercial use» und verbieten Weitergabe "
                            "und systematisches Sammeln. Die Hilfeseite nennt Untersuchungen und Berichte im Allgemeinen in Ordnung. Zu "
@@ -326,7 +336,9 @@ QUELLEN: tuple[Quelle, ...] = (
                stand="Kein Endpunkt für den Monatsstand. Grenze und Rest der laufenden Minute stehen bei jeder Abfrage im Protokoll "
                      "(Kopfzeilen X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset).",
                bei_429="Mehr als 60 Anfragen in der Minute oder Monatskontingent aufgebraucht: Der Anbieter antwortet in beiden "
-                       "Fällen mit 429. Retry-After nennt 60 Sekunden. Das Gateway wiederholt nicht und nennt die Wartezeit.",
+                       "Fällen mit 429. Das Gateway wiederholt nicht. Die Meldung nennt die Wartezeit, wenn die Quelle eine "
+                       "nennt (Retry-After: am 28.11.2026 an einer Antwort mit HTTP 200 60 Sekunden). Eine Antwort 429 war in "
+                       "der Prüfung nicht zu sehen.",
                bedingungen="Bedingungen vom 19.8.2026: Behörden und Strafverfolgung sind als nichtgewerblicher Gebrauch zugelassen, "
                            "sofern die Quelle genannt wird («Ransomware.live must be clearly named as the source, linking back to "
                            "ransomware.live») und der Gebrauch massvoll bleibt. Rohdaten dürfen nicht veröffentlicht oder als "
@@ -394,7 +406,8 @@ QUELLEN: tuple[Quelle, ...] = (
                     "mit Schlüssel und 1 Sekunde ohne.",
                kontingent="Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Ist es aufgebraucht, weist "
                           "Blockscout laut eigener Angabe ab, statt zu drosseln.",
-               kosten="Jede Abfrage 20 Credits, eine Seite Token-Zahlungen 30: rund 5'000 Abfragen am Tag. Eine Adresse braucht "
+               kosten="Laut Anbieter 20 Credits je Abfrage und 30 für eine Seite Token-Zahlungen: rund 5'000 Abfragen am Tag. "
+                      "Gesehen am 28.11.2026: fünf Abfragen zu je 20 Credits (Listenform und Schnittstelle v2). Eine Adresse braucht "
                       "mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Abweisungen kosten laut Anbieter nichts, ein "
                       "«kein Treffer» der Kette kostet wie ein Treffer. Manche Ketten haben laut Anbieter einen Vervielfacher (nicht "
                       "geprüft). Was aus dem Fall-Cache kommt, kostet nichts.",
@@ -467,8 +480,11 @@ QUELLEN: tuple[Quelle, ...] = (
                kontingent="Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Seit 3.11.2026 sperrt der "
                           "Anbieter laut eigener Angabe Anfragen über dem Tageskontingent. Auf Arbitrum teilen sich laut Anbieter "
                           "alle kostenlosen Schlüssel einen gemeinsamen Topf.",
-               kosten="Jede Abfrage 1 Credit, auch etherscan_kontingent. Eine Adresse oder Transaktion braucht mehrere Abfragen. "
-                      "Was aus dem Fall-Cache kommt, kostet nichts.",
+               kosten="Was eine Abfrage kostet, nennt der Anbieter nicht: nicht belegt. Gesehen am 28.11.2026: etherscan_kontingent "
+                      "kostet selbst 1 Credit (zwei Abfragen hintereinander: 1, dann 2 verbraucht). Nach einer abgelehnten "
+                      "Abfrage auf Optimism, einer beantworteten auf Arbitrum und einer dritten Kontoabfrage standen 4 Credits da, "
+                      "nicht 5: Welche Abfrage nichts kostete, ist nicht belegt. Eine Adresse oder Transaktion braucht mehrere "
+                      "Abfragen. Was aus dem Fall-Cache kommt, kostet nichts.",
                stand="etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung.",
                bei_429="Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das "
                        "Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die "
@@ -496,15 +512,16 @@ QUELLEN: tuple[Quelle, ...] = (
                kontingent="Nicht belegt.",
                kosten="krypto_zuordnung und krypto_geldfluss: 2 Abfragen je neue TRON-Adresse (Name, Risikohinweise). Was aus dem "
                       "Fall-Cache kommt, kostet nichts (24 Stunden).",
-               stand="Kein Endpunkt und keine Kopfzeilen: Die Antworten vom 28.11.2026 tragen keine Angabe zu Grenze oder Rest.",
+               stand="Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trug keine Angabe zu Grenze oder Rest.",
                bei_429="Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. Fallen die Risikohinweise aus, steht das "
                        "im Quellenstand («Tronscan (Risikohinweise)»).",
                bedingungen="Einzige lesbare Fassung: Terms of Service vom 4.1.2022. Sie verlangt für fremde Anwendungen eine "
                            "vorgängige schriftliche Zustimmung, erlaubt Auszüge nur mit Quellenangabe und Verweis auf das Original "
                            "und gibt keine Gewähr für die Angaben, also auch nicht für Etiketten. Keine Regel für Behörden.",
                beleg="static.tronscan.org (Terms of Service als PDF): gelesen am 28.11.2026. Nicht lesbar: docs.tronscan.org, "
-                     "support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16. und 28.11.2026: Beide Endpunkte "
-                     "antworten mit dem kostenlosen Schlüssel, ohne Kopfzeilen zu Drossel oder Kontingent.",
+                     "support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16.11.2026: Beide Endpunkte antworten mit "
+                     "dem kostenlosen Schlüssel. Am 28.11.2026: eine Abfrage mit HTTP 200, ohne Kopfzeilen zu Drossel oder "
+                     "Kontingent.",
                kurz="Tronscan: Grenzen unbekannt. Je TRON-Adresse zwei Abfragen, ein Etikett ist eine Angabe ohne Gewähr.")),
     Quelle("Chainabuse", "CHAINABUSE_API_KEY", "https://www.chainabuse.com (Profil, API-Schlüssel)", (),
            "Betrugsmeldungen Geschädigter zu einer Adresse.",
@@ -553,6 +570,19 @@ QUELLEN: tuple[Quelle, ...] = (
                     "behandeln."))
 )
 
+def abfrage_werkzeuge(werkzeuge) -> tuple[str, ...]:
+    """Die Werkzeuge einer Quelle, die bei ihr etwas abfragen: alle ausser denen, die nur den Stand des Kontingents lesen. Leer
+    heisst: Die Quelle hat kein eigenes Werkzeug zum Abfragen, sie wird über ein gebündeltes gefragt (ip_einordnung, krypto_…).
+    Wer das wissen will, fragt hier und nicht «hat sie Werkzeuge?»: ipapi.is und Etherscan haben eines für den Stand und werden
+    trotzdem gebündelt gefragt."""
+    return tuple(w for w in werkzeuge if not w.endswith("_kontingent"))
+
+
+def kontingent_werkzeuge(werkzeuge) -> tuple[str, ...]:
+    """Die Werkzeuge einer Quelle, die nur den Stand ihres Kontingents lesen."""
+    return tuple(w for w in werkzeuge if w.endswith("_kontingent"))
+
+
 def nennungen(quellen) -> list[tuple[str, str, str]]:
     """Quellenangaben, die Anbieter verlangen, für die genannten Quellen eines Falls: (Quelle, Wortlaut, Adresse)."""
     namen = {str(q) for q in quellen if q}
@@ -565,6 +595,24 @@ def nennungen_html(quellen) -> str:
     from html import escape
     zeilen = [f"{escape(text)} ({escape(adresse.split('//', 1)[1])})" for _, text, adresse in nennungen(quellen)]
     return ("<p class='klein'><b>Quellenangaben nach den Bedingungen der Anbieter:</b> " + "; ".join(zeilen) + ".</p>") if zeilen else ""
+
+
+# Ergebnisse, bei denen eine Quelle etwas geliefert hat: einen Treffer, oder die Auskunft, dass sie nichts führt
+MIT_ERGEBNIS = ("ok", "kein_treffer")
+
+
+def quellen_mit_ergebnis(eintraege) -> list[str]:
+    """Die Quellen der Protokolleinträge, von denen etwas kam (Ergebnis ok oder kein_treffer), in der Reihenfolge der Einträge.
+    Eine gescheiterte, abgelehnte oder nicht ausgeführte Abfrage hat nichts geliefert: Wer nur so gefragt wurde, ist keine
+    Quelle des Dokuments."""
+    return [str(e["quelle"]) for e in eintraege if isinstance(e, dict) and e.get("quelle") and e.get("ergebnis") in MIT_ERGEBNIS]
+
+
+def nennungen_fuer(eintraege) -> str:
+    """Der Absatz mit den Quellenangaben für ein Dokument, das auf diesen Protokolleinträgen beruht (Rapport, Datenblätter).
+    Genannt wird ein Anbieter nur, wenn mindestens ein Eintrag von ihm ein Ergebnis hat: Ist jede Abfrage bei ihm gescheitert,
+    stammt keine Angabe von ihm, und eine Herkunftsangabe träfe nicht zu."""
+    return nennungen_html(quellen_mit_ergebnis(eintraege))
 
 
 # Werkzeuge des separaten MCP-Servers Robin (Dark-Web-Suche über Tor im eigenen Container)

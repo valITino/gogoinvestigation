@@ -92,7 +92,7 @@ Etherscan, Tronscan, Chainabuse) sind am 16.11.2026 mit kostenlosen Schlüsseln 
 | | Älteste Zahlungen einer Adresse mit über 200 Einträgen, zweiter Versuch bei sehr grossen Adressen | `GET …/api?module=account&action={txlist,tokentx}` mit `startblock` und `sort=asc` | live geprüft. Ohne Schlüssel gedrosselt: zehn Abfragen, dann rund 40 Minuten HTTP 429 (Kopfzeilen `x-ratelimit-limit: 10`, `x-ratelimit-reset` in Millisekunden). |
 | | Etiketten | `GET metadata.services.blockscout.com/api/v1/metadata?addresses=…&chainId=…` | live geprüft (Ethereum) |
 | | Polygon, Arbitrum, Gnosis, Base | dieselben Pfade auf `{kette}.blockscout.com` | Aus dem Rechenzentrum der Prüfung mit HTTP 403 abgewiesen. Nicht geprüft. |
-| | Zugang mit `BLOCKSCOUT_API_KEY` | dieselben Pfade auf `api.blockscout.com/{chain_id}/api/v2/…` und `api.blockscout.com/{chain_id}/api?module=…`, Schlüssel als `apikey`. Frei: 100'000 Credits am Tag, 20 bis 30 je Abfrage. | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Ethereum, Optimism, Arbitrum und Gnosis antworten. Polygon und Base weist der Dienst mit HTTP 402 ab («Featured chain 137 requires one of the following plans: Builder, Business, Pro»). Das Gateway nennt den Grund und fragt für diese Ketten die öffentliche Instanz der Kette, danach Etherscan. Ohne Schlüssel antwortet der Zugang mit HTTP 402 und der Aufforderung, einen anzugeben. |
+| | Zugang mit `BLOCKSCOUT_API_KEY` | dieselben Pfade auf `api.blockscout.com/{chain_id}/api/v2/…` und `api.blockscout.com/{chain_id}/api?module=…`, Schlüssel als `apikey`. Frei: 100'000 Credits am Tag. Laut Anbieter kostet eine Abfrage 20 Credits, eine Seite Token-Zahlungen 30. Am 28.11.2026 gesehen: fünf Abfragen zu je 20. | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Ethereum, Optimism, Arbitrum und Gnosis antworten. Polygon und Base weist der Dienst mit HTTP 402 ab («Featured chain 137 requires one of the following plans: Builder, Business, Pro»). Das Gateway nennt den Grund und fragt für diese Ketten die öffentliche Instanz der Kette, danach Etherscan. Ohne Schlüssel antwortet der Zugang mit HTTP 402 und der Aufforderung, einen anzugeben. |
 | | Drossel | Antwort HTTP 429. Das Gateway wartet einmal (Kopfzeile `Retry-After`, sonst sechs Sekunden) und schreibt die Angaben der Quelle zur Drossel ins Protokoll. Laut Anbieter wird der Zugang je Kette ohne Schlüssel eingestellt. | live gesehen |
 | Etherscan | Ketten der Ethereum-Familie, Gegenprüfung | `GET api.etherscan.io/v2/api?chainid=…&module=…&action=…`, dazu `module=proxy` für Transaktion, Quittung und Blockzeit | Geprüft am 16.11.2026 mit einem kostenlosen Schlüssel: Gegenprüfung einer Ethereum-Transaktion («stimmt überein»), Adresse und Token-Guthaben auf Polygon und Arbitrum. Gnosis und Base lehnt der Dienst im kostenlosen Paket ab («Free API access is not supported for this chain», mit HTTP 200), am 28.11.2026 ebenso Optimism. Das Gateway nennt den Grund und fragt Etherscan für eine abgelehnte Kette bis zum Neustart nicht mehr. BNB Smart Chain ist nicht geprüft. |
 | | Kontingent des Schlüssels (`etherscan_kontingent`) | `GET api.etherscan.io/v2/api?chainid=1&module=getapilimit&action=getapilimit` | Geprüft am 28.11.2026: 100'000 Credits je Tag, Rücksetzung um 00:00 UTC. Die Abfrage kostet selbst einen Credit (zwei Abfragen hintereinander: 1, dann 2 verbraucht). |
@@ -164,10 +164,14 @@ Wie die Angaben zu lesen sind:
   Abfrage über das Gateway hat es gezeigt. Was sich nicht belegen liess, heisst «nicht belegt».
 - **Für wen ein Kontingent gilt.** Je Schlüssel oder je Konto, nie je Arbeitsplatz. Wer einen Schlüssel teilt, teilt sein
   Kontingent. Was aus dem Fall-Cache kommt, kostet nichts.
-- **Was das Gateway bei einer Absage tut.** Es wiederholt nicht in Schleife. Wo eine Absage «zu dicht gefragt» heisst,
-  versucht es genau einmal neu. Wo sie «Kontingent leer» heisst, meldet es die Lücke.
+- **Was das Gateway bei einer Absage tut.** Es wiederholt nie in Schleife. Ob es nach HTTP 429 einmal neu fragt, steht je
+  Quelle in der Zeile «HTTP 429 heisst». Einmal neu fragt es bei Shodan, bei der Drossel von Etherscan, bei `urlscan_ergebnis`,
+  bei TronGrid, Tronscan und Iknaio, und bei Blockscout, wenn kein anderer Anbieter einspringen kann. Verlangt die Quelle
+  dabei mehr als 30 Sekunden Wartezeit, fragt es nicht neu. Nie neu fragt es bei VirusTotal, Spur, AbuseIPDB, proxycheck.io,
+  ipapi.is, urlquery, `urlscan_suche`, ransomware.live, RapidAPI Telegram und Chainabuse: Dort meldet es die Lücke.
 - **Anbieter ändern ihre Grenzen.** Vor einem grossen Fall den Stand ansehen: mit dem Werkzeug, das die Zeile «Stand sehen»
-  nennt, in der Oberfläche unter «Quellen» mit dem Knopf «Kontingent», oder im Konto beim Anbieter.
+  nennt, in der Oberfläche unter «Quellen», oder im Konto beim Anbieter. In der Oberfläche gibt es den Knopf «Kontingent» bei
+  Shodan und urlscan.io. Bei VirusTotal, Spur, ipapi.is und Etherscan liest die «Testabfrage» den Stand.
 
 <!-- kontingente:anfang -->
 ### Shodan (`SHODAN_API_KEY`)
@@ -221,7 +225,7 @@ Werkzeuge: `spur_kontext`, `spur_kontingent`. Für die Ermittlung in einem Satz:
 | Rate | Nicht dokumentiert. Das Gateway hält 0,3 Sekunden Abstand. |
 | Kontingent | Abfragen je Abrechnungsperiode des Kontos, wahlweise ein kleineres Limit je Token. Zurückgesetzt mit dem Abrechnungszyklus des Kontos (Uhrzeit nicht genannt). Wie viele Abfragen ein Plan enthält: nicht belegt. |
 | Kosten je Abfrage | Jede Abfrage von spur_kontext und jede Spur-Abfrage in ip_einordnung zählt gegen das Kontingent. spur_kontingent zählt nicht. Ob eine Abfrage mit Datum mehr kostet: nicht belegt. |
-| Stand sehen | spur_kontingent. Dazu steht der Rest bei jeder Abfrage im Protokoll (Kopfzeile x-balance-remaining). |
+| Stand sehen | spur_kontingent. Dazu steht der Rest bei jeder Abfrage von spur_kontext und ip_einordnung im Protokoll (Kopfzeile x-balance-remaining). |
 | HTTP 429 heisst | Kontingent der Abrechnungsperiode oder Limit des Tokens leer, keine Drossel. Das Gateway wiederholt nicht. Nachverrechnet wird laut Spur nicht: Bis zur Rücksetzung kommt nichts mehr. |
 | Bedingungen des Anbieters | Kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen mit Datum zusätzlich «Context API Historical Query» (Plan Pro oder höher, bei Enterprise als Zusatz). Die Historie reicht rund zwei Jahre zurück. |
 | Beleg | docs.spur.us (context-api, context-api/endpoints, knowledgebase): gelesen am 28.11.2026. Nie am echten Dienst geprüft: In der Prüfumgebung gibt es keinen Token. Preisseite spur.us liess sich nicht abrufen. |
@@ -256,7 +260,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### ipapi.is (`IPAPI_API_KEY`)
 
-Werkzeuge: `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen Adressen ipapi_kontingent ansehen (kostet nichts).
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'000 Abfragen am Tag für alle Arbeitsplätze mit demselben Schlüssel, je IP-Adresse eine. Vor vielen Adressen ipapi_kontingent ansehen (kostet nichts).
 
 | | |
 |---|---|
@@ -264,7 +268,7 @@ Werkzeuge: `ipapi_kontingent`. Für die Ermittlung in einem Satz: ipapi.is: 1'00
 | Kontingent | Kostenloses Konto: 1'000 Abfragen je Tag. Bezahlt: 20'000 bis 2'000'000 je Tag oder Guthaben. Wann der Tageszähler eines Kontos zurückgesetzt wird, ist nicht belegt. |
 | Kosten je Abfrage | ip_einordnung: 1 Abfrage je IP-Adresse (Fall-Cache eine Stunde). ipapi_kontingent: nichts. Abgewiesene Anfragen zählen laut Anbieter nicht. |
 | Stand sehen | ipapi_kontingent: Paket, Grenze je Tag und Verbrauch von heute. |
-| HTTP 429 heisst | Tageskontingent aufgebraucht (error_code ERR_QUOTA_EXCEEDED). HTTP 403 heisst Schlüssel ungültig oder Konto gesperrt, HTTP 403 ohne Inhalt eine Sperre des Anschlusses an der Firewall des Anbieters. Das Gateway wiederholt nie und fragt ipapi.is nach einer Abweisung bis zum Neustart nicht mehr. |
+| HTTP 429 heisst | Tageskontingent aufgebraucht (error_code ERR_QUOTA_EXCEEDED). HTTP 403 heisst Schlüssel ungültig oder Konto gesperrt, HTTP 403 ohne Inhalt eine Sperre des Anschlusses an der Firewall des Anbieters. Das Gateway wiederholt nie. Nach einer Abweisung (HTTP 403 oder 429) fragt es ipapi.is bis zum Neustart nicht mehr: Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll. Eine gültige Antwort aus dem Fall-Cache gilt weiter. ipapi_kontingent geht nach einem leeren Tageskontingent weiter hinaus und zeigt den Stand. Nach jeder anderen Abweisung (Schlüssel ungültig, Konto oder Anschluss gesperrt) ruht auch ipapi_kontingent, ebenso, sobald es selbst abgewiesen wird. |
 | Bedingungen des Anbieters | Bedingungen vom 3.10.2026: nur interner Gebrauch, keine Weitergabe der Daten an Dritte, Berichte nach aussen müssen die Daten mit anderen Quellen verbinden, kein alleiniges Beweismittel. Keine eigene Regel für Behörden. Ohne anderen Rechnernamen kann die Abfrage ausserhalb des EWR verarbeitet werden. |
 | Beleg | ipapi.is/developers.html, /pricing.html, /terms.html, /dpa.html: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kontoabfrage (Felder, Verbrauch vor und nach zwei Kontoabfragen unverändert), eine Abfrage zu 8.8.8.8. Nicht gesehen: jede Abweisung (403, 429). |
 
@@ -277,10 +281,10 @@ Werkzeuge: `urlquery_suche`, `urlquery_bericht`, `urlquery_reputation`, `urlquer
 | Rate | Kostenloses Konto: 50 Anfragen je Minute. Das Gateway hält 1,3 Sekunden Abstand. |
 | Kontingent | Kostenloses Konto: 500 Anfragen je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Das Tagesfenster endete am 28.11.2026 um 00:00 UTC des Folgetags. Ein Team teilt sich ein Kontingent. |
 | Kosten je Abfrage | Jeder angenommene Aufruf kostet 1 Anfrage: Suche, Bericht, Reputation, Einreichen, Stand der Einreichung. Die Zahl der Treffer ändert nichts. Auch Anfragen mit Fehler (400, 404) zählen laut Anbieter, abgewiesene (429, 503) nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts. |
-| Stand sehen | Kein eigener Endpunkt. Bei der Suche stehen Grenze und Rest im Protokoll (Kopfzeilen X-RateLimit-Limit-… und X-RateLimit-Remaining-… je Minute, Stunde und Tag). Die Reputationsabfrage trägt nur Zähler ohne Grenze (X-ApiRate-…). Bericht, Einreichung und Stand der Einreichung: nicht geprüft. |
-| HTTP 429 heisst | Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je Fenster steht in den Kopfzeilen der letzten Abfrage im Protokoll. |
+| Stand sehen | Kein eigener Endpunkt. Bei der Suche stehen Grenze und Rest im Protokoll (Kopfzeilen X-RateLimit-Limit-… und X-RateLimit-Remaining-… je Minute, Stunde und Tag). Die Reputationsabfrage trägt nur Zähler ohne Grenze (X-ApiRate-…). Welche Kopfzeilen Bericht, Einreichung und Stand der Einreichung tragen, ist nicht gesehen: Das Gateway schreibt mit, was kommt. |
+| HTTP 429 heisst | Ein Fenster (Minute, Stunde oder Tag) ist voll. Das Gateway wiederholt nicht von selbst. Der Rest je Fenster steht in den Kopfzeilen der letzten Suche im Protokoll, die Reputationsabfrage nennt nur Zähler. |
 | Bedingungen des Anbieters | Bedingungen vom 18.10.2026: Nutzung nur «for lawful, personal, non-commercial purposes, unless otherwise agreed with us in writing». Behörden sind nicht erwähnt. Wiedergabe und Weitergabe von Daten nur mit schriftlicher Erlaubnis. Die Dokumentation beschreibt nur noch die Fassung v2 der Schnittstelle und nennt v1 abgekündigt, ohne Datum: Das Gateway nutzt v1. |
-| Beleg | docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu zwei Reputationsabfragen über v1 (nur Zähler). Nicht gesehen: HTTP 429, Bericht, Einreichung. |
+| Beleg | docs.urlquery.net (api/overview, versioning, reports, submissions, reputation), urlquery.net/terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 28.11.2026: Kopfzeilen und Grenzen des Kontos an einer Suche über v1 und an einer über v2 (RateLimit-Policy «50;w=60, 500;w=3600, 500;w=86400»), dazu die Reputationsabfrage über v1 (nur Zähler). Nicht gesehen: HTTP 429, die Kopfzeilen von Bericht, Einreichung und Stand der Einreichung. |
 
 ### urlscan.io (`URLSCAN_API_KEY`)
 
@@ -292,7 +296,7 @@ Werkzeuge: `urlscan_suche`, `urlscan_ergebnis`, `urlscan_kontingent`, `urlscan_e
 | Kontingent | Kostenloses Konto: 1'000 Suchen, 10'000 Abrufe und 50 private Scans je Tag (je Stunde 1'000, 5'000 und 50). Das Tagesfenster endet um 00:00 UTC, das Stundenfenster zur vollen Stunde. Oberfläche und API zählen zusammen. |
 | Kosten je Abfrage | urlscan_suche: 1 Suche. urlscan_ergebnis: 1 Abruf, Seitentext und Bildschirmfoto zählen nicht. urlscan_kontingent: nichts. urlscan_einreichen: 1 Suche und 1 privater Scan. Eine abgelehnte Suche (HTTP 400) zählt nicht. Ein Ergebnis aus dem Fall-Cache kostet nichts (Suche 6 Stunden, fertiges Ergebnis 30 Tage). |
 | Stand sehen | urlscan_kontingent: je Aktion und Fenster Grenze, Verbrauch, Rest und Ende des Fensters. Dazu steht bei jeder Suche und jedem Abruf das knappste Fenster im Protokoll (Kopfzeilen X-Rate-Limit-…). |
-| HTTP 429 heisst | Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach, sonst nennt die Meldung die Wartezeit. Eine Antwort 429 war in der Prüfung nie zu sehen. |
+| HTTP 429 heisst | Ein Fenster der Aktion ist voll. Die Sekunden bis zu seinem Ende nennt urlscan.io in X-Rate-Limit-Reset-After. urlscan_suche wiederholt nicht. urlscan_ergebnis wartet bis 30 Sekunden und fragt einmal nach. Verlangt die Quelle mehr, fragt es nicht nach. Die Meldung nennt die Wartezeit, wenn die Quelle eine nennt. Eine Antwort 429 war in der Prüfung nie zu sehen. |
 | Bedingungen des Anbieters | Die Nutzungsbedingungen vom 22.7.2020 erlauben nur «personal, non-commercial use» und verbieten Weitergabe und systematisches Sammeln. Die Hilfeseite nennt Untersuchungen und Berichte im Allgemeinen in Ordnung. Zu Behörden steht nichts. Der Anbieter sieht je Schlüssel Zahl der Aufrufe, letzte IP-Adresse und letzten User-Agent. Eine private Einreichung sehen nur das eigene Konto und sein Team. |
 | Beleg | docs.urlscan.io (api-rate-limits, quickstart, error-codes, visibility), urlscan.io/pricing, /terms: gelesen am 23.11.2026. Am echten Dienst gesehen am 16. und 28.11.2026: Fenster und Grenzen des Kontos, Kopfzeilen, «has_more» (397 Treffer, einer gezeigt: false; total 10000: true), HTTP 400 auf einen unlesbaren Suchausdruck, Verbrauch vor und nach Suche, Abruf und Kontingentabfrage. Nicht geprüft: Einreichung, HTTP 429, HTTP 410. |
 
@@ -306,7 +310,7 @@ Werkzeuge: `ransomware_opfer`, `ransomware_gruppe`, `ransomware_iocs`, `ransomwa
 | Kontingent | Laut Anbieter 500'000 Anfragen je Monat und Schlüssel. Wann zurückgesetzt wird, ist nicht belegt. |
 | Kosten je Abfrage | Jeder Aufruf von ransomware_opfer, ransomware_gruppe und ransomware_aktuell: 1 Anfrage. ransomware_iocs ist laut Anbieter nicht ratenbegrenzt. Ein Ergebnis aus dem Fall-Cache kostet nichts (6 Stunden, neueste Opfer 1 Stunde). |
 | Stand sehen | Kein Endpunkt für den Monatsstand. Grenze und Rest der laufenden Minute stehen bei jeder Abfrage im Protokoll (Kopfzeilen X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset). |
-| HTTP 429 heisst | Mehr als 60 Anfragen in der Minute oder Monatskontingent aufgebraucht: Der Anbieter antwortet in beiden Fällen mit 429. Retry-After nennt 60 Sekunden. Das Gateway wiederholt nicht und nennt die Wartezeit. |
+| HTTP 429 heisst | Mehr als 60 Anfragen in der Minute oder Monatskontingent aufgebraucht: Der Anbieter antwortet in beiden Fällen mit 429. Das Gateway wiederholt nicht. Die Meldung nennt die Wartezeit, wenn die Quelle eine nennt (Retry-After: am 28.11.2026 an einer Antwort mit HTTP 200 60 Sekunden). Eine Antwort 429 war in der Prüfung nicht zu sehen. |
 | Bedingungen des Anbieters | Bedingungen vom 19.8.2026: Behörden und Strafverfolgung sind als nichtgewerblicher Gebrauch zugelassen, sofern die Quelle genannt wird («Ransomware.live must be clearly named as the source, linking back to ransomware.live») und der Gebrauch massvoll bleibt. Rohdaten dürfen nicht veröffentlicht oder als eigener Feed weitergegeben werden. Mehrere Schlüssel zum Umgehen der Grenzen sind untersagt. |
 | Beleg | api-pro.ransomware.live (Referenz), www.ransomware.live/api, Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: Schlüsselprüfung (GET /validate) mit den Kopfzeilen X-RateLimit-Limit 60, X-RateLimit-Remaining 59, Rücksetzung nach 60 Sekunden, Retry-After 60. Nicht gesehen: HTTP 429. |
 
@@ -332,7 +336,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 |---|---|
 | Rate | Kostenloser Schlüssel: 5 Anfragen je Sekunde (bezahlt 15, 30 oder 50). Das Gateway hält 0,25 Sekunden Abstand mit Schlüssel und 1 Sekunde ohne. |
 | Kontingent | Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Ist es aufgebraucht, weist Blockscout laut eigener Angabe ab, statt zu drosseln. |
-| Kosten je Abfrage | Jede Abfrage 20 Credits, eine Seite Token-Zahlungen 30: rund 5'000 Abfragen am Tag. Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Abweisungen kosten laut Anbieter nichts, ein «kein Treffer» der Kette kostet wie ein Treffer. Manche Ketten haben laut Anbieter einen Vervielfacher (nicht geprüft). Was aus dem Fall-Cache kommt, kostet nichts. |
+| Kosten je Abfrage | Laut Anbieter 20 Credits je Abfrage und 30 für eine Seite Token-Zahlungen: rund 5'000 Abfragen am Tag. Gesehen am 28.11.2026: fünf Abfragen zu je 20 Credits (Listenform und Schnittstelle v2). Eine Adresse braucht mehrere Abfragen, ein Geldfluss über viele Stationen Hunderte. Abweisungen kosten laut Anbieter nichts, ein «kein Treffer» der Kette kostet wie ein Treffer. Manche Ketten haben laut Anbieter einen Vervielfacher (nicht geprüft). Was aus dem Fall-Cache kommt, kostet nichts. |
 | Stand sehen | Kein Werkzeug. Der Rest steht bei jeder Abfrage mit Schlüssel im Protokoll (Kopfzeile X-Credits-Remaining). |
 | HTTP 429 heisst | Mit Schlüssel: mehr als 5 Anfragen je Sekunde. Ohne Schlüssel: Drossel. Das Gateway wartet einmal (6 Sekunden, wenn die Quelle keine Zeit nennt) und fragt nach, sofern es keinen anderen Anbieter gibt. HTTP 402: Kette oder einzelner Abruf nicht im Paket. HTTP 404 mit «source: internal»: Kette am Zugang unbekannt, kein «kein Treffer». |
 | Bedingungen des Anbieters | Allgemeine Bedingungen Version 1.1 vom 6.12.2024: keine Klausel zu Behörden, gewerblichem Gebrauch, Speichern, Weitergabe oder Quellenangabe. Keine Gewähr für die Daten, Zugang jederzeit widerrufbar. Der Anbieter sieht mit dem Schlüssel jede abgefragte Adresse und Transaktion, bei einem Geldfluss die ganze Kette der Stationen. |
@@ -354,13 +358,13 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Etherscan (`ETHERSCAN_API_KEY`)
 
-Werkzeuge: `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, nicht wiederholen.
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, nicht wiederholen.
 
 | | |
 |---|---|
 | Rate | Kostenloser Schlüssel laut Anbieter: 3 Anfragen je Sekunde, je Konto über alle seine Schlüssel. Das Gateway hält 0,4 Sekunden Abstand. |
 | Kontingent | Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Seit 3.11.2026 sperrt der Anbieter laut eigener Angabe Anfragen über dem Tageskontingent. Auf Arbitrum teilen sich laut Anbieter alle kostenlosen Schlüssel einen gemeinsamen Topf. |
-| Kosten je Abfrage | Jede Abfrage 1 Credit, auch etherscan_kontingent. Eine Adresse oder Transaktion braucht mehrere Abfragen. Was aus dem Fall-Cache kommt, kostet nichts. |
+| Kosten je Abfrage | Was eine Abfrage kostet, nennt der Anbieter nicht: nicht belegt. Gesehen am 28.11.2026: etherscan_kontingent kostet selbst 1 Credit (zwei Abfragen hintereinander: 1, dann 2 verbraucht). Nach einer abgelehnten Abfrage auf Optimism, einer beantworteten auf Arbitrum und einer dritten Kontoabfrage standen 4 Credits da, nicht 5: Welche Abfrage nichts kostete, ist nicht belegt. Eine Adresse oder Transaktion braucht mehrere Abfragen. Was aus dem Fall-Cache kommt, kostet nichts. |
 | Stand sehen | etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung. |
 | HTTP 429 heisst | Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die Kette ist nicht im Paket, das Gateway fragt für sie nicht mehr. «Community Free API limit reached»: gemeinsamer Topf leer, nicht wiederholen. |
 | Bedingungen des Anbieters | API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» Pflicht. Rohdaten dürfen nicht weiterverteilt werden. |
@@ -375,10 +379,10 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 | Rate | Nicht belegt: Die Seiten des Anbieters zur Schnittstelle liessen sich nicht lesen. Das Gateway hält 0,3 Sekunden Abstand. |
 | Kontingent | Nicht belegt. |
 | Kosten je Abfrage | krypto_zuordnung und krypto_geldfluss: 2 Abfragen je neue TRON-Adresse (Name, Risikohinweise). Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). |
-| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antworten vom 28.11.2026 tragen keine Angabe zu Grenze oder Rest. |
+| Stand sehen | Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trug keine Angabe zu Grenze oder Rest. |
 | HTTP 429 heisst | Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. Fallen die Risikohinweise aus, steht das im Quellenstand («Tronscan (Risikohinweise)»). |
 | Bedingungen des Anbieters | Einzige lesbare Fassung: Terms of Service vom 4.1.2022. Sie verlangt für fremde Anwendungen eine vorgängige schriftliche Zustimmung, erlaubt Auszüge nur mit Quellenangabe und Verweis auf das Original und gibt keine Gewähr für die Angaben, also auch nicht für Etiketten. Keine Regel für Behörden. |
-| Beleg | static.tronscan.org (Terms of Service als PDF): gelesen am 28.11.2026. Nicht lesbar: docs.tronscan.org, support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16. und 28.11.2026: Beide Endpunkte antworten mit dem kostenlosen Schlüssel, ohne Kopfzeilen zu Drossel oder Kontingent. |
+| Beleg | static.tronscan.org (Terms of Service als PDF): gelesen am 28.11.2026. Nicht lesbar: docs.tronscan.org, support.tronscan.org, tronscan.org. Am echten Dienst gesehen am 16.11.2026: Beide Endpunkte antworten mit dem kostenlosen Schlüssel. Am 28.11.2026: eine Abfrage mit HTTP 200, ohne Kopfzeilen zu Drossel oder Kontingent. |
 
 ### Chainabuse (`CHAINABUSE_API_KEY`)
 
@@ -551,9 +555,24 @@ dürfen in eigenen Aufzeichnungen bleiben, Weitergabe der Daten als solche ist a
 des öffentlichen Rechts sind als Kunden genannt. Abgefragte Adressen speichert der Dienst laut seiner Vereinbarung
 zur Auftragsverarbeitung nicht. Ohne Schlüssel antwortet er seit dem 1.9.2026 gekürzt (30 Abfragen am Tag, keine
 Merkmale `is_vpn`, `is_proxy`, `is_tor`) und sperrt einen Anschluss, der nach einer Abweisung weiterfragt. Das
-Gateway fragt deshalb nur mit Schlüssel und wiederholt nach einer Abweisung nicht. Der Schlüssel geht im Körper der
+Gateway fragt deshalb nur mit Schlüssel und wiederholt nie. Der Schlüssel geht im Körper der
 Anfrage mit, nicht in der Adresse. Laut eigener Dokumentation erkennt `is_proxy` vor allem offene Proxys,
 Residential und mobile Proxys meist nicht.
+
+Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is nicht mehr, bis es neu startet. So sieht das aus:
+
+- **Im Protokoll.** Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag mit dem Ergebnis
+  `nicht_ausgefuehrt` und dem Verweis auf die Abweisung (`ausgesetzt.wegen`). Er zählt nicht als Abfrage. Für eine
+  Pflichtquelle gilt die Adresse damit als gefragt und gescheitert, nicht als offen.
+- **Im Fall-Cache.** Eine gültige Antwort (höchstens eine Stunde alt) gilt weiter.
+- **Die Kontoabfrage `ipapi_kontingent`.** Nach einem leeren Tageskontingent (`ERR_QUOTA_EXCEEDED`) geht sie weiter
+  hinaus: Sie zeigt dann den Stand. Nach jeder anderen Abweisung ruht auch sie (Schlüssel ungültig, Konto oder Anschluss
+  gesperrt). Wird sie selbst abgewiesen, setzt sie die Abfragen ebenso aus.
+- **Was nicht aussetzt.** Ein Verbindungsfehler und eine Störung beim Anbieter (HTTP 500): Die nächste Adresse wird
+  wieder gefragt.
+
+Eine Abweisung war am echten Dienst nie zu sehen. Ihre Form stammt aus der Dokumentation des Anbieters (gelesen am
+23.11.2026).
 
 **RIPEstat.** Betreiber ist das RIPE NCC in Amsterdam, die Vergabestelle für Europa. Kein Schlüssel. Der Dienst
 bittet um einen Namen der Anwendung (`sourceapp`, einstellbar über `OSINT_RIPESTAT_APP`), um höchstens acht
@@ -607,7 +626,9 @@ darunter fällt, klärt ihr mit dem Anbieter.
 Das Gateway spricht die Fassung v1 der Schnittstelle. Die Dokumentation des Anbieters beschreibt nur noch v2 und nennt
 v1 abgekündigt, ohne Datum (gelesen am 23.11.2026). Am 28.11.2026 antworteten beide Fassungen mit demselben Schlüssel.
 Die Umstellung auf v2 steht aus: Fällt v1 weg, fallen alle fünf Werkzeuge aus. Die Grenzen des Kontos (50 je Minute,
-500 je Stunde und Tag) stehen seit dem 28.11.2026 bei jeder Abfrage im Protokoll.
+500 je Stunde und Tag) und der Rest stehen seit dem 28.11.2026 bei jeder Suche im Protokoll. Die Reputationsabfrage trägt
+nur Zähler ohne Grenze (Kopfzeilen `x-apirate-day`, `-hour`, `-minute`), auch sie stehen im Protokoll. Welche Kopfzeilen
+Bericht, Einreichung und Stand der Einreichung tragen, ist nicht gesehen.
 
 **Web-Check.** 13 passive und 27 aktive Prüfungen. Passiv: `archives`, `block-lists`, `breaches`, `caa-records`,
 `dns`, `dnssec`, `get-ip`, `rank`, `shodan`, `subdomains`, `threats`, `txt-records`, `whois`. Die Prüfung
