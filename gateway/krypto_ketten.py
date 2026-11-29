@@ -564,6 +564,12 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
     return a, ergebnis
 
 
+def _hat_ersatz(kette: Kette) -> bool:
+    """Gibt es für die Kette neben dem ersten Anbieter einen zweiten, der wirklich einspringen kann? Ein Etherscan, das die
+    Kette in diesem Lauf abgelehnt hat, zählt nicht."""
+    return len([x for x in evm_anbieter(kette) if not (x["art"] == "etherscan" and etherscan_abgelehnt(kette))]) > 1
+
+
 def _etherscan_schluss(v: Vorgang, kette: Kette, a: Antwort, vorher: int) -> Antwort:
     """Scheitert eine Abfrage zuletzt daran, dass Etherscan die Kette nicht anbietet, sagt die Meldung, was daraus folgt. Gibt es
     für die Kette Blockscout, ist das keine Lücke: Dann nennt sie, ob Blockscout bei dieser Abfrage ausgefallen ist. Nur wo
@@ -588,11 +594,12 @@ async def _evm_v2(v: Vorgang, kette: Kette, pfad: str, ziel: str, ziel_typ: str,
     """Abfrage der Blockscout-Schnittstelle v2. None, wenn für die Kette kein Blockscout eingerichtet ist
     oder Blockscout in diesem Vorgang schon ausgefallen ist."""
     bs = [a for a in evm_anbieter(kette) if a["art"] == "blockscout"]
-    if not bs or bs[0]["quelle"] in _gesperrt(v):
-        return None
     # Ein Etherscan, das die Kette abgelehnt hat, ist kein Ersatz: Blockscout bekommt dann seinen zweiten Versuch und wird nicht
-    # für den Rest des Vorgangs übersprungen
-    hat_ersatz = len([x for x in evm_anbieter(kette) if not (x["art"] == "etherscan" and etherscan_abgelehnt(kette))]) > 1
+    # für den Rest des Vorgangs übersprungen. Das gilt auch, wenn Blockscout in diesem Vorgang schon als ausgefallen vermerkt ist
+    # und ein anderer, gleichzeitig laufender Vorgang die Kette erst danach bei Etherscan gesperrt hat
+    hat_ersatz = _hat_ersatz(kette)
+    if not bs or (bs[0]["quelle"] in _gesperrt(v) and hat_ersatz):
+        return None
     zugang: dict[str, Any] = {"params": dict(params)} if params else {}
     if bs[0].get("apikey"):
         zugang = {"params": {**(params or {}), "apikey": bs[0]["apikey"]}, "geheim": ("apikey",), "kontingent": True}
@@ -779,7 +786,7 @@ async def _liste_zahlungen(v: Vorgang, kette: Kette, adresse: str, wert: Wert | 
 
 def _v2_moeglich(v: Vorgang, kette: Kette) -> bool:
     bs = [a for a in evm_anbieter(kette) if a["art"] == "blockscout"]
-    return bool(bs) and bs[0]["quelle"] not in _gesperrt(v)
+    return bool(bs) and (bs[0]["quelle"] not in _gesperrt(v) or not _hat_ersatz(kette))
 
 
 def _v2_zeile(kette: Kette, d: dict, token_zeile: bool) -> dict | None:
