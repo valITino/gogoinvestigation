@@ -358,7 +358,7 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 
 ### Etherscan (`ETHERSCAN_API_KEY`)
 
-Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, nicht wiederholen.
+Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stand des Kontingents liest `etherscan_kontingent`. Für die Ermittlung in einem Satz: Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan eine Kette ab, sagt die Meldung, ob Blockscout sie bedient oder ob es eine Lücke ist.
 
 | | |
 |---|---|
@@ -366,9 +366,9 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`), den Stan
 | Kontingent | Kostenloser Schlüssel: 100'000 Credits je Tag, zurückgesetzt um 00:00 UTC. Seit 3.11.2026 sperrt der Anbieter laut eigener Angabe Anfragen über dem Tageskontingent. Auf Arbitrum teilen sich laut Anbieter alle kostenlosen Schlüssel einen gemeinsamen Topf. |
 | Kosten je Abfrage | Was eine Abfrage kostet, nennt der Anbieter nicht: nicht belegt. Gesehen am 28.11.2026: etherscan_kontingent kostet selbst 1 Credit (zwei Abfragen hintereinander: 1, dann 2 verbraucht). Nach einer abgelehnten Abfrage auf Optimism, einer beantworteten auf Arbitrum und einer dritten Kontoabfrage standen 4 Credits da, nicht 5: Welche Abfrage nichts kostete, ist nicht belegt. Eine Adresse oder Transaktion braucht mehrere Abfragen. Was aus dem Fall-Cache kommt, kostet nichts. |
 | Stand sehen | etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung. |
-| HTTP 429 heisst | Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die Kette ist nicht im Paket, das Gateway fragt für sie nicht mehr. «Community Free API limit reached»: gemeinsamer Topf leer, nicht wiederholen. |
+| HTTP 429 heisst | Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached» (zu dicht gefragt) und «server too busy» (Überlast): Das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die Kette ist nicht im Paket. Das Gateway fragt Etherscan für sie bis zum Neustart nicht mehr und hält jede ausgelassene Abfrage im Protokoll fest. Wo es für die Kette Blockscout gibt, läuft die Abfrage dort weiter. «Community Free API limit reached»: gemeinsamer Topf leer, nicht wiederholen. |
 | Bedingungen des Anbieters | API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» Pflicht. Rohdaten dürfen nicht weiterverteilt werden. |
-| Beleg | docs.etherscan.io (rate-limits, getapilimit, common-error-messages, changelog), etherscan.io/api/pricing, API-Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: getapilimit (100'000 Credits je Tag, die Abfrage selbst kostet 1 Credit, Rücksetzung um 00:00 UTC), die Ablehnung für Optimism im Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, leerer Topf, leeres Tageskontingent. |
+| Beleg | docs.etherscan.io (rate-limits, getapilimit, common-error-messages, changelog), etherscan.io/api/pricing, API-Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: getapilimit (100'000 Credits je Tag, die Abfrage selbst kostet 1 Credit, Rücksetzung um 00:00 UTC), die Ablehnung für Optimism im Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, Überlast, leerer Topf, leeres Tageskontingent. |
 
 ### Tronscan (`TRONSCAN_API_KEY`)
 
@@ -392,9 +392,9 @@ Werkzeuge: über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`). Für die
 |---|---|
 | Rate | Für den Schlüssel aus dem Profil nicht belegt. Das Gateway hält 1 Sekunde Abstand. |
 | Kontingent | Schlüssel aus dem Profil: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wann zurückgesetzt wird, ist nicht belegt. |
-| Kosten je Abfrage | krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in dieser Zeit nichts. Ob abgewiesene Aufrufe zählen, ist nicht belegt. |
+| Kosten je Abfrage | krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in dieser Zeit nichts: Etikett und Quellenstand nennen dann, von wann sie stammt. Ob abgewiesene Aufrufe zählen, ist nicht belegt. |
 | Stand sehen | Kein Endpunkt, keine Kopfzeilen belegt. Den Verbrauch zeigt nur das eigene Protokoll. |
-| HTTP 429 heisst | Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft. |
+| HTTP 429 heisst | Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft, stehen so im Protokoll und im Ergebnis je Adresse unter nicht_geprueft. Antworten, die im Fall schon liegen, zeigt es trotzdem. |
 | Bedingungen des Anbieters | Nutzungsbedingungen vom 20.1.2025: Lizenz «solely for your personal, non-commercial use», keine Gewähr für die Richtigkeit. Für Strafverfolgung nennt der Anbieter einen eigenen Zugang auf Anfrage. Betreiber ist TRM Labs. |
 | Beleg | chainabuse.readme.io (getting-started, error handling), Nutzungsbedingungen, Datenschutzerklärung: gelesen am 28.11.2026. Am echten Dienst in dieser Prüfung nicht abgefragt: Das Kontingent ist zu klein. |
 

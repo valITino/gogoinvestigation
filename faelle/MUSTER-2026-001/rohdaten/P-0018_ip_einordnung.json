@@ -110,7 +110,7 @@
     }
    ]
   },
-  "erklaerung": "Keine der befragten Quellen (proxycheck.io, ipapi.is, Spur) führt die Adresse 203.0.113.7 als Ausgang eines VPN, eines Proxys oder des Tor-Netzes. Das ist kein «nein». Die befragten Quellen erkennen Residential Proxies nur lückenhaft. Der Anschluss kann einem Unbeteiligten gehören, über dessen Gerät ein solcher Dienst läuft. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:14). proxycheck.io: Im abgefragten Zeitraum, der die Tatzeit einschliesst, führt die Quelle die Adresse nicht, auch nicht als inzwischen gelöschten Eintrag. Spur: Im Stand der Quelle vom 29.09.2026 (historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt. Eine IP-Adresse identifiziert niemanden.",
+  "erklaerung": "Keine der befragten Quellen (proxycheck.io, ipapi.is, Spur) führt die Adresse 203.0.113.7 als Ausgang eines VPN, eines Proxys oder des Tor-Netzes. Das ist kein «nein». Die befragten Quellen erkennen Residential Proxies nur lückenhaft. Der Anschluss kann einem Unbeteiligten gehören, über dessen Gerät ein solcher Dienst läuft. Die Auskunft von proxycheck.io und ipapi.is gilt für den Abfragezeitpunkt (12.11.2026, 09:03), die von Spur für den 29.09.2026 (Tag in UTC). Die Tat lag früher (29.09.2026, 09:14). proxycheck.io: Für den abgefragten Zeitraum, der die Tatzeit einschliesst, nennt die Quelle keinen Eintrag, auch keinen inzwischen gelöschten. Ob sie abgelaufene Einträge vollständig zeigt, ist nicht belegt. Spur: Im Stand der Quelle vom 29.09.2026 (Tag in UTC, historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt. Eine IP-Adresse identifiziert niemanden.",
   "ansatzpunkt": "Editionsbegehren an den Betreiber des Netzes (BEISPIEL-HOSTING Beispiel Hosting AG) zur Adresse 203.0.113.7 und zur Tatzeit: Die Adresse liegt laut den Quellen in einem Rechenzentrum, der Betreiber kennt den Kunden, dem sie zugeteilt war. Vorbehalt: Auch ein gemieteter Server kann als Weiterleitung dienen (VPN, Proxy), ohne dass eine Quelle ihn führt.",
   "quellenstand": {
    "proxycheck.io": {
@@ -156,8 +156,7 @@
      "comment_spam": 12,
      "login_attempt": 3
     },
-    "zur_tatzeit": "Im abgefragten Zeitraum, der die Tatzeit einschliesst, führt die Quelle die Adresse nicht, auch nicht als inzwischen gelöschten Eintrag.",
-    "tatzeit_gedeckt": true
+    "zur_tatzeit": "Für den abgefragten Zeitraum, der die Tatzeit einschliesst, nennt die Quelle keinen Eintrag, auch keinen inzwischen gelöschten. Ob sie abgelaufene Einträge vollständig zeigt, ist nicht belegt."
    },
    {
     "quelle": "ipapi.is",
@@ -261,7 +260,9 @@
      "land": "NL"
     },
     "anschlussart": "DATACENTER",
-    "zur_tatzeit": "Im Stand der Quelle vom 29.09.2026 (historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt.",
+    "stand_tag": "20260929",
+    "stand_bestaetigt": true,
+    "zur_tatzeit": "Im Stand der Quelle vom 29.09.2026 (Tag in UTC, historische Abfrage) ist die Adresse nicht als Anonymisierungsdienst geführt.",
     "tatzeit_gedeckt": true
    }
   ]

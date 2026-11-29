@@ -486,10 +486,12 @@ QUELLEN: tuple[Quelle, ...] = (
                       "nicht 5: Welche Abfrage nichts kostete, ist nicht belegt. Eine Adresse oder Transaktion braucht mehrere "
                       "Abfragen. Was aus dem Fall-Cache kommt, kostet nichts.",
                stand="etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung.",
-               bei_429="Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached»: zu dicht gefragt, das "
-                       "Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access is not supported for this chain»: Die "
-                       "Kette ist nicht im Paket, das Gateway fragt für sie nicht mehr. «Community Free API limit reached»: "
-                       "gemeinsamer Topf leer, nicht wiederholen.",
+               bei_429="Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached» (zu dicht gefragt) "
+                       "und «server too busy» (Überlast): Das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access "
+                       "is not supported for this chain»: Die Kette ist nicht im Paket. Das Gateway fragt Etherscan für sie bis zum "
+                       "Neustart nicht mehr und hält jede ausgelassene Abfrage im Protokoll fest. Wo es für die Kette Blockscout "
+                       "gibt, läuft die Abfrage dort weiter. «Community Free API limit reached»: gemeinsamer Topf leer, nicht "
+                       "wiederholen.",
                bedingungen="API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder "
                            "zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus "
                            "abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» "
@@ -497,9 +499,9 @@ QUELLEN: tuple[Quelle, ...] = (
                beleg="docs.etherscan.io (rate-limits, getapilimit, common-error-messages, changelog), etherscan.io/api/pricing, "
                      "API-Bedingungen: gelesen am 28.11.2026. Am echten Dienst gesehen am 28.11.2026: getapilimit (100'000 Credits "
                      "je Tag, die Abfrage selbst kostet 1 Credit, Rücksetzung um 00:00 UTC), die Ablehnung für Optimism im "
-                     "Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, leerer Topf, leeres Tageskontingent.",
+                     "Wortlaut, eine Abfrage auf Arbitrum. Nicht gesehen: Drossel, Überlast, leerer Topf, leeres Tageskontingent.",
                kurz="Etherscan: 100'000 Credits am Tag, nur Ethereum, Polygon und Arbitrum im kostenlosen Paket. Lehnt Etherscan "
-                    "eine Kette ab, nicht wiederholen.")),
+                    "eine Kette ab, sagt die Meldung, ob Blockscout sie bedient oder ob es eine Lücke ist.")),
     Quelle("Tronscan", "TRONSCAN_API_KEY", "https://docs.tronscan.org/getting-started/api-keys (kostenlos)", (),
            "Namen von Börsen und Diensten für TRON-Adressen, Risikohinweise.",
            ("krypto_zuordnung", {"adressen": ["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], "quellen": ["tronscan"]}),
@@ -535,10 +537,12 @@ QUELLEN: tuple[Quelle, ...] = (
                kontingent="Schlüssel aus dem Profil: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wann zurückgesetzt wird, "
                           "ist nicht belegt.",
                kosten="krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in "
-                      "dieser Zeit nichts. Ob abgewiesene Aufrufe zählen, ist nicht belegt.",
+                      "dieser Zeit nichts: Etikett und Quellenstand nennen dann, von wann sie stammt. Ob abgewiesene Aufrufe "
+                      "zählen, ist nicht belegt.",
                stand="Kein Endpunkt, keine Kopfzeilen belegt. Den Verbrauch zeigt nur das eigene Protokoll.",
                bei_429="Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht "
-                       "und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft.",
+                       "und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft, stehen so im Protokoll "
+                       "und im Ergebnis je Adresse unter nicht_geprueft. Antworten, die im Fall schon liegen, zeigt es trotzdem.",
                bedingungen="Nutzungsbedingungen vom 20.1.2025: Lizenz «solely for your personal, non-commercial use», keine Gewähr "
                            "für die Richtigkeit. Für Strafverfolgung nennt der Anbieter einen eigenen Zugang auf Anfrage. "
                            "Betreiber ist TRM Labs.",

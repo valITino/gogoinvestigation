@@ -120,9 +120,14 @@
       "VPN"
      ],
      "dienst": "Beispiel VPN",
+     "rolle": "Ausgang",
      "zuletzt": "2026-11-11T21:40:00Z",
      "heute": "geführt",
      "residential": false,
+     "hinweise": [
+      "ipapi.is hat Verkehr des VPN-Dienstes von dieser Adresse ausgehen sehen (Eintrag der Art exit_node).",
+      "Ein Eintrag bleibt bei ipapi.is nach der letzten Sichtung bis zu 45 Tage stehen: Die letzte Sichtung ist ein Hinweis, kein Beleg für einen bestimmten Tag."
+     ],
      "beleg": "P-0020"
     },
     {
@@ -133,9 +138,15 @@
      "dienst": "BEISPIEL_VPN",
      "rolle": "Ausgang",
      "residential": false,
+     "stand_tag": "20260929",
+     "stand_bestaetigt": true,
      "beleg": "P-0028"
     }
    ],
+   "rollen": {
+    "ipapi.is": "Ausgang",
+    "Spur": "Ausgang"
+   },
    "residential": false,
    "dienste": [
     "Beispiel VPN",
@@ -145,7 +156,7 @@
     "VPN"
    ]
   },
-  "erklaerung": "Die Adresse 198.51.100.23 ist laut proxycheck.io, ipapi.is und Spur der Ausgang eines Anonymisierungsdienstes (VPN). Als Dienst genannt: Beispiel VPN, BEISPIEL_VPN. Über einen solchen Ausgang gehen die Verbindungen vieler Unbekannter. Wer zur Tatzeit über diese Adresse kam, weiss nur der Betreiber des Dienstes, wenn überhaupt. Die Auskunft gilt für den Abfragezeitpunkt (12.11.2026, 09:03). Die Tat lag früher (29.09.2026, 09:31). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht. Spur: Stand der Quelle am 29.09.2026 (historische Abfrage). Eine IP-Adresse identifiziert niemanden.",
+  "erklaerung": "Die Adresse 198.51.100.23 gehört laut proxycheck.io, ipapi.is und Spur zu einem Anonymisierungsdienst (VPN). Als Dienst genannt: Beispiel VPN, BEISPIEL_VPN. Als Ausgang führen sie ipapi.is und Spur, proxycheck.io nennt die Rolle nicht. Über die Adressen eines solchen Dienstes gehen die Verbindungen vieler Unbekannter. Wer zur Tatzeit über diese Adresse kam, weiss nur der Betreiber des Dienstes, wenn überhaupt. Die Auskunft von proxycheck.io und ipapi.is gilt für den Abfragezeitpunkt (12.11.2026, 09:03), die von Spur für den 29.09.2026 (Tag in UTC). Die Tat lag früher (29.09.2026, 09:31). proxycheck.io: Die Tatzeit liegt zwischen der ersten (2026-03-02T10:15:00Z) und der letzten Sichtung (2026-11-11T21:40:00Z). Die Quelle nennt nur diese beiden Zeitpunkte: Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht. Spur: Stand der Quelle am 29.09.2026 (Tag in UTC, historische Abfrage). Eine IP-Adresse identifiziert niemanden.",
   "ansatzpunkt": "Zuerst an den Betreiber Beispiel VPN, BEISPIEL_VPN: Nur er kann wissen, wer zur Tatzeit über die Adresse 198.51.100.23 kam. Ein Editionsbegehren an den Netzbetreiber (BEISPIEL-TRANSIT Beispiel Transit BV) nennt nur den Kunden, dem die Adresse zugeteilt ist.",
   "quellenstand": {
    "proxycheck.io": {
@@ -168,7 +179,11 @@
     "ergebnis": "ok",
     "beleg": "P-0028"
    }
-  }
+  },
+  "hinweise": [
+   "ipapi.is: ipapi.is hat Verkehr des VPN-Dienstes von dieser Adresse ausgehen sehen (Eintrag der Art exit_node).",
+   "ipapi.is: Ein Eintrag bleibt bei ipapi.is nach der letzten Sichtung bis zu 45 Tage stehen: Die letzte Sichtung ist ein Hinweis, kein Beleg für einen bestimmten Tag."
+  ]
  },
  "details": {
   "stimmen": [
@@ -228,9 +243,14 @@
     "dienst": "Beispiel VPN",
     "zuletzt": "2026-11-11T21:40:00Z",
     "heute": "geführt",
+    "rolle": "Ausgang",
     "residential": false,
     "merkmale": [
      "Rechenzentrum"
+    ],
+    "hinweise": [
+     "ipapi.is hat Verkehr des VPN-Dienstes von dieser Adresse ausgehen sehen (Eintrag der Art exit_node).",
+     "Ein Eintrag bleibt bei ipapi.is nach der letzten Sichtung bis zu 45 Tage stehen: Die letzte Sichtung ist ein Hinweis, kein Beleg für einen bestimmten Tag."
     ]
    },
    {
@@ -318,7 +338,9 @@
     "dienst": "BEISPIEL_VPN",
     "residential": false,
     "rolle": "Ausgang",
-    "zur_tatzeit": "Stand der Quelle am 29.09.2026 (historische Abfrage).",
+    "stand_tag": "20260929",
+    "stand_bestaetigt": true,
+    "zur_tatzeit": "Stand der Quelle am 29.09.2026 (Tag in UTC, historische Abfrage).",
     "tatzeit_gedeckt": true
    }
   ]

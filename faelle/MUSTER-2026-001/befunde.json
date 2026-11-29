@@ -313,7 +313,7 @@
       "art": "bewertung",
       "sicherheit": "hoch",
       "quellenbewertung": "B2",
-      "text": "198.51.100.23 wird von 3 Quellen als Ausgang eines VPN-Dienstes geführt (proxycheck.io, ipapi.is, Spur; als Dienst genannt: Beispiel VPN, BEISPIEL_VPN). proxycheck.io sah die Adresse erstmals vor der Tat und zuletzt danach als VPN-Ausgang. Ob sie genau zur Tatzeit geführt war, sagt diese Quelle nicht. Spur führt sie im Stand vom Tag der Tat als VPN-Ausgang. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der Adresse. Offen sind die Ports 443 und 1194, wie für VPN-Knoten üblich. Missbrauchsmeldungen gibt es wenige (Score 12 von 100).",
+      "text": "198.51.100.23 gehört laut 3 Quellen zu einem VPN-Dienst (proxycheck.io, ipapi.is, Spur; als Dienst genannt: Beispiel VPN, BEISPIEL_VPN). Als Ausgang des Dienstes führen sie ipapi.is und Spur. proxycheck.io sah die Adresse erstmals vor der Tat und zuletzt danach und nennt keine Rolle. Ob sie genau zur Tatzeit geführt war, sagt diese Quelle nicht. Spur führt sie im Stand vom Tag der Tat als VPN-Ausgang. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der Adresse. Offen sind die Ports 443 und 1194, wie für VPN-Knoten üblich. Missbrauchsmeldungen gibt es wenige (Score 12 von 100).",
       "erlaeuterung": "Wer über einen VPN-Dienst ins Internet geht, tritt nach aussen mit der Adresse des Dienstes auf, zusammen mit Hunderten anderer Kunden. Die Adresse aus dem Serverprotokoll gehört also dem VPN-Anbieter und nicht dem Täter. Eine Anfrage beim Anschlussanbieter würde ins Leere laufen.",
       "indikatoren": [
         "I-04"

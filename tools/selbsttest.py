@@ -4904,7 +4904,7 @@ def _():
 def _():
     from gateway import quellen as verzeichnis
     from tools import anhang
-    fall = "NENNUNG-0001"
+    fall = "NENNUNG-0002"       # die Nummer 0001 gehört dem Test «Quellenangaben: Verlangt ein Anbieter» weiter oben
     ordner = PROJEKT / "faelle" / fall
     for name in fallwerkzeug.UNTERORDNER:
         (ordner / name).mkdir(parents=True)
@@ -5218,8 +5218,8 @@ def _():
         assert stand(web.urlquery_reputation, url="https://portal.example.org/login") == klein(uq_zaehler), "urlquery_reputation: Die Zähler fehlen im Protokoll"
         assert stand(web.urlquery_einreichen, url="https://portal.example.org/login") == klein(uq_v1), "urlquery_einreichen: Der Stand fehlt im Protokoll"
         assert stand(web.urlquery_status, queue_id="5e0c1f6a-0000-4000-8000-000000000001") == klein(uq_v1), "urlquery_status: Der Stand fehlt im Protokoll"
-        # ---- RapidAPI: die Namen laut Dokumentation des Marktplatzes, an beiden Schnittstellen. telegram_suche fehlt hier: Dort schreibt das
-        # Gateway die Kopfzeilen am 28.11.2026 nicht ins Protokoll (gateway/quellen_szene.py, Aufruf ohne kontingent=True). Gemeldet, nicht behoben
+        # ---- RapidAPI: die Namen laut Dokumentation des Marktplatzes, an beiden Schnittstellen. telegram_suche (braucht die Freigabe
+        # personenbezug) prüft der Test «Kopfzeilen zum Kontingent» weiter oben: Dort fehlte kontingent=True bis zum 28.11.2026
         assert stand(szene.telegram_kanalinfo, kanal="musterkanal") == klein(rapid), "telegram_kanalinfo: Der Stand bei RapidAPI fehlt im Protokoll"
         assert stand(szene.telegram_entitaet, name="musterkanal") == klein(rapid), "telegram_entitaet: Der Stand bei RapidAPI fehlt im Protokoll"
         # ---- AbuseIPDB in der IP-Einordnung: Auch dort kostet jede Abfrage eine der 1'000 am Tag, und der Rest steht im Protokoll
