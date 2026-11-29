@@ -48,7 +48,7 @@ bevor du etwas über ihren Anschluss sagst. Sein Wert zum Anonymisierungsdienst 
 
 | Wert | Bedeutung | Was du schreibst |
 |---|---|---|
-| `ja` | Mindestens eine Quelle führt die Adresse als Ausgang eines VPN, Proxys, des Tor-Netzes oder als Residential Proxy. | Dienst und Art, wie die Quelle sie nennt. Sind die Quellen uneinig, sagst du das. Ansatzpunkt ist zuerst der Betreiber des Dienstes. |
+| `ja` | Mindestens eine Quelle führt die Adresse als Teil eines Anonymisierungsdienstes (VPN, Proxy, Tor, Residential Proxy). | Dienst und Art, wie die Quelle sie nennt. Die Rolle (Ausgang, Eingang) nur, wo eine Quelle sie nennt. Sind die Quellen uneinig, sagst du das. Den Ansatzpunkt übernimmst du aus `ip_einordnung`. |
 | `kein Hinweis` | Mindestens eine Quelle hat geantwortet, keine führt die Adresse. | «Kein Hinweis auf einen Anonymisierungsdienst». Nie «kein VPN», nie «nein»: Die Quellen erkennen Residential Proxies nur lückenhaft. |
 | `nicht geprüft` | Keine Quelle eingerichtet, oder keine hat geantwortet. | «Nicht geprüft», mit Grund. Die Abklärung lässt sich nachholen. |
 

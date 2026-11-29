@@ -159,13 +159,15 @@ im Verzeichnis der Quellen (`gateway/quellen.py`, Feld `grenzen`). Von dort komm
 
 Wie die Angaben zu lesen sind:
 
-- **Woher sie stammen.** Aus den Unterlagen der Anbieter, gelesen an dem Tag, den die Zeile «Beleg» nennt. Recherchiert und
-  unabhängig gegengeprüft haben Sprachmodelle, je Quelle zwei getrennte Aufträge. «Am echten Dienst gesehen» heisst: Eine
-  Abfrage über das Gateway hat es gezeigt. Was sich nicht belegen liess, heisst «nicht belegt».
+- **Woher sie stammen.** Aus den Unterlagen der Anbieter, gelesen an dem Tag, den die Zeile «Beleg» nennt. Recherchiert haben
+  Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle. Ein zweiter, getrennter Auftrag hat die Angaben für
+  Shodan, VirusTotal, Spur, AbuseIPDB, proxycheck.io und Tronscan nachgeprüft. Für die übrigen zehn Schlüssel stand diese
+  zweite Prüfung am 29.11.2026 noch aus. «Am echten Dienst gesehen» heisst: Eine Abfrage über das Gateway hat es gezeigt.
+  Was sich nicht belegen liess, heisst «nicht belegt».
 - **Für wen ein Kontingent gilt.** Je Schlüssel oder je Konto, nie je Arbeitsplatz. Wer einen Schlüssel teilt, teilt sein
   Kontingent. Was aus dem Fall-Cache kommt, kostet nichts.
 - **Was das Gateway bei einer Absage tut.** Es wiederholt nie in Schleife. Ob es nach HTTP 429 einmal neu fragt, steht je
-  Quelle in der Zeile «HTTP 429 heisst». Einmal neu fragt es bei Shodan, bei der Drossel von Etherscan, bei `urlscan_ergebnis`,
+  Quelle in der Zeile «HTTP 429 heisst». Einmal neu fragt es bei Shodan, bei Drossel und Überlast von Etherscan, bei `urlscan_ergebnis`,
   bei TronGrid, Tronscan und Iknaio, und bei Blockscout, wenn kein anderer Anbieter einspringen kann. Verlangt die Quelle
   dabei mehr als 30 Sekunden Wartezeit, fragt es nicht neu. Nie neu fragt es bei VirusTotal, Spur, AbuseIPDB, proxycheck.io,
   ipapi.is, urlquery, `urlscan_suche`, ransomware.live, RapidAPI Telegram und Chainabuse: Dort meldet es die Lücke.
@@ -483,16 +485,27 @@ rund zwei Jahre zurück. Wer das nicht hat, setzt `SPUR_HISTORISCH=0`: Dann frag
 und sagt es. So liest das Gateway die Antwort (docs.spur.us, gelesen am 28.11.2026, nie am echten Dienst geprüft):
 
 - **Firmenzugang ist kein Anonymisierungsdienst.** Ein Tunnel mit `anonymous: false` ist laut Spur «corporate or ZTNA
-  infrastructure». Er zählt nicht zum Wert «ja» und steht als Hinweis da. Bis zum 28.11.2026 zählte jeder Tunnel.
-  Fehlt das Feld, zählt der Tunnel weiter, mit Hinweis.
+  infrastructure». Er zählt nicht zum Wert «ja». Erklärung und Ansatzpunkt nennen ihn als Zugang einer Firma: Über die
+  Adresse gehen die Verbindungen der Nutzer dieses Zugangs, Ansatzpunkt ist sein Betreiber. Bis zum 28.11.2026 zählte
+  jeder Tunnel. Fehlt das Feld oder trägt es einen anderen Wert, zählt der Tunnel weiter, mit Hinweis.
 - **Eingang und Ausgang.** Nennt ein Tunnel `exits`, ist die Adresse ein Eingang des Dienstes, nennt er `entries`,
-  ein Ausgang. Verkehr von einem Eingang stammt laut Spur nicht zwingend aus dem Dienst. Die Einordnung sagt dann
-  «Eingang» und nennt auch den Netzbetreiber als Ansatzpunkt.
+  ein Ausgang. Verkehr von einem Eingang stammt laut Spur nicht zwingend aus dem Dienst. Die Rolle gilt für die Adresse
+  nur, wenn jeder gezählte Tunnel dieselbe nennt und kein beobachteter Proxy-Verkehr dazukommt. Sonst steht sie je
+  Tunnel in den Hinweisen. Die Einordnung sagt bei einem Eingang «Eingang» und nennt auch den Netzbetreiber als
+  Ansatzpunkt.
 - **Der Tag der Antwort.** Spur nennt in der Kopfzeile `x-result-dt`, für welchen Tag eine Antwort gilt. Nur wenn er
-  dem verlangten Tag entspricht, heisst es «Stand der Quelle am …». Die Kopfzeile steht im Protokoll (`antwort.kopf`).
+  dem verlangten Tag entspricht, heisst es «Stand der Quelle am …». Nennt Spur einen anderen Tag, zählt die Antwort
+  nicht für den Wert: Sie gilt weder für heute noch für die Tatzeit. Fehlt die Kopfzeile, zählt sie, und der Text sagt,
+  dass der Tag nicht bestätigt ist. Gefragt wird mit dem Tag der Tat in UTC. Auf welche Zeitzone Spur ihn bezieht, ist
+  nicht belegt. Die Kopfzeile steht im Protokoll (`antwort.kopf`).
 - **HTTP 404 mit Datum** heisst «für diesen Tag kein Stand gespeichert», nicht «unauffällig».
 - **`client.proxies`** nennt Proxy-Netze, deren Verkehr Spur von der Adresse aus beobachtet hat. Das sagt nicht, wem
-  die Adresse gehört: Dieselbe Adresse kann daneben gewöhnlichen Verkehr tragen.
+  die Adresse gehört: Dieselbe Adresse kann daneben gewöhnlichen Verkehr tragen. Dass die Adresse zu einem Privat- oder
+  Mobilfunkanschluss gehört, schreibt die Einordnung nur, wenn `infrastructure` das im Wort trägt (RESIDENTIAL, MOBILE).
+  Die möglichen Werte dieses Feldes nennt die Dokumentation nicht.
+- **Das Merkmal `CALLBACK_PROXY`** heisst laut Spur «the network can route traffic for residential or malware
+  proxies». Ohne beobachtetes Proxy-Netz zählt es weiter zum Wert «ja», mit dem Hinweis, dass damit kein Verkehr von
+  dieser Adresse belegt ist. Ob das die richtige Gewichtung ist, lässt sich erst an echten Antworten prüfen.
 - **Der Ort ist gemessen**, nicht aus dem Register. Ein anderes Land als bei RIPEstat oder AbuseIPDB ist deshalb
   kein Fehler einer Quelle.
 - **Netz.** Die Schnittstelle läuft unter `api.spur.us` auf Port 443. Wer ausgehend nur einzelne Adressen freigeben
@@ -558,6 +571,28 @@ Merkmale `is_vpn`, `is_proxy`, `is_tor`) und sperrt einen Anschluss, der nach ei
 Gateway fragt deshalb nur mit Schlüssel und wiederholt nie. Der Schlüssel geht im Körper der
 Anfrage mit, nicht in der Adresse. Laut eigener Dokumentation erkennt `is_proxy` vor allem offene Proxys,
 Residential und mobile Proxys meist nicht.
+
+So liest das Gateway die Merkmale (Bedeutung laut Dokumentation des Anbieters, gelesen am 23.11.2026. Die zweite,
+unabhängige Prüfung dieser Zitate stand am 29.11.2026 noch aus):
+
+- **`is_tor`** heisst Knoten des Tor-Netzes: «an exit node or another relay». Die Einordnung schreibt deshalb nicht
+  «Ausgang», sondern nennt beide Fälle. Ob eine Adresse an einem Tag Ausgang war, zeigt das öffentliche Archiv des
+  Tor-Projekts (ExoneraTor): eine Abklärung von Hand, erfasst mit `tools/beleg.py`.
+- **`is_vpn`** heisst Ausgang oder Server eines VPN-Dienstes. Das Objekt `vpn` nennt die Art. Nur bei `exit_node`
+  («we saw traffic leave the VPN from this address») führt das Gateway die Adresse als Ausgang. Bei `vpn_server` und
+  ohne Objekt `vpn` steht ein Hinweis dabei. Ein Eintrag bleibt laut Anbieter bis zu 45 Tage nach der letzten Sichtung
+  stehen.
+- **`egress_service`** ist kein Merkmal für Anonymisierung. Als Anonymisierungsdienst zählt nur die Art
+  `private_relay` (zum Beispiel iCloud Private Relay). `secure_web_gateway` erscheint als Zugang einer Firma,
+  `satellite`, `dns_resolver` und `email_gateway` als Merkmal des Anschlusses. Bis zum 28.11.2026 zählte jede Art als
+  Anonymisierungsdienst.
+
+Am echten Dienst trug bisher keine Testadresse ein Objekt `vpn` oder `egress_service`.
+
+**Wo ipapi.is verarbeitet.** Anfragen an `api.ipapi.is` verarbeitet der Anbieter laut seiner Vereinbarung zur
+Auftragsverarbeitung am nächsten Standort: Deutschland, USA oder Singapur. Nur `de.ipapi.is` bleibt laut Anbieter in
+Deutschland. Das Gateway fragt `api.ipapi.is`. Ob Adressen aus Verfahren den EWR verlassen dürfen, entscheidet die
+Behörde.
 
 Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is nicht mehr, bis es neu startet. So sieht das aus:
 

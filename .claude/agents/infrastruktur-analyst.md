@@ -61,6 +61,11 @@ hältst dich an den Ermittlungsstandard.
 - Lies Spur genau: Ein Tunnel mit `anonymous: false` ist ein Firmenzugang, kein Anonymisierungsdienst. Nennt ein
   Tunnel `exits`, ist die Adresse ein Eingang des Dienstes, kein Ausgang. `client.proxies` nennt beobachteten Verkehr
   eines Proxy-Netzes, nicht den Inhaber der Adresse.
+- Die Rolle einer Adresse (Ausgang, Eingang) steht in `anonymisierung.rollen` nur bei den Quellen, die sie nennen.
+  Schreib sie nur diesen Quellen zu. Die übrigen sagen nur, dass die Adresse zu einem Dienst gehört. «Tor» heisst bei
+  proxycheck.io, ipapi.is und AbuseIPDB Knoten des Tor-Netzes: Ob die Adresse ein Ausgang war, ist dann offen und
+  gehört unter die Lücken, wenn es keine Quelle belegt.
+- Eine Tatzeit ohne Uhrzeit gibst du als Tag an (`2026-10-02`). Erfinde keine Uhrzeit.
 - proxycheck.io nennt die erste und die letzte Sichtung. Liegt die Tatzeit dazwischen, ist das ein Hinweis, kein Beleg,
   dass die Adresse genau dann geführt war: Schreib es so, wie `ip_einordnung` es sagt.
 - Gemeinsame Merkmale sind Pivot-Kandidaten: derselbe Zertifikats-Fingerabdruck, derselbe Favicon-Hash, derselbe

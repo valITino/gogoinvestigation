@@ -6292,6 +6292,31 @@ def _():
         os.environ.pop("URLSCAN_API_KEY", None)
 
 
+@test("HTTP 429 mit kurzer Wartezeit: Nennt die Quelle eine Wartezeit, steht sie in der Meldung, auch unter 30 Sekunden. Ein Werkzeug, das "
+      "nicht von selbst wiederholt, sagt dem Analysten so, wann ein neuer Versuch lohnt")
+def _():
+    alt = (kern.transport, os.environ.get("URLSCAN_API_KEY"))
+    os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL
+    rufe: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "urlscan.io":        # das Minutenfenster der Suche endet nach höchstens 60 Sekunden
+            return httpx.Response(429, json={"message": "Rate limit for 'search' exceeded", "status": 429}, headers={"X-Rate-Limit-Reset-After": "20"})
+        return httpx.Response(429, json={"message": "zu dicht gefragt"}, headers={"Retry-After": "12"})
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_wartezeit", quelle="Probe", ziel="Probe", ziel_typ="probe",
+                                     url="https://probe.example.org/stand", cache_h=0))
+        assert a.ergebnis == "fehler" and a.warten == 12 and a.fehler.endswith("Die Quelle nennt eine Wartezeit von 12 Sekunden."), a.fehler
+        # urlscan_suche ruft den Kern direkt und wiederholt nie: eine Anfrage, und die Meldung nennt die 20 Sekunden
+        r = aufruf(us.urlscan_suche, zweck=ZWECK, suchtext="page.domain:wartezeit.example.org", art="abfrage", anzahl=1)
+        assert r["ergebnis"] == "fehler" and "Die Quelle nennt eine Wartezeit von 20 Sekunden." in r["fehler"] and rufe.count("urlscan.io") == 1, r
+    finally:
+        kern.transport = alt[0]
+        os.environ.pop("URLSCAN_API_KEY", None) if alt[1] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[1])
+
+
 @test("urlscan.io: «has_more» sagt nicht, ob Treffer fehlen. Ein laufender Scan wird nicht 30 Tage als «kein Treffer» gespeichert, "
       "HTTP 400 heisst «berichtigen», das Kontingent nennt, wann es neu beginnt, und bei HTTP 429 gilt die Wartezeit der Quelle")
 def _():
