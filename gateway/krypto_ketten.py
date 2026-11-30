@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from functools import partial
-from typing import Any
+from functools import partial, wraps
+from typing import Any, Callable
 
 from . import kern
 from .kern import Abbruch, Antwort, Vorgang, einstellung, saeubern, schluessel_aus
@@ -36,10 +36,17 @@ class Quellfehler(Exception):
     """Eine Abfrage, auf die es ankam, ist fehlgeschlagen. Trägt die Antwort samt Beleg."""
 
     nur_hier = False      # True: Der Fehler betrifft nur diese eine Abfrage, nicht die Quelle im Ganzen
+    # True: Gescheitert ist zuletzt nur Etherscan, weil es die Kette im Paket des Schlüssels nicht anbietet (siehe _nur_blockscout)
+    etherscan_fehlt = False
 
     def __init__(self, antwort: Antwort, was: str = "") -> None:
         super().__init__(antwort.fehler or was)
         self.antwort, self.was = antwort, was
+
+
+class NichtGefragt(Quellfehler):
+    """Die Quelle hat in diesem Vorgang schon abgewiesen und wurde deshalb nicht mehr gefragt. Trägt die Antwort der Abweisung:
+    Für die Frage, um die es jetzt ging, gibt es keinen eigenen Eintrag im Protokoll."""
 
 
 # --------------------------------------------------------------------------- Ketten und Werte
@@ -232,6 +239,26 @@ def _gesperrt(v: Vorgang) -> set[str]:
     return v.ausgefallen            # type: ignore[attr-defined]
 
 
+def abweisungen(v: Vorgang) -> dict[str, Antwort]:
+    """Quellen, die in diesem Vorgang abgewiesen haben, je mit der Antwort der Abweisung: HTTP 403, oder HTTP 429 auch nach dem
+    einen zweiten Versuch. Wer dort weiterfragt, bekommt dieselbe Antwort, und manche Anbieter verlängern dann die Sperre. Der
+    Geldfluss trägt hier ein, sobald eine Station so endet. Was im selben Vorgang dieselbe Quelle bräuchte (weitere Stationen,
+    die Sperrliste von Tether über TronGrid in der Nacharbeit), fragt nicht mehr und sagt das im Ergebnis. Bis zum 29.11.2026
+    merkte sich das nur die Schleife der Stationen auf Konto-Ketten: Die Nacharbeit und der Geldfluss auf Bitcoin fragten weiter."""
+    if not hasattr(v, "abweisungen"):
+        v.abweisungen = {}          # type: ignore[attr-defined]
+    return v.abweisungen            # type: ignore[attr-defined]
+
+
+def abweisung(a: Antwort) -> str | None:
+    """In Worten, dass die Quelle abgewiesen hat, oder None, wenn die Antwort keine Abweisung ist. Der Wortlaut steht als Grund bei
+    den Stationen, die deshalb nicht weiterverfolgt wurden."""
+    if a.ergebnis != "fehler" or a.status not in (403, 429):
+        return None
+    quelle = a.quelle or "Die Quelle"
+    return f"{quelle} drosselt die Abfragen (HTTP 429)" if a.status == 429 else f"{quelle} weist die Abfragen ab (HTTP 403)"
+
+
 async def _reihum(v: Vorgang, anbieter: list[dict], ziel: str, ziel_typ: str, schritt: str, **angaben: Any) -> Antwort:
     """Fragt die Anbieter der Reihe nach, bis einer antwortet. Ein ausgefallener Anbieter wird für den Rest
     des Vorgangs übersprungen, solange es einen anderen gibt."""
@@ -380,6 +407,9 @@ _ETHERSCAN_BESETZT = "Etherscan meldet Überlast («timeout occurred or server t
 # Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat, je mit dem Beleg der Ablehnung. Bis zum Neustart des Gateways wird
 # Etherscan für sie nicht mehr gefragt. Wo Etherscan danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll
 _ETHERSCAN_OHNE_PLAN: dict[str, str] = {}
+# In welcher Fallakte der Beleg der Ablehnung steht. Die Sperre gilt je Lauf des Gateways, der Beleg nur in seiner Fallakte
+_ETHERSCAN_OHNE_PLAN_FALL: dict[str, str] = {}
+ANDERE_FALLAKTE = "die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs"
 
 
 def etherscan_abgelehnt(kette: "Kette") -> bool:
@@ -387,14 +417,18 @@ def etherscan_abgelehnt(kette: "Kette") -> bool:
     return kette.name in _ETHERSCAN_OHNE_PLAN
 
 
-def _etherscan_halt(kette: "Kette"):
-    """Die Auskunft für kern.abfrage, ob Etherscan für diese Kette ausgesetzt ist."""
-    def halt() -> tuple[str, str] | None:
+def _etherscan_halt(kette: "Kette", fall: str):
+    """Die Auskunft für kern.abfrage, ob Etherscan für diese Kette ausgesetzt ist. ``fall``: die Fallakte, in der jetzt gefragt
+    würde. Steht die Ablehnung in einer anderen, nennen weder der Grund noch der Vermerk «ausgesetzt» deren Belegnummer: In
+    dieser Fallakte gibt es den Eintrag nicht, oder die Nummer gehört hier zu einer ganz anderen Abfrage. Bis zum 29.11.2026
+    stand dann «schon abgelehnt (Beleg P-0004)» in einer Fallakte ohne einen solchen Eintrag."""
+    def halt() -> tuple[str, str | None] | None:
         beleg = _ETHERSCAN_OHNE_PLAN.get(kette.name)
         if beleg is None:
             return None
-        return (f"{_ETHERSCAN_PLAN} Etherscan hat {kette.anzeige} in dieser Sitzung schon abgelehnt (Beleg {beleg}) und wird für diese "
-                "Kette bis zum Neustart des Gateways nicht mehr gefragt."), beleg
+        hier = _ETHERSCAN_OHNE_PLAN_FALL.get(kette.name) == fall
+        return (f"{_ETHERSCAN_PLAN} Etherscan hat {kette.anzeige} in dieser Sitzung schon abgelehnt ({f'Beleg {beleg}' if hier else ANDERE_FALLAKTE}) "
+                "und wird für diese Kette bis zum Neustart des Gateways nicht mehr gefragt."), (beleg if hier else None)
     return halt
 
 
@@ -495,9 +529,12 @@ def etherscan_deutung(status: int, daten: Any, text: str | None) -> tuple[str, s
     """Etherscan selbst: zuerst die Ablehnungen, die am Paket, am Kontingent oder an der Rate liegen, dann der Inhalt."""
     if status == 200 and isinstance(daten, dict) and "jsonrpc" not in daten and str(daten.get("status")) != "1" \
             and isinstance(daten.get("result"), str):
-        grund = daten["result"].lower()
-        if "free api access is not supported for this chain" in grund:      # der ganze belegte Satzanfang: Ein anderer Satz mit
-            return "fehler", _ETHERSCAN_PLAN                                # «not supported for this chain» sperrt die Kette nicht
+        grund = daten["result"].strip().lower()
+        # Nur eine Meldung, die mit dem belegten Satz beginnt, sperrt die Kette bis zum Neustart. Bis zum 29.11.2026 genügte der Satz
+        # irgendwo in der Meldung: «Query Timeout. Note: Free API access is not supported for this chain on archive nodes» hätte
+        # die Kette ebenso gesperrt. Ein anderer Satz mit «not supported for this chain» ist ein gewöhnlicher Fehler
+        if grund.startswith("free api access is not supported for this chain"):
+            return "fehler", _ETHERSCAN_PLAN
         if "max rate limit reached" in grund:
             return "fehler", _ETHERSCAN_DROSSEL
         if "server too busy" in grund:
@@ -533,7 +570,7 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
             anbieter.append({"quelle": a["quelle"], "url": a["basis"], "angaben": {
                 "params": {"chainid": kette.chain_id, "module": modul, "action": aktion, **params,
                            "apikey": einstellung("ETHERSCAN_API_KEY")}, "geheim": ("apikey",), "deutung": etherscan_deutung,
-                "aussetzen": _etherscan_halt(kette)}})
+                "aussetzen": _etherscan_halt(kette, v.fall)}})
         else:
             anbieter.append({"quelle": a["quelle"], "url": a["basis"] + "/api", "angaben": {
                 "params": {"module": modul, "action": aktion, **params, **({"apikey": a["apikey"]} if a.get("apikey") else {})},
@@ -550,16 +587,22 @@ async def _evm_liste(v: Vorgang, kette: Kette, modul: str, aktion: str, ziel: st
     a = await _reihum(v, anbieter, ziel, ziel_typ, schritt, cache_h=cache_h, deutung=_liste_deutung)
     abgelehnt = next((f for f in v.fehlschlaege[vorher:] if f["quelle"] == "Etherscan" and f["fehler"] == _ETHERSCAN_PLAN), None)
     if abgelehnt and not etherscan_abgelehnt(kette):
-        _ETHERSCAN_OHNE_PLAN[kette.name] = abgelehnt["beleg"]       # die Antwort bliebe dieselbe: für diese Kette nicht noch einmal fragen
-        _gesperrt(v).discard("Blockscout")      # Etherscan fällt als Ersatz weg: Blockscout bleibt der Weg, auch nach einem Stolpern
+        # Die Antwort bliebe dieselbe: für diese Kette nicht noch einmal fragen. Blockscout muss dafür nicht eigens aus den
+        # ausgefallenen Quellen des Vorgangs genommen werden: Ohne Ersatz (_hat_ersatz) wird es ohnehin wieder gefragt, unter jedem
+        # Namen. Bis zum 29.11.2026 stand hier discard("Blockscout"): Eine eigene Instanz heisst anders und blieb übersprungen.
+        _ETHERSCAN_OHNE_PLAN[kette.name], _ETHERSCAN_OHNE_PLAN_FALL[kette.name] = abgelehnt["beleg"], v.fall
     if (kette.name not in _OHNE_PLAN and kette.blockscout
             and any(f["quelle"] == "Blockscout" and f["fehler"] == _BLOCKSCOUT_PLAN for f in v.fehlschlaege[vorher:])):
         _OHNE_PLAN.add(kette.name)       # das Paket des Schlüssels deckt die Kette nicht: einmal über die öffentliche Instanz
-        _gesperrt(v).discard("Blockscout")
+        for x in evm_anbieter(kette):    # sie gilt nicht als ausgefallen, nur weil der Zugang mit Schlüssel die Kette nicht führt
+            if x["art"] == "blockscout":
+                _gesperrt(v).discard(x["quelle"])
         if a.ergebnis == "fehler":
             return await _evm_liste(v, kette, modul, aktion, ziel, ziel_typ, schritt, cache_h, nur, **params)
     if a.ergebnis in ("fehler", "nicht_ausgefuehrt"):
-        raise Quellfehler(_etherscan_schluss(v, kette, a, vorher), aktion)
+        fehler = Quellfehler(_etherscan_schluss(kette, a), aktion)
+        fehler.etherscan_fehlt = a.quelle == "Etherscan" and (a.fehler or "").startswith(_ETHERSCAN_PLAN)
+        raise fehler
     ergebnis = (a.daten or {}).get("result") if isinstance(a.daten, dict) else None
     return a, ergebnis
 
@@ -570,29 +613,58 @@ def _hat_ersatz(kette: Kette) -> bool:
     return len([x for x in evm_anbieter(kette) if not (x["art"] == "etherscan" and etherscan_abgelehnt(kette))]) > 1
 
 
-def _etherscan_schluss(v: Vorgang, kette: Kette, a: Antwort, vorher: int) -> Antwort:
+def _mit_blockscout(kette: Kette) -> bool:
+    """Ist für die Kette ein Explorer nach Art von Blockscout eingerichtet (öffentliche Instanz, Zugang mit Schlüssel, eigene Instanz)?"""
+    return any(x["art"] == "blockscout" for x in evm_anbieter(kette))
+
+
+def _etherscan_schluss(kette: Kette, a: Antwort) -> Antwort:
     """Scheitert eine Abfrage zuletzt daran, dass Etherscan die Kette nicht anbietet, sagt die Meldung, was daraus folgt. Gibt es
-    für die Kette Blockscout, ist das keine Lücke: Dann nennt sie, ob Blockscout bei dieser Abfrage ausgefallen ist. Nur wo
-    Etherscan der einzige Weg ist, heisst es «als Lücke melden»."""
+    für die Kette Blockscout, ist das keine Lücke: Die Kette bleibt dort abfragbar. Nur wo Etherscan der einzige Weg ist, heisst
+    es «als Lücke melden».
+
+    Die Meldung erreicht den Leser an zwei Stellen: als Grund einer Gegenprüfung, die nicht möglich ist, und bei Ketten ohne
+    Blockscout. Bis zum 29.11.2026 hängte sie dazu «Zuvor ist Blockscout in diesem Vorgang ausgefallen … Ein späterer Versuch ist
+    möglich» an, sobald im Vorgang irgendeine Abfrage unter dem Namen Blockscout gescheitert war: auch wenn der Explorer
+    geantwortet hatte und nur der Etikettendienst ausfiel, oder wenn der Zugang mit Schlüssel die Kette nicht führte und die
+    öffentliche Instanz die Transaktion geliefert hatte. Für die Gegenprüfung stimmte der Schluss nie: Etherscan bleibt abgelehnt.
+    Fällt Blockscout wirklich aus, läuft der Abruf jetzt noch einmal über Blockscout (_nur_blockscout), und es zählt dessen Antwort."""
     if a.quelle != "Etherscan" or not (a.fehler or "").startswith(_ETHERSCAN_PLAN):
         return a
-    # Im ganzen Vorgang gesucht, nicht nur in diesem Abruf: Blockscout fällt meist einen Schritt früher aus (eigene Schnittstelle v2),
-    # und erst danach wird Etherscan gefragt
-    davor = [f for f in v.fehlschlaege if f["quelle"].startswith("Blockscout")]
-    if davor:
-        zusatz = (f" Zuvor ist Blockscout in diesem Vorgang ausgefallen (Beleg {davor[-1]['beleg']}): {davor[-1]['fehler']} Über Blockscout "
-                  "bleibt die Kette abfragbar: Ein späterer Versuch ist möglich.")
-    elif any(x["art"] == "blockscout" for x in evm_anbieter(kette)):
-        zusatz = " Über Blockscout bleibt die Kette abfragbar."
-    else:
-        zusatz = _ETHERSCAN_LUECKE
-    return replace(a, fehler=(a.fehler or "") + zusatz)
+    return replace(a, fehler=(a.fehler or "") + (" Über Blockscout bleibt die Kette abfragbar." if _mit_blockscout(kette) else _ETHERSCAN_LUECKE))
+
+
+def _nur_blockscout(abruf: Callable) -> Callable:
+    """Scheitert ein Abruf zuletzt nur daran, dass Etherscan die Kette nicht anbietet, läuft er genau einmal neu. Jetzt ist
+    Etherscan für die Kette kein Ersatz mehr: Blockscout wird wieder gefragt, auch wenn es in diesem Vorgang schon gestolpert
+    ist, und bekommt seinen zweiten Versuch. Scheitert es erneut, gilt seine Meldung.
+
+    Der Fall dahinter: Blockscout stolpert einmal, das Gateway weicht auf Etherscan aus, und Etherscan lehnt die Kette ab (in
+    diesem Lauf zum ersten Mal, oder ein gleichzeitig laufender Vorgang hat die Ablehnung eben erst eingetragen). Bis zum
+    29.11.2026 endete der Abruf dort: Ein Geldfluss ab einer Adresse brach ab, eine Station mit dem grössten Teil des Betrags
+    stand unter «Nicht weiterverfolgt». Wer ausdrücklich nur Etherscan fragt (Gegenprüfung), bekommt keinen zweiten Lauf."""
+    @wraps(abruf)
+    async def huelle(v: Vorgang, kette: Kette, *argumente: Any, **angaben: Any) -> Any:
+        try:
+            return await abruf(v, kette, *argumente, **angaben)
+        except Quellfehler as e:
+            if not e.etherscan_fehlt or angaben.get("nur") == "etherscan" or not _mit_blockscout(kette):
+                raise
+            abgelehnt = e.antwort
+        try:
+            return await abruf(v, kette, *argumente, **angaben)
+        except Quellfehler as e:
+            if not e.etherscan_fehlt and not isinstance(e, NichtGefragt):       # Blockscout ist erneut gescheitert: dazu sagen, weshalb niemand einspringt
+                e.antwort = replace(e.antwort, fehler=f"{e.antwort.fehler or ''} Etherscan springt für {kette.anzeige} nicht ein: Die Kette ist nicht im "
+                                                      f"Paket des Schlüssels (Beleg {abgelehnt.id}). Sie bleibt nur über Blockscout abfragbar.".strip())
+            raise
+    return huelle
 
 
 async def _evm_v2(v: Vorgang, kette: Kette, pfad: str, ziel: str, ziel_typ: str, schritt: str,
                   cache_h: float = 1.0, params: dict | None = None, geduld: bool = True) -> Antwort | None:
-    """Abfrage der Blockscout-Schnittstelle v2. None, wenn für die Kette kein Blockscout eingerichtet ist
-    oder Blockscout in diesem Vorgang schon ausgefallen ist."""
+    """Abfrage der Blockscout-Schnittstelle v2. None, wenn für die Kette kein Blockscout eingerichtet ist oder Blockscout in
+    diesem Vorgang schon ausgefallen ist und Etherscan einspringen kann: Dann fragt der Aufrufer dort."""
     bs = [a for a in evm_anbieter(kette) if a["art"] == "blockscout"]
     # Ein Etherscan, das die Kette abgelehnt hat, ist kein Ersatz: Blockscout bekommt dann seinen zweiten Versuch und wird nicht
     # für den Rest des Vorgangs übersprungen. Das gilt auch, wenn Blockscout in diesem Vorgang schon als ausgefallen vermerkt ist
@@ -622,6 +694,7 @@ def _evm_etiketten(objekt: dict | None) -> list[dict]:
     return blockscout_etiketten(((objekt or {}).get("metadata") or {}).get("tags") or [])
 
 
+@_nur_blockscout
 async def evm_adresse(v: Vorgang, kette: Kette, adresse: str, schritt: str = "Stand der Adresse",
                       zaehler: bool = True) -> tuple[list[str], dict]:
     """Guthaben der eigenen Währung, Vertrag ja/nein, Name, Zahl der Transaktionen."""
@@ -660,6 +733,7 @@ async def evm_adresse(v: Vorgang, kette: Kette, adresse: str, schritt: str = "St
                           "tx_anzahl": None, "token_zahlungen": None, "quelle": "Etherscan"}
 
 
+@_nur_blockscout
 async def evm_token_guthaben(v: Vorgang, kette: Kette, adresse: str) -> tuple[list[str], list[dict]]:
     """Token-Guthaben einer Adresse: [{"wert": Wert, "betrag": int}]. Über Blockscout alle, sonst nur die bekannten."""
     a = await _evm_v2(v, kette, f"/addresses/{adresse}/token-balances", adresse, "wallet", "Token-Guthaben")
@@ -686,6 +760,7 @@ async def evm_token_guthaben(v: Vorgang, kette: Kette, adresse: str) -> tuple[li
     return belege, liste
 
 
+@_nur_blockscout
 async def evm_token_stand(v: Vorgang, kette: Kette, adresse: str, wert: Wert, schritt: str) -> int:
     """Aktuelles Guthaben einer Adresse in einem bestimmten Token."""
     a = await _evm_v2(v, kette, f"/addresses/{adresse}/token-balances", adresse, "wallet", schritt)
@@ -721,6 +796,7 @@ def _evm_zahlung(kette: Kette, e: dict, w: Wert | None) -> dict | None:
             "pos": _zahl(e.get("transactionIndex")), "von": von, "an": an, "betrag": _zahl(e.get("value")), "wert": wert_, "ok": ok}
 
 
+@_nur_blockscout
 async def evm_zahlungen(v: Vorgang, kette: Kette, adresse: str, wert: Wert | None, richtung: str = "alle", *,
                         ab_block: int = 0, aufsteigend: bool = True, seite: int = 1, anzahl: int = SEITE,
                         alle_token: bool = False, schritt: str = "Zahlungen der Adresse") -> tuple[Antwort, list[dict], bool]:
@@ -916,9 +992,11 @@ def _logs_zahlungen(kette: Kette, logs: list, tx: str, zeit: int | None, block: 
     return zahlungen
 
 
+@_nur_blockscout
 async def evm_tx(v: Vorgang, kette: Kette, tx: str, schritt: str = "Transaktion",
                  nur: str | None = None) -> tuple[list[str], dict | None, str]:
-    """Eine Transaktion samt aller Zahlungen darin. Rückgabe: (Belege, Transaktion oder None, Quelle)."""
+    """Eine Transaktion samt aller Zahlungen darin. Rückgabe: (Belege, Transaktion oder None, Quelle).
+    ``nur`` als Schlüsselwort angeben: Wer ausdrücklich nur Etherscan fragt, bekommt nach dessen Ablehnung keinen zweiten Lauf."""
     if nur != "etherscan":
         a = await _evm_v2(v, kette, f"/transactions/{tx}", tx, "transaktion", schritt, cache_h=24)
         if a is not None:
@@ -1126,11 +1204,17 @@ async def tron_token(v: Vorgang, vertrag: str) -> tuple[list[str], Wert]:
 
 
 async def tron_gesperrt(v: Vorgang, adresse: str) -> tuple[Antwort, bool | None]:
-    """Hat Tether die Adresse gesperrt (USDT eingefroren)? Liest die Sperrliste im USDT-Vertrag."""
+    """Hat Tether die Adresse gesperrt (USDT eingefroren)? Liest die Sperrliste im USDT-Vertrag. Hat TronGrid in diesem Vorgang
+    schon abgewiesen (HTTP 403, HTTP 429), geht keine weitere Anfrage hinaus: NichtGefragt mit der Antwort der Abweisung."""
     h = tron_zu_hex(adresse)
     if not h:
         raise Abbruch(f"'{adresse}' ist keine TRON-Adresse.")
+    quelle = _tron_basis()[0]
+    if quelle in abweisungen(v):
+        raise NichtGefragt(abweisungen(v)[quelle], "Sperrliste")
     a, wert = await _tron_lesen(v, USDT_TRON, "isBlackListed(address)", h[2:].rjust(64, "0"), "Sperrliste von Tether (USDT)", cache_h=1)
+    if abweisung(a):        # die nächste Adresse bekäme dieselbe Antwort: im selben Vorgang nicht weiterfragen
+        abweisungen(v)[quelle] = a
     return a, (None if wert is None else _zahl(wert, 16) == 1)
 
 
