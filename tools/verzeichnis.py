@@ -118,6 +118,20 @@ def gueltig(e: object) -> str:
     return ""
 
 
+def projekt_pfad(projekt: str | os.PathLike) -> str:
+    """Ein Projektordner so, wie ihn das Verzeichnis festhält: aufgelöst. Derselbe Ordner, über einen Verweis erreicht
+    (unter macOS etwa /var und /private/var), steht so nur einmal darin."""
+    with contextlib.suppress(OSError, RuntimeError, ValueError):
+        return str(Path(projekt).resolve())
+    return str(projekt)
+
+
+def gleicher_ordner(a: str | os.PathLike, b: str | os.PathLike) -> bool:
+    """Ob zwei Pfade denselben Projektordner meinen: beide aufgelöst verglichen, unter Windows ohne Rücksicht auf Gross-
+    und Kleinschreibung und auf / oder \\. Ein Vergleich, der nur eine Seite auflöst, hielte denselben Ordner für zwei."""
+    return os.path.normcase(projekt_pfad(a)) == os.path.normcase(projekt_pfad(b))
+
+
 def bereinigt(e: dict) -> dict:
     """Nur die Felder, die zu einem Eintrag gehören: Was sonst mitkäme, schreibt das Verzeichnis nie."""
     return {"art": e["art"], **{f: e[f] for f in FELDER[e["art"]]},
@@ -139,7 +153,11 @@ def lesen(datei: Path | None = None) -> dict:
         return {**leer, "fehler": f"{type(e).__name__}: {e}"}
     if not isinstance(daten, dict) or daten.get("art") != ART:
         return {**leer, "fehler": "Die Datei ist kein Verzeichnis der Installationen."}
-    projekte = [p for p in daten.get("projekte") or [] if isinstance(p, str) and p]
+    eindeutig: dict[str, str] = {}      # derselbe Ordner, einmal über einen Verweis eingetragen, zählt einmal
+    for p in daten.get("projekte") or []:
+        if isinstance(p, str) and p:
+            eindeutig.setdefault(os.path.normcase(projekt_pfad(p)), p)
+    projekte = list(eindeutig.values())
     roh = daten.get("eintraege") if isinstance(daten.get("eintraege"), list) else []
     eintraege, gesehen = [], set()
     for e in roh:
@@ -186,12 +204,14 @@ def eintragen(eintrag: dict | None, projekt: Path, datei: Path | None = None) ->
     stand = lesen(datei)
     if stand["fehler"]:
         return f"Das Verzeichnis lässt sich nicht lesen ({stand['fehler']}). Es bleibt, wie es ist."
-    projekte, eintraege = stand["projekte"] + [str(projekt)], stand["eintraege"]
+    pfad = projekt_pfad(projekt)
+    schon = any(gleicher_ordner(p, pfad) for p in stand["projekte"])
+    projekte, eintraege = stand["projekte"] + ([] if schon else [pfad]), stand["eintraege"]
     neu = eintrag is not None and schluessel(eintrag) not in {schluessel(e) for e in eintraege}
-    if not neu and str(projekt) in stand["projekte"]:
+    if not neu and schon:
         return ""           # steht schon da
     if neu:
-        eintraege = eintraege + [{**eintrag, "am": datetime.now().astimezone().isoformat(timespec="seconds"), "projekt": str(projekt)}]
+        eintraege = eintraege + [{**eintrag, "am": datetime.now().astimezone().isoformat(timespec="seconds"), "projekt": pfad}]
     try:
         schreiben(projekte, eintraege, datei)
     except OSError as e:
@@ -209,7 +229,7 @@ def abschliessen(projekt: Path, erledigt: set[str], datei: Path | None = None) -
         return "fehlt", ""
     if stand["fehler"]:
         return "fehler", stand["fehler"]
-    projekte = [p for p in stand["projekte"] if p != str(projekt)]
+    projekte = [p for p in stand["projekte"] if not gleicher_ordner(p, projekt)]
     try:
         if not projekte:
             datei.unlink()

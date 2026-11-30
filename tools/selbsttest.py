@@ -13863,6 +13863,26 @@ def _():
         assert lage_ == "aktualisiert" and stand["projekte"] == [zweit] and "paket:apt:tor" not in [vz.schluessel(e) for e in stand["eintraege"]], stand
         assert vz.abschliessen(Path(zweit), set(), datei) == ("entfernt", "") and not datei.exists() and not datei.parent.exists()
         assert vz.abschliessen(Path(zweit), set(), datei) == ("fehlt", "")
+        # ---- 8b. Derselbe Ordner, einmal über einen Verweis erreicht (unter macOS liegt /var hinter einem): Er steht einmal im
+        # Verzeichnis, gilt nicht als weiterer Arbeitsplatz, und Abschliessen über den Verweis nimmt ihn heraus
+        echt_ordner, verweis = wurzel / "echt-projekt", wurzel / "verweis-projekt"
+        for k in loeschen.KENNZEICHEN:
+            (echt_ordner / k).parent.mkdir(parents=True, exist_ok=True)
+            (echt_ordner / k).write_text("", encoding="utf-8")
+        try:
+            verweis.symlink_to(echt_ordner, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            verweis = None          # unter Windows braucht ein Verweis Rechte, die nicht jedes Konto hat
+        if verweis is not None:
+            tor_eintrag = {"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"}
+            assert vz.projekt_eintragen(verweis, datei) == "" and vz.eintragen(tor_eintrag, echt_ordner, datei) == ""
+            stand = vz.lesen(datei)
+            assert stand["projekte"] == [str(echt_ordner)] and stand["eintraege"][0]["projekt"] == str(echt_ordner), stand
+            assert loeschen.andere_arbeitsplaetze(echt_ordner, [str(verweis)]) == [], "derselbe Ordner über einen Verweis ist kein weiterer Arbeitsplatz"
+            assert loeschen.andere_arbeitsplaetze(verweis, [str(echt_ordner)]) == []
+            vz.schreiben([str(verweis), str(echt_ordner)], [tor_eintrag], datei)      # eine ältere Datei, in der er zweimal steht
+            assert vz.lesen(datei)["projekte"] == [str(verweis)], vz.lesen(datei)
+            assert vz.abschliessen(echt_ordner, {"paket:apt:tor"}, datei) == ("entfernt", "") and not datei.exists()
         # ---- 9. Die Einrichtung hält den Projektordner fest, aber nicht bei «nur prüfen»: Dann ändert sie nichts
         quelle = lesen(PROJEKT / "tools" / "einrichten.py")
         haupt = quelle[quelle.index("def main(argv"):]
