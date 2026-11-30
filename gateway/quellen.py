@@ -412,10 +412,14 @@ QUELLEN: tuple[Quelle, ...] = (
                       "«kein Treffer» der Kette kostet wie ein Treffer. Manche Ketten haben laut Anbieter einen Vervielfacher (nicht "
                       "geprüft). Was aus dem Fall-Cache kommt, kostet nichts.",
                stand="Kein Werkzeug. Der Rest steht bei jeder Abfrage mit Schlüssel im Protokoll (Kopfzeile X-Credits-Remaining).",
-               bei_429="Mit Schlüssel: mehr als 5 Anfragen je Sekunde. Ohne Schlüssel: Drossel. Das Gateway wartet einmal (6 Sekunden, "
-                       "wenn die Quelle keine Zeit nennt) und fragt nach, sofern es keinen anderen Anbieter gibt. HTTP 402: Kette "
-                       "oder einzelner Abruf nicht im Paket. HTTP 404 mit «source: internal»: Kette am Zugang unbekannt, kein "
-                       "«kein Treffer».",
+               bei_429="Mit Schlüssel: mehr als 5 Anfragen je Sekunde. Ohne Schlüssel: Drossel. Kann kein anderer Anbieter einspringen "
+                       "(Etherscan, solange es die Kette nicht abgelehnt hat), wartet das Gateway einmal (6 Sekunden, wenn die Quelle "
+                       "keine Zeit nennt) und fragt nach: beim Stand einer Adresse, bei einer Transaktion und in der Listenform (älteste "
+                       "Zahlungen einer Adresse mit über 200 Einträgen, weitere Seiten, Ersatz bei einer Störung der Schnittstelle v2). "
+                       "Die Zahlungen über die Schnittstelle v2 fragt es nie nach: krypto_transaktionen meldet den Fehlschlag, bei "
+                       "krypto_geldfluss steht die Station unter «Nicht weiterverfolgt», und der Lauf fragt danach keine weitere "
+                       "Station. HTTP 402: Kette oder einzelner Abruf nicht im Paket. HTTP 404 mit «source: internal»: Kette am Zugang "
+                       "unbekannt, kein «kein Treffer».",
                bedingungen="Allgemeine Bedingungen Version 1.1 vom 6.12.2024: keine Klausel zu Behörden, gewerblichem Gebrauch, "
                            "Speichern, Weitergabe oder Quellenangabe. Keine Gewähr für die Daten, Zugang jederzeit widerrufbar. "
                            "Der Anbieter sieht mit dem Schlüssel jede abgefragte Adresse und Transaktion, bei einem Geldfluss die "
@@ -425,8 +429,8 @@ QUELLEN: tuple[Quelle, ...] = (
                      "402 für Polygon und Base) und am 28.11.2026: Kopfzeilen X-RateLimit-Limit 5 und X-Credits-Remaining, an fünf "
                      "Abfragen je 20 Credits weniger, HTTP 404 «Network not supported» für eine erfundene Kette ohne Abzug. Nicht "
                      "gesehen: HTTP 429 mit Schlüssel, leeres Tageskontingent.",
-               kurz="Blockscout: 100'000 Credits am Tag, 20 je Abfrage, 5 Anfragen je Sekunde. Tiefe und Budget von krypto_geldfluss "
-                    "nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.")),
+               kurz="Blockscout: 100'000 Credits am Tag, 20 je Abfrage (eine Seite Token-Zahlungen 30), 5 Anfragen je Sekunde. Tiefe und "
+                    "Budget von krypto_geldfluss nicht ohne Grund erhöhen: Ein Lauf über viele Stationen kostet Hunderte Abfragen.")),
     Quelle("TRON (TronGrid)", "TRONGRID_API_KEY", "https://www.trongrid.io (kostenlos)", (),
            "TRON samt USDT: Guthaben, Zahlungen, Geldfluss, Sperrliste von Tether.",
            ("krypto_adresse", {"adresse": "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh"}),
@@ -445,15 +449,17 @@ QUELLEN: tuple[Quelle, ...] = (
                stand="Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest. Den "
                      "Stand zeigt nur die Konsole von TronGrid.",
                bei_429="Zu dicht gefragt, oder das Tageskontingent ist leer. Das Gateway wartet 6 Sekunden und fragt einmal nach. "
-                       "HTTP 403 heisst Sperre oder Abweisung: Der Geldfluss fragt danach keine weitere Station und nennt die "
-                       "Fortsetzungsstellen.",
+                       "HTTP 403 heisst Sperre oder Abweisung. Bleibt es bei HTTP 429, oder antwortet TronGrid mit HTTP 403, fragt "
+                       "der Geldfluss im selben Lauf keine weitere Station und auch die Sperrliste von Tether nicht mehr: Die "
+                       "Fortsetzungsstellen stehen unter «Nicht weiterverfolgt», die Adressen ohne Auskunft im Quellenstand. Ebenso "
+                       "fragt krypto_zuordnung die Sperrliste im selben Aufruf für keine weitere Adresse.",
                bedingungen="Eigene Nutzungsbedingungen von TronGrid waren nicht auffindbar: nicht belegt, was für Behörden, "
                            "Speicherung und Weitergabe gilt. Vor echten Fällen die Bedingungen in der Konsole lesen. Der Anbieter "
                            "sieht mit dem Schlüssel jede abgefragte Adresse und Transaktion.",
-               beleg="developers.tron.network (rate-limits): gelesen am 28.11.2026. Am echten Dienst gesehen: ohne Schlüssel am 13. "
-                     "und 23.11.2026 (HTTP 429 mit dem genannten Wortlaut), mit Schlüssel am 16. und 28.11.2026 (Antworten ohne "
-                     "Kopfzeilen zu Drossel oder Kontingent, ein gelungener Leseaufruf an den USDT-Vertrag). Nicht gesehen: HTTP "
-                     "403, ein gescheiterter Leseaufruf.",
+               beleg="developers.tron.network (rate-limits): gelesen am 28.11.2026. Am echten Dienst gesehen: ohne Schlüssel am "
+                     "23.11.2026 (HTTP 429 mit dem genannten Wortlaut). Am 13.11.2026 ohne Schlüssel live geprüft, ein 429 ist dafür "
+                     "nicht belegt. Mit Schlüssel am 16. und 28.11.2026 (Antworten ohne Kopfzeilen zu Drossel oder Kontingent, ein "
+                     "gelungener Leseaufruf an den USDT-Vertrag). Nicht gesehen: HTTP 403, ein gescheiterter Leseaufruf.",
                kurz="TronGrid: Grenze je Sekunde und Tageskontingent, Zahlen nicht belegt. Meldet ein Lauf Drossel oder Abweisung, "
                     "nicht sofort wiederholen: später an derselben Stelle fortsetzen.")),
     Quelle("Krypto-Zuordnung", None, "kein Schlüssel nötig", ("krypto_zuordnung",),
@@ -487,11 +493,13 @@ QUELLEN: tuple[Quelle, ...] = (
                       "Abfragen. Was aus dem Fall-Cache kommt, kostet nichts.",
                stand="etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung.",
                bei_429="Etherscan meldet Abweisungen mit HTTP 200 im Antwortkörper. «Max rate limit reached» (zu dicht gefragt) "
-                       "und «server too busy» (Überlast): Das Gateway wartet 1,5 Sekunden und fragt einmal nach. «Free API access "
-                       "is not supported for this chain»: Die Kette ist nicht im Paket. Das Gateway fragt Etherscan für sie bis zum "
-                       "Neustart nicht mehr und hält jede ausgelassene Abfrage im Protokoll fest. Wo es für die Kette Blockscout "
-                       "gibt, läuft die Abfrage dort weiter. «Community Free API limit reached»: gemeinsamer Topf leer, nicht "
-                       "wiederholen.",
+                       "und «server too busy» (Überlast): Das Gateway wartet 1,5 Sekunden und fragt einmal nach (nicht bei "
+                       "etherscan_kontingent). Beginnt die Meldung mit «Free API access is not supported for this chain», ist die "
+                       "Kette nicht im Paket: Das Gateway fragt Etherscan für sie bis zum Neustart nicht mehr und hält die "
+                       "ausgelassene Abfrage im Protokoll fest, wo Etherscan der einzige Weg ist (Gegenprüfung, Ketten ohne "
+                       "Blockscout). Als blosser Ersatz für Blockscout wird es für diese Kette nicht mehr gefragt, ohne eigenen "
+                       "Eintrag: Die Abfrage läuft über Blockscout, und war Blockscout im selben Abruf gestolpert, fragt das Gateway "
+                       "es einmal neu. «Community Free API limit reached»: gemeinsamer Topf leer, nicht wiederholen.",
                bedingungen="API-Bedingungen vom 1.10.2026: Free, Lite und Standard nur für «Personal & Research use», nicht für oder "
                            "zugunsten einer Organisation. Behörden sind nicht genannt. Bei jeder Weitergabe von Daten oder daraus "
                            "abgeleiteten Ergebnissen (auch «report» und «analysis») ist die Angabe «Powered by Etherscan.io APIs» "
@@ -512,8 +520,9 @@ QUELLEN: tuple[Quelle, ...] = (
                rate="Nicht belegt: Die Seiten des Anbieters zur Schnittstelle liessen sich nicht lesen. Das Gateway hält 0,3 "
                     "Sekunden Abstand.",
                kontingent="Nicht belegt.",
-               kosten="krypto_zuordnung und krypto_geldfluss: 2 Abfragen je neue TRON-Adresse (Name, Risikohinweise). Was aus dem "
-                      "Fall-Cache kommt, kostet nichts (24 Stunden).",
+               kosten="krypto_zuordnung, krypto_geldfluss und krypto_adresse: 2 Abfragen je neue TRON-Adresse (Name, "
+                      "Risikohinweise). krypto_adresse fragt die Adresse selbst und, wo es eine gibt, die Adresse der "
+                      "Erstfinanzierung: 2 bis 4 Abfragen. Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden).",
                stand="Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trug keine Angabe zu Grenze oder Rest.",
                bei_429="Nicht belegt. Das Gateway wartet 6 Sekunden und fragt einmal nach. Fallen die Risikohinweise aus, steht das "
                        "im Quellenstand («Tronscan (Risikohinweise)»).",
@@ -537,8 +546,8 @@ QUELLEN: tuple[Quelle, ...] = (
                kontingent="Schlüssel aus dem Profil: 10 Aufrufe im Monat, je Aufruf höchstens 50 Meldungen. Wann zurückgesetzt wird, "
                           "ist nicht belegt.",
                kosten="krypto_zuordnung mit meldungen: 1 Aufruf je Adresse. Eine Antwort gilt im Fall sieben Tage und kostet in "
-                      "dieser Zeit nichts: Etikett und Quellenstand nennen dann, von wann sie stammt. Ob abgewiesene Aufrufe "
-                      "zählen, ist nicht belegt.",
+                      "dieser Zeit nichts: Etikett und Quellenstand nennen dann, von wann sie stammt, ohne Meldung und damit ohne "
+                      "Etikett die Zeile der Adresse (aus_fall_cache). Ob abgewiesene Aufrufe zählen, ist nicht belegt.",
                stand="Kein Endpunkt, keine Kopfzeilen belegt. Den Verbrauch zeigt nur das eigene Protokoll.",
                bei_429="Rate oder Monatskontingent überschritten («You have exceeded your rate limit»). Das Gateway wiederholt nicht "
                        "und fragt im selben Vorgang keine weitere Adresse: Sie gelten als nicht geprüft, stehen so im Protokoll "
@@ -558,8 +567,10 @@ QUELLEN: tuple[Quelle, ...] = (
            grenzen=Grenzen(
                rate="Nicht dokumentiert. Das Gateway hält 0,3 Sekunden Abstand.",
                kontingent="Nicht dokumentiert.",
-               kosten="krypto_zuordnung und krypto_geldfluss: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, Cluster). Was aus dem "
-                      "Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, ist nicht dokumentiert.",
+               kosten="krypto_zuordnung, krypto_geldfluss und krypto_adresse: je Adresse 1 Abfrage, bei Bitcoin 2 (Etiketten, "
+                      "Cluster). krypto_adresse fragt die Adresse selbst und, auf Ethereum und TRON, die Adresse der Erstfinanzierung, "
+                      "wo es eine gibt. Was aus dem Fall-Cache kommt, kostet nichts (24 Stunden). Was der Anbieter je Abfrage zählt, "
+                      "ist nicht dokumentiert.",
                stand="Kein Endpunkt und keine Kopfzeilen dokumentiert.",
                bei_429="Nicht dokumentiert. Das Gateway wartet 6 Sekunden und fragt einmal nach. Bei Störung antwortet der Dienst "
                        "laut Anbieter mit HTTP 503 und Retry-After 5 oder 30: Das Gateway fragt nach 2 Sekunden einmal nach.",

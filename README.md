@@ -1050,8 +1050,11 @@ Aufruf, den eine Berechtigung verbot oder den der Sachbearbeiter ablehnte, keine
 zurückwies (Zweck fehlt, Quelle ausgeschaltet, Schlüssel fehlt, Angabe ungültig), stand nirgends.
 
 Die Zahlen im Kopf gehen auf: Treffer, ohne Treffer, fehlgeschlagen und abgelehnt ergeben zusammen die Zahl der Abfragen.
-Was nicht ausgeführt wurde, zählt nicht als Abfrage und steht daneben, mit dem Verweis auf die Abschnitte 3 und 4. Der
-Abschlussrapport und die Oberfläche zählen mit derselben Regel (`ist_abfrage` in `gateway/akte.py`).
+Was nicht ausgeführt wurde, zählt nicht als Abfrage und steht daneben, mit dem Verweis auf den Abschnitt, in dem es
+steht: Abschnitt 2 für Abfragen des Gateways, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt
+war («nicht gefragt (ausgesetzt)», mit dem Beleg der Abweisung), Abschnitt 3 für Aufrufe von Robin, die nichts
+ausführten, Abschnitt 4 für Aufrufe ohne Nummer. Der Abschlussrapport zählt mit derselben Regel (`ist_abfrage` in
+`gateway/akte.py`) und nennt beide Arten mit Beleg getrennt, die Oberfläche zählt ebenso.
 
 Die geltende Zuteilung zeigt `python3 tools/pruefen.py` unter «Konfiguration». Selbsttests schlagen an, wenn ein
 Agent des Abschlusses nicht auf Fable 5.2 steht oder das Projekt Mythos von sich aus zuliesse. Wie Claude Code
@@ -1087,7 +1090,7 @@ einem solchen Dienst ankommt, und nennt, was die fallführende Stelle dort verla
 | Kette | Ohne Schlüssel | Mit Schlüssel |
 |---|---|---|
 | Bitcoin | mempool.space, bei Störung Blockstream. Zuordnung über OFAC, TRM Labs, Ransomwhere, WalletExplorer. | Iknaio: Etiketten und Cluster |
-| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent statt Drossel (100'000 Credits am Tag, 20 je Abfrage). Etherscan: Gegenprüfung von Transaktionen, im kostenlosen Paket nur auf Ethereum (Optimism lehnt Etherscan dort ab, gesehen am 28.11.2026) |
+| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent und 5 Anfragen je Sekunde statt der engen Drossel ohne Schlüssel (100'000 Credits am Tag, 20 je Abfrage, 30 für eine Seite Token-Zahlungen). Etherscan: Gegenprüfung von Transaktionen, im kostenlosen Paket nur auf Ethereum (Optimism lehnt Etherscan dort ab, gesehen am 28.11.2026) |
 | Arbitrum, Gnosis | Blockscout, sofern es den Anschluss zulässt. Aus Rechenzentren weist es diese Ketten oft ab. | Blockscout mit kostenlosem Schlüssel. Etherscan: Arbitrum kostenlos, Gnosis nur mit bezahltem Abo |
 | Polygon, Base | wie oben | Blockscout nur mit bezahltem Paket. Etherscan: Polygon kostenlos, Base nur mit bezahltem Abo. Mit beiden kostenlosen Schlüsseln ist Base also nur über die öffentliche Instanz erreichbar, sofern sie den Anschluss zulässt. |
 | BNB Smart Chain | nicht abfragbar | Etherscan mit bezahltem Abo |
@@ -1162,15 +1165,23 @@ beide Angaben da. Ein neuer Stand der Liste ist ein bewusster Schritt (`tools/li
   die REST-Schnittstelle des Dienstes, die nicht so eng begrenzt ist. Die Listenform braucht es noch in zwei
   Fällen: für die ältesten Zahlungen einer Adresse mit über 200 Einträgen (Erstfinanzierung, Start ab einer
   Adresse), und als zweiten Versuch, wenn die REST-Schnittstelle bei einer sehr grossen Adresse nicht antwortet.
-  Weist eine Quelle ab, wartet das Werkzeug einmal, so lange sie es verlangt, und fragt dann nicht weiter: Die
-  offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht. Mit dem
-  kostenlosen `BLOCKSCOUT_API_KEY` gilt laut Anbieter ein Tageskontingent statt der Drossel: 100'000 Credits, je
-  Abfrage 20 und für eine Seite Token-Zahlungen 30, also mehrere tausend Abfragen. Gesehen am 28.11.2026: fünf
-  Abfragen zu je 20 Credits.
+  Drosselt eine Quelle (HTTP 429) und springt keine zweite ein, wartet das Werkzeug einmal so lange, wie sie
+  verlangt (ohne Angabe sechs Sekunden), und fragt nach. Verlangt sie mehr als 30 Sekunden, fragt es nicht nach,
+  und die Zahlungslisten von Blockscout über die Schnittstelle v2 fragt es nie nach. Bleibt es bei der Abweisung,
+  oder sperrt die Quelle (HTTP 403), fragt es sie in diesem Lauf nicht weiter, auch nicht für die Sperrliste von Tether, die über TronGrid
+  läuft: Die offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht, die
+  Adressen ohne Auskunft im `quellenstand`.
+  Mit dem kostenlosen `BLOCKSCOUT_API_KEY` gelten laut Anbieter ein Tageskontingent und 5 Anfragen je Sekunde statt
+  der engen Drossel ohne Schlüssel: 100'000 Credits, je Abfrage 20 und für eine Seite Token-Zahlungen 30, also
+  mehrere tausend Abfragen. Gesehen am 28.11.2026: fünf Abfragen zu je 20 Credits.
 - TRM Labs erlaubt ohne Schlüssel 100 Anfragen am Tag je Internetanschluss. Ein Geldfluss auf Bitcoin braucht
   davon in der Regel eine, auf Ethereum und TRON eine je Stufe, bei vielen Stationen mehr. Ist das Kontingent
   erschöpft, steht TRM im Ergebnis als «nicht geprüft». Die Sanktionsliste von OFAC lädt das Gateway selbst, sie
   ist davon nicht betroffen.
+- Fällt eine Quelle der Zuordnung nur für einen Teil der Adressen aus, steht sie im `quellenstand` auf «fehler» mit
+  `teilweise`, und ihr Eintrag nennt unter `nicht_geprueft` die Adressen ohne Auskunft. `krypto_zuordnung` führt
+  dasselbe an jeder Adresse (dort die Namen der Quellen). Ein fehlendes Etikett heisst bei diesen Adressen «nicht
+  geprüft», nie «kein Eintrag».
 - Der Betreiber eines Explorers sieht, für welche Adressen ihr euch interessiert. Wer das vermeiden will, leitet
   über `OSINT_PROXY` oder trägt eigene Instanzen ein (`KRYPTO_BITCOIN_API` und weitere, siehe `.env.example`).
 - Jede Abfrage eines Laufs steht einzeln im Ermittlungsprotokoll, das errechnete Ergebnis als «Auswertung» mit
