@@ -3488,14 +3488,33 @@ def _():
             zeilen = dienste.oberflaeche_beenden(20)
             assert kind.wait(10) == 0 and zeilen == [(plattform.GUT, "Oberfläche", f"auf Port {port} beendet. Lief eine Ermittlung, ist sie angehalten")], zeilen
             assert not merker.exists() and not bitte.exists(), "nach dem Ende liegt weder Merker noch Bitte mehr da"
+            assert not list(bitte.parent.glob("*.neu")), "die Bitte entsteht über eine Zwischendatei, und die bleibt nicht liegen"
         finally:
             if kind.poll() is None:
                 kind.kill()
                 kind.wait()
+        # Unter Windows kann das Löschen der Bitte kurz scheitern (ein anderer Prozess hält die Datei offen). Die Oberfläche versucht es
+        # weiter, bis die Bitte weg ist: Erst daran sieht «aus», dass sie angenommen ist. Bis zum 30.11.2026 blieb sie nach einem Fehlschlag liegen
+        bitte.write_text("", encoding="utf-8")
+        echt_unlink, besetzt = Path.unlink, []
+
+        def unlink_besetzt(selbst, *mehr, **angaben):
+            if selbst == bitte and len(besetzt) < 3:
+                besetzt.append(selbst)
+                raise PermissionError(13, "Die Datei wird von einem anderen Prozess verwendet")
+            return echt_unlink(selbst, *mehr, **angaben)
+        Path.unlink = unlink_besetzt
+        try:
+            assert dienste.oberflaeche_soll_enden(port) and not bitte.exists() and len(besetzt) == 3, besetzt
+        finally:
+            Path.unlink = echt_unlink
         # Eine Oberfläche, die die Bitte annimmt und dann aufräumt (Ermittlungen anhalten braucht Zeit), antwortet eine Weile nicht.
-        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet
+        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet. Der Kindprozess nimmt die Bitte an wie die Oberfläche: Er löscht sie und
+        # versucht es weiter, solange die Datei besetzt ist
         raeumt = ("import pathlib, sys, time\nbitte = pathlib.Path(sys.argv[1])\npathlib.Path(sys.argv[2]).write_text('')\n"
-                  "while not bitte.exists():\n    time.sleep(0.05)\nbitte.unlink()\ntime.sleep(3)\n")
+                  "while not bitte.exists():\n    time.sleep(0.05)\n"
+                  "for _ in range(40):\n    try:\n        bitte.unlink()\n        break\n    except FileNotFoundError:\n        break\n"
+                  "    except OSError:\n        time.sleep(0.05)\ntime.sleep(3)\n")
         bereit = merker.with_name("bereit")
         kind = subprocess.Popen([sys.executable, "-c", raeumt, str(bitte), str(bereit)])
         try:
