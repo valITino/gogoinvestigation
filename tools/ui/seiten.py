@@ -438,8 +438,11 @@ def offene_punkte(fall: daten.Fall) -> list[str]:
             punkte.append(f"{len(ohne)} Befund(e) ohne Gegenprüfung: {esc(', '.join(ohne))}")
     for e in fall.eintraege():
         if e.get("ergebnis") in ("fehler", "abgelehnt", "nicht_ausgefuehrt"):
+            # Eine Abfrage, die nicht hinausging, weil die Quelle nach einer Abweisung ausgesetzt war, heisst wie im Ermittlungsprotokoll
+            wie = "nicht gefragt (ausgesetzt)" if e.get("ergebnis") == "nicht_ausgefuehrt" and e.get("ausgesetzt") else \
+                {"abgelehnt": "abgelehnt", "nicht_ausgefuehrt": "nicht ausgeführt"}.get(e.get("ergebnis"), "fehlgeschlagen")
             punkte.append(f'<a href="{pfad(fall.id, "beleg", e["id"])}">{esc(e["id"])}</a> {esc(e.get("quelle") or "")}: '
-                          f'{ {"abgelehnt": "abgelehnt", "nicht_ausgefuehrt": "nicht ausgeführt"}.get(e.get("ergebnis"), "fehlgeschlagen")} ({esc(e.get("fehler") or "ohne Meldung")})')
+                          f'{wie} ({esc(e.get("fehler") or "ohne Meldung")})')
     for d in fall.dokumente():
         if d["html"] and d["aktuell"] is False:
             punkte.append(f'{esc(d["titel"])}: {esc(d["vermerk"])}')
@@ -719,15 +722,24 @@ def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
     # arbeitete, stand sein Auftrag unter «nicht ausgeführt»
     offene = sum(1 for v in alle_versuche if v["am_ende"])
     versuche = len(alle_versuche) - offene
-    mit_beleg = len(fall.kennzahlen()["protokoll"]["ohne_ausfuehrung"])
+    k = fall.kennzahlen()["protokoll"]
+    mit_beleg = len(k["ohne_ausfuehrung"])
+    # Mit Beleg sind zweierlei: Abfragen des Gateways, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war
+    # (Ermittlungsprotokoll, Abschnitt 2), und Aufrufe von Robin, die nichts ausführten (Abschnitt 3). Bis zum 30.11.2026 hiess hier
+    # jeder solche Eintrag «Robin hat geantwortet»
+    ausgesetzt = len(k.get("ausgesetzt") or [])
+    robin = mit_beleg - ausgesetzt
     nie = versuche + mit_beleg                                              # dieselbe Zahl wie die Kachel «nicht ausgeführt» im Ermittlungsprotokoll
+    davon = ([f"{ausgesetzt} mit Beleg vom Gateway (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war: Ermittlungsprotokoll, "
+              "Abschnitt 2)"] if ausgesetzt else []) + \
+            ([f"{robin} mit Beleg von Robin (geantwortet, aber nichts gesucht und nichts gelesen: Abschnitt 3)"] if robin else []) + \
+            [f"{versuche} ohne Nummer (vom Gateway zurückgewiesen, von einer Berechtigung verboten oder in der Rückfrage abgelehnt: Abschnitt 4)"]
     h.append("<h2>Protokoll der Sitzung</h2><ul>"
              f"<li>Sitzungsprotokoll: {len(eigene)} Einträge aus {len(sitzungen)} Sitzung{'en' if len(sitzungen) != 1 else ''}. "
              "Der Protokoll-Hook schreibt es mit: Aufträge, Werkzeugaufrufe (auch was verlangt, aber nicht ausgeführt wurde), Analysten, "
              "Schritte über die Oberfläche, Rückfragen mit Antwort.</li>"
-             f"<li>Verlangt, aber nicht ausgeführt: {nie} {'Aufruf' if nie == 1 else 'Aufrufe'}. Davon {mit_beleg} mit Beleg (Robin hat geantwortet, aber nichts "
-             f"gesucht und nichts gelesen: Ermittlungsprotokoll, Abschnitt 3) und {versuche} ohne Nummer (vom Gateway zurückgewiesen, von einer Berechtigung "
-             "verboten oder in der Rückfrage abgelehnt: Abschnitt 4). Sie zählen nicht als Abfrage.</li>"
+             f"<li>Verlangt, aber nicht ausgeführt: {nie} {'Aufruf' if nie == 1 else 'Aufrufe'}. Davon {', '.join(davon[:-1]) + ' und ' if len(davon) > 1 else ''}"
+             f"{davon[-1]}. Sie zählen nicht als Abfrage.</li>"
              + (f"<li>Ohne Abschluss: {offene} {'Aufruf' if offene == 1 else 'Aufrufe'}. Verlangt, aber weder beendet noch sicher abgelehnt: "
                 "Ein solcher Aufruf läuft noch, wartet auf eine Antwort oder wurde abgelehnt. Er zählt nicht als «nicht ausgeführt» "
                 "(Ermittlungsprotokoll, Abschnitt 4, Marke «ohne Abschluss»).</li>" if offene else "") +

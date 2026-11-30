@@ -270,13 +270,16 @@ def eingabe_kurz(eingabe: object, n: int = 160) -> str:
 def kennzahlen(abfragen: list[dict], extern: list[dict] | None = None) -> dict:
     """Die Zahlen im Kopf des Ermittlungsprotokolls. Auch die Oberfläche nimmt sie von hier.
     ``extern``: die Einträge der weiteren Werkzeuge (Robin, von Hand Erfasstes). Sie zählen mit, wie im Abschlussrapport. Nicht
-    dazu gehört, was Robin im Container erledigt, ohne nach aussen zu gehen, und was Robin nicht ausgeführt hat (akte.ist_abfrage):
-    Das steht unter ``ohne_ausfuehrung``. So ergeben Treffer, kein Treffer, Fehlschlag und abgelehnt zusammen die Zahl der Abfragen."""
+    dazu gehört, was Robin im Container erledigt, ohne nach aussen zu gehen, und was nicht ausgeführt wurde (akte.ist_abfrage):
+    Das steht unter ``ohne_ausfuehrung``. So ergeben Treffer, kein Treffer, Fehlschlag und abgelehnt zusammen die Zahl der Abfragen.
+    ``ohne_ausfuehrung`` umfasst zweierlei: Aufrufe von Robin, die nichts ausführten (Abschnitt 3), und Abfragen des Gateways, die
+    nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war (Abschnitt 2). Diese stehen zusätzlich unter ``ausgesetzt``."""
     auswertungen = [e for e in abfragen if e.get("art") == "auswertung"]
     alle = list(abfragen) + list(extern or [])
     echte = [e for e in alle if ist_abfrage(e)]                                                       # Abfragen bei Quellen
     return {"auswertungen": auswertungen, "echte": echte,
             "ohne_ausfuehrung": [e for e in alle if e.get("ergebnis") == "nicht_ausgefuehrt"],        # mit Beleg, aber es ging nichts hinaus
+            "ausgesetzt": [e for e in abfragen if e.get("ergebnis") == "nicht_ausgefuehrt" and e.get("ausgesetzt")],
             "teil_von": {pid: e["id"] for e in auswertungen for pid in e.get("grundlage") or []},
             "ergebnis": Counter(e.get("ergebnis") for e in echte),
             "cache": sum(1 for e in echte if (e.get("antwort") or {}).get("aus_cache")),
@@ -330,7 +333,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
     auswertungen, echte, teil_von, zaehler, cache, aktiv = k["auswertungen"], k["echte"], k["teil_von"], k["ergebnis"], k["cache"], k["aktiv"]
     # Was am offenen Ende einer Sitzung ohne Abschluss ist, kann noch laufen: Es zählt nicht als «nicht ausgeführt» und steht für sich
     offene = [v for v in versuche if v["am_ende"]]
-    ohne_ausfuehrung = len(k["ohne_ausfuehrung"]) + len(versuche) - len(offene)       # mit Beleg (Abschnitt 3) und ohne (Abschnitt 4)
+    ohne_ausfuehrung = len(k["ohne_ausfuehrung"]) + len(versuche) - len(offene)       # mit Beleg (Abschnitte 2 und 3) und ohne (Abschnitt 4)
     h.append("<div class='kacheln'>")
     h.append(kachel(len(echte), "Abfragen", f"{cache} davon aus dem Fall-Cache"))
     h.append(kachel(zaehler["ok"], "mit Treffer"))
@@ -344,8 +347,15 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
         h.append(kachel(len(auswertungen), "Auswertungen", "aus mehreren Abfragen errechnet"))
     h.append("</div>")
     if ohne_ausfuehrung:        # damit die Zahlen aufgehen: Was nicht ausgeführt wurde, steht neben den Abfragen, nicht darin
-        mit, ohne = len(k["ohne_ausfuehrung"]), len(versuche) - len(offene)
-        wo = (f"{mit} mit Beleg in Abschnitt 3, {ohne} ohne Nummer in Abschnitt 4" if mit and ohne else
+        # Wo es steht, hängt davon ab, wer nicht ausgeführt hat: Was das Gateway nicht hinausschickte, weil die Quelle nach einer
+        # Abweisung ausgesetzt war, steht bei den Abfragen des Gateways in Abschnitt 2, was Robin nicht ausführte, in Abschnitt 3. Bis
+        # zum 29.11.2026 verwies der Kopf für beides auf Abschnitt 3
+        zwei = len(k["ausgesetzt"])
+        mit, ohne = len(k["ohne_ausfuehrung"]) - zwei, len(versuche) - len(offene)
+        orte = ([f"{zwei} mit Beleg in Abschnitt 2 (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war)"] if zwei else []) \
+            + ([f"{mit} mit Beleg in Abschnitt 3"] if mit else []) + ([f"{ohne} ohne Nummer in Abschnitt 4"] if ohne else [])
+        wo = (", ".join(orte) if len(orte) > 1 else
+              "Es steht mit Beleg in Abschnitt 2 (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war)" if zwei else
               "Es steht mit Beleg in Abschnitt 3" if mit else "Es steht ohne Nummer in Abschnitt 4")
         h.append("<p class='klein'>Treffer, ohne Treffer, fehlgeschlagen und abgelehnt ergeben zusammen die Zahl der Abfragen. "
                  f"Was nicht ausgeführt wurde, zählt nicht dazu: {wo}.</p>")
@@ -380,7 +390,12 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
              "Schlüssel und Zugangsdaten sind in den Adressen unkenntlich gemacht."
              + (" «Auswertung» heisst: Das Gateway hat aus mehreren Abfragen ein Ergebnis errechnet, zum Beispiel einen Geldfluss. "
                 "Der Eintrag nennt die Abfragen, auf denen es beruht, und das Ergebnis liegt wie eine Rohantwort in der Fallakte."
-                if auswertungen else "") + "</p>")
+                if auswertungen else "")
+             + (" «Nicht gefragt (ausgesetzt)» heisst: Die Quelle hatte zuvor abgewiesen, und das Gateway hat sie deshalb nicht mehr "
+                "gefragt, je nach Quelle für den Rest des Aufrufs oder bis zum Neustart des Gateways (die Meldung des Eintrags sagt, was "
+                "gilt). Der Eintrag hält fest, dass hier gefragt werden sollte, und nennt den Beleg der Abweisung. Es ging nichts hinaus: "
+                "Er zählt nicht als Abfrage."
+                if k["ausgesetzt"] else "") + "</p>")
     if abfragen:
         h.append("<div class='tabelle-breit'><table class='eintraege'>" + KOPFZEILE)
         for e in abfragen:
@@ -411,6 +426,14 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
                 technik = [esc(f"{anfrage.get('methode', '')} {anfrage.get('url', '')}")]
                 if antwort:
                     technik[0] += esc(f" → HTTP {antwort.get('status')}, {groesse(antwort.get('bytes'))}, {antwort.get('dauer_ms')} ms")
+                if e.get("ergebnis") == "nicht_ausgefuehrt" and e.get("ausgesetzt"):
+                    # Das Gateway hat diese Anfrage nicht hinausgeschickt: «nicht ausgeführt» allein liesse offen, wer nicht ausgeführt hat
+                    text = "⊘ nicht gefragt (ausgesetzt)"
+                    wegen = e["ausgesetzt"].get("wegen") if isinstance(e["ausgesetzt"], dict) else None
+                    technik[0] += " → nicht gesendet"
+                    technik.append("Nicht gefragt: Die Quelle war nach einer Abweisung ausgesetzt. "
+                                   + (f"Beleg der Abweisung: <a href='#{esc(wegen)}'>{esc(wegen)}</a>" if wegen else
+                                      "Die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs."))
                 if e["id"] in teil_von:
                     technik.append(f"Teil der Auswertung <a href='#{esc(teil_von[e['id']])}'>{esc(teil_von[e['id']])}</a>")
             if antwort.get("rohdaten"):
@@ -486,8 +509,9 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
              "<p class='klein'>Was verlangt, aber nicht ausgeführt wurde. Das Gateway weist einen Aufruf zurück, wenn die Quelle "
              "ausgeschaltet ist, ihr Schlüssel fehlt, eine Angabe ungültig ist oder der Zweck fehlt: Dann geht nichts hinaus, und "
              "der Aufruf bekommt keine Nummer. Andere Aufrufe verbietet eine Berechtigung des Projekts, oder der Sachbearbeiter lehnt "
-             "die Rückfrage ab. Abfragen, die das Gateway wegen fehlender Freigabe ablehnte, stehen mit Nummer in Abschnitt 2, "
-             "Aufrufe von Robin, die nichts ausführten, in Abschnitt 3.</p>")
+             "die Rückfrage ab. Abfragen, die das Gateway wegen fehlender Freigabe ablehnte"
+             + (" oder nicht hinausschickte, weil die Quelle nach einer Abweisung ausgesetzt war" if k["ausgesetzt"] else "")
+             + ", stehen mit Nummer in Abschnitt 2, Aufrufe von Robin, die nichts ausführten, in Abschnitt 3.</p>")
     if versuche:
         grenze = 400
         h.append("<div class='tabelle-breit'><table><tr><th style='width:13%'>Zeit</th><th style='width:15%'>Durch</th>"

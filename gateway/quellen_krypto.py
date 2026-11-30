@@ -29,7 +29,8 @@ from .krypto_ketten import (BEGEHRT, BEKANNT, KETTEN, Kette, Quellfehler, Wert, 
                             btc_verbleib, coin, dezimal, evm_adresse, evm_token_guthaben, evm_tx, evm_zahlungen, gleich,
                             kette_finden, konto_zahlungen, tron_konto, tron_tx, tron_zahlungen, wert_finden, zeit_iso)
 from .krypto_kurse import gegenwert, gegenwert_menge, kurs, kurs_als_dict
-from .krypto_zuordnung import QUELLEN as ZUORDNUNGSQUELLEN, Zuordner, dienst, kurz, mischer, quellen_pruefen
+from .krypto_zuordnung import (ETIKETT_QUELLE, NICHT_GEPRUEFT_ZEIGEN, QUELLEN as ZUORDNUNGSQUELLEN, Zuordner, dienst, kurz, mischer,
+                               quellen_pruefen)
 
 ABRUF = "krypto_abruf"                    # so heissen die einzelnen Abfragen eines Vorgangs im Protokoll
 PLATZHALTER = re.compile(r"\[[A-ZÄÖÜ]+(?:_[A-ZÄÖÜ0-9]+)*\]")
@@ -314,7 +315,7 @@ async def _adresse(v: Vorgang, adresse: str, kette: str | None) -> dict:
                       "erfragen, auf wessen Ersuchen gesperrt wurde.")
     if ansatz:
         befund["ansatzpunkte"] = ansatz
-    befund["quellenstand"] = z.stand
+    befund["quellenstand"] = z.quellenstand()
     if hinweise:
         befund["hinweise"] = hinweise
     return v.abschluss(adr, "wallet", befund, quellen=set(_kettenquellen(v)) | z.quellen_mit_treffer(),
@@ -441,7 +442,7 @@ async def _transaktionen(v: Vorgang, adresse: str, kette: str | None, wert: str 
                                     **({"etiketten": kurz(marken[p["adresse"]])[:4]} if marken.get(p["adresse"]) else {}),
                                     **({"dienst": dienst(marken[p["adresse"]])} if dienst(marken.get(p["adresse"]) or []) else {})}
                                    for p in wichtig]
-        befund["quellenstand"] = z.stand
+        befund["quellenstand"] = z.quellenstand()
     if hinweise:
         befund["hinweise"] = hinweise
     return v.abschluss(adr, "wallet", befund, quellen=_kettenquellen(v),
@@ -780,7 +781,7 @@ async def _geldfluss(v: Vorgang, start: str, kette: str | None, adresse: str | N
             start_info["gegenwert_hinweis"] = "Gegenwerte zum Kurs am Tag der Startzahlung."
     befund = {"start": start_info, **befund}
     befund["abfragen"] = {"ausgefuehrt": v.ausgefuehrt, "aus_fall_cache": v.aus_cache, "budget": v.budget, "budget_aufgebraucht": v.erschoepft}
-    befund["quellenstand"] = z.stand
+    befund["quellenstand"] = z.quellenstand()
     if hinweise:
         befund["hinweise"] = befund.get("hinweise", []) + hinweise
     details = {**details, "start": start_info, "kette": g.kette.name, "kette_anzeige": g.kette.anzeige, "wert": g.wert.als_dict(),
@@ -827,26 +828,36 @@ async def _zuordnung(v: Vorgang, adressen: list[str], kette: str | None, meldung
             zeilen.append({"adresse": adr, "kette": name, "etiketten": _etiketten(m),
                            **({"dienst": dienst(m)} if dienst(m) else {}), **({"mischer": mischer(m)} if mischer(m) else {}),
                            **({"auffaellig": _auffaellig(m)} if _auffaellig(m) else {}),
-                           # eine Quelle, die für genau diese Adresse nicht geantwortet hat: Ihr fehlendes Etikett ist keine Aussage
-                           **({"nicht_geprueft": sorted(set(z.ungeprueft[adr]))} if z.ungeprueft.get(adr) else {})})
-    geprueft = [n for n, s in z.stand.items() if s["ergebnis"] == "ok"]
+                           # jede Quelle, die für genau diese Adresse nicht geantwortet hat, mit dem Namen aus dem Quellenstand: Ihr
+                           # fehlendes Etikett ist keine Aussage
+                           **({"nicht_geprueft": list(z.ungeprueft[adr])} if z.ungeprueft.get(adr) else {}),
+                           # eine Auskunft aus dem Fall-Cache, die älter sein kann als heute (Chainabuse: bis sieben Tage)
+                           **({"aus_fall_cache": dict(z.alter[adr])} if z.alter.get(adr) else {})})
+    stand = z.quellenstand()
+    geprueft = [n for n, s in stand.items() if s["ergebnis"] == "ok"]
     # Eine Quelle, die für einen Teil der Adressen geantwortet hat (auch aus dem Fall-Cache) und für den Rest ausfiel
-    teilweise = [n for n, s in z.stand.items() if s["ergebnis"] == "fehler" and s.get("teilweise")]
+    teilweise = [n for n, s in stand.items() if s["ergebnis"] == "fehler" and s.get("teilweise")]
     if not geprueft and not teilweise:
-        return {"ergebnis": "fehler", "belege": list(v.belege), "quellenstand": z.stand,
+        return {"ergebnis": "fehler", "belege": list(v.belege), "quellenstand": stand,
                 "fehler": "Keine der Quellen konnte geprüft werden. Das ist kein «kein Eintrag»: Zuordnung später wiederholen."}
-    ausgefallen = [n for n, s in z.stand.items() if s["ergebnis"] == "fehler" and n not in teilweise]
+    ausgefallen = [n for n, s in stand.items() if s["ergebnis"] == "fehler" and n not in teilweise]
     if ausgefallen:
         hinweise.append(f"Nicht geprüft werden konnte: {', '.join(ausgefallen)}. Für diese Quellen gibt es keine Aussage.")
     if teilweise:
-        hinweise.append(f"Nur für einen Teil der Adressen geprüft: {', '.join(teilweise)}. Bei welchen Adressen die Auskunft fehlt, steht dort "
-                        "unter nicht_geprueft oder im Quellenstand: Ein fehlendes Etikett ist dort keine Aussage.")
-    befund = {"adressen": zeilen, "quellenstand": z.stand, "geprueft": sorted(geprueft)}
+        # Der Hinweis verspricht nur, was dasteht: Jede Quelle trägt bei jeder Adresse ein, für die sie nicht geantwortet hat. Der
+        # Quellenstand nennt höchstens NICHT_GEPRUEFT_ZEIGEN Adressen je Quelle einzeln, die Zeilen der Adressen jede
+        hinweise.append(f"Nur für einen Teil der Adressen geprüft: {', '.join(teilweise)}. Bei welchen Adressen die Auskunft fehlt, steht an der "
+                        "Adresse unter nicht_geprueft, ebenso im Quellenstand der Quelle (bei mehr als "
+                        f"{NICHT_GEPRUEFT_ZEIGEN} Adressen die ersten {NICHT_GEPRUEFT_ZEIGEN} und die Zahl der übrigen): Ein fehlendes "
+                        "Etikett ist dort keine Aussage.")
+    befund = {"adressen": zeilen, "quellenstand": stand, "geprueft": sorted(geprueft)}
     if hinweise:
         befund["hinweise"] = hinweise
     treffer = any(zeile["etiketten"] for zeile in zeilen)
-    # Als Quelle der Auswertung zählt eine nur teilweise geprüfte Quelle, wenn von ihr ein Etikett im Ergebnis steht
-    geliefert = [n for n in teilweise if any(e.get("quelle") == n for zeile in zeilen for e in zeile["etiketten"])]
+    # Als Quelle der Auswertung zählt eine nur teilweise geprüfte Quelle, wenn von ihr ein Etikett im Ergebnis steht. Im Etikett heisst
+    # sie zum Teil anders als im Quellenstand: Bis zum 29.11.2026 zählten die Sperrliste von Tether und die Etiketten von Blockscout
+    # deshalb nie, auch mit dem Etikett «gesperrt» im Ergebnis
+    geliefert = [n for n in teilweise if any(e.get("quelle") == ETIKETT_QUELLE.get(n, n) for zeile in zeilen for e in zeile["etiketten"])]
     geprueft = geprueft + geliefert
     return v.abschluss(", ".join(a for liste in gruppen.values() for a in liste)[:200], "wallet", befund, quellen=geprueft,
                        parameter={"adressen": adressen, "kette": kette, "meldungen": meldungen, "quellen": quellen},

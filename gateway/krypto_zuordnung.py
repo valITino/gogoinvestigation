@@ -32,7 +32,7 @@ from typing import Any
 from . import krypto_listen
 from . import kern
 from .kern import Abbruch, Vorgang, einstellung, saeubern, schluessel_aus
-from .krypto_ketten import KETTEN, Kette, Quellfehler, gleich, tron_gesperrt
+from .krypto_ketten import KETTEN, Kette, NichtGefragt, Quellfehler, gleich, tron_gesperrt
 
 OFAC_URLS = (
     ("https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV",
@@ -59,6 +59,10 @@ QUELLEN = ("ofac", "trm", "ransomwhere", "tagpacks", "blockscout", "walletexplor
 # Rechnername laut Dokumentation des Anbieters (graphsense-lib, gelesen am 28.11.2026). Der frühere Name api.ikna.io antwortete am
 # 28.11.2026 gleich (HTTP 401 ohne Schlüssel), steht aber nur noch in einer archivierten Beschreibung
 IKNAIO = "https://api.iknaio.com"
+# Zwei Quellen heissen im Quellenstand anders als in ihren Etiketten: Dort steht, was gefragt wurde, im Etikett, wer die Angabe
+# macht. Wer wissen will, ob von einer Quelle ein Etikett im Ergebnis steht, vergleicht mit dem Namen im Etikett
+ETIKETT_QUELLE = {"Tether (Sperrliste)": "Tether", "Blockscout (Etiketten)": "Blockscout"}
+NICHT_GEPRUEFT_ZEIGEN = 30      # so viele Adressen nennt der Quellenstand je Quelle einzeln, der Rest steht als Zahl da
 
 
 def etikett(quelle: str, art: str, name: str, detail: str = "", dienst: bool = False, beleg: str = "", betreiber: str = "",
@@ -169,7 +173,12 @@ class Zuordner:
         self._tief: set[tuple[str, str]] = set()      # zusätzlich einzeln abgefragt
         self._chainabuse_aus: tuple[str, str] | None = None     # Beleg und Grund, aus dem Chainabuse in diesem Vorgang nicht mehr gefragt wird
         self._chainabuse_alt: list[str] = []                    # Tage der Abfragen, aus denen Antworten des Fall-Caches stammen
-        self.ungeprueft: dict[str, list[str]] = {}              # je Adresse die Quellen, die für sie nicht geantwortet haben
+        # Je Adresse die Quellen (Namen wie im Quellenstand), die für sie nicht geantwortet haben. Bis zum 29.11.2026 trug nur
+        # Chainabuse hier ein: Fiel eine Sammelabfrage von TRM Labs aus, stand eine dort sanktionierte Adresse ohne Etikett und
+        # ohne jeden Vermerk da, und der Hinweis verwies trotzdem auf «nicht_geprueft»
+        self.ungeprueft: dict[str, list[str]] = {}
+        self.alter: dict[str, dict[str, str]] = {}              # je Adresse und Quelle: von wann eine Antwort aus dem Fall-Cache stammt
+        self._geantwortet: set[str] = set()                     # Quellen, die in diesem Vorgang mindestens einmal verwertbar geantwortet haben
         self.cluster: dict[str, str] = {}            # Bitcoin-Adresse -> Wallet-Kennung von WalletExplorer
         self._ofac_beleg = self._rw_beleg = self._tp_beleg = ""
         self._tp: krypto_listen.Liste | None | bool = None       # None: noch nicht versucht. False: nicht verwendbar
@@ -179,14 +188,45 @@ class Zuordner:
 
     def _melden(self, name: str, ergebnis: str, beleg: str = "", hinweis: str = "", **mehr: Any) -> None:
         alt = self.stand.get(name)
+        if ergebnis == "ok":
+            self._gut(name)
         if alt and alt["ergebnis"] == "fehler" and ergebnis != "fehler":
-            if ergebnis == "ok":
-                alt["teilweise"] = True           # für einen Teil der Adressen hat die Quelle geantwortet
-            return                                # ein Ausfall bleibt sichtbar, auch wenn spätere Abrufe gelingen
+            # Ein Ausfall bleibt sichtbar, auch wenn spätere Abrufe gelingen. Was der gelungene Abruf über die Quelle sagt (bei
+            # Chainabuse: von wann die Antworten aus dem Fall-Cache stammen), kommt dazu: Bis zum 29.11.2026 fiel es hier weg
+            alt.update(mehr)
+            return
         neu = {"ergebnis": ergebnis, **({"beleg": beleg} if beleg else {}), **({"hinweis": hinweis} if hinweis else {}), **mehr}
-        if ergebnis == "fehler" and alt and (alt["ergebnis"] == "ok" or alt.get("teilweise")):
-            neu["teilweise"] = True
+        if ergebnis == "fehler" and name in self._geantwortet:
+            # ... und umgekehrt: Was ein früherer, gelungener Abruf festgehalten hat, bleibt über den Ausfall hinweg stehen
+            neu = {**neu, **{k: w for k, w in (alt or {}).items() if k not in neu and k not in ("ergebnis", "beleg", "hinweis")}, "teilweise": True}
         self.stand[name] = neu
+
+    def _gut(self, name: str) -> None:
+        """Die Quelle hat für mindestens eine Adresse verwertbar geantwortet. Fällt sie für eine andere aus, ist das ein
+        Teilausfall («teilweise»), in welcher Reihenfolge auch immer. Auch für Teilquellen, die nur bei einem Ausfall im
+        Quellenstand erscheinen (Risikohinweise von Tronscan, Cluster von Iknaio)."""
+        self._geantwortet.add(name)
+        if self.stand.get(name, {}).get("ergebnis") == "fehler":
+            self.stand[name]["teilweise"] = True
+
+    def _fehlt(self, name: str, adressen: list[str]) -> None:
+        """Hält fest, für welche Adressen die Quelle ``name`` nicht geantwortet hat: Ihr fehlendes Etikett ist dort keine Aussage.
+        Bei einer Sammelabfrage sind das alle Adressen der ausgefallenen Anfrage, bei einer Liste, die sich nicht laden liess,
+        alle, die gegen sie geprüft werden sollten."""
+        for a in adressen:
+            if name not in self.ungeprueft.setdefault(a, []):
+                self.ungeprueft[a].append(name)
+
+    def quellenstand(self) -> dict[str, dict]:
+        """Der Stand je Quelle, wie er im Ergebnis steht. Hat eine Quelle nicht für jede Adresse geantwortet, nennt ihr Eintrag
+        unter ``nicht_geprueft`` die Adressen, für die die Auskunft fehlt. So steht es auch bei Werkzeugen da, die keine Zeile je
+        Adresse haben (Geldfluss, Transaktion)."""
+        aus: dict[str, dict] = {}
+        for name, s in self.stand.items():
+            offen = [a for a, namen in self.ungeprueft.items() if name in namen]
+            aus[name] = {**s, **({"nicht_geprueft": offen[:NICHT_GEPRUEFT_ZEIGEN]} if offen else {}),
+                         **({"nicht_geprueft_weitere": len(offen) - NICHT_GEPRUEFT_ZEIGEN} if len(offen) > NICHT_GEPRUEFT_ZEIGEN else {})}
+        return aus
 
     # ----- Listen
 
@@ -284,6 +324,7 @@ class Zuordner:
                                   schritt="Sanktionsprüfung", methode="POST", json_koerper=[{"address": x} for x in teil])
             if a.ergebnis != "ok" or not isinstance(a.daten, list):
                 self._melden("TRM Labs", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+                self._fehlt("TRM Labs", teil)      # jede Adresse dieser Anfrage: Ob sie sanktioniert ist, hat TRM Labs nicht gesagt
                 continue
             self._melden("TRM Labs", "ok", a.id)
             for z in a.daten:
@@ -301,6 +342,7 @@ class Zuordner:
             daten = (a.daten or {}).get("addresses") if isinstance(a.daten, dict) else None
             if a.ergebnis == "fehler" or (a.ergebnis == "ok" and not isinstance(daten, dict)):
                 self._melden("Blockscout (Etiketten)", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+                self._fehlt("Blockscout (Etiketten)", teil)
                 continue
             self._melden("Blockscout (Etiketten)", "ok", a.id)
             for adresse, inhalt in (daten or {}).items():
@@ -316,6 +358,7 @@ class Zuordner:
                               schritt="Gehört die Adresse zu einem benannten Dienst?", params={"address": adresse, "caller": "osint-gateway"})
         if a.ergebnis != "ok" or not isinstance(a.daten, dict):
             self._melden("WalletExplorer", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+            self._fehlt("WalletExplorer", [adresse])
             return []
         self._melden("WalletExplorer", "ok", a.id)
         if a.daten.get("wallet_id"):
@@ -349,11 +392,27 @@ class Zuordner:
     async def _tether(self, adresse: str) -> list[dict]:
         try:
             a, gesperrt = await tron_gesperrt(self.v, adresse)
+        except NichtGefragt as e:
+            # Kein stilles Auslassen: Der Quellenstand nennt den Grund, den Beleg der Abweisung und die Adressen ohne Auskunft
+            alt = self.stand.get("Tether (Sperrliste)") or {}
+            danach = ("Danach ging in diesem Vorgang keine weitere Anfrage an diese Quelle: Die Adressen unter nicht_geprueft sind bei ihr "
+                      "nicht geprüft.")
+            if alt.get("ergebnis") == "fehler" and alt.get("beleg") == e.antwort.id:      # die Abweisung traf schon diese Sperrliste: ihre Meldung bleibt
+                if danach not in alt.get("hinweis", ""):
+                    alt["hinweis"] = f"{alt.get('hinweis', '')} {danach}".strip()
+            else:
+                self._melden("Tether (Sperrliste)", "fehler", e.antwort.id,
+                             f"Nicht gefragt: {e.antwort.quelle or 'Die Quelle'} hat in diesem Vorgang schon abgewiesen (HTTP {e.antwort.status}, "
+                             f"Beleg {e.antwort.id}). {danach}")
+            self._fehlt("Tether (Sperrliste)", [adresse])
+            return []
         except Quellfehler as e:
             self._melden("Tether (Sperrliste)", "fehler", e.antwort.id, e.antwort.fehler or "")
+            self._fehlt("Tether (Sperrliste)", [adresse])
             return []
         if gesperrt is None:
             self._melden("Tether (Sperrliste)", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+            self._fehlt("Tether (Sperrliste)", [adresse])
             return []
         self._melden("Tether (Sperrliste)", "ok", a.id)
         return [etikett("Tether", "gesperrt", "Von Tether gesperrt", "USDT auf dieser Adresse ist eingefroren (Sperrliste im USDT-Vertrag)",
@@ -369,6 +428,7 @@ class Zuordner:
                               params={"address": adresse}, kopf=kopf)
         if a.ergebnis != "ok" or not isinstance(a.daten, dict):
             self._melden("Tronscan", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+            self._fehlt("Tronscan", [adresse])
             return []
         self._melden("Tronscan", "ok", a.id)
         d = a.daten
@@ -390,7 +450,9 @@ class Zuordner:
         if b.ergebnis != "ok" or not isinstance(b.daten, dict):
             # Die Namen sind da, die Risikohinweise fehlen: Das steht im Quellenstand, sonst liest sich «ok» als «nichts gemeldet»
             self._melden("Tronscan (Risikohinweise)", "fehler", b.id, b.fehler or "Antwort nicht lesbar")
+            self._fehlt("Tronscan (Risikohinweise)", [adresse])
         if b.ergebnis == "ok" and isinstance(b.daten, dict):
+            self._gut("Tronscan (Risikohinweise)")
             for feld, text in (("is_black_list", "Auf der Sperrliste eines Stablecoin-Emittenten"),
                                ("has_fraud_transaction", "Betrugsverdächtige Transaktionen gemeldet"),
                                ("fraud_token_creator", "Hat betrügerische Token erstellt"),
@@ -418,7 +480,7 @@ class Zuordner:
         meldungen = (a.daten or {}).get("reports") if isinstance(a.daten, dict) else None
         if a.ergebnis != "ok" or not isinstance(meldungen, list):
             self._melden("Chainabuse", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
-            self.ungeprueft.setdefault(adresse, []).append("Chainabuse")
+            self._fehlt("Chainabuse", [adresse])
             if a.status in (401, 403, 429) and not self._chainabuse_aus:
                 self._chainabuse_aus = (a.id, f"{a.fehler or f'HTTP {a.status}'} Nach dieser Abweisung (Beleg {a.id}) wurde in diesem Vorgang "
                                               "keine weitere Adresse bei Chainabuse gefragt: Sie sind dort nicht geprüft.")
@@ -428,6 +490,9 @@ class Zuordner:
             zeit = kern.stand_der_antwort(self.v.akte, a)
             stand = f"Stand der Abfrage {a.aus_cache} vom {zeit[:10] if zeit else 'unbekannten Tag'} (aus dem Fall-Cache)"
             self._chainabuse_alt.append(zeit[:10] if zeit else "unbekannt")
+            # Auch ohne Meldungen und damit ohne Etikett steht an der Adresse, von wann die Auskunft stammt: Sonst liest sich eine
+            # sechs Tage alte Antwort wie «heute geprüft, kein Eintrag»
+            self.alter.setdefault(adresse, {})["Chainabuse"] = stand.removesuffix(" (aus dem Fall-Cache)")
         alt = self._chainabuse_alt
         self._melden("Chainabuse", "ok", a.id, **({"stand": (f"{len(alt)} Antwort(en) aus dem Fall-Cache, die älteste vom {min(alt)}. Eine Antwort "
                                                               "gilt im Fall sieben Tage.")} if alt else {}))
@@ -460,6 +525,7 @@ class Zuordner:
                               schritt="Etiketten der Adresse und ihres Clusters", params={"include_best_cluster_tag": "true"}, kopf=kopf)
         if a.ergebnis == "fehler" or (a.ergebnis == "ok" and not isinstance(a.daten, dict)):
             self._melden("Iknaio", "fehler", a.id, a.fehler or "Antwort nicht lesbar")
+            self._fehlt("Iknaio", [adresse])
             return []
         self._melden("Iknaio", "ok", a.id)
         d = a.daten if isinstance(a.daten, dict) else {}
@@ -479,6 +545,9 @@ class Zuordner:
             if b.ergebnis == "fehler" or (b.ergebnis == "kein_treffer" and not _iknaio_unbekannt(b.daten)):
                 # Ein 404 heisst nur dann «Adresse unbekannt», wenn der Dienst das sagt. Sonst fehlt der Pfad: Das ist ein Ausfall
                 self._melden("Iknaio (Cluster)", "fehler", b.id, b.fehler or f"keine verwertbare Antwort (HTTP {b.status})")
+                self._fehlt("Iknaio (Cluster)", [adresse])
+            else:
+                self._gut("Iknaio (Cluster)")
             if b.ergebnis == "ok" and isinstance(b.daten, dict) and b.daten.get("no_addresses"):
                 ergebnis.append(etikett("Iknaio", "hinweis", "Cluster",
                                         f"gehört zu einer Gruppe von {b.daten['no_addresses']} Adressen, die gemeinsam ausgegeben wurden", beleg=b.id))
@@ -510,6 +579,11 @@ class Zuordner:
             self._tagpacks_laden()
             if kette.familie == "bitcoin":
                 await self._ransomwhere_laden()
+            # Eine Liste, die sich nicht laden oder nicht verwenden liess, hat keine dieser Adressen geprüft
+            for name, gefragt in (("OFAC", self._an("ofac")), (krypto_listen.QUELLE, self._an("tagpacks")),
+                                  ("Ransomwhere", kette.familie == "bitcoin" and self._an("ransomwhere"))):
+                if gefragt and self.stand.get(name, {}).get("ergebnis") == "fehler":
+                    self._fehlt(name, offen)
             trm = await self._trm(offen) if self._an("trm") else {}
             marken = await self._blockscout(kette, offen) if kette.familie == "evm" and self._an("blockscout") else {}
             for a in offen:
