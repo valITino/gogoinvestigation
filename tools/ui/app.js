@@ -1257,8 +1257,8 @@ function rapportEinrichten(rapport, a) {
       if (k.dataset.analysten) k.append(el("p", { klasse: "klein nicht-drucken", text: "Abfragen durch: " + k.dataset.analysten.split(" ").join(", ") }));
     }
   }
-  const graf = $('svg[aria-label="Beziehungsgraf der Indikatoren"]', rapport);
-  if (graf) grafEinrichten(graf, fall);
+  // Der Graf hat je Gruppe (und je Teil einer grossen Gruppe) ein eigenes Bild: jedes lässt sich für sich bedienen
+  for (const graf of $$('svg[aria-label="Beziehungsgraf der Indikatoren"]', rapport)) grafEinrichten(graf, fall);
   const fluss = $('svg[aria-label="Geldfluss vom Start zu den Enden"]', rapport);
   if (fluss) flussEinrichten(fluss, fall, JSON.parse(rapport.dataset.fluesse || "[]"));
   const achse = $("ol.zeitachse", rapport);
@@ -1291,13 +1291,15 @@ function grafEinrichten(svg, fall) {
   const leiste = el("div", { klasse: "bildleiste nicht-drucken", role: "group", "aria-label": "Beziehungsgraf bedienen" });
   svg.before(leiste);
   schwenkbar(svg, leiste);
-  const gruppen = $$("g", svg).map(g => ({ g, titel: (g.querySelector("title") || {}).textContent || "" }));
-  const knoten = gruppen.filter(x => /^I-\d+ · /.test(x.titel));
-  const kanten = gruppen.filter(x => /^I-\d+ .* I-\d+$/.test(x.titel) && !/ · /.test(x.titel));
+  // Knoten sind die Gruppen mit der Klasse «knoten» (auch die Einträge einer Sammelkarte), Linien und ihre Beschriftungen
+  // tragen in data-ids die Indikatoren, die sie verbinden. Anschlusskarten (Indikator aus einem anderen Teil) sind keine Knoten.
+  const gruppen = $$("g", svg).map(g => ({ g, titel: (g.querySelector(":scope > title") || {}).textContent || "" }));
+  const knoten = gruppen.filter(x => x.g.classList.contains("knoten") && /^I-\d+ · /.test(x.titel));
+  const kanten = gruppen.filter(x => x.g.dataset.ids);
   const aus = new Set();
   const zeigen = () => {
     for (const k of knoten) k.g.style.display = aus.has(k.titel.split(" ")[0]) ? "none" : "";
-    for (const k of kanten) { const ids = k.titel.match(/I-\d+/g) || []; k.g.style.display = ids.some(i => aus.has(i)) ? "none" : ""; }
+    for (const k of kanten) { const ids = k.g.dataset.ids.split(" "); k.g.style.display = ids.some(i => aus.has(i)) ? "none" : ""; }
   };
   const wahl = el("details", { klasse: "ausblenden" }, el("summary", { text: "Teile ausblenden" }));
   for (const k of knoten) {

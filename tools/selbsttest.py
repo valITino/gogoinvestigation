@@ -14143,6 +14143,275 @@ def _():
     u["server"].server_close()
 
 
+# --------------------------------------------------------------------------- Beziehungsgraf
+
+def graf_messen(html_text: str) -> dict:
+    """Misst die Bilder des Beziehungsgrafen im erzeugten HTML, ohne Browser: Lage und Grösse jeder Karte, jeder Beschriftung
+    und jedes Textes aus den Angaben im SVG, Textbreiten nach tools/_html.textbreite (sicher geschätzt, siehe den Test zur
+    Textbreite). Gibt die Zahl der Bilder, Karten, Linien und Beschriftungen zurück und jede Verletzung als Satz."""
+    import xml.etree.ElementTree as ET
+    from tools import _html as hb
+
+    def zahl(e, name: str) -> float:
+        return float(e.get(name))
+
+    def textkasten(t) -> tuple:
+        inhalt, groesse = "".join(t.itertext()), zahl(t, "font-size")
+        breite = hb.textbreite(inhalt, groesse, t.get("font-weight") in ("600", "700"))
+        x0 = zahl(t, "x") - (breite / 2 if t.get("text-anchor") == "middle" else 0)
+        return (x0, zahl(t, "y") - 0.97 * groesse, x0 + breite, zahl(t, "y") + 0.25 * groesse)
+
+    def rechteck(r) -> tuple:
+        return (zahl(r, "x"), zahl(r, "y"), zahl(r, "x") + zahl(r, "width"), zahl(r, "y") + zahl(r, "height"))
+
+    def schnitt(a: tuple, b: tuple) -> bool:
+        return min(a[2], b[2]) - max(a[0], b[0]) > 0 and min(a[3], b[3]) - max(a[1], b[1]) > 0
+
+    def innen(a: tuple, b: tuple, rand: float = 0.5) -> bool:
+        return a[0] >= b[0] - rand and a[1] >= b[1] - rand and a[2] <= b[2] + rand and a[3] <= b[3] + rand
+
+    def punkte(d: str) -> list[tuple[float, float]]:
+        aus: list[tuple[float, float]] = []
+        for befehl, rest in re.findall(r"([MLC])([^MLC]*)", d):
+            z = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", rest)]
+            if befehl in "ML":
+                aus.append((z[0], z[1]))
+            else:
+                (x0, y0), (x1, y1, x2, y2, x3, y3) = aus[-1], z
+                for i in range(1, 25):
+                    t = i / 24
+                    u = 1 - t
+                    aus.append((u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3,
+                                u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3))
+        return aus
+    befund = {"bilder": 0, "karten": 0, "kanten": 0, "marken": 0, "hoehe_max": 0.0, "fehler": []}
+    fehler = befund["fehler"]
+    for svg_text in re.findall(r'<svg [^>]*aria-label="Beziehungsgraf der Indikatoren">.*?</svg>', html_text, re.S):
+        befund["bilder"] += 1
+        svg = ET.fromstring(svg_text)
+        breite, hoehe = zahl(svg, "width"), zahl(svg, "height")
+        befund["hoehe_max"] = max(befund["hoehe_max"], hoehe)
+        if [float(x) for x in svg.get("viewBox").split()] != [0, 0, breite, hoehe]:
+            fehler.append(f"viewBox {svg.get('viewBox')} passt nicht zu {breite} x {hoehe}")
+        if breite > 688:
+            fehler.append(f"Bild {breite:.0f} Pixel breit: Auf A4 (688 Pixel) würde es verkleinert")
+        if hoehe > hb.GRAF_HOEHE:
+            fehler.append(f"Bild {hoehe:.0f} Pixel hoch, eine Seite fasst {hb.GRAF_HOEHE}")
+        for t in svg.iter("text"):
+            if zahl(t, "font-size") < 11:
+                fehler.append(f"Schrift {t.get('font-size')} Pixel: «{''.join(t.itertext())}»")
+        karten, marken = [], []
+        for g in svg.findall("g"):
+            klasse = g.get("class", "")
+            if klasse in ("knoten", "anschluss", "sammel"):
+                karten.append((rechteck(g.find("rect[@class='karte']")), g))
+            elif klasse.startswith("marke"):
+                marken.append((rechteck(g.find("rect[@class='etikett']")), g))
+        befund["karten"] += len(karten)
+        befund["marken"] += len(marken)
+        for kasten, g in karten + marken:
+            titel = g.findtext("title") or ""
+            for t in g.iter("text"):
+                if not innen(textkasten(t), kasten):
+                    fehler.append(f"Text «{''.join(t.itertext())}» ragt aus seinem Kasten ({titel[:40]})")
+            if kasten[0] < -0.5 or kasten[1] < -0.5 or kasten[2] > breite + 0.5 or kasten[3] > hoehe + 0.5:
+                fehler.append(f"Kasten ausserhalb des Bildes ({titel[:40]})")
+        alle = karten + marken
+        for i in range(len(alle)):
+            for j in range(i + 1, len(alle)):
+                if schnitt(alle[i][0], alle[j][0]):
+                    fehler.append(f"Überlappung: «{(alle[i][1].findtext('title') or '')[:40]}» und «{(alle[j][1].findtext('title') or '')[:40]}»")
+        for g in svg.findall("g[@class='kante']"):
+            for pfad in g.findall("path"):
+                if pfad.get("class") == "spitze":
+                    continue
+                befund["kanten"] += 1
+                p = punkte(pfad.get("d"))
+                enden = [k for k, _ in karten if any(k[0] - 1.5 <= x <= k[2] + 1.5 and k[1] - 1.5 <= y <= k[3] + 1.5 for x, y in (p[0], p[-1]))]
+                if len(enden) < 2:
+                    fehler.append(f"Linie ohne zwei Karten an den Enden ({g.findtext('title')})")
+                for k, kg in karten:
+                    if k not in enden and any(k[0] + 1 < x < k[2] - 1 and k[1] + 1 < y < k[3] - 1 for x, y in p):
+                        fehler.append(f"Linie «{g.findtext('title')}» läuft durch die Karte «{(kg.findtext('title') or '')[:40]}»")
+    return befund
+
+
+def nummern_lesen(text: str) -> list[int]:
+    """«3, 4, 14–17» als [3, 4, 14, 15, 16, 17]."""
+    aus = []
+    for teil in text.split(","):
+        von, _, bis = teil.strip().partition("–")
+        aus.extend(range(int(von), int(bis or von) + 1))
+    return aus
+
+
+@test("Beziehungsgraf: In jeder erfundenen Lage (10 bis 80 Indikatoren, wenige und viele Verbindungen, lange Werte) überlappt nichts, "
+      "keine Linie läuft durch eine fremde Karte, die Schrift bleibt auf A4 mindestens 11 Pixel, jedes Bild passt auf eine Seite")
+def _():
+    from tools import _html as hb, graf_proben
+    lagen = graf_proben.lagen()
+    assert {"10_wenig", "25_viel_beschriftet", "50_gruppen_ohne", "80_gross", "80_gemischt", "lange_werte", "nabe"} <= set(lagen)
+    gesamt = {"bilder": 0, "karten": 0, "kanten": 0, "marken": 0}
+    for name, (knoten, kanten) in lagen.items():
+        html_text = hb.graf(knoten, kanten)
+        m = graf_messen(html_text)
+        assert not m["fehler"], f"{name}: {len(m['fehler'])} Verletzungen, etwa: " + " | ".join(m["fehler"][:4])
+        assert m["bilder"] >= 1 and m["karten"] >= 2 and m["kanten"] >= 1, (name, m)
+        for schluessel in gesamt:
+            gesamt[schluessel] += m[schluessel]
+    assert gesamt["bilder"] >= 30 and gesamt["kanten"] >= 400 and gesamt["marken"] >= 400, gesamt
+    # Sonderfälle: leere Art, Schleife auf sich selbst, unbekannter Indikator, zwei Beziehungen zwischen denselben Indikatoren
+    knoten = [{"id": f"I-0{i}", "typ": t, "wert": w, "bewertung": "boesartig"} for i, (t, w) in
+              enumerate((("ip", "203.0.113.5"), ("domain", "a.example"), ("url", "https://a.example/" + "x" * 300), ("hash", "0" * 64)), 1)]
+    kanten = [{"von": "I-01", "nach": "I-02", "art": ""}, {"von": "I-02", "nach": "I-02", "art": "zeigt auf sich"},
+              {"von": "I-02", "nach": "I-99", "art": "unbekannt"}, {"von": "I-02", "nach": "I-03", "art": "liegt auf"},
+              {"von": "I-03", "nach": "I-02", "art": "zurück"}, {"von": "I-04", "nach": "I-01", "art": "x" * 80}]
+    m = graf_messen(hb.graf(knoten, kanten))
+    assert not m["fehler"] and m["bilder"] == 1 and m["karten"] == 4, m
+    # Eine Nabe mit 130 Blättern: Sammelkarten, keine davon höher als eine Seite
+    nabe = [{"id": "I-001", "typ": "ip", "wert": "203.0.113.9"}] + [{"id": f"I-{i:03d}", "typ": "domain", "wert": f"d{i}.example"} for i in range(2, 132)]
+    m = graf_messen(hb.graf(nabe, [{"von": k["id"], "nach": "I-001", "art": "zeigt auf"} for k in nabe[1:]]))
+    assert not m["fehler"] and m["karten"] >= 4, m
+    # Der Musterfall, wie er im Repo liegt
+    m = graf_messen(lesen(REPO / "faelle" / "MUSTER-2026-001" / "rapport" / "Abschlussrapport.html"))
+    assert m["bilder"] == 1 and m["karten"] == 13 and not m["fehler"], m
+
+
+@test("Beziehungsgraf: Die Textbreite ist sicher geschätzt (nie schmaler als in DejaVu Sans, Inter oder FreeSans, gemessen in Chromium), "
+      "lange Werte werden in der Mitte gekürzt, der volle Wert steht im Tooltip")
+def _():
+    from tools import _html as hb
+    # Breiten in Pixeln, gemessen am 30.11.2026 in Chromium 1243 (Canvas measureText), je die breiteste der drei Schriften
+    gemessen = [("I-03 · IP", 12, True, 52.32), ("I-13 · Wallet", 12, True, 82.07), ("kundenportal-sicher.example", 11, False, 159.94),
+                ("198.51.100.23", 11, False, 80.48), ("17vP8p4M6YWDDNMazPmj6sVUVmXn1qo54L", 11, False, 251.67),
+                ("leitet anteilig weiter an", 11, False, 127.84), ("MWQ@%&mw", 11, False, 78.77), ("14–31", 11, True, 36.12),
+                ("rechnung@kundenportal-sicher.example", 11, False, 222.91), ("Ärger über Öl «à»", 11, False, 97.78)]
+    for text, groesse, fett, breite in gemessen:
+        assert breite <= hb.textbreite(text, groesse, fett) <= breite * 1.12, (text, hb.textbreite(text, groesse, fett), breite)
+    assert hb.textbreite("漢字", 11) >= 22, "unbekannte Zeichen zählen ein volles Geviert"
+    kurz = hb._passend("17vP8p4M6YWDDNMazPmj6sVUVmXn1qo54L", 11, 113)
+    assert kurz.startswith("17vP8") and kurz.endswith("o54L") and "…" in kurz and hb.textbreite(kurz, 11) <= 113, kurz
+    url = {"id": "I-01", "typ": "url", "wert": "https://a.example/login", "bewertung": "boesartig"}
+    lang = {"id": "I-02", "typ": "domain", "wert": "paket-zustellung-verfolgen-schweiz.ch", "bewertung": "unbekannt"}
+    html_text = hb.graf([url, lang], [{"von": "I-01", "nach": "I-02", "art": "liegt auf"}])
+    assert "<title>I-01 · URL · https://a.example/login · Bösartig</title>" in html_text, "der volle Wert steht im Tooltip"
+    assert "<title>I-02 · Domain · paket-zustellung-verfolgen-schweiz.ch · Unbekannt</title>" in html_text
+    assert ">a.example/login<" in html_text, "auf der Karte steht die URL ohne «https://», solange sie passt"
+    assert re.search(r">paket-zust[^<]*….ch<", html_text), "eine lange Domain ist vor der Endung gekürzt: Anfang und Endung bleiben"
+
+
+@test("Beziehungsgraf: gleiche Daten, gleiches Bild, auch in einem anderen Prozess mit anderem Hash-Startwert")
+def _():
+    from tools import _html as hb, graf_proben
+    hier = hashlib.sha256("".join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest()
+    assert hier == hashlib.sha256("".join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest()
+    code = ("import hashlib, sys; sys.path.insert(0, sys.argv[1]); from tools import _html as hb, graf_proben; "
+            "print(hashlib.sha256(''.join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest())")
+    for startwert in ("0", "4711"):
+        r = subprocess.run([sys.executable, "-c", code, str(PROJEKT)], capture_output=True, text=True, timeout=300,
+                           env={**os.environ, "PYTHONHASHSEED": startwert})
+        assert r.returncode == 0 and r.stdout.strip() == hier, (startwert, r.stdout[-200:], r.stderr[-400:])
+
+
+@test("Beziehungsgraf: Getrennte Gruppen haben je ein Bild mit Überschrift, Indikatoren ohne Verbindung stehen als Liste darunter, "
+      "eine Gruppe über einer Seite teilt sich in Teile, ohne dass ein Indikator oder eine Verbindung verloren geht")
+def _():
+    from tools import _html as hb, graf_proben
+    lagen = graf_proben.lagen()
+    # Mehrere Gruppen, einige ohne Verbindung
+    knoten, kanten = lagen["50_gruppen_ohne"]
+    html_text = hb.graf(knoten, kanten)
+    figuren = re.findall(r'<figure class="graf-bild">(.*?)</figure>', html_text, re.S)
+    gruppen = hb._plan(knoten, kanten)["gruppen"]
+    assert len(figuren) == len(gruppen) >= 5, (len(figuren), len(gruppen))
+    for n, (figur, gruppe) in enumerate(zip(figuren, gruppen), 1):
+        assert figur.startswith(f'<figcaption class="graf-kopf"><b>Gruppe {n}</b>: {len(gruppe)} Indikatoren'), figur[:120]
+        assert sorted(re.findall(r"<title>(I-\d+) · ", figur)) == sorted(gruppe), f"Gruppe {n} zeigt andere Indikatoren"
+    beteiligt = {k["von"] for k in kanten} | {k["nach"] for k in kanten}
+    ohne = [k["id"] for k in knoten if k["id"] not in beteiligt]
+    assert len(ohne) >= 5 and '<h3>Ohne Verbindung</h3>' in html_text
+    liste = html_text.split('<ul class="graf-liste">')[1]
+    assert re.findall(r"<b>(I-\d+)</b>", liste) == ohne, "jeder Indikator ohne Verbindung steht in der Liste, in der Reihenfolge der Indikatoren"
+    assert not any(f"<title>{i} · " in html_text for i in ohne), "Indikatoren ohne Verbindung stehen nicht als verstreute Punkte im Bild"
+    # Eine einzige Gruppe, die auf eine Seite passt: ein Bild, keine Überschrift, keine Teile
+    knoten, kanten = lagen["10_wenig"]
+    html_text = hb.graf(knoten, kanten)
+    assert html_text.count("<svg width=") == 1 and "graf-kopf" not in html_text and "weiter in Teil" not in html_text
+    # Eine grosse Gruppe: zu hoch für eine Seite, also Teile, jeder höchstens eine Seite hoch
+    knoten, kanten = lagen["80_gross"]
+    plan = hb._plan(knoten, kanten)
+    assert len(plan["gruppen"]) == 1
+    info, nb, paare, kanten_s, gruppen = hb._grundlagen(knoten, kanten)
+    karten, verbindungen = hb._gruppe(gruppen[0], info, nb, paare, kanten_s)
+    ganz = hb._anordnen(list(karten), karten, verbindungen, None)
+    assert ganz["hoehe"] > hb.GRAF_HOEHE, "die Lage muss über eine Seite gehen, sonst prüft sie die Teilung nicht"
+    html_text = hb.graf(knoten, kanten)
+    m = graf_messen(html_text)
+    teile = len(plan["bilder"])
+    assert 2 <= teile <= 8 and m["bilder"] == teile and m["hoehe_max"] <= hb.GRAF_HOEHE, (teile, m["hoehe_max"])
+    assert all(f"Teil {t} von {teile}" in html_text for t in range(1, teile + 1))
+    # Kein Indikator fehlt, keiner steht doppelt (Anschlusskarten zeigen nur, wo es weitergeht)
+    echte = re.findall(r'<g class="knoten"><title>(I-\d+) · ', html_text)
+    assert sorted(echte) == sorted(k["id"] for k in knoten) and "weiter in Teil" in html_text, "jeder Indikator steht genau einmal als Karte im Bild"
+    # Keine Verbindung fehlt: Jede Nummer steht an einer Linie, als Beschriftung oder Nummer
+    gezeigt = set()
+    for titel in re.findall(r'<g class="marke[^"]*"[^>]*><title>Nr\. ([^:]+):', html_text):
+        gezeigt.update(nummern_lesen(titel))
+    assert gezeigt == set(range(1, len(kanten) + 1)), sorted(set(range(1, len(kanten) + 1)) - gezeigt)[:10]
+    # Benachbarte Teile, die zusammen auf eine Seite passten, sind zusammengelegt
+    teil_von = {kid: b["teil"] for b in plan["bilder"] for kid, k in b["bild"]["karten"].items() if k.art != "anschluss"}
+    stuecke = {}
+    for kid, t in teil_von.items():
+        stuecke.setdefault(t, []).append(kid)
+    for v in verbindungen:
+        a, b = teil_von[v.a], teil_von[v.b]
+        if a != b:
+            assert not hb._anordnen(stuecke[a] + stuecke[b], karten, verbindungen, None)["passt"], f"Teile {a} und {b} hätten zusammen Platz"
+    # Viele Blätter mit derselben Verbindung: eine Sammelkarte statt einer langen Reihe
+    knoten, kanten = lagen["nabe"]
+    html_text = hb.graf(knoten, kanten)
+    assert html_text.count('<g class="sammel">') == 2 and "17 Indikatoren, gleiche Verbindung" in html_text, "Blätter mit gleicher Verbindung, nach Sicherheit getrennt"
+    assert len(re.findall(r'<g class="knoten"><title>(I-\d+) · ', html_text)) == 30
+    # Die Oberfläche richtet jedes Bild ein, nicht nur das erste, und blendet über data-ids aus
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+    assert "for (const graf of $$('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]', rapport)) grafEinrichten(graf, fall);" in app
+    assert 'k.g.dataset.ids.split(" ")' in app and 'classList.contains("knoten")' in app
+
+
+@test("Beziehungsgraf: Die Nummer an einer Linie ist die Zeile der Tabelle «Verbindungen» (Nr., Von, Art, Nach, Sicherheit, Beleg); "
+      "jede Beziehung steht in der Tabelle, auch die, die das Bild nicht zeigen kann")
+def _():
+    from html import unescape
+
+    from tools import _html as hb, graf_proben
+    for name, (knoten, kanten) in graf_proben.lagen().items():
+        html_text = hb.graf(knoten, kanten)
+        for _, inhalt in re.findall(r'<g class="marke( nummer)?"[^>]*><title>(.*?)</title>', html_text):
+            nummern = nummern_lesen(inhalt.split(":")[0][4:])
+            satz = unescape(inhalt.split(":", 1)[1])
+            for nr in nummern:
+                k = kanten[nr - 1]
+                assert k["von"] in satz and k["nach"] in satz and (k.get("art") or "") in satz, (name, nr, satz)
+        for nr, text in re.findall(r'<g class="marke"[^>]*><title>Nr\. (\d+):.*?<text[^>]*>(.*?)</text>', html_text):
+            assert unescape(text) == kanten[int(nr) - 1]["art"], (name, nr, text)
+    knoten = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.5"}, {"id": "I-02", "typ": "domain", "wert": "a.example"}]
+    kanten = [{"von": "I-01", "nach": "I-02", "art": "zeigt auf", "sicherheit": "hoch", "belege": ["P-0003"]},
+              {"von": "I-02", "nach": "I-02", "art": "Schleife", "sicherheit": "tief"},
+              {"von": "I-02", "nach": "I-77", "art": "zu Unbekanntem", "sicherheit": "mittel", "quelle": "Rapport Ziff. 2"}]
+    tabelle = hb.graf_tabelle(knoten, kanten, sicherheit=rapport.SICHERHEIT)
+    assert tabelle.startswith("<h3>Verbindungen</h3>") and "<th class='zahl'>Nr.</th><th>Von</th><th>Art der Verbindung</th><th>Nach</th><th>Sicherheit</th><th>Beleg</th>" in tabelle
+    zeilen = re.findall(r"<tr><td class='zahl'>(\d+)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td><td class='nw'>(.*?)</td><td>(.*?)</td></tr>", tabelle)
+    assert [z[0] for z in zeilen] == ["1", "2", "3"] and [z[2] for z in zeilen] == ["zeigt auf", "Schleife", "zu Unbekanntem"]
+    assert "●●● hoch" == zeilen[0][4] and zeilen[0][5] == "P-0003" and zeilen[2][5] == "Rapport Ziff. 2" and "I-77" in zeilen[2][3]
+    # Im Rapport: Tabelle und Bild aus demselben Generator, die Nummern stimmen mit den Prüfregeln überein («Beziehung 2»)
+    muster = lesen(REPO / "faelle" / "MUSTER-2026-001" / "rapport" / "Abschlussrapport.html")
+    abschnitt = muster.split("<h2>7 Zusammenhänge</h2>")[1].split("<h2>")[0]
+    assert '<div class="graf">' in abschnitt and "<h3>Verbindungen</h3>" in abschnitt and "So liest man das Bild" in abschnitt
+    assert len(re.findall(r"<tr><td class='zahl'>\d+</td>", abschnitt)) == 12 and "<h3>Ohne Verbindung</h3>" not in abschnitt
+    mangel = rapport.pruefen({"indikatoren": [{"id": "I-01"}, {"id": "I-02"}], "beziehungen": kanten}, {}, True)[0]
+    assert any(m.startswith("Beziehung 3 (I-02 → I-77)") for m in mangel), "die Prüfregeln zählen die Beziehungen wie die Tabelle"
+
+
 # --------------------------------------------------------------------------- Ausgabe
 
 for ok, name, grund in ergebnisse:

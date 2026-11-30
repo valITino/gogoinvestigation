@@ -48,7 +48,7 @@ if __name__ == "__main__":
 from gateway.akte import (FREIGABE_TEXT, FREIGABEN, IP_VORBEHALT, IP_WERTE, VON_HAND, belege_lesen, fall_daten, fall_pfad,  # noqa: E402
                           freigabe_erteilt, ist_abfrage, kette_pruefen)
 from tools._html import (FLUSS_KLASSEN, STATUS, TYPEN, _FLUSS_ART, _FLUSS_WORT, balken, csv_sicher, esc, geldfluss, graf,  # noqa: E402
-                         graf_legende, kachel, kuerzen, kurz_adresse, seite, verteilung, zahl_ch)
+                         graf_tabelle, kachel, kuerzen, kurz_adresse, seite, verteilung, zahl_ch)
 
 try:
     ZONE = plattform.zeitzone()
@@ -861,20 +861,15 @@ def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand:
     beziehungen = b.get("beziehungen") or []
     h.append("<h2>7 Zusammenhänge</h2>")
     if beziehungen:
-        beteiligt = {r.get("von") for r in beziehungen} | {r.get("nach") for r in beziehungen}
-        knoten = [i for i in indikatoren if i.get("id") in beteiligt]
-        h.append("<figure>" + graf(knoten, beziehungen) + graf_legende(knoten, beziehungen) +
-                 "<figcaption>Beziehungen zwischen den Indikatoren. Farbe und Zeichen zeigen die Bewertung, die Form den Typ. "
-                 "Jede Verbindung steht mit Beleg in der Tabelle darunter.</figcaption></figure>")
-        werte = {i.get("id"): i.get("wert") for i in indikatoren}
-        h.append("<table><tr><th>Von</th><th>Beziehung</th><th>Nach</th><th>Sicherheit</th><th>Belege</th></tr>")
-        for r in beziehungen:
-            h.append(f"<tr><td><a class='beleg' href='#{esc(r['von'])}'>{esc(r['von'])}</a> <span class='mono'>{esc(kuerzen(werte.get(r['von'], ''), 34))}</span></td>"
-                     f"<td>{esc(r.get('art', ''))}</td>"
-                     f"<td><a class='beleg' href='#{esc(r['nach'])}'>{esc(r['nach'])}</a> <span class='mono'>{esc(kuerzen(werte.get(r['nach'], ''), 34))}</span></td>"
-                     f"<td class='nw'>{esc(SICHERHEIT.get(r.get('sicherheit'), '?'))}</td>"
-                     f"<td>{beleg_links(r.get('belege'), protokoll) if r.get('belege') else esc(r.get('quelle') or 'ohne Beleg (Hypothese)')}</td></tr>")
-        h.append("</table>")
+        # Der Graf zeigt jede Gruppe zusammenhängender Indikatoren für sich, die übrigen als Liste darunter. Die Nummer einer
+        # Verbindung im Bild ist ihre Zeile in der Tabelle «Verbindungen» (und die Nummer der Beziehung in den Prüfregeln).
+        h.append("<p class='klein'>So liest man das Bild: Jedes Kästchen ist ein Indikator. Farbe und Zeichen zeigen die Bewertung, "
+                 "die Form den Typ. Ein Pfeil zeigt die Richtung einer Verbindung, eine gestrichelte Linie eine unsichere. "
+                 "Wo die Art der Verbindung nicht ins Bild passt, steht ihre Nummer; Art, Sicherheit und Beleg stehen unter "
+                 "derselben Nummer in der Tabelle «Verbindungen». Indikatoren, die nicht zusammenhängen, haben je ein eigenes Bild.</p>")
+        h.append(graf(indikatoren, beziehungen))
+        h.append(graf_tabelle(indikatoren, beziehungen, lambda r: beleg_links(r.get("belege"), protokoll) if r.get("belege")
+                              else esc(r.get("quelle") or "ohne Beleg (Hypothese)"), SICHERHEIT))
     elif not b.get("geldfluesse"):
         h.append('<p class="klein">Keine Beziehungen zwischen Indikatoren festgestellt.</p>')
     for g in b.get("geldfluesse") or []:
