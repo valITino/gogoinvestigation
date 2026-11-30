@@ -19,8 +19,8 @@ from tools import _pseudo as ps
 from tools._html import TYPEN as INDIKATOR_TYPEN
 from tools.pii_pruefung import pruefen as pii_pruefen
 from tools.ui import daten, fehlerbuch
-from tools.ui.seiten import (FREIGABE_NAME, esc, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht, quellen_zahlen,
-                             tabelle)
+from tools.ui.seiten import (FREIGABE_NAME, esc, freigabe_was, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht,
+                             quellen_zahlen, tabelle)
 from tools.ui.worte import AB_WANN
 
 # Das Band steht auf jedem Bildschirm mit echten Angaben und bleibt beim Rollen oben stehen. Das Schloss füllt das Skript ein (Symbol, kein Schriftzeichen).
@@ -650,7 +650,7 @@ def freigaben_karten(fall: daten.Fall, bedienbar: bool, ebene: str = "h2") -> st
     for f in fall.freigaben():
         name = FREIGABE_NAME.get(f["name"], f["name"])
         dunkel = f["name"] == "darkweb"
-        was = daten.rapport.FREIGABE_TEXT[f["name"]]
+        was = freigabe_was(f["name"])         # ohne den Namen davor: Er steht in der Überschrift der Karte
         teile = []
         if f["erteilt"]:
             marke = '<span class="marke z-gut">✓ erteilt</span>'

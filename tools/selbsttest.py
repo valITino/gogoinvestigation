@@ -7470,6 +7470,116 @@ def _():
     assert zeile["data-titel"] == "Oberfläche " + BOESE and zeile["data-fall"] == OBERFL and "Oberfläche " + BOESE in seite.text and not {"script", "img"} & seite.namen()
 
 
+@test("Oberfläche, Vor dem Start und Belege: «Vor dem Start» nennt Akten, Freigaben, Pflichtquellen, Quellen und Abrechnung je mit Zeichen, Satz und Weg, "
+      "und arbeitet die Ermittlung, bleibt nur die Auswahl. Eine lange Meldung in «Belege» steht ganz im Schild, ein Beleg nennt Ergebnis und Kettenprüfung "
+      "einmal, eine Freigabe ihren Namen einmal. Das Skript hält Start, Knöpfe, Rückfrage-Fenster und das Nachführen der Belege")
+def _():
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+    angelegt: list[Path] = []
+
+    def akte(kennung: str, dokument: str = "", geprueft: bool = True, freigaben: dict | None = None) -> "ui_daten.Fall":
+        """Eine künstliche Fallakte wie im Test «Lage»: leer oder mit einem Dokument im Eingang, dazu die Freigaben in fall.json."""
+        pfad = PROJEKT / "faelle" / kennung
+        angelegt.append(pfad)
+        for ordner in fallwerkzeug.UNTERORDNER:
+            (pfad / ordner).mkdir(parents=True)
+        fallwerkzeug.schreiben(pfad / "fall.json", {"fall_id": kennung, "titel": "Vor dem Start " + kennung, "freigaben": freigaben or {}})
+        if dokument:
+            plattform.text_schreiben(pfad / "eingang" / dokument, "Rapport: [PERSON_01] meldet einen Vorfall.\n")
+        if dokument and geprueft:
+            summe = hashlib.sha256((pfad / "eingang" / dokument).read_bytes()).hexdigest()
+            plattform.text_schreiben(pfad / "eingang" / ".freigabe.json", json.dumps({"dateien": {dokument: {"sha256": summe, "ergebnis": "sauber"}}}))
+        return ui_daten.Fall(kennung)
+
+    def zeilen(html_: str) -> dict[str, tuple[str, str, str]]:
+        """Je Zeile von «Vor dem Start»: Name -> (Zeichen, Satz, Ziel des Wegs). Das Zeichen ist für Vorleseprogramme verborgen, der Satz sagt es in Worten."""
+        aus = {}
+        for li in re.findall(r'<li class="vor-zeile"[^>]*>(.*?)</li>', html_, re.S):
+            name = re.search(r'<b class="vor-name">(.*?)</b>', li)
+            zeichen = re.search(r'<span class="vor-zeichen[^"]*" aria-hidden="true">(.*?)</span>', li)
+            satz = re.search(r'<span class="vor-satz[^"]*">(.*?)</span>', li)
+            weg = re.search(r'<a class="vor-weg" href="([^"]*)">', li)
+            aus[html_unescape(name.group(1)) if name else "Abrechnung"] = (zeichen.group(1) if zeichen else "", html_unescape(re.sub(r"<[^>]+>", "", satz.group(1))) if satz else "",
+                                                                           weg.group(1) if weg else "")
+        return aus
+    try:
+        q = ui_seiten.quellen_zahlen()
+        quellen = f'{q["bereit"]} von {q["alle"]} bereit'
+        am = "2026-11-20T09:00:00Z"
+        faelle_ = {
+            "VOR-0001": (akte("VOR-0001"), ("○", "Im Fall liegt noch kein Dokument.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0002": (akte("VOR-0002", "rapport-01.txt"), ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0003": (akte("VOR-0003", "von hand.txt", geprueft=False), ("✕", "1 Dokument im Fall, davon 1 nicht durch die PII-Prüfung gegangen", "akten"),
+                         ("○", "keine erteilt (freiwillig)")),
+            "VOR-0004": (akte("VOR-0004", "rapport-01.txt", freigaben={"aktiv": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Auftrag"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("✓", "Aktive Massnahmen (durch MUS) erteilt.")),
+            "VOR-0005": (akte("VOR-0005", "rapport-01.txt", freigaben={"darkweb": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Verfügung"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("!", "Dark Web ist erteilt, aber ohne Untersuchungsbereich: So sucht Robin nicht."))}
+        for kennung, (fall, (a_zeichen, a_satz, a_ziel), (f_zeichen, f_satz)) in faelle_.items():
+            html_ = ui_formulare.vor_dem_start(fall, False, "Abrechnung: Probe " + BOESE)
+            z = zeilen(html_)
+            assert list(z) == ["Akten", "Freigaben", "Quellen", "Abrechnung"], (kennung, list(z))
+            assert z["Akten"][0] == a_zeichen and z["Akten"][1].startswith(a_satz) and z["Akten"][2] == f"#/fall/{kennung}/{a_ziel}", (kennung, z["Akten"])
+            assert z["Freigaben"][:2] == (f_zeichen, f_satz) and z["Freigaben"][2] == f"#/fall/{kennung}/{ui_seiten.ZIEL_FREIGABEN}", (kennung, z["Freigaben"])
+            assert z["Quellen"][1].startswith(quellen) and z["Quellen"][2] == "#/quellen" and z["Abrechnung"] == ("", "Abrechnung: Probe " + BOESE, ""), (kennung, z)
+            assert 'id="abrechnung"' in html_ and " data-pflicht " in html_ and "data-arbeitet" not in html_.split(">", 1)[0], kennung
+            assert not verstoesse(html_, kennung) and "<script>" not in html_, verstoesse(html_, kennung)[:3]
+            # Arbeitet die Ermittlung, trägt der Block das Merkmal: Dann bleibt nur die Auswahl der Pflichtquellen stehen (Stilregel), und sie ruht
+            arbeitet = ui_formulare.vor_dem_start(fall, True)
+            assert "data-arbeitet" in arbeitet.split(">", 1)[0] and " data-pflicht " in arbeitet and 'id="abrechnung"' not in arbeitet, kennung
+        stil = lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+        assert "section.vor-start[data-arbeitet]>h2,section.vor-start[data-arbeitet] li.vor-zeile{display:none}" in stil
+        # Die Ansicht «Ermittlung» in der Reihenfolge des Gebrauchs: Stand, Vor dem Start, Chat, wer woran arbeitet, eingeklappt was beim Start geschieht
+        seite_ = ui_formulare.ermittlung_seite(faelle_["VOR-0002"][0], object(), None)
+        stellen = [seite_.index(s) for s in ('id="ermittlung"', "data-vor-start", "data-chat ", 'id="ermittlung-wer"', "Was beim Start geschieht")]
+        assert stellen == sorted(stellen), stellen
+        assert not [a for t, a in Seite(seite_).elemente if "haupt" in a.get("class", "").split()], "den gefüllten Knopf setzt das Skript, der Server keinen"
+        # Belege: Die Meldung steht am Bildschirm auf einer Zeile. Ist sie länger als die Spalte, trägt sie das Schild mit dem ganzen Text und den Fokus
+        fall = u["fall"]
+        belege = Seite(ui_seiten.belege_seite(fall))
+        meldungen = {a.get("data-schild"): a for t, a in belege.elemente if t == "span" and "meldung" in a.get("class", "").split()}
+        lang = next(e for e in fall.eintraege() if e["id"] == u["ids"]["fehler"])["fehler"]
+        assert len(lang) > ui_seiten.MELDUNG_ZEICHEN and lang in meldungen and meldungen[lang].get("tabindex") == "0", sorted(map(str, meldungen))
+        assert None in meldungen and "Freigabe 'aktiv' fehlt" in belege.text, "eine kurze Meldung steht ganz da, ohne Schild"
+        assert "@media screen{table[data-name=\"Belege\"] .meldung{" in lesen(PROJEKT / "tools" / "ui" / "app.css")
+        # Ein Beleg nennt Ergebnis und Kettenprüfung zuoberst, einmal. Die Rohdatei behält beides (dort steht keine Kennzeile)
+        muster = u["muster"]
+        mit_roh = next(e["id"] for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
+        beleg_html, roh_html = ui_seiten.beleg_seite(muster, mit_roh), ui_seiten.roh_seite(muster, mit_roh)
+        assert Seite(beleg_html).text.count("passt zur Kette") == 1 and "<b>Ergebnis</b>" not in beleg_html and "Die Prüfsumme der Rohdatei stimmt" in beleg_html, mit_roh
+        assert "<b>Ergebnis</b>" in roh_html and "✓ passt zur Kette" in roh_html and '<div class="kopf-breit"><b>Ziel</b>' in beleg_html + roh_html
+        # Eine Freigabe nennt ihren Namen einmal: Der Satz des Rapports beginnt bei «Aktive Massnahmen» mit ihm, die Oberfläche lässt ihn dort weg
+        assert ui_seiten.freigabe_was("aktiv") == "Das Ziel wird aufgerufen und kann das bemerken." and ui_seiten.rapport.FREIGABE_TEXT["aktiv"].startswith("Aktive Massnahmen: ")
+        assert ui_seiten.freigabe_was("darkweb") == ui_seiten.rapport.FREIGABE_TEXT["darkweb"], "ein Satz, der nicht mit dem Namen beginnt, bleibt ganz"
+        for html_ in (ui_formulare.bedienen_seite(muster, None, teil="freigaben"), ui_formulare.bedienen_seite(muster, object(), teil="freigaben"), ui_seiten.kopf(muster)):
+            assert "Aktive Massnahmen: " not in html_ and "Das Ziel wird aufgerufen und kann das bemerken." in html_
+        # Das Skript (kein Test führt es aus: hier seine Bruchstücke im Wortlaut). Vor dem ersten Start heisst der grosse Chat «Ermittlung starten», ohne
+        # leeren Verlauf und ohne feste Höhe. Gefüllt ist «Ermittlung starten» oder, bei angehaltener Sitzung, «Fortsetzen», nie im Fach. Unter den
+        # Knöpfen steht, was sie tun. «Vor dem Start» folgt dem Stand des Chats
+        js = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        for stueck in ('const start = gross && d.status === "aus" && !d.sitzung && !d.frueher && !c.knoten.size;',
+                       'if (feld.classList.contains("start") !== start) { feld.classList.toggle("start", start); chatHoehe(); }',
+                       'if (feld.classList.contains("start")) { feld.style.height = ""; return; }',
+                       '$("[data-chat-titel]", feld).textContent = start ? "Ermittlung starten" : "Chat mit der Ermittlung";',
+                       'const k = el("button", { type: "button", klasse: haupt && gross ? "haupt" : "", text });',
+                       'knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true,',
+                       'knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), d.status === "angehalten",',
+                       'was = "Senden wartet auf das Ende des laufenden Auftrags.";', '"Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt."',
+                       'hilfe.textContent = `${was} Strg+Eingabe löst «${erster.textContent}» aus.`;',
+                       'if (vor) vor.toggleAttribute("data-arbeitet", d.status === "laeuft" || d.status === "wartet");',
+                       # Rückfrage-Fenster: Fokus bleibt darin, nimmt ihn nur für eine neue Rückfrage, Esc wirkt wie «Erst nachsehen»
+                       'function frageKennung(html) { const m = /name="frage" value="([^"]*)"/.exec(html || ""); return m ? m[1] : ""; }',
+                       'if (neu !== alt && !ebene.hidden) fenster.focus();', '"data-spaeter": ""', 'const spaeter = $("[data-spaeter]", ebene);',
+                       'document.addEventListener("keydown", rueckfrageFokus);', 'if (e.key !== "Tab" || ebene.hidden || $(".dialog-ebene")) return;',
+                       # Belege: Kommen Einträge dazu, holt die Ansicht sie nach und behält Filter, Sortierung und Rollstand
+                       '(zustand.ansicht === "belege" ? belegeNachfuehren() : kopfLaden(fall))', "async function belegeNachfuehren() {"):
+            assert stueck in js, f"app.js: «{stueck}» fehlt"
+    finally:
+        for pfad in angelegt:
+            plattform.baum_loeschen(pfad)
+
+
 @test("Oberfläche, Verweise: Jeder Verweis in eine Ansicht des Musterfalls führt zu einer Ansicht, die es gibt. Gesammelt aus Fallband, Startseite, "
       "jeder Ansicht und den Bildschirmen der Bedienung im Modus «nur lesen»")
 def _():

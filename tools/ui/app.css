@@ -194,6 +194,13 @@ a.kachel:hover{border-color:var(--tinte-2)}
 .kopf{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--a-1) var(--a-5);margin:var(--a-4) 0 var(--a-2);padding:var(--a-3) var(--a-4);
   border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
 .kopf div{padding:2px 0;min-width:0;overflow-wrap:anywhere}
+/* Im Kopf eines Protokolleintrags (Beleg, Rohdatei) läuft das Ziel über zwei Spalten des Rasters, ab fünf Spalten über drei: Eine Domain bräche sonst
+   nach gut 20 Zeichen um, eine Prüfsumme (64 Zeichen) passt so auf eine Zeile. Gemessen wird die Breite des Kastens selbst, nicht die des Fensters:
+   Ab 384 px fasst er zwei Spalten, ab 996 px fünf (180 px je Spalte, 24 px Abstand). Passt das Ziel in einer Zeile nicht mehr hinein, füllt das
+   nächste Feld die Lücke (dense) */
+.kopf:has(>.kopf-breit){grid-auto-flow:row dense;container-type:inline-size}
+@container (min-width:384px){.kopf>.kopf-breit{grid-column:span 2}}
+@container (min-width:996px){.kopf>.kopf-breit{grid-column:span 3}}
 .kopf b{display:block;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
 /* Banner in drei Stufen: Achtung (Vorgabe, auch die Banner des Rapports), Auskunft, Fehler. Zeichen und Farbe, nie Farbe allein */
 .banner{position:relative;margin:0 0 var(--a-4);padding:var(--a-2) var(--a-3) var(--a-2) 34px;border:0;border-left:3px solid var(--warnung);border-radius:var(--r-2);
@@ -284,6 +291,10 @@ table[data-name="Fälle"] th,table[data-name="Fälle"] td:nth-child(4){white-spa
    Sie brechen notfalls mitten im Wort um. Sonst wird die Tabelle breiter als die Mitte, und die ganze Ansicht rollt quer */
 table[data-name="Suche"] td:nth-child(2),table[data-name="Suche"] td:nth-child(3){overflow-wrap:anywhere}
 table[data-name="Suche"] td:nth-child(2){min-width:28ch}
+/* Belege: Die Meldung einer Quelle (Fehlschlag, abgelehnt) steht am Bildschirm auf einer Zeile, am Ende gekürzt. Ganz steht sie im Schild (Zeiger und
+   Fokus, vom Server gesetzt), im Beleg und im Druck. Gekürzt wird auf eine Zeile in der Breite, die die Spalte ohnehin hat: Sie verlangt keine
+   Mindestbreite, und die Tabelle wird nicht breiter. Bis zum 30.11.2026 wurde eine Zeile der Liste so hoch wie ihre Meldung, bis 156 px */
+@media screen{table[data-name="Belege"] .meldung{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}}
 /* Breite Tabellen rollen seitlich: die Abdeckung immer, unter 1100 px alle. Sonst rollt nur die Mitte, und der Tabellenkopf klebt oben */
 .tabelle-breit{overflow-x:visible}
 .tabelle-breit:has(table.abdeckung){overflow-x:auto;--kleb-oben:0px}
@@ -390,8 +401,9 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
     color-scheme:light;
   }
   #nav,#spur,#leiste,#rand,#hinweis,.sprung,.tabellenleiste,form.aktion,#rueckfrage-hinweis,#rueckfrage-ebene,.dialog-ebene,.lage-knoepfe{display:none}
-  /* Leisten mit Filtern und Knöpfen tragen .nicht-drucken. Die Regel aus /basis.css verliert gegen jede Regel hier, die display setzt: deshalb nochmals */
-  .nicht-drucken{display:none}
+  /* Leisten mit Filtern und Knöpfen tragen .nicht-drucken. Die Regel aus /basis.css verliert gegen jede Regel hier, die display setzt: deshalb nochmals,
+     und mit Vorrang. Ohne ihn gewann jede genauere Regel, so nav.reiter: Bis zum 30.11.2026 standen «Alle Einträge» und «Rohdaten» auf dem Papier */
+  .nicht-drucken{display:none!important}
   body{background:#fff}
   a{color:inherit;text-decoration:none}
   th{position:static}
@@ -410,6 +422,23 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
   table.abdeckung td:first-child .mono{font-size:9px;line-height:12px;overflow-wrap:anywhere}
   table.abdeckung td:nth-child(2),table.abdeckung th:nth-child(2){padding-right:var(--a-1)}
   table.abdeckung .zelle{width:14px;height:14px;border-radius:2px;font-size:9px}
+  /* Belege und Rohdaten: sieben Spalten auf der Breite einer A4-Seite, in kleinerer Schrift und mit engeren Zellen. Die Zeit darf zwischen Datum und
+     Uhrzeit umbrechen, die Marke der Art («lokale Liste») zwischen ihren Wörtern. «aus dem Fall-Cache (P-0052)» bleibt eine Zeile: Die Kennung bräche
+     sonst am Bindestrich. Das Ziel behält Platz für 18 Zeichen und bricht an Bindestrich und Punkt um, nicht Zeichen für Zeichen: Bis zum 30.11.2026
+     fiel seine Spalte auf vier Zeichen zusammen, die Tabelle ragte über den Rand, und die Liste der Belege war rund 28 Seitenhöhen lang. Die Meldung
+     steht ganz */
+  table[data-name="Belege"],table[data-name="Rohdaten"]{font-size:11px;line-height:15px}
+  table[data-name="Belege"] td,table[data-name="Belege"] th,table[data-name="Rohdaten"] td,table[data-name="Rohdaten"] th{padding-right:var(--a-2)}
+  table[data-name="Belege"] td .mono,table[data-name="Rohdaten"] td .mono{font-size:10px;line-height:14px}
+  table[data-name="Belege"] td .marke{font-size:10px}
+  table[data-name="Belege"] td .klein{font-size:inherit;line-height:inherit}
+  table[data-name="Belege"] td time,table[data-name="Rohdaten"] td time{white-space:normal}
+  table[data-name="Belege"] td .marke.art{height:auto;white-space:normal}
+  table[data-name="Belege"] td:nth-child(6){min-width:18ch}
+  /* Rohdaten: Das Ziel ist meist kurz (eine Adresse), die Datei lang. Ihr Name füllt die Zeile, statt nach «P-» umzubrechen */
+  table[data-name="Rohdaten"] td:nth-child(4){min-width:14ch}
+  table[data-name="Rohdaten"] td:nth-child(5){min-width:16ch}
+  table[data-name="Rohdaten"] td:nth-child(5) .mono{line-break:anywhere}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
   .hilfe{display:none}

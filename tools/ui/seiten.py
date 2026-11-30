@@ -37,6 +37,14 @@ ART_ERKLAERT = {"feststellung": "Was eine Quelle unmittelbar zeigt.", "bewertung
                 "hypothese": "Eine mögliche Erklärung, die noch nicht belegt ist."}
 # Die drei Freigaben, wie ein Mensch sie nennt. In fall.json und im Gateway heissen sie aktiv, darkweb, personenbezug
 FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
+
+
+def freigabe_was(name: str) -> str:
+    """Was eine Freigabe erlaubt, in einem Satz, für die Oberfläche. Der Satz des Rapports (FREIGABE_TEXT) beginnt bei «Aktive Massnahmen» mit dem
+    Namen («Aktive Massnahmen: Das Ziel wird …»). Neben dem Namen stünde er dann zweimal: Hier fällt er vorn weg. FREIGABE_TEXT selbst bleibt, er geht in den Rapport."""
+    text, vorn = rapport.FREIGABE_TEXT[name], FREIGABE_NAME.get(name, name) + ": "
+    return text[len(vorn):] if text.startswith(vorn) else text
+
 # Wohin «Freigaben» und «Belege» führen: im Fallband, im Block «Lage», in den Kennzahlen, an den Einträgen der Leiste und am Fuss der Arbeitsspur
 ZIEL_FREIGABEN = "freigaben"
 ZIEL_BELEGE = "belege"
@@ -416,7 +424,7 @@ def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
             zusatz = (f'durch {esc(f["durch"] or "–")}' + (f' am {esc(rapport.zeit_zeigen(f["am"]))}' if f["am"] else "")
                       + f' · Grundlage: {esc(f["vermerk"] or "–")}{bereich}')
         else:
-            zusatz = esc(rapport.FREIGABE_TEXT[f["name"]])
+            zusatz = esc(freigabe_was(f["name"]))
         zeilen.append(f'<li><span class="marke z-{"gut" if f["erteilt"] else "leer"}">{"✓ erteilt" if f["erteilt"] else "○ nicht erteilt"}</span> '
                       f'{esc(FREIGABE_NAME[f["name"]])} <span class="klein">{zusatz}</span></li>')
     kette, eintraege = fall.kette(), fall.eintraege()
@@ -947,15 +955,19 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
     return "\n".join(h)
 
 
-def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "") -> str:
+def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "", ergebnis: bool = True) -> str:
+    """Der Kopf eines Protokolleintrags: Quelle, Werkzeug, Ziel, Zeit, Ergebnis, Art, wer gefragt hat, der Zweck, Hinweise, eingeklappt der Eintrag im
+    Wortlaut. `ergebnis=False` lässt das Ergebnis weg, wo es schon darüber steht (Kennzeile des Belegs). Das Ziel bekommt mehr als eine Spalte des
+    Rasters (Stilregel zu .kopf-breit): Eine Domain oder Adresse bricht sonst schon nach gut 20 Zeichen um."""
     antwort, anfrage = e.get("antwort") or {}, e.get("anfrage") or {}
     art = {"aktiv": "aktiv: Das Ziel wurde aufgerufen", "auswertung": "Auswertung: vom Gateway aus mehreren Abfragen errechnet", "lokal": "lokale Liste: keine Anfrage nach aussen",
            "tor": "über Tor (Robin)", "robin_lokal": "Robin, im Container: keine Abfrage nach aussen", "von_hand": "von Hand erfasst",
            "extern": "weiteres Werkzeug"}.get(e.get("art"), "passiv: Das Ziel wurde nicht kontaktiert")
-    felder = [("Quelle", esc(e.get("quelle") or "")), ("Werkzeug", f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>'),
-              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>'), ("Abfragezeit", zeit(e.get("zeit_utc"))), ("Ergebnis", ergebnis_marke(e, fall.pfad)), ("Art", esc(art)),
-              ("Durch", esc(wer or e.get("agent") or "–"))]
-    h = ['<div class="kopf">' + "".join(f"<div><b>{n}</b>{w}</div>" for n, w in felder) + "</div>", f"<p><b>Zweck:</b> {esc(e.get('zweck') or '–')}</p>"]
+    felder = [("Quelle", esc(e.get("quelle") or ""), ""), ("Werkzeug", f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>', ""),
+              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>', ' class="kopf-breit"'), ("Abfragezeit", zeit(e.get("zeit_utc")), "")]
+    felder += [("Ergebnis", ergebnis_marke(e, fall.pfad), "")] if ergebnis else []
+    felder += [("Art", esc(art), ""), ("Durch", esc(wer or e.get("agent") or "–"), "")]
+    h = ['<div class="kopf">' + "".join(f"<div{k}><b>{n}</b>{w}</div>" for n, w, k in felder) + "</div>", f"<p><b>Zweck:</b> {esc(e.get('zweck') or '–')}</p>"]
     if antwort.get("aus_cache"):
         ursprung = next((x for x in fall.eintraege() if x.get("id") == antwort["aus_cache"]), {})
         h.append(f'<p class="banner">Diese Antwort kam aus dem Fall-Cache. Ursprüngliche Abfrage: <a href="{pfad(fall.id, "beleg", antwort["aus_cache"])}">{esc(antwort["aus_cache"])}</a> '
@@ -992,14 +1004,16 @@ def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "") -> str:
     return "\n".join(h)
 
 
-def roh_vermerk(fall: daten.Fall, e: dict, roh: daten.Rohdatei | None) -> str:
+def roh_vermerk(fall: daten.Fall, e: dict, roh: daten.Rohdatei | None, marke: bool = True) -> str:
+    """Rohdatei, Grösse, Prüfsumme laut Protokoll und die Prüfung. `marke=False`: die Prüfung nur in Worten, wo ihre Marke schon zuoberst steht
+    (Kennzeile des Belegs)."""
     antwort = e.get("antwort") or {}
     if roh is None:
         return ""
     passt, text = fall.passt_zur_kette(e)
-    marke = f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span>'
+    zeichen = (f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span> ' if marke else "")
     return (f'<dl class="felder"><dt>Rohdatei</dt><dd><span class="mono">{esc(roh.name)}</span></dd><dt>Grösse</dt><dd>{esc(ds.groesse(roh.bytes))}</dd>'
-            f'<dt>SHA-256 laut Protokoll</dt><dd><span class="mono">{esc(antwort.get("sha256") or "")}</span></dd><dt>Prüfung</dt><dd>{marke} {esc(text)}</dd></dl>')
+            f'<dt>SHA-256 laut Protokoll</dt><dd><span class="mono">{esc(antwort.get("sha256") or "")}</span></dd><dt>Prüfung</dt><dd>{zeichen}{esc(text)}</dd></dl>')
 
 
 def kette_marke(fall: daten.Fall, e: dict) -> str:
@@ -1027,17 +1041,18 @@ def beleg_bezug(fall: daten.Fall, beleg: str) -> str:
 
 def beleg_seite(fall: daten.Fall, beleg: str) -> str:
     """Ein Beleg: zuoberst das Ergebnis und ob die Rohdatei zur Kette passt, rechts der Weg zum vorigen und nächsten Eintrag, darunter, zu welchem
-    Indikator der Eintrag gehört und welcher Befund ihn anführt. Dann der Protokolleintrag, was die Quelle sagt, und die Rohdatei."""
+    Indikator der Eintrag gehört und welcher Befund ihn anführt. Dann der Protokolleintrag, was die Quelle sagt, und die Rohdatei. Ergebnis und
+    Prüfung stehen als Marke nur zuoberst: Im Kopf des Eintrags fehlt das Ergebnis, bei der Rohdatei steht die Prüfung in Worten."""
     e, roh, blatt = fall.blatt(beleg)
     wer = fall.akteure().get(beleg, "")
     nachbarn = [x["id"] for x in fall.eintraege()]
     nr = nachbarn.index(beleg)
     blaettern = " ".join(f'<a href="{pfad(fall.id, "beleg", nachbarn[i])}">{t}</a>' for i, t in ((nr - 1, "← " + nachbarn[nr - 1] if nr else ""), (nr + 1, (nachbarn[nr + 1] + " →") if nr + 1 < len(nachbarn) else "")) if t and 0 <= i < len(nachbarn))
     return (f'<div class="seitenkopf"><div><h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="kennzeile">{ergebnis_marke(e, fall.pfad)} {kette_marke(fall, e)}</p></div>'
-            f'<p class="blaettern nicht-drucken">{blaettern}</p></div>{beleg_bezug(fall, beleg)}{eintrag_kopf(fall, e, wer)}'
+            f'<p class="blaettern nicht-drucken">{blaettern}</p></div>{beleg_bezug(fall, beleg)}{eintrag_kopf(fall, e, wer, ergebnis=False)}'
             f"<h2>Was die Quelle sagt</h2><p class='klein'>Feststellungen der Quelle, geordnet vom Darsteller. Jeder Wert stammt aus der Rohdatei. "
             f"Wer mit der Maus auf einem Wert bleibt, sieht die Stelle.</p>{blatt_html(blatt, roh, fall.id, beleg)}"
-            f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh) or '<p class=klein>keine</p>'}"
+            f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh, marke=False) or '<p class=klein>keine</p>'}"
             + (f'<p><a href="{pfad(fall.id, "roh", beleg)}">Rohdatei ansehen</a></p>' if roh is not None and roh.form != "fehlt" else ""))
 
 
@@ -1061,6 +1076,11 @@ def belege_reiter(fall_id: str, hier: str) -> str:
     return f'<nav class="reiter nicht-drucken" aria-label="Belege">{"".join(reiter)}</nav>'
 
 
+# Bis zu so vielen Zeichen passt eine Meldung in «Belege» auch in eine schmale Spalte auf eine Zeile. Was länger ist, kann am Bildschirm am Ende gekürzt
+# sein (Stilregel zu .meldung) und trägt deshalb das Schild mit dem ganzen Text, erreichbar auch mit der Tastatur
+MELDUNG_ZEICHEN = 24
+
+
 def belege_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
     """Alle Einträge des Protokolls an einem Ort, die neuesten zuerst. Auch was keine Rohdatei hat: Fehlschlag, «kein Treffer», abgelehnt,
     nicht ausgeführt. Darüber, wie viele es sind und ob die Kette unversehrt ist. Bedienbar am Fuss der Weg, eine Abklärung von Hand zu erfassen."""
@@ -1071,12 +1091,18 @@ def belege_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
              f'<span class="z-kritisch">✕ Kette gebrochen: {esc((kette.get("fehler") or ["ohne Meldung"])[0])}</span>')
     h = ["<h1>Belege</h1>", f'<p class="kennzeile">{n} {"Eintrag" if n == 1 else "Einträge"} · {stand}</p>', belege_reiter(fall.id, "belege")]
     zeilen = []
+
+    def meldung(text: str) -> str:
+        # Am Bildschirm steht die Meldung auf einer Zeile, am Ende gekürzt (Stilregel zu .meldung): Eine Zeile der Liste bleibt eine Zeile. Eine lange
+        # zeigt das Schild ganz, beim Zeiger und beim Fokus. Ganz steht sie auch im Beleg und im Druck
+        lang = f' data-schild="{esc(text)}" tabindex="0"' if len(text) > MELDUNG_ZEICHEN else ""
+        return f'<span class="klein meldung"{lang}>{esc(text)}</span>'
     # die neuesten zuerst: nach der Zeit laut Protokoll. Abfragen und Einträge weiterer Werkzeuge stehen in zwei Dateien, die Reihenfolge der Liste allein genügt nicht
     for _nr, e in sorted(enumerate(eintraege), key=lambda x: (str(x[1].get("zeit_utc") or ""), x[0]), reverse=True):
         art = daten.SPUR_ART.get(e.get("art"), "passiv")
         zeilen.append([f'<a href="{pfad(fall.id, "beleg", e.get("id", ""))}">{esc(e.get("id", ""))}</a>', zeit(e.get("zeit_utc")), ergebnis_marke(e, fall.pfad),
                        f'<span class="marke art">{esc(art)}</span>', esc(e.get("quelle") or ""), f'<span class="mono">{esc(rapport.kuerzen(e.get("ziel") or "", 60))}</span>',
-                       f'<span class="klein">{esc(e.get("fehler") or "")}</span>' if e.get("fehler") else ""])
+                       meldung(e["fehler"]) if e.get("fehler") else ""])
     h.append(tabelle(["Beleg", "Zeit", "Ergebnis", "Art", "Quelle", "Ziel", "Meldung"], zeilen, "Belege") if zeilen else
              '<p class="leer">Im Protokoll steht noch kein Eintrag.</p>')
     if bedienbar:

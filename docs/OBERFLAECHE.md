@@ -248,16 +248,21 @@ Jede Angabe trägt vier Dinge: die Quelle, die Abfragezeit, den Beleg und die St
 
 **Belege** (`…/belege`) zeigt jeden Eintrag des Protokolls, die neuesten zuerst: Beleg, Zeit, Ergebnis (Treffer, kein
 Treffer, Fehlschlag, abgelehnt, nicht ausgeführt), Art (passiv, aktiv, Auswertung, über Tor, von Hand …), Quelle, Ziel
-und die Meldung der Quelle. Auch was keine Rohdatei hat, steht hier: ein Fehlschlag, eine abgelehnte oder nicht
-ausgeführte Abfrage. Darüber die Zahl der Einträge und der Stand der Protokollkette. Bedienbar führt am Fuss ein Weg zur
-Abklärung von Hand. Der zweite Reiter **Rohdaten** (`…/rohdaten`) zeigt nur die Einträge mit Rohdatei, mit Werkzeug,
-Datei und Grösse.
+und die Meldung der Quelle. Die Meldung steht auf einer Zeile, eine lange am Ende gekürzt: ganz im Schild (beim Zeiger
+und beim Fokus), im Beleg und im Druck. Auch was keine Rohdatei hat, steht hier: ein Fehlschlag, eine abgelehnte oder nicht
+ausgeführte Abfrage. Darüber die Zahl der Einträge und der Stand der Protokollkette. Kommen während einer Ermittlung
+Einträge dazu, holt die Ansicht sie selbst nach; Filter, Sortierung und die Stelle, an die ihr gerollt habt, bleiben.
+Bedienbar führt am Fuss ein Weg zur Abklärung von Hand. Der zweite Reiter **Rohdaten** (`…/rohdaten`) zeigt nur die
+Einträge mit Rohdatei, mit Werkzeug, Datei und Grösse. Gedruckt passen beide Listen auf die Breite einer A4-Seite, die
+Reiter fallen dabei weg.
 
 Ein **Beleg** nennt zuoberst sein Ergebnis und ob die Rohdatei noch zur Protokollkette passt («✓ passt zur Kette»,
 «✕ passt nicht zur Kette», ohne Rohdatei «○ keine Rohdatei»), rechts der Weg zum vorigen und nächsten Eintrag. Darunter,
 wenn es das gibt: «Gehört zu: I-03» (die Indikatoren, zu deren Datenblatt der Eintrag zählt) und «Angeführt in: B-01»
 (die Befunde, die ihn als Beleg nennen, je mit dem Weg an die Stelle im Rapport). Dann der Protokolleintrag, was die
-Quelle sagt, und die Rohdatei. Der Weg zurück heisst beim Namen, zum Beispiel «zurück zu Beleg P-0007».
+Quelle sagt, und die Rohdatei. Ergebnis und Kettenprüfung stehen als Marke nur zuoberst: Der Kopf des Eintrags nennt das
+Ergebnis nicht nochmals, und bei der Rohdatei steht die Prüfung in Worten. Der Weg zurück heisst beim Namen, zum Beispiel
+«zurück zu Beleg P-0007».
 
 Je Abfrage der Protokolleintrag, die Rohdatei, ihre Grösse, ihre Prüfsumme und die Auskunft, ob sie noch zur
 Protokollkette passt. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle.
@@ -603,8 +608,10 @@ hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Ge
   mit dem Auftrag `/ermittlung <Fall-ID>` an Claude Code. Der Skill berücksichtigt sie im Plan. Vorgaben ersetzen keine
   Freigabe. Vor dem ersten Start heisst der Chat «Ermittlung starten», sein leerer Verlauf ist verborgen, und Feld und
   Knopf stehen direkt unter «Vor dem Start».
-- **Knöpfe.** Gefüllt ist höchstens der nächste Schritt: vor dem ersten Start «Ermittlung starten», ruht eine Sitzung
-  «Fortsetzen». Arbeitet die Ermittlung, ist keiner gefüllt. Unter den Knöpfen steht, was sie tun («Senden wartet auf
+- **Knöpfe.** Gefüllt ist höchstens der nächste Schritt: vor dem ersten Start «Ermittlung starten», ist eine Sitzung
+  angehalten «Fortsetzen». Ist sie beendet oder abgebrochen, oder gibt es nur eine frühere Sitzung, ist im Chat keiner
+  gefüllt: Was dann ansteht, nennt der Knopf im Fallband (im abgeschlossenen Fall «Rapport lesen»). Arbeitet die
+  Ermittlung, ist keiner gefüllt. Unter den Knöpfen steht, was sie tun («Senden wartet auf
   das Ende des laufenden Auftrags.», «Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt.») und
   welcher Knopf auf Strg+Eingabe hört.
 - **Die Lage in einem Satz.** Über dem Verlauf steht, was gerade gilt: «Die Ermittlung läuft. 12 Schritte bisher.
@@ -740,7 +747,9 @@ ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
   Aufruf einzeln (bis zum 23.11.2026 genügte die Freigabe, und es kam keines).
   Den Bereich wählt ihr unter «Freigaben» (oder «Bedienen») mit der Freigabe: Ohne ihn sendet der Browser das Formular
   nicht ab. Ändern lässt er sich dort später, ohne die Freigabe neu zu erteilen. Der Bereich «Personen und Konten» braucht zusätzlich
-  die Freigabe für Kontoabfragen. Gesehen im Browser am 20.11.2026 (Chromium), mit einem erfundenen Fall.
+  die Freigabe für Kontoabfragen. Gesehen im Browser am 20.11.2026 (Chromium), mit einem erfundenen Fall, im Formular von
+  damals unter «Bedienen». Die Karten, die seit dem 30.11.2026 unter «Freigaben» und «Bedienen» stehen, sind im Browser
+  nur im Modus «nur lesen» gesehen. Ihre Formulare sind dort noch nicht geprüft: Ein Agent startet die Oberfläche nur so.
 
 ### Ergebnisse und Archiv
 

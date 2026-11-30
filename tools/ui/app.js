@@ -768,9 +768,10 @@ async function chatSenden(aktion, zusatz, textfeld, frage, ja) {
 }
 
 function chatKnoepfe(d) {
-  // Gefüllt ist höchstens der nächste Schritt, und nur in der Ansicht «Ermittlung»: vor dem ersten Start «Ermittlung starten», ruht eine Sitzung
-  // «Fortsetzen». Arbeitet die Ermittlung, ist keiner gefüllt, und im Fach nie einer. Gestartet wird nur in der Ansicht «Ermittlung»: Dort stehen
-  // Akten, Freigaben, Pflichtquellen und Abrechnung davor. Das Fach führt ohne Sitzung dorthin
+  // Gefüllt ist höchstens der nächste Schritt, und nur in der Ansicht «Ermittlung»: vor dem ersten Start «Ermittlung starten», ist eine Sitzung
+  // angehalten «Fortsetzen» (die Stufe «ruht» der Lage, Regel 6). Ist sie beendet oder abgebrochen, oder gibt es nur eine frühere, ist keiner gefüllt:
+  // Was dann ansteht, sagt der Knopf im Fallband (etwa «Rapport lesen»). Arbeitet die Ermittlung, ist keiner gefüllt, und im Fach nie einer.
+  // Gestartet wird nur in der Ansicht «Ermittlung»: Dort stehen Akten, Freigaben, Pflichtquellen und Abrechnung davor. Das Fach führt ohne Sitzung dorthin
   const feld = zustand.chat.feld, zeile = $("[data-chat-knoepfe]", feld), eingabe = $("textarea", feld), hilfe = $("[data-chat-hilfe]", feld);
   const gross = feld.classList.contains("gross");
   zeile.replaceChildren();
@@ -791,7 +792,7 @@ function chatKnoepfe(d) {
     knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), false,
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu, die Nachricht geht als Vorgabe mit (Strg+Eingabe)"
         : "Setzt die Sitzung mit dieser Nachricht fort (Strg+Eingabe)");
-    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), true,
+    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), d.status === "angehalten",
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu" : "Setzt die Sitzung fort, wo sie aufgehört hat");
     knopf("Neu starten", () => chatSenden("ermittlung_starten", {}, "vorgaben", "Eine neue Ermittlung starten? Sie beginnt in einer neuen Sitzung, mit dem Text im Feld als Vorgabe. Was im Arbeitsstand schon abgelegt ist " +
       "(Indikatoren, Plan, Befundmeldungen), übernimmt sie. Soll sie ganz von vorn beginnen, schreib das als Vorgabe ins Feld. Was schon abgefragt ist, bleibt im Protokoll.", "Neu starten"), false,
@@ -1863,6 +1864,30 @@ function spurFiltern() {
   for (const li of $$("#spurliste li")) li.hidden = f.size > 0 && !Array.from(f).some(name => li.dataset.klassen.split(" ").includes(name));
 }
 
+async function belegeNachfuehren() {
+  // «Belege» zeigt jeden Eintrag des Protokolls. Kommen während einer Ermittlung neue dazu, holt das Skript die Ansicht an derselben Adresse neu: Zahl,
+  // Kette und Tabelle stimmen dann wieder mit der Leiste überein. Was jemand in der Tabelle eingestellt hat (Filter, Sortierung, Fokus im Filterfeld)
+  // und wie weit er gerollt hat, gilt danach wie vorher. Bis zum 30.11.2026 blieb die Ansicht auf dem Stand beim Öffnen
+  const mitte = $("#mitte"), hash = location.hash;
+  const alt = $('table[data-name="Belege"]', mitte), feld = $(".tabellenleiste input", mitte);
+  const fokus = Boolean(feld) && document.activeElement === feld;
+  const koepfe = alt && alt.tHead ? Array.from(alt.tHead.rows[0].cells) : [];
+  const spalte = koepfe.findIndex(th => th.hasAttribute("aria-sort"));
+  const richtung = spalte >= 0 ? koepfe[spalte].getAttribute("aria-sort") : "";
+  const roll = mitte.scrollTop;
+  await laden();
+  if (location.hash !== hash || zustand.ansicht !== "belege") return;       // inzwischen eine andere Ansicht
+  const filter = feld ? feld.value : "";        // das alte Feld behält, was bis zum Ersetzen getippt wurde
+  const neu = $('table[data-name="Belege"]', mitte), neuesFeld = $(".tabellenleiste input", mitte);
+  if (neu && spalte >= 0 && neu.tHead && neu.tHead.rows[0].cells[spalte]) {
+    const knopf = $(".sortieren", neu.tHead.rows[0].cells[spalte]);      // ein Klick sortiert aufsteigend, der zweite absteigend
+    if (knopf) { knopf.click(); if (richtung === "descending") knopf.click(); }
+  }
+  if (neuesFeld && filter) { neuesFeld.value = filter; neuesFeld.dispatchEvent(new Event("input")); }
+  if (neuesFeld && fokus) neuesFeld.focus({ preventScroll: true });
+  mitte.scrollTop = roll;
+}
+
 function spurPause() {
   // Alle drei Sekunden, wo jemand der Ermittlung zusieht: das Fach offen auf «Arbeitsspur», die Ansicht «Ermittlung» oder «Belege», oder die Lage «läuft».
   // Sonst alle zehn: Die Zahl am Knopf und das Fallband bleiben auch dann auf dem Stand
@@ -1902,7 +1927,8 @@ async function spurHolen() {
         spurFiltern();
         // Das Fach öffnet sich nie von selbst: Was dazukam, während es zu war, steht als Zahl am Knopf
         if (!erster && fachOffen() !== "spur") zustand.fachNeu += daten.eintraege.length;
-        if (zustand.fall === fall && !erster) kopfLaden(fall).catch(() => {});
+        // Steht die Ansicht «Belege» offen, kommt sie mit den neuen Einträgen neu (und mit ihr das Fallband). Sonst nur das Fallband
+        if (zustand.fall === fall && !erster) (zustand.ansicht === "belege" ? belegeNachfuehren() : kopfLaden(fall)).catch(() => {});
       }
       fachKnoepfe();
       const fuss = $("#spurfuss");
