@@ -92,22 +92,36 @@ Die Ergebnisse einer Ermittlung:
 **Der Beziehungsgraf** (Abschnitt 7 des Rapports) bleibt auch bei vielen Indikatoren auf A4 lesbar:
 
 - Jedes Kästchen ist ein Indikator: Farbe und Zeichen zeigen die Bewertung, die Form den Typ, darunter der Wert,
-  in der Mitte gekürzt. Der volle Wert steht im Tooltip und in den Tabellen. Pfeile zeigen die Richtung einer
-  Verbindung, gestrichelt ist eine unsichere.
+  in der Mitte gekürzt. Würden zwei verschiedene Werte gleich gekürzt (etwa `rechnung@kundenportal-sicher.example`
+  und `rechnung-portal.example`), wird anders gekürzt, bis die Stelle sichtbar ist, an der sie sich unterscheiden.
+  Der volle Wert steht im Tooltip und in den Tabellen. Pfeile zeigen die Richtung einer Verbindung, gestrichelt ist
+  eine unsichere.
 - Indikatoren, die zusammenhängen, bilden eine Gruppe, und jede Gruppe hat ein eigenes Bild mit Überschrift.
   Indikatoren ohne Verbindung stehen als Liste darunter. Wird eine Gruppe höher als eine Seite, teilt sie sich in
-  Teile. Ein Kästchen mit gestricheltem Rahmen sagt dann, in welchem Teil es weitergeht. Das Bild wird nie
-  verkleinert: Es ist höchstens 680 Pixel breit (A4 zwischen den Rändern: 688), die kleinste Schrift hat 11 Pixel.
+  Teile, statt zu schrumpfen. Ein Kästchen mit gestricheltem Rahmen sagt dann, in welchem Teil es weitergeht; hängen
+  viele Indikatoren eines anderen Teils am selben Kästchen, steht für sie eines («17 Indikatoren, weiter in Teil 2–4»).
+  Äste derselben Nabe kommen zusammen in möglichst wenige Teile. Das Bild wird nie verkleinert: Es ist höchstens 680
+  Pixel breit (A4 zwischen den Rändern: 688), höchstens eine Seite hoch, die kleinste Schrift hat 11 Pixel.
 - Angeordnet ist das Bild in Zeilen um den Indikator, der am meisten zusammenhält (der Mittelpunkt der Gruppe): darunter
-  seine Nachbarn, dann deren Nachbarn. Jede Linie führt so höchstens eine Zeile weit. Linien laufen nur zwischen den
-  Zeilen und in eigenen Durchlässen, nie über ein Kästchen.
-- Viele Indikatoren mit derselben Verbindung zum selben Indikator stehen auf einer Sammelkarte.
-- Passt die Art einer Verbindung nicht ins Bild, steht an der Linie ihre Nummer. Die Tabelle «Verbindungen» darunter
-  nennt zu jeder Nummer Von, Art, Nach, Sicherheit und Beleg. Sie enthält jede Beziehung aus `befunde.json`, auch
-  die, die kein Bild zeigen kann (etwa eine zu einem Indikator, den es nicht gibt).
+  seine Nachbarn, dann deren Nachbarn (ein geschichtetes Verfahren: Es verträgt Beschriftungen an jeder Linie, und das
+  Bild ist bei gleichen Daten gleich). Jede Linie führt so höchstens eine Zeile weit. Linien laufen nur zwischen den
+  Zeilen und in eigenen Durchlässen, nie über ein Kästchen. Eine Nabe, die sonst unten stünde (mehrere Adressen, die
+  dieselben Domains nutzen), steht oben neben dem Mittelpunkt. Eine Kette liest sich vom ersten Glied an in Zeilen hin
+  und zurück, wie eine Schlange.
+- Sammelkarten fassen zusammen, was sonst eine lange Reihe gleicher Linien wäre: viele Indikatoren mit derselben
+  Verbindung zum selben Indikator; viele mit verschiedenen Verbindungen zum selben Indikator (dann steht an jedem
+  Eintrag die Nummer und die Art seiner Verbindung, ein gestrichelter Rahmen um die Nummer heisst unsicher); und
+  Indikatoren mit denselben Nachbarn (eine Linie je Nachbar).
+- Passt die Art einer Verbindung nicht ins Bild, steht an der Linie ihre Nummer. Keine Nummer liegt auf einer fremden
+  Linie: Findet sie keinen freien Platz, wird ihr Band höher, und reicht die Seite dafür nicht, teilt sich das Bild.
+  Die Tabelle «Verbindungen» darunter nennt zu jeder Nummer Von, Art, Nach, Sicherheit und Beleg. Sie enthält jede
+  Beziehung aus `befunde.json`, auch die, die kein Bild zeigen kann (etwa eine zu einem Indikator, den es nicht gibt).
+- Die Legende steht bei einem Bild direkt darunter (im Druck auf derselben Seite), bei mehreren Bildern vor dem ersten.
 
-Gleiche Befunde ergeben immer dasselbe Bild. Wer am Graf arbeitet: `python3 tools/graf_proben.py <Ordner>` schreibt
-die erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren) als Seiten zum Ansehen.
+Gleiche Befunde ergeben immer dasselbe Bild, auch in einer anderen Python-Version (ein Selbsttest vergleicht eine feste
+Prüfsumme über alle erfundenen Lagen). Wer am Graf arbeitet: `python3 tools/graf_proben.py <Ordner>` schreibt die
+erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren, Naben, Spinne, Kette) als Seiten zum Ansehen. Ändert sich das
+Bild gewollt, gehört die neue Prüfsumme in `GRAF_PRUEFSUMME` in `tools/selbsttest.py`.
 
 ## Einrichten
 
@@ -216,7 +230,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 172 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 178 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1405,7 +1419,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 172 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 178 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1426,12 +1440,26 @@ PowerShell 7:
   Messung an 45 Rapporten. Ein eigener Schritt der CI prüft, dass die Tabellen im README zum Stand des Codes
   passen (`python3 tools/pseudo_messen.py --pruefen`). Nicht geprüft: echte Rapporte, die Liste eurer
   Feldmarken, die Tabellen des BFS und der Dialog in einer Windows-Konsole.
-- Fünf gelten dem Beziehungsgraf (`tools/_html.py`, `tools/graf_proben.py`), Stand 30.11.2026. Anlass: Der
-  Eigentümer fand den Graf eines Falls «ineinander gequetscht und unübersichtlich». Nachgestellt mit zehn erfundenen
+- Elf gelten dem Beziehungsgraf (`tools/_html.py`, `tools/graf_proben.py`), Stand 30.11.2026, nachgebessert nach einer
+  unabhängigen Prüfung am selben Tag. Anlass: Der
+  Eigentümer fand den Graf eines Falls «ineinander gequetscht und unübersichtlich». Nachgestellt mit vierzehn erfundenen
   Lagen: 10 bis 80 Indikatoren, wenige und viele Verbindungen, ein grosser Zusammenhang, mehrere getrennte Gruppen,
-  viele Indikatoren ohne Verbindung, lange Werte und lange Beschriftungen, eine Nabe mit 24 Blättern. Gemessen am
-  erzeugten SVG: Keine Karte, kein Text und keine Beschriftung überlappt eine andere, keine Linie läuft durch eine
-  fremde Karte, jede Schrift hat mindestens 11 Pixel, jedes Bild ist höchstens 680 Pixel breit und passt auf eine Seite.
+  viele Indikatoren ohne Verbindung, lange Werte und lange Beschriftungen, eine Nabe mit 24 Blättern, eine Nabe mit 40
+  verschiedenen Verbindungen, eine Spinne (eine Adresse, 20 Domains, an jeder eine URL), drei Adressen mit denselben
+  zwölf Domains und eine Kette aus 30 Gliedern. Gemessen am
+  erzeugten SVG: Keine Karte, kein Text und keine Beschriftung überlappt eine andere (auch nicht Nummer, Wert und Art auf
+  einer Sammelkarte), keine Linie läuft durch eine fremde Karte oder unter einer fremden Beschriftung durch, jede Schrift
+  hat mindestens 11 Pixel, jedes Bild ist höchstens 680 Pixel breit und passt auf eine Seite. Jede Verbindung steht im
+  Bild, mit Art oder Nummer an der Linie oder mit Nummer am Eintrag einer Sammelkarte (gestrichelt, wenn unsicher).
+  Eine Nabe mit 21, 22, 40, 80 und 150 verschiedenen Verbindungen ergibt höchstens ein Bild je 30 Einträge, die Spinne
+  mit 20 und 40 Ästen höchstens 3 und 5 Bilder, alles zusammen in unter einer Minute (vorher mit 150 Verbindungen
+  151 Bilder, das höchste über zwölf Seiten, fast zehn Minuten). Drei Adressen mit denselben Domains: eine Sammelkarte,
+  die Adressen in der obersten Zeile. Der Mittelpunkt steht oben, eine Kette beginnt oben links mit dem ersten Glied.
+  Im Rapport: das Bild, die Liste «Ohne Verbindung» und die Tabelle «Verbindungen» aus einem Fall, der dafür gebaut
+  wird. Die Legende steht bei einem Bild in seiner figure, gekürzte Werte verschiedener Indikatoren sind nie gleich.
+  Linien zu Sammelkarten tragen `data-nabe`, die Oberfläche blendet sie erst aus, wenn der Indikator am anderen Ende
+  oder alle Einträge aus sind. Eine feste Prüfsumme über alle Lagen, und dieselben Bytes, wenn `sum()` wie vor Python
+  3.12 rechnet (ab 3.12 gleicht sum() Rundungsfehler aus; der Graf rechnet deshalb mit `math.fsum`).
   Ebenso für Sonderfälle (leere Art, Schleife, Beziehung zu einem unbekannten Indikator, zwei Beziehungen in beide
   Richtungen, eine Nabe mit 130 Blättern) und den Musterfall. Gleiches Bild in zwei weiteren Prozessen mit anderem
   Hash-Startwert. Je Gruppe ein Bild mit Überschrift, die Indikatoren ohne Verbindung als Liste, Teile erst über
@@ -1441,7 +1469,12 @@ PowerShell 7:
   von DejaVu Sans, Inter und FreeSans) und gegen zehn in Chromium gemessene Texte geprüft: nie schmaler, höchstens 12 %
   breiter. Gegenproben: 20 Änderungen am Code (Karten zu eng, Durchlässe übersprungen, Schrift 10 Pixel, Bild 900
   Pixel breit, keine Teilung, Reihenfolge nach Hash, Nummer verschoben, Pfeil an «von» und andere), jede macht
-  mindestens einen der fünf Tests rot.
+  mindestens einen der fünf ersten Tests rot. Zur Nachbesserung 25 weitere (je eine Korrektur zurückgenommen, etwa keine
+  Sammelkarte für verschiedene Verbindungen, keine Anschlusskarte für mehrere, Äste je ein Teil, Naben unten, `sum()`
+  statt `math.fsum`, kein `data-nabe`, die alte Logik der Oberfläche, Nummer auf fremder Linie, Rapport ohne Tabelle
+  oder ohne Liste, Mittelpunkt als erster Indikator, Kette ab der Mitte, Legende nach der figure): Jede macht mindestens
+  einen Test rot. Zwei davon (feinere Suche nach freien Stellen, Platzwahl bei gleicher Störung) fallen nur über die
+  feste Prüfsumme auf: Sie ändern das Bild, aber keine der gemessenen Eigenschaften.
   **Gesehen** (30.11.2026, Linux, Chromium 1243 ohne Fenster, die HTML-Dateien direkt geöffnet, hell, dunkel und
   Druck): vorher und nachher an allen zehn Lagen, gemessen an den Kästen, die der Browser zeichnet. Vorher im Fall mit
   80 Indikatoren in einer Gruppe 71 überlappende Knotenpaare, 92 Linien durch fremde Knoten und eine Schrift von
@@ -1450,10 +1483,24 @@ PowerShell 7:
   jedes ein (verschieben, vergrössern, ausblenden, probiert an der Lage mit vier Gruppen: Mit einem Indikator
   verschwanden genau seine 18 Linien und Beschriftungen). Der Musterfall: ein Bild in vier Zeilen, alle
   Beschriftungen bis auf eine im Bild, die zwölf Verbindungen in der Tabelle.
+  **Gesehen zur Nachbesserung** (30.11.2026, Linux, Chromium 1243 ohne Fenster, Druck mit 688 Pixel Breite, dazu die
+  21 Lagen der Prüfung): vorher (Stand aa665dc) eine Nabe mit 40 verschiedenen Verbindungen 41 Bilder, das höchste
+  2426 Pixel; die Spinne mit 40 Ästen ebenso; zwei Naben mit je 30 Blättern 62 Bilder, zwei über einer Seite; Linien
+  unter fremden Beschriftungen in 8 Lagen (bis 45 im vollständigen Graf aus 10 Indikatoren). Nachher: 2, 4 und 2 Bilder,
+  keines über einer Seite, keine Überlappung, kleinste Schrift 11 Pixel, keine Adresse nach aussen; Linien unter fremden
+  Beschriftungen nur noch in einer Lage (35 Indikatoren, 74 zufällige Verbindungen: zwei Linien unter einer Nummer).
+  Eine Kette aus 120 Gliedern 4 statt 10 Bilder, von I-01 an. Gleiche Bytes unter Python 3.11, 3.12 und 3.13 (alle Lagen
+  der Selbsttests und der Prüfung). Im Musterfall-PDF stehen Überschrift, Bild, Legende und Lesehilfe auf einer Seite
+  (vorher die Legende auf der nächsten), die Werte von I-06 und I-09 sind unterscheidbar («…ung@kun…» und «…ung-port…»).
+  In Chromium mit dem Code aus `tools/ui/app.js`: Ein Eintrag einer Sammelkarte aus, Linie und Beschriftung bleiben;
+  alle Einträge oder die Nabe aus, die Linie verschwindet.
   **Nicht geprüft:** die Schriften von Windows (Segoe UI) und macOS (San Francisco) im Browser. Sie sind schmaler als
   DejaVu Sans, die Schätzung sollte sie also abdecken; gesehen ist es nicht. Firefox und Safari. Der echte Fall des
-  Eigentümers (nur nachgestellt). Sehr dichte Gruppen bleiben schwer zu lesen: Mit 50 Indikatoren und 94 Verbindungen
-  teilt sich das Bild in sechs Teile mit 82 Anschlusskarten.
+  Eigentümers (nur nachgestellt). Die feste Prüfsumme unter macOS und Windows (dort rechnet `math.cos` für die Formen
+  der Symbole vielleicht im letzten Bit anders; der Byte-Vergleich des Musterfalls hängt schon heute daran). Die
+  Oberfläche selbst mit dem neuen Graf (nur ihr Code zum Ausblenden, in einer Probe). Sehr dichte Gruppen bleiben
+  schwer zu lesen: Drei Adressen, die zwölf Domains mit wechselnder Sicherheit nutzen, teilen sich in vier Bilder,
+  damit keine Nummer auf einer fremden Linie liegt; sie brauchen dafür sechs Sekunden.
 - Zwei gelten den Pflichtquellen (`gateway/pflichtquellen.py`), Stand 17.11.2026: die Regeln an erfundenen
   Indikatoren und Protokolleinträgen (fällig ist nur, was aus den Eingangsdokumenten stammt und abgefragt werden darf;
   «kein Treffer» und ein Fehlschlag gelten als gefragt, eine vom Gateway abgelehnte Abfrage nicht; hinter einer

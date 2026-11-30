@@ -107,6 +107,61 @@ def lage(n: int, gruppen: list[int], extra: int = 0, *, lang: bool = False, nabe
     return knoten, kanten
 
 
+def _kante(von: str, nach: str, art: str, sicherheit: str, nr: int) -> dict:
+    return {"von": von, "nach": nach, "art": art, "sicherheit": sicherheit, "belege": [f"P-{nr:04d}"]}
+
+
+def nabe_verschieden(n: int, seed: int = 1, gemischt: bool = True) -> tuple[list[dict], list[dict]]:
+    """Eine IP-Adresse und n Domains, jede mit einer anderen Verbindung zu ihr. gemischt: Richtung und Sicherheit wechseln."""
+    z = random.Random(seed)
+    knoten = [{"id": "I-001", "typ": "ip", "wert": "203.0.113.30", "bewertung": "boesartig"}]
+    kanten = []
+    for i in range(2, n + 2):
+        kid = f"I-{i:03d}"
+        knoten.append({"id": kid, "typ": "domain", "wert": f"{WOERTER[i % len(WOERTER)]}-{i}.example", "bewertung": z.choice(BEWERTUNGEN)})
+        art = f"{ARTEN[i % len(ARTEN)]} ({i})"
+        von, nach = (kid, "I-001") if not gemischt or i % 3 else ("I-001", kid)
+        kanten.append(_kante(von, nach, art, z.choice(SICHERHEITEN) if gemischt else "hoch", len(kanten) + 1))
+    return knoten, kanten
+
+
+def spinne(n: int, seed: int = 2) -> tuple[list[dict], list[dict]]:
+    """Eine IP-Adresse, n Domains zeigen auf sie, an jeder Domain liegt eine URL: 2n + 1 Indikatoren."""
+    z = random.Random(seed)
+    knoten = [{"id": "I-001", "typ": "ip", "wert": "198.51.100.10", "bewertung": "boesartig"}]
+    kanten = []
+    for i in range(n):
+        d, u = f"I-{2 + i:03d}", f"I-{2 + n + i:03d}"
+        knoten.append({"id": d, "typ": "domain", "wert": f"paket-{i}.example", "bewertung": "verdaechtig"})
+        knoten.append({"id": u, "typ": "url", "wert": f"https://paket-{i}.example/sendung/verfolgen", "bewertung": "boesartig"})
+        kanten.append(_kante(d, "I-001", "zeigt auf", z.choice(("hoch", "mittel")), len(kanten) + 1))
+        kanten.append(_kante(u, d, "liegt auf", "hoch", len(kanten) + 1))
+    knoten.sort(key=lambda k: k["id"])
+    return knoten, kanten
+
+
+def naben_gemeinsam(naben: int, blaetter: int, seed: int = 3) -> tuple[list[dict], list[dict]]:
+    """Einige IP-Adressen und Domains, die alle diese Adressen nutzen (je Adresse dieselbe Sicherheit)."""
+    z = random.Random(seed)
+    knoten = [{"id": f"I-{i:02d}", "typ": "ip", "wert": f"192.0.2.{10 + i}", "bewertung": "boesartig"} for i in range(1, naben + 1)]
+    knoten += [{"id": f"I-{i:02d}", "typ": "domain", "wert": f"konto-{i}.example", "bewertung": z.choice(BEWERTUNGEN)}
+               for i in range(naben + 1, naben + blaetter + 1)]
+    kanten = []
+    for h in range(1, naben + 1):
+        sicherheit = SICHERHEITEN[h % len(SICHERHEITEN)]
+        for b in range(naben + 1, naben + blaetter + 1):
+            kanten.append(_kante(f"I-{b:02d}", f"I-{h:02d}", "nutzt", sicherheit, len(kanten) + 1))
+    return knoten, kanten
+
+
+def kette(n: int, seed: int = 4) -> tuple[list[dict], list[dict]]:
+    """Eine Kette: URL leitet weiter an URL, n Glieder."""
+    z = random.Random(seed)
+    knoten = [{"id": f"I-{i:02d}", "typ": "url", "wert": f"https://umleitung-{i}.example/weiter", "bewertung": z.choice(BEWERTUNGEN)}
+              for i in range(1, n + 1)]
+    return knoten, [_kante(f"I-{i:02d}", f"I-{i + 1:02d}", "leitet weiter an", z.choice(SICHERHEITEN), i) for i in range(1, n)]
+
+
 def lagen() -> dict[str, tuple[list[dict], list[dict]]]:
     """Die Lagen der Selbsttests, mit Namen."""
     return {
@@ -120,6 +175,10 @@ def lagen() -> dict[str, tuple[list[dict], list[dict]]]:
         "80_gemischt": lage(80, [26, 12, 9, 6, 4, 3, 2, 2], 12, seed=81),
         "lange_werte": lage(18, [18], 6, lang=True, seed=90),
         "nabe": lage(30, [30], 2, nabe=24, seed=91),
+        "nabe_verschieden": nabe_verschieden(40, seed=92),
+        "spinne": spinne(20, seed=93),
+        "naben_gemeinsam": naben_gemeinsam(3, 12, seed=94),
+        "kette": kette(30, seed=95),
     }
 
 

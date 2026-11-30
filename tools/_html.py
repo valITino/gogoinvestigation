@@ -75,7 +75,7 @@ svg{{display:block;max-width:100%;height:auto}}
 svg text{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--tinte)}}
 svg .zweit{{fill:var(--tinte-2)}} svg .leise{{fill:var(--gedaempft)}}
 .legende{{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--tinte-2);margin:8px 0}}
-.legende span{{white-space:nowrap}}
+.legende span{{white-space:nowrap}} .graf>.legende{{break-after:avoid}}
 .graf-bilder{{display:flex;flex-wrap:wrap;gap:0 32px;align-items:flex-start}}
 .graf-bild{{margin:10px 0}}
 figcaption.graf-kopf{{margin:0 0 6px}} .graf-kopf b{{color:var(--tinte);font-weight:600}}
@@ -221,9 +221,15 @@ _LUECKE = 16            # zwischen zwei Karten einer Zeile
 _DURCHLASS = 8          # Breite, die eine Linie belegt, die eine Zeile überquert
 _FREI = 10              # Abstand einer solchen Linie zur nächsten Karte
 _SPUR = 8               # Abstand zweier solcher Linien
-_BUENDEL_AB = 4         # so viele gleiche Blätter am selben Indikator ergeben eine Sammelkarte
+_BUENDEL_AB = 4         # so viele gleiche Blätter am selben Indikator ergeben eine Sammelkarte, so viele Indikatoren
+                        # aus anderen Teilen mit denselben Nachbarn eine Anschlusskarte für alle
+_GEMISCHT_AB = 9        # so viele Blätter mit verschiedenen Verbindungen am selben Indikator ergeben eine Sammelkarte
+_SAMMEL_MAX = 60        # höchstens so viele Einträge auf einer Sammelkarte
+_SAMMEL_ZEILEN = 30     # und höchstens so viele Zeilen: 26 + 30 x 18 = 566 Pixel, die Karte passt auf eine Seite
 _ETIKETT_MAX = 176      # längste Beschriftung einer Kante in Pixeln, sonst steht die Nummer
+_ART_MAX = 150          # längste Art einer Verbindung auf einer Sammelkarte, länger wird in der Mitte gekürzt
 _TEIL_PLATZHALTER = "weiter in Teil 88"
+_TEILE_PLATZHALTER = "weiter in Teil 88–88"
 
 # Zeichenbreiten in 1/50 der Schriftgrösse: je Zeichen die breiteste von DejaVu Sans, Inter und FreeSans, gemessen am
 # 30.11.2026 in Chromium. Segoe UI (Windows) und San Francisco (macOS) sind schmaler. Andere Zeichen zählen ein Geviert.
@@ -241,6 +247,12 @@ _ZEICHEN_FETT = {
 }
 _ZB_N = {z: s for s, zeichen in _ZEICHEN_NORMAL.items() for z in zeichen}
 _ZB_F = {z: s for s, zeichen in _ZEICHEN_FETT.items() for z in zeichen}
+
+
+def _mittel(werte: list[float]) -> float:
+    """Mittelwert, in jeder Python-Version auf das Bit gleich: math.fsum rundet exakt. sum() rechnet Gleitkommazahlen seit
+    Python 3.12 anders als vorher (mit Ausgleich der Rundungsfehler), das Bild hinge sonst an der Version."""
+    return math.fsum(werte) / len(werte)
 
 
 def textbreite(text: object, groesse: float, fett: bool = False) -> float:
@@ -286,8 +298,10 @@ def _nummern_text(nummern: list[int]) -> str:
 
 
 class _Karte:
-    """Ein Kästchen im Bild: ein Indikator, eine Sammelkarte oder eine Anschlusskarte (Indikator aus einem anderen Teil)."""
-    __slots__ = ("id", "art", "w", "h", "zeile1", "zeile2", "knoten", "mitglieder", "eintraege", "spalten", "spaltenbreite", "quelle")
+    """Ein Kästchen im Bild: ein Indikator, eine Sammelkarte oder eine Anschlusskarte (ein Indikator aus einem anderen
+    Teil, oder mehrere mit denselben Nachbarn)."""
+    __slots__ = ("id", "art", "w", "h", "zeile1", "zeile2", "knoten", "mitglieder", "eintraege", "spalten", "spaltenbreite",
+                 "quelle", "nummern", "arten", "nummernbreite", "textbreite", "titel", "unsicher")
 
     def __init__(self, id_: str, art: str, w: float, h: float, zeile1: str, zeile2: str = "", knoten: dict | None = None):
         self.id, self.art, self.w, self.h, self.zeile1, self.zeile2, self.knoten = id_, art, w, h, zeile1, zeile2, knoten
@@ -295,14 +309,22 @@ class _Karte:
         self.eintraege: list[str] = []
         self.spalten, self.spaltenbreite = 1, 0.0
         self.quelle: _Karte | None = None
+        self.nummern: list[str] = []          # Sammelkarte: Nummer der Verbindung je Eintrag, wenn die Linie keine Art trägt
+        self.arten: list[str] = []            # Sammelkarte mit verschiedenen Verbindungen: Art je Eintrag
+        self.nummernbreite, self.textbreite = 0.0, 0.0
+        self.titel = ""
+        self.unsicher: list[bool] = []
+
+
+def _ohne_schema(k: dict) -> str:
+    wert = str(k.get("wert", ""))
+    return re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", wert) if k.get("typ") == "url" else wert
 
 
 def _wert_kurz(k: dict, breite: float) -> str:
     """Der Wert eines Indikators für eine Karte: bei einer URL ohne «https://», in der Mitte gekürzt. Der volle Wert steht
     im Tooltip des Bildes und in den Tabellen des Rapports."""
-    wert = str(k.get("wert", ""))
-    if k.get("typ") == "url":
-        wert = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", wert)
+    wert = _ohne_schema(k)
     endung = re.search(r"\.[A-Za-z0-9-]{1,9}$", wert) if k.get("typ") in ("domain", "email", "onion") else None
     if endung and textbreite(wert, 11) > breite:
         # Bei Domain, E-Mail und Onion bleibt die Endung ganz (.ch, .example, .onion), gekürzt wird vor ihr
@@ -315,43 +337,148 @@ def _wert_kurz(k: dict, breite: float) -> str:
     return _passend(wert, 11, breite)
 
 
-def _karte_knoten(k: dict) -> _Karte:
+def _hinten(text: str, breite: float) -> str:
+    """So viel vom Ende eines Textes, wie in die Breite passt, mit «…» davor."""
+    if textbreite(text, 11) <= breite:
+        return text
+    n = len(text)
+    while n > 1 and textbreite("…" + text[len(text) - n:], 11) > breite:
+        n -= 1
+    return "…" + text[len(text) - n:]
+
+
+def _kurzformen(knoten: list[dict], breite: float) -> dict[str, str]:
+    """Die Kurzform des Wertes je Indikator. Ergeben verschiedene Werte dieselbe Kurzform (etwa
+    rechnung@kundenportal-sicher.example und rechnung-portal.example beide «rechnun….example»), wird bei ihnen anders
+    gekürzt, bis sie sich unterscheiden: in der Mitte, bis zum Ende des Wortes, in dem sie sich unterscheiden, ab kurz vor
+    dieser Stelle, oder vom Ende her."""
+    kurz = {str(k["id"]): _wert_kurz(k, breite) for k in knoten}
+    voll = {str(k["id"]): _ohne_schema(k) for k in knoten}
+    nach_kurz: dict[str, list[str]] = {}
+    for i in sorted(kurz, key=_nat):
+        nach_kurz.setdefault(kurz[i], []).append(i)
+    for form, ids in nach_kurz.items():
+        werte = {voll[i] for i in ids}
+        if len(werte) < 2:
+            continue
+        gleich = 0          # Länge des gemeinsamen Anfangs
+        while all(len(w) > gleich for w in werte) and len({w[gleich] for w in werte}) == 1:
+            gleich += 1
+        ab = max(0, gleich - 3)
+        andere = {kurz[j] for j in kurz if j not in ids}
+
+        def kopf_ende(w: str) -> str:
+            """Der Anfang bis zum Ende des Wortes, in dem sich die Werte unterscheiden, dann so viel vom Ende, wie passt:
+            umleitung-12…/weiter statt umleitung-…/weiter."""
+            if textbreite(w, 11) <= breite:
+                return w
+            q = gleich
+            while q < len(w) and w[q].isalnum():
+                q += 1
+            q = max(q, min(gleich + 1, len(w)))
+            kopf = w[:q] if textbreite(w[:q] + "…", 11) <= breite - 24 else "…" + w[max(0, q - 8):q]
+            ende = w[q:]
+            n = len(ende)
+            while n > 0 and textbreite(kopf + "…" + ende[len(ende) - n:], 11) > breite:
+                n -= 1
+            return kopf + "…" + ende[len(ende) - n:] if n else _passend(kopf, 11, breite)
+        def sichtbar(w: str, form: str) -> bool:
+            """Die Kurzform zeigt die Stelle, an der sich die Werte unterscheiden, mit zwei Zeichen davor: «rechnung…xample»
+            und «rechnung-…xample» zählen nicht als verschieden, «…ung@kunden…» und «…ung-portal…» schon."""
+            if gleich >= len(w):
+                return True
+            n = 1 if w[gleich].isalnum() else 2
+            return w[max(0, gleich - 2):gleich + n] in form
+        for weise in (lambda w: _passend(w, 11, breite), kopf_ende,
+                      lambda w: ("…" if ab else "") + _passend(w[ab:], 11, breite - (textbreite("…", 11) if ab else 0)),
+                      lambda w: _hinten(w, breite)):
+            neu = {i: weise(voll[i]) for i in ids}
+            if (len(set(neu.values())) == len(werte) and not (set(neu.values()) & andere)
+                    and all(sichtbar(voll[i], neu[i]) for i in ids)):
+                kurz.update(neu)
+                break
+    return kurz
+
+
+def _karte_knoten(k: dict, wert: str | None = None) -> _Karte:
     kurz, _ = TYPEN.get(k.get("typ") or "sonstiges", TYPEN["sonstiges"])
     zeile1 = _passend(f'{k["id"]} · {kurz}', 12, _KARTE_MAX - 42, True)
-    zeile2 = _wert_kurz(k, _KARTE_MAX - 42)
+    zeile2 = wert if wert is not None else _wert_kurz(k, _KARTE_MAX - 42)
     w = max(90.0, 33 + max(textbreite(zeile1, 12, True), textbreite(zeile2, 11)) + 9)
     return _Karte(str(k["id"]), "knoten", w, _KARTE_H, zeile1, zeile2, k)
 
 
-def _karte_sammel(id_: str, mitglieder: list[dict]) -> _Karte:
-    eintraege = [f'{m["id"]} · {_wert_kurz(m, 130)}' for m in mitglieder]
-    spaltenbreite = max(textbreite(e, 11) for e in eintraege) + 20
-    platz = 460 - 16           # schmaler als die Seite: Linien zu anderen Karten finden daneben Platz
-    spalten = max(1, min(len(mitglieder), 3, int((platz + 14) // (spaltenbreite + 14))))
+_SAMMEL_PLATZ = 460 - 16           # schmaler als die Seite: Linien zu anderen Karten finden daneben Platz
+
+
+def _sammel_masse(mitglieder: list[dict], kurz: dict[str, str], nummern: list[str], arten: list[str]) -> tuple[list[str], float, float, float, int]:
+    """Einträge, Breite der Nummern, des Textes und einer Spalte, Zahl der Spalten einer Sammelkarte."""
+    eintraege = [f'{m["id"]} · {kurz[str(m["id"])]}' for m in mitglieder]
+    text = max(textbreite(e, 11) for e in eintraege)
+    nr = max((max(16.0, textbreite(n, 11, True) + 9) for n in nummern), default=0.0)
+    spaltenbreite = (nr + 4 if nummern else 0) + 18 + text + (12 + max(textbreite(a, 11) for a in arten) if arten else 0) + 2
+    spalten = max(1, min(len(mitglieder), 3, int((_SAMMEL_PLATZ + 14) // (spaltenbreite + 14))))
+    return eintraege, nr, text, spaltenbreite, spalten
+
+
+def _karte_sammel(id_: str, mitglieder: list[dict], kurz: dict[str, str], nummern: list[str] | None = None,
+                  arten: list[str] | None = None, mehrere: bool = False, unsicher: list[bool] | None = None) -> _Karte:
+    """Sammelkarte: mehrere Indikatoren mit je einer Verbindung zum selben Indikator (mehrere: zu denselben Indikatoren).
+    Trägt die Linie keine Art, steht an jedem Eintrag die Nummer seiner Verbindung; bei verschiedenen Verbindungen dazu ihre
+    Art. unsicher: je Eintrag, ob seine Verbindung unsicher ist (die Nummer bekommt einen gestrichelten Rahmen)."""
+    nummern, arten = nummern or [], arten or []
+    eintraege, nr, text, spaltenbreite, spalten = _sammel_masse(mitglieder, kurz, nummern, arten)
     zeilen = -(-len(mitglieder) // spalten)
-    kopf = f"{len(mitglieder)} Indikatoren, gleiche Verbindung"
+    kopf = f"{len(mitglieder)} Indikatoren, " + ("verschiedene Verbindungen" if arten else "gleiche Verbindungen" if mehrere else "gleiche Verbindung")
     w = max(16 + spalten * spaltenbreite + (spalten - 1) * 14, 16 + textbreite(kopf, 12, True))
     karte = _Karte(id_, "sammel", w, 26 + zeilen * 18, kopf)
     karte.mitglieder, karte.eintraege, karte.spalten, karte.spaltenbreite = mitglieder, eintraege, spalten, spaltenbreite
+    karte.nummern, karte.arten, karte.nummernbreite, karte.textbreite = nummern, arten, nr, text
+    karte.unsicher = unsicher or [False] * len(mitglieder)
     return karte
 
 
 def _karte_anschluss(quelle: _Karte, teil: int | None) -> _Karte:
-    zeile1 = _passend(quelle.zeile1, 12, _KARTE_MAX - 42, True)
+    sammel = quelle.art == "sammel"
+    zeile1 = f"{len(quelle.mitglieder)} Indikatoren" if sammel else _passend(quelle.zeile1, 12, _KARTE_MAX - 42, True)
     zeile2 = f"weiter in Teil {teil}" if teil else _TEIL_PLATZHALTER
     w = max(90.0, 33 + max(textbreite(zeile1, 12, True), textbreite(_TEIL_PLATZHALTER, 11), textbreite(zeile2, 11)) + 9)
     karte = _Karte("anschluss:" + quelle.id, "anschluss", w, _KARTE_H, zeile1, zeile2, quelle.knoten)
     karte.quelle = quelle
+    if sammel:          # Tooltip: die Kennungen der Sammelkarte
+        karte.titel = f"→ {', '.join(m['id'] for m in quelle.mitglieder)} · {zeile2}"
+    return karte
+
+
+def _karte_anschluss_alle(id_: str, quellen: list[_Karte], teile: list[int] | None) -> _Karte:
+    """Eine Anschlusskarte für mehrere Indikatoren aus anderen Teilen, die mit denselben Karten dieses Teils verbunden sind:
+    «17 Indikatoren, weiter in Teil 2–4» statt 17 Karten."""
+    ids = [m["id"] for q in quellen for m in (q.mitglieder if q.art == "sammel" else [q.knoten])]
+    zeile1 = f"{len(ids)} Indikatoren"
+    if teile:
+        t = sorted(set(teile))
+        zeile2 = f"weiter in Teil {_nummern_text(t)}"
+        if textbreite(zeile2, 11) > textbreite(_TEILE_PLATZHALTER, 11):
+            zeile2 = f"weiter in {len(t)} Teilen"
+    else:
+        zeile2 = _TEILE_PLATZHALTER
+    w = max(90.0, 33 + max(textbreite(zeile1, 12, True), textbreite(_TEILE_PLATZHALTER, 11), textbreite(zeile2, 11)) + 9)
+    karte = _Karte(id_, "anschluss", w, _KARTE_H, zeile1, zeile2)
+    karte.titel = f"→ {', '.join(ids)} · {zeile2}"
     return karte
 
 
 class _Verbindung:
     """Eine Linie im Bild zwischen zwei Karten. Sie trägt eine Beziehung oder mehrere (zwischen denselben Indikatoren,
-    oder alle Beziehungen einer Sammelkarte)."""
-    __slots__ = ("a", "b", "nummern", "texte", "spitzen", "tief", "titel", "ids", "bogen", "kette")
+    alle Beziehungen einer Sammelkarte oder einer Anschlusskarte für mehrere). nabe: bei einer Linie zu einer Sammelkarte
+    oder Anschlusskarte für mehrere der Indikator am anderen Ende. ohne_marke: Die Linie trägt keine Beschriftung, weil die
+    Nummern an den Einträgen der Sammelkarte stehen oder in den anderen Teilen."""
+    __slots__ = ("a", "b", "nummern", "texte", "spitzen", "tief", "titel", "ids", "bogen", "kette", "nabe", "ohne_marke")
 
-    def __init__(self, a: str, b: str, nummern: list[int], texte: list[str], spitzen: list[str], tief: bool, titel: str, ids: list[str]):
+    def __init__(self, a: str, b: str, nummern: list[int], texte: list[str], spitzen: list[str], tief: bool, titel: str, ids: list[str],
+                 nabe: str | None = None, ohne_marke: bool = False):
         self.a, self.b, self.nummern, self.texte, self.spitzen, self.tief, self.titel, self.ids = a, b, nummern, texte, spitzen, tief, titel, ids
+        self.nabe, self.ohne_marke = nabe, ohne_marke
         self.bogen = False
         self.kette: list[_Glied] = []
 
@@ -359,7 +486,7 @@ class _Verbindung:
         def tausch(x: str) -> str:
             return neu if x == alt else x
         return _Verbindung(tausch(self.a), tausch(self.b), self.nummern, self.texte, [tausch(s) for s in self.spitzen],
-                           self.tief, self.titel, self.ids)
+                           self.tief, self.titel, self.ids, self.nabe, self.ohne_marke)
 
     def andere(self, x: str) -> str:
         return self.b if x == self.a else self.a
@@ -401,13 +528,15 @@ def _bfs(start: str, nb: dict[str, list[str]], drin: set | None = None) -> tuple
 
 
 def _mitte(ids: list[str], nb: dict[str, list[str]], drin: set, ausser: set = frozenset()) -> str:
-    """Der zentralste Indikator: kleinster grösster Abstand zu allen anderen, dann die meisten Verbindungen."""
+    """Der zentralste Indikator: kleinster grösster Abstand zu allen anderen, dann die meisten Verbindungen. Eine Sammelkarte
+    zählt einen Schritt weiter weg: Oben steht lieber ein Indikator als eine Liste."""
     beste = None
     for c in sorted(ids, key=_nat):
         if c in ausser:
             continue
         abstand, _ = _bfs(c, nb, drin)
-        schluessel = (max(abstand.values()), -sum(1 for w in nb[c] if w in drin), _nat(c))
+        sammel = c.startswith("sammel:")
+        schluessel = (max(abstand.values()) + sammel, sammel, -sum(1 for w in nb[c] if w in drin), _nat(c))
         if beste is None or schluessel < beste[0]:
             beste = (schluessel, c)
     return beste[1] if beste else sorted(ids, key=_nat)[0]
@@ -425,6 +554,7 @@ def _gruppe(gruppe: list[str], info: dict, nb: dict, paare: dict, kanten: list[d
 
     def satz(nr: int) -> str:
         return f'{kanten[nr - 1]["von"]} {art(nr) or "verbunden mit"} {kanten[nr - 1]["nach"]}'
+    # Blätter: Indikatoren mit genau einer Beziehung, zu einem Indikator, der weitere Nachbarn hat
     blaetter: dict[tuple, list[str]] = {}
     for v in gruppe:
         if len(nb[v]) != 1 or len(nb[nb[v][0]]) == 1:
@@ -434,39 +564,98 @@ def _gruppe(gruppe: list[str], info: dict, nb: dict, paare: dict, kanten: list[d
         if len(nummern) == 1:
             k = kanten[nummern[0] - 1]
             blaetter.setdefault((nabe, str(k.get("von")) == v, art(nummern[0]), k.get("sicherheit") == "tief"), []).append(v)
+    # Zuerst Blätter mit gleicher Verbindung (ab _BUENDEL_AB), dann die übrigen Blätter derselben Nabe in derselben Richtung
+    # und Sicherheit mit verschiedenen Verbindungen (ab _GEMISCHT_AB). Eine Nabe mit 40 verschiedenen Verbindungen wird so
+    # eine Karte mit 40 Einträgen statt 40 Linien, die das Bild über mehrere Seiten treiben.
+    buendel: list[tuple[list[tuple], list[str], bool]] = []          # (Naben mit Richtung, Art, Sicherheit), Mitglieder, gemischt
+    rest: dict[tuple, list[str]] = {}
+    for (nabe, zur_nabe, text, tief), alle in blaetter.items():
+        if len(alle) >= _BUENDEL_AB:
+            buendel.append(([(nabe, zur_nabe, text, tief)], alle, False))
+        else:
+            rest.setdefault((nabe, zur_nabe), []).extend(alle)
+
+    def unsicher(m: str, nabe: str) -> bool:
+        return kanten[paare[paar(m, nabe)][0] - 1].get("sicherheit") == "tief"
+    for (nabe, zur_nabe), alle in rest.items():
+        # Sicherheit gemischt: Die Linie ist nur gestrichelt, wenn alle unsicher sind, sonst zeigt es die Nummer am Eintrag
+        if len(alle) >= _GEMISCHT_AB:
+            buendel.append(([(nabe, zur_nabe, None, all(unsicher(m, nabe) for m in alle))], sorted(alle, key=_nat), True))
+    # Dann Indikatoren mit denselben Nachbarn und je derselben Verbindung zu jedem (etwa zwölf Domains, die drei Adressen
+    # nutzen): eine Sammelkarte, von jedem Nachbarn eine Linie, statt zwölf Karten mit je drei Linien. Die grösste Gruppe
+    # zuerst; ihre Nachbarn bleiben eigene Karten.
+    gebunden = {m for _, alle, _ in buendel for m in alle}
+    fest = {n[0] for naben, _, _ in buendel for n in naben}
+    gleiche: dict[tuple, list[str]] = {}
+    for v in gruppe:
+        if len(nb[v]) < 2 or any(len(paare[paar(v, n)]) != 1 for n in nb[v]):
+            continue
+        zeichen = []
+        for n in nb[v]:
+            k = kanten[paare[paar(v, n)][0] - 1]
+            zeichen.append((n, str(k.get("von")) == v, art(paare[paar(v, n)][0]), k.get("sicherheit") == "tief"))
+        gleiche.setdefault(tuple(zeichen), []).append(v)
+    for naben, alle in sorted(gleiche.items(), key=lambda e: (-len(e[1]), _nat(e[1][0]))):
+        if len(alle) < _BUENDEL_AB or any(n[0] in gebunden for n in naben) or any(m in fest for m in alle):
+            continue
+        buendel.append((list(naben), alle, False))
+        gebunden.update(alle)
+        fest.update(n[0] for n in naben)
+    kurz_karte = _kurzformen([info[v] for v in gruppe], _KARTE_MAX - 42)
+    kurz_eintrag = _kurzformen([info[v] for v in gruppe], 130)
     gebuendelt: dict[str, str] = {}
     sammel = []
     je_nabe: dict[str, int] = {}
-    for schluessel, alle in blaetter.items():
-        if len(alle) < _BUENDEL_AB:
-            continue
-        for start in range(0, len(alle), 60):          # höchstens 60 je Karte, damit eine Karte auf eine Seite passt
-            mitglieder = alle[start:start + 60]
-            je_nabe[schluessel[0]] = je_nabe.get(schluessel[0], 0) + 1
-            sid = f"sammel:{schluessel[0]}:{je_nabe[schluessel[0]]}"
+    for naben, alle, gemischt in buendel:
+        mit_nummer = gemischt or any(not n[2] or textbreite(n[2], 11) > _ETIKETT_MAX for n in naben)
+        nummern_von = {m: _nummern_text(sorted(paare[paar(m, n[0])][0] for n in naben)) for m in alle}
+        arten_von = {m: _passend(art(paare[paar(m, naben[0][0])][0]) or "verbunden mit", 11, _ART_MAX) for m in alle} if gemischt else {}
+        _, _, _, _, spalten = _sammel_masse([info[m] for m in alle], kurz_eintrag, list(nummern_von.values()) if mit_nummer else [],
+                                            list(arten_von.values()))
+        je_karte = min(_SAMMEL_MAX, _SAMMEL_ZEILEN * spalten)          # jede Karte passt auf eine Seite
+        name = "+".join(n[0] for n in naben)
+        for start in range(0, len(alle), je_karte):
+            mitglieder = alle[start:start + je_karte]
+            je_nabe[name] = je_nabe.get(name, 0) + 1
+            sid = f"sammel:{name}:{je_nabe[name]}"
             for m in mitglieder:
                 gebuendelt[m] = sid
-            sammel.append((sid, schluessel, mitglieder))
-    karten = {v: _karte_knoten(info[v]) for v in gruppe if v not in gebuendelt}
+            sammel.append((sid, naben, mitglieder, mit_nummer, [nummern_von[m] for m in mitglieder] if mit_nummer else [],
+                           [arten_von[m] for m in mitglieder] if gemischt else [],
+                           [all(unsicher(m, n[0]) for n in naben) for m in mitglieder] if mit_nummer else []))
+    karten = {v: _karte_knoten(info[v], kurz_karte[v]) for v in gruppe if v not in gebuendelt}
     verbindungen = []
     for (a, b), nummern in paare.items():
         if a in drin and a not in gebuendelt and b not in gebuendelt:
             verbindungen.append(_Verbindung(a, b, nummern, [art(n) for n in nummern], sorted({str(kanten[n - 1]["nach"]) for n in nummern}, key=_nat),
                                             all(kanten[n - 1].get("sicherheit") == "tief" for n in nummern), "; ".join(satz(n) for n in nummern), [a, b]))
-    for sid, (nabe, zur_nabe, text, tief), mitglieder in sammel:
-        karten[sid] = _karte_sammel(sid, [info[m] for m in mitglieder])
-        nummern = sorted(paare[paar(m, nabe)][0] for m in mitglieder)
+    for sid, naben, mitglieder, mit_nummer, nummern_text, arten, tief_je in sammel:
+        karten[sid] = _karte_sammel(sid, [info[m] for m in mitglieder], kurz_eintrag, nummern_text, arten, len(naben) > 1, tief_je)
         namen = ", ".join(mitglieder)
-        titel = f"{namen}: je {text or 'verbunden mit'} {nabe}" if zur_nabe else f"{nabe} {text or 'verbunden mit'}: {namen}"
-        verbindungen.append(_Verbindung(nabe, sid, nummern, [text], [nabe] if zur_nabe else [sid], tief, titel, mitglieder + [nabe]))
+        for nabe, zur_nabe, text, tief in naben:
+            nummern = sorted(paare[paar(m, nabe)][0] for m in mitglieder)
+            if arten:
+                titel = "; ".join(satz(n) for n in nummern)
+                texte = [art(n) for n in nummern]
+            else:
+                titel = f"{namen}: je {text or 'verbunden mit'} {nabe}" if zur_nabe else f"{nabe} {text or 'verbunden mit'}: {namen}"
+                texte = [text]
+            verbindungen.append(_Verbindung(nabe, sid, nummern, texte, [nabe] if zur_nabe else [sid], tief, titel, mitglieder + [nabe],
+                                            nabe=nabe, ohne_marke=mit_nummer))
     verbindungen.sort(key=lambda v: v.nummern[0])
     return karten, verbindungen
 
 
 def _baum_teilen(menge: list[str], nb: dict, gewicht: dict[str, float], grenze: float) -> list[list[str]]:
     """Teilt eine zusammenhängende Menge entlang eines Baums der Breitensuche in Stücke von höchstens `grenze` Gewicht.
-    Jedes Stück hängt zusammen. Abgetrennt werden zuerst die schwersten Äste."""
+    Abgetrennt werden zuerst die schwersten Äste. Äste, die am selben Indikator abgetrennt werden, kommen zusammen in
+    möglichst wenige Stücke (der Indikator steht dort als Anschlusskarte über ihnen): Eine Nabe mit 40 Ästen ergibt so
+    einige Teile mit je mehreren Ästen, nicht 40 Teile mit je einem."""
     drin = set(menge)
+    _, erste = _bfs(sorted(menge, key=_nat)[0], nb, drin)
+    if len(erste) < len(menge):          # nicht zusammenhängend (ein Teil aus Ästen derselben Nabe): je Zusammenhang
+        uebrig = [w for w in menge if w not in set(erste)]
+        return _baum_teilen(erste, nb, gewicht, grenze) + _baum_teilen(uebrig, nb, gewicht, grenze)
     wurzel = _mitte(menge, nb, drin)
     eltern, reihe, i = {wurzel: ""}, [wurzel], 0
     while i < len(reihe):
@@ -482,7 +671,7 @@ def _baum_teilen(menge: list[str], nb: dict, gewicht: dict[str, float], grenze: 
     summe: dict[str, float] = {}
     ab: set[str] = set()
     for v in reversed(reihe):
-        summe[v] = gewicht[v] + sum(summe[c] for c in kinder[v] if c not in ab)
+        summe[v] = gewicht[v] + math.fsum(summe[c] for c in kinder[v] if c not in ab)
         while summe[v] > grenze:
             frei = [c for c in kinder[v] if c not in ab]
             if not frei:
@@ -490,40 +679,70 @@ def _baum_teilen(menge: list[str], nb: dict, gewicht: dict[str, float], grenze: 
             c = min(frei, key=lambda c: (-summe[c], _nat(c)))
             ab.add(c)
             summe[v] -= summe[c]
-    stuecke = []
-    for w in reihe:
-        if w == wurzel or w in ab:
-            s, j = [w], 0
-            while j < len(s):
-                s.extend(c for c in kinder[s[j]] if c not in ab)
-                j += 1
-            stuecke.append(s)
+
+    def ast(w: str) -> list[str]:
+        s, j = [w], 0
+        while j < len(s):
+            s.extend(c for c in kinder[s[j]] if c not in ab)
+            j += 1
+        return s
+    stuecke = [ast(wurzel)]
+    for v in reihe:
+        behaelter: list[list] = []          # [Gewicht, Äste]: die schwersten zuerst, jeder in den ersten, in den er passt
+        for c in sorted((c for c in kinder[v] if c in ab), key=lambda c: (-summe[c], _nat(c))):
+            for b in behaelter:
+                if b[0] + summe[c] <= grenze:
+                    b[0] += summe[c]
+                    b[1].append(c)
+                    break
+            else:
+                behaelter.append([summe[c], [c]])
+        for _, aeste in behaelter:
+            stuecke.append([w for c in sorted(aeste, key=_nat) for w in ast(c)])
     return stuecke
 
 
-def _teilen(karten: dict[str, _Karte], verbindungen: list[_Verbindung]) -> list[list[str]]:
-    """Die Teile einer Gruppe: so wenige wie möglich, jeder höchstens eine Seite hoch."""
-    ids = sorted(karten, key=_nat)
+def _teilen(ids_in: list[str], karten: dict[str, _Karte], verbindungen: list[_Verbindung], einzeln: frozenset = frozenset(),
+            zwingen: bool = False) -> list[list[str]]:
+    """Die Teile einer Gruppe: so wenige wie möglich, jeder höchstens eine Seite hoch. zwingen: in Teile von höchstens der
+    Hälfte der Karten (der Teil passte auf eine Seite, aber nicht mit Nummern, die neben fremden Linien stehen)."""
+    ids = sorted(ids_in, key=_nat)
     nb = _nachbarn(ids, verbindungen)
     gewicht = {i: 1.0 + (len(karten[i].mitglieder) / 6 if karten[i].art == "sammel" else 0.0) for i in ids}
+    geplant: dict[frozenset, dict] = {}
+    hoechstens = (len(ids) + 1) // 2 if zwingen else len(ids)
+
+    def plan(menge: list[str]) -> dict:
+        schluessel = frozenset(menge)
+        if schluessel not in geplant:
+            geplant[schluessel] = _anordnen(menge, karten, verbindungen, None, einzeln)
+        return geplant[schluessel]
 
     def passt(menge: list[str]) -> bool:
-        return len(menge) == 1 or _anordnen(menge, karten, verbindungen, None)["passt"]
-    ganz = _anordnen(ids, karten, verbindungen, None)
-    if ganz["passt"] or len(ids) == 1:
+        return len(menge) <= hoechstens and plan(menge)["passt"]
+    ganz = plan(ids)
+    if (ganz["passt"] and not zwingen) or len(ids) == 1:
         return [ids]
     # Die grösste Grenze, bei der jedes Stück auf eine Seite passt
-    grenze = sum(gewicht.values()) * min(1.0, GRAF_HOEHE / ganz["hoehe"] * 1.2)
+    grenze = math.fsum(gewicht.values()) * min(0.5 if zwingen else 1.0, GRAF_HOEHE / ganz["hoehe"] * 1.2)
     while True:
         stuecke = _baum_teilen(ids, nb, gewicht, grenze)
         if (len(stuecke) > 1 and all(passt(s) for s in stuecke)) or grenze <= 1.0:
             break
         grenze = max(1.0, grenze * 0.85)
-    # Benachbarte Stücke zusammenlegen, solange das Bild auf eine Seite passt: die kleinsten zuerst
+    # Stücke zusammenlegen, solange das Bild auf eine Seite passt: die kleinsten zuerst. In Frage kommen Stücke, die
+    # miteinander verbunden sind oder einen gemeinsamen Nachbarn haben (Äste derselben Nabe).
+    alle_nb = _nachbarn(sorted({x for v in verbindungen for x in (v.a, v.b)}, key=_nat), verbindungen)
     while len(stuecke) > 1:
         teil_von = {kid: i for i, s in enumerate(stuecke) for kid in s}
-        paare = sorted({(min(teil_von[v.a], teil_von[v.b]), max(teil_von[v.a], teil_von[v.b])) for v in verbindungen
-                        if teil_von[v.a] != teil_von[v.b]}, key=lambda p: (len(stuecke[p[0]]) + len(stuecke[p[1]]), p))
+        beruehrt: list[set[int]] = []
+        for s in stuecke:
+            menge = set(s)
+            nachbarn = {w for kid in s for w in alle_nb.get(kid, [])}
+            beruehrt.append({teil_von[w] for w in nachbarn if w in teil_von} |
+                            {teil_von[x] for w in nachbarn if w not in menge for x in alle_nb.get(w, []) if x in teil_von})
+        paare = sorted({(i, j) for i in range(len(stuecke)) for j in beruehrt[i] if i < j},
+                       key=lambda p: (len(stuecke[p[0]]) + len(stuecke[p[1]]), p))
         for i, j in paare:
             if passt(stuecke[i] + stuecke[j]):
                 stuecke[i] = stuecke[i] + stuecke[j]
@@ -531,9 +750,12 @@ def _teilen(karten: dict[str, _Karte], verbindungen: list[_Verbindung]) -> list[
                 break
         else:
             break
-    # Reihenfolge: ab dem Mittelpunkt der Gruppe
-    _, reihe = _bfs(_mitte(ids, nb, set(ids)), nb)
+    # Reihenfolge: ab dem Mittelpunkt der Gruppe (über alle Karten der Gruppe, auch wenn hier nur ein Teil davon geteilt wird),
+    # bei einer Kette vom ersten Glied an
+    reihe = _kette_folge(list(alle_nb), alle_nb, verbindungen) or _bfs(_mitte(ids, nb, set(ids)), alle_nb)[1]
     rang = {v: i for i, v in enumerate(reihe)}
+    for v in ids:
+        rang.setdefault(v, len(rang))
     return sorted((sorted(s, key=lambda v: rang[v]) for s in stuecke), key=lambda s: rang[s[0]])
 
 
@@ -556,7 +778,7 @@ def _setzen(zeile: list[_Glied], richtung: str | None, breite: float, ordnen: bo
         ziel = []
         for g in zeile:
             n = g.oben if richtung == "oben" else g.unten if richtung == "unten" else g.oben + g.unten
-            ziel.append(sum(x.x for x in n) / len(n) if n else g.x)
+            ziel.append(_mittel([x.x for x in n]) if n else g.x)
         if ordnen:
             paare = sorted(zip(ziel, range(len(zeile))), key=lambda p: (p[0], p[1]))
             zeile[:] = [zeile[i] for _, i in paare]
@@ -584,28 +806,135 @@ def _bogentiefe(stufe: int) -> float:
     return 20.0 + 14.0 * (stufe - 1)
 
 
-def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Verbindung], teil_von: dict | None) -> dict:
-    """Ordnet die Karten eines Teils in Zeilen an. teil_von: Nummer des Teils je Karte (für Anschlusskarten), None beim Planen."""
-    drin = set(teil)
-    k: dict[str, _Karte] = {i: karten[i] for i in sorted(teil, key=_nat)}
-    vb: list[_Verbindung] = []
+def _aussen(drin: set, verbindungen: list[_Verbindung], einzeln: frozenset = frozenset()) -> tuple[dict, list[tuple[tuple, list[str]]], list[str]]:
+    """Die Karten ausserhalb eines Teils, die mit ihm verbunden sind: je Karte ihre Linien, die Gruppen von mindestens
+    _BUENDEL_AB Karten mit denselben Nachbarn im Teil (sie bekommen eine gemeinsame Anschlusskarte) und die übrigen.
+    einzeln: Karten, die eine eigene Anschlusskarte bekommen müssen (siehe _einzeln)."""
+    von: dict[str, list[_Verbindung]] = {}
     for v in verbindungen:
         ia, ib = v.a in drin, v.b in drin
-        if ia and ib:
-            vb.append(v.kopie())
-        elif ia or ib:
-            aussen = v.b if ia else v.a
-            gid = "anschluss:" + aussen
-            if gid not in k:
-                k[gid] = _karte_anschluss(karten[aussen], (teil_von or {}).get(aussen))
-            vb.append(v.kopie(aussen, gid))
+        if ia != ib:
+            von.setdefault(v.b if ia else v.a, []).append(v)
+    nach_innen: dict[tuple, list[str]] = {}
+    for aussen in sorted(von, key=_nat):
+        innen = tuple(sorted({v.a if v.b == aussen else v.b for v in von[aussen]}, key=_nat))
+        nach_innen.setdefault(innen, []).append(aussen)
+    gruppen, einzelne = [], []
+    for innen, glieder in nach_innen.items():
+        zusammen = [a for a in glieder if a not in einzeln]
+        if len(zusammen) >= _BUENDEL_AB:
+            gruppen.append((innen, zusammen))
+            einzelne.extend(a for a in glieder if a in einzeln)
+        else:
+            einzelne.extend(glieder)
+    return von, gruppen, sorted(einzelne, key=_nat)
+
+
+def _einzeln(teile: list[list[str]], verbindungen: list[_Verbindung]) -> dict[int, frozenset]:
+    """Steht eine Verbindung in beiden Teilen, die sie verbindet, an einer Anschlusskarte für mehrere, trüge sie nirgends ihre
+    Nummer. Dann bekommt sie im späteren der beiden Teile eine eigene Anschlusskarte."""
+    teil_von = {kid: t for t, teil in enumerate(teile, 1) for kid in teil}
+    gesammelt = {t: {a for _, glieder in _aussen(set(teil), verbindungen)[1] for a in glieder} for t, teil in enumerate(teile, 1)}
+    einzeln: dict[int, set] = {}
+    for v in verbindungen:
+        ta, tb = teil_von.get(v.a), teil_von.get(v.b)
+        if ta and tb and ta != tb and v.b in gesammelt[ta] and v.a in gesammelt[tb]:
+            spaet, frueh_karte = (ta, v.b) if ta > tb else (tb, v.a)
+            einzeln.setdefault(spaet, set()).add(frueh_karte)
+    return {t: frozenset(s) for t, s in einzeln.items()}
+
+
+def _kette_folge(ids: list[str], nb: dict[str, list[str]], vb: list[_Verbindung], mindestens: int = 6) -> list[str] | None:
+    """Sind die Karten eine Kette (jede höchstens zwei Nachbarn, zwei Enden, kein Kreis), ihre Reihenfolge vom ersten Glied
+    an: dem Ende, von dem die Verbindung ausgeht, sonst dem mit der kleineren Kennung. Sonst None."""
+    if len(ids) < mindestens or any(len(nb[i]) > 2 for i in ids):
+        return None
+    enden = [i for i in ids if len(nb[i]) == 1]
+    if len(enden) != 2:
+        return None
+
+    def quelle(e: str) -> bool:
+        return any(e in (v.a, v.b) and e not in v.spitzen for v in vb)
+    erstes = min(enden, key=lambda e: (not quelle(e), _nat(e.removeprefix("anschluss:"))))
+    folge, vorher = [erstes], None
+    while len(folge) <= len(ids):
+        weiter = [w for w in nb[folge[-1]] if w != vorher]
+        if not weiter:
+            break
+        vorher = folge[-1]
+        folge.append(weiter[0])
+    return folge if len(folge) == len(ids) and len(set(folge)) == len(ids) else None
+
+
+def _schlange(folge: list[str], k: dict[str, _Karte], vb: list[_Verbindung], breite_frei: float) -> tuple[list, dict, list]:
+    """Eine Kette in Zeilen wie eine Schlange: die erste Zeile von links nach rechts, die nächste zurück, alle Karten in festen
+    Spalten. Nachbarn in einer Zeile verbindet ein Bogen darunter, der Übergang zur nächsten Zeile führt gerade hinunter."""
+    spalte = max(k[c].w for c in folge)
+    je_zeile = max(2, int((breite_frei + _LUECKE) // (spalte + _LUECKE)))
+    zeilen: list[list[_Glied]] = []
+    glied: dict[str, _Glied] = {}
+    for r, start in enumerate(range(0, len(folge), je_zeile)):
+        zeile = []
+        for j, c in enumerate(folge[start:start + je_zeile]):
+            g = _Glied(k[c], r)
+            g.x = (j if r % 2 == 0 else je_zeile - 1 - j) * (spalte + _LUECKE) + spalte / 2
+            glied[c] = g
+            zeile.append(g)
+        zeilen.append(sorted(zeile, key=lambda g: g.x))
+    boegen = []
+    for v in vb:
+        ga, gb = glied[v.a], glied[v.b]
+        if ga.zeile == gb.zeile:
+            v.bogen, v.kette = True, [ga, gb]
+            boegen.append(v)
+        else:
+            oben, unten = sorted((ga, gb), key=lambda g: g.zeile)
+            v.kette = [oben, unten]
+            oben.unten.append(unten)
+            unten.oben.append(oben)
+    return zeilen, glied, boegen
+
+
+def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Verbindung], teil_von: dict | None,
+              einzeln: frozenset = frozenset()) -> dict:
+    """Ordnet die Karten eines Teils in Zeilen an. teil_von: Nummer des Teils je Karte (für Anschlusskarten), None beim Planen.
+    Karten aus anderen Teilen stehen als Anschlusskarte im Bild; sind mindestens _BUENDEL_AB mit denselben Karten dieses
+    Teils verbunden, stehen sie zusammen auf einer."""
+    drin = set(teil)
+    k: dict[str, _Karte] = {i: karten[i] for i in sorted(teil, key=_nat)}
+    vb: list[_Verbindung] = [v.kopie() for v in verbindungen if v.a in drin and v.b in drin]
+    von, gruppen, einzelne = _aussen(drin, verbindungen, einzeln)
+    for aussen in einzelne:
+        gid = "anschluss:" + aussen
+        k[gid] = _karte_anschluss(karten[aussen], (teil_von or {}).get(aussen))
+        vb.extend(v.kopie(aussen, gid) for v in von[aussen])
+    for innen, glieder in gruppen:
+        gid = "anschluss:" + "+".join(innen)
+        k[gid] = _karte_anschluss_alle(gid, [karten[a] for a in glieder], [teil_von[a] for a in glieder] if teil_von else None)
+        for c in innen:
+            vs = sorted((v for a in glieder for v in von[a] if c in (v.a, v.b)), key=lambda v: v.nummern[0])
+            spitzen = ([c] if any(c in v.spitzen for v in vs) else []) + ([gid] if any(s != c for v in vs for s in v.spitzen) else [])
+            vb.append(_Verbindung(c, gid, sorted(n for v in vs for n in v.nummern), [t for v in vs for t in v.texte], spitzen,
+                                  all(v.tief for v in vs), "; ".join(v.titel for v in vs),
+                                  [c] + sorted({i for v in vs for i in v.ids if i != c}, key=_nat), nabe=c, ohne_marke=True))
+    vb.sort(key=lambda v: v.nummern[0])
     ids = list(k)
     nb = _nachbarn(ids, vb)
-    wurzel = _mitte(ids, nb, set(ids), {i for i in ids if k[i].art == "anschluss"})
+    wurzel = _mitte(ids, nb, set(ids))
     abstand, reihe = _bfs(wurzel, nb)
+    # Eine Nabe unten (mindestens drei Nachbarn oder nur Sammelkarten, alle in der Schicht darüber, etwa drei Adressen, die
+    # dieselben zwölf Domains nutzen) kommt zwei Schichten höher, neben den Mittelpunkt: Ihre Linien führen dann wie dessen
+    # nach unten, statt als Bündel an beiden Seiten durch alle Zeilen hinauf.
+    for v in reihe:
+        if (abstand[v] >= 2 and (len(nb[v]) >= 3 or all(k[w].art == "sammel" for w in nb[v]))
+                and all(abstand[w] == abstand[v] - 1 for w in nb[v])):
+            abstand[v] -= 2
+    reihe.sort(key=lambda v: abstand[v])
     schichten: list[list[str]] = [[] for _ in range(max(abstand.values()) + 1)]
     for v in reihe:
         schichten[abstand[v]].append(v)
+    while not schichten[-1]:
+        schichten.pop()
     # Reihenfolge in den Schichten: Schwerpunkt der Nachbarn in der Schicht darüber, dann darunter
     pos: dict[str, float] = {}
     for s in schichten:
@@ -618,7 +947,7 @@ def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Ve
                 schluessel = {}
                 for v in s:
                     werte = [pos[w] for w in nb[v] if abstand[w] == t - richtung]
-                    schluessel[v] = sum(werte) / len(werte) if werte else pos[v]
+                    schluessel[v] = _mittel(werte) if werte else pos[v]
                 s.sort(key=lambda v: schluessel[v])
                 for i, v in enumerate(s):
                     pos[v] = (i + 0.5) / len(s)
@@ -632,7 +961,8 @@ def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Ve
     for v in vb:
         vb_von[v.a].append(v)
         vb_von[v.b].append(v)
-    for s in schichten:
+    folge = _kette_folge(ids, nb, vb)
+    for s in ([] if folge else schichten):
         rest = list(s)
         while rest:
             # Zuerst, wer offene Linien schliesst; wer viele neue öffnet, kommt später (spart Durchlässe)
@@ -643,7 +973,9 @@ def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Ve
             while n > 1:
                 wahl = set(vorrang[:n])
                 durch = sum(1 for _, ziel in offen if ziel not in wahl)
-                bedarf = sum(k[c].w for c in vorrang[:n]) + (n - 1) * _LUECKE + durch * 2 * _FREI
+                # Durchlässe liegen in Bündeln: je Linie _SPUR, je Bündel zwischen zwei Karten 2 x _FREI statt _LUECKE, am
+                # Rand der Zeile höchstens 12 Pixel mehr. Das ist eine obere Grenze, wie sich die Bündel auch verteilen.
+                bedarf = math.fsum(k[c].w for c in vorrang[:n]) + (n - 1) * _LUECKE + (durch * _SPUR + 12 if durch else 0)
                 if bedarf <= breite_frei:
                     break
                 n -= 1
@@ -679,22 +1011,25 @@ def _anordnen(teil: list[str], karten: dict[str, _Karte], verbindungen: list[_Ve
                         offen.append((v, andere))
             zeile = [glied[c] for c in gewaehlt] + durchlaesse
             for g in zeile:
-                g.pos = sum(o.pos for o in g.oben) / len(g.oben) if g.oben else pos[g.karte.id]
+                g.pos = _mittel([o.pos for o in g.oben]) if g.oben else pos[g.karte.id]
             zeile.sort(key=lambda g: g.pos)
             for i, g in enumerate(zeile):
                 g.pos = (i + 0.5) / len(zeile)
             zeilen.append(zeile)
-    # Reihenfolge und Lage in der Zeile: abwechselnd nach den Nachbarn darüber und darunter
-    for z in zeilen:
-        _setzen(z, None, breite_frei)
-    for _ in range(8):
-        for z in zeilen[1:]:
-            _setzen(z, "oben", breite_frei, True)
-        for z in reversed(zeilen[:-1]):
-            _setzen(z, "unten", breite_frei, True)
-    for _ in range(2):
+    if folge:
+        zeilen, glied, boegen = _schlange(folge, k, vb, breite_frei)
+    else:
+        # Reihenfolge und Lage in der Zeile: abwechselnd nach den Nachbarn darüber und darunter
         for z in zeilen:
-            _setzen(z, "beide", breite_frei)
+            _setzen(z, None, breite_frei)
+        for _ in range(8):
+            for z in zeilen[1:]:
+                _setzen(z, "oben", breite_frei, True)
+            for z in reversed(zeilen[:-1]):
+                _setzen(z, "unten", breite_frei, True)
+        for _ in range(2):
+            for z in zeilen:
+                _setzen(z, "beide", breite_frei)
     links = min(g.x - g.w / 2 for z in zeilen for g in z)
     rechts = max(g.x + g.w / 2 for z in zeilen for g in z)
     for z in zeilen:
@@ -765,10 +1100,12 @@ def _ueberlappt(a: tuple, b: tuple, rand: float = 0.0) -> bool:
 
 
 def _zeichnen(bild: dict) -> tuple[str, dict]:
-    """Zeichnet einen Teil als SVG. Gibt das SVG zurück und was darin vorkommt (für die Legende)."""
+    """Zeichnet einen Teil als SVG. Gibt das SVG zurück und was darin vorkommt (für die Legende). Findet eine Nummer keinen
+    freien Platz oder nur solche, an denen eine fremde Linie unter ihr verschwände, merkt sie ihr Band zum Erhöhen vor."""
     k, vb, glied, oben, hz, band = bild["karten"], bild["verbindungen"], bild["glied"], bild["oben"], bild["hoehe_zeile"], bild["band"]
     breite = bild["breite"]
-    merkmale = {"status": set(), "formen": {}, "tief": False, "nummer": False, "anschluss": False, "sammel": False, "notfall": 0}
+    merkmale = {"status": set(), "formen": {}, "tief": False, "nummer": False, "anschluss": False, "sammel": False, "notfall": 0,
+                "notfall_baender": set(), "enge_baender": {}, "stoerungen": 0}
     # Anschlussstellen: Linien verteilen sich über die Unter- und Oberkante einer Karte, sortiert nach der Gegenseite
     stellen: dict[tuple[str, str], list[tuple[float, int]]] = {}
     for i, v in enumerate(vb):
@@ -829,10 +1166,12 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
                     spitzen.append((x, oben[r], 1))
         wege.append({"befehle": befehle, "baender": baender, "spitzen": spitzen})
     # Linienzüge je Band für die Wahl der Beschriftungsstellen
-    linien: dict[int, list[tuple[int, list[tuple[float, float]]]]] = {}
+    linien: dict[int, list[tuple[int, list[tuple[float, float]], tuple]]] = {}
     for i, w in enumerate(wege):
         for r, seg in w["baender"]:
-            linien.setdefault(r, []).append((i, [_punkt(seg, j / 12) for j in range(13)]))
+            punkte = [_punkt(seg, j / 24) for j in range(25)]
+            huelle = (min(p[0] for p in punkte), min(p[1] for p in punkte), max(p[0] for p in punkte), max(p[1] for p in punkte))
+            linien.setdefault(r, []).append((i, punkte, huelle))
     kaesten = [(g.x - g.w / 2, oben[g.zeile], g.x + g.w / 2, oben[g.zeile] + g.karte.h) for z in bild["zeilen"] for g in z if g.karte]
     ausdehnung = (GRAF_BREITE - breite) / 2
     x_min, x_max = _RAND - ausdehnung, breite - _RAND + ausdehnung
@@ -846,7 +1185,7 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
 
     def stoerung(kasten: tuple, r: int, eigen: int) -> int:
         aussen = (kasten[0] - 1, kasten[1] - 1, kasten[2] + 1, kasten[3] + 1)
-        return sum(1 for j, punkte in linien.get(r, []) if j != eigen
+        return sum(1 for j, punkte, huelle in linien.get(r, []) if j != eigen and _ueberlappt(huelle, aussen)
                    and any(_schneidet(punkte[n], punkte[n + 1], aussen) for n in range(len(punkte) - 1)))
 
     def kandidaten(i: int, ts: tuple) -> list[tuple[int, float, float]]:
@@ -859,19 +1198,24 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
                 aus.append((r, x, y))
         return aus
 
-    def kaesten_bei(r: int, i: int, x: float, y: float, w: float, h: float) -> list[tuple]:
+    def kaesten_bei(r: int, i: int, x: float, y: float, w: float, h: float, fein: bool = False) -> list[tuple]:
         """Kästen für eine Beschriftung bei (x, y) im Band r: auf der Linie, sonst oben, unten oder mitten im Band,
-        solange der Kasten die eigene Linie noch berührt."""
+        solange der Kasten die eigene Linie noch berührt. fein: dazu alle 3 Pixel dazwischen (für Nummern)."""
         y_oben = oben[r] + hz[r] + 9
         y_unten = max(y_oben, oben[r] + hz[r] + band[r] - 9 - h)
         aus: list[tuple] = []
-        for y0 in (min(max(y - h / 2, y_oben), y_unten), y_oben, y_unten, (y_oben + y_unten) / 2):
+        hoehen = [min(max(y - h / 2, y_oben), y_unten), y_oben, y_unten, (y_oben + y_unten) / 2]
+        if fein:
+            hoehen += [y_oben + 3 * n for n in range(1, int((y_unten - y_oben) / 3) + 1)]
+        for y0 in hoehen:
             kasten = (x - w / 2, y0, x + w / 2, y0 + h)
-            if kasten not in aus and any(_schneidet(p[n], p[n + 1], kasten) for j, p in linien.get(r, []) if j == i for n in range(len(p) - 1)):
+            if kasten not in aus and any(_schneidet(p[n], p[n + 1], kasten) for j, p, _ in linien.get(r, []) if j == i for n in range(len(p) - 1)):
                 aus.append(kasten)
         return aus or [(x - w / 2, min(max(y - h / 2, y_oben), y_unten), x + w / 2, min(max(y - h / 2, y_oben), y_unten) + h)]
     for i in sorted(range(len(vb)), key=lambda i: vb[i].nummern[0]):
         v = vb[i]
+        if v.ohne_marke:
+            continue
         text = v.texte[0] if len(v.texte) == 1 and v.texte[0] and textbreite(v.texte[0], 11) <= _ETIKETT_MAX else ""
         wahl = None
         if text:
@@ -887,22 +1231,30 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
             nummer = _nummern_text(v.nummern)
             w = max(16.0, textbreite(nummer, 11, True) + 9)
             beste = None
-            for r, x, y in kandidaten(i, (0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9)):
-                for kasten in kaesten_bei(r, i, x, y, w, 16):
-                    if not frei(kasten, r):
-                        continue
-                    s = stoerung(kasten, r, i)
-                    if beste is None or s < beste[0]:
-                        beste = (s, r, kasten)
-                    if s == 0:
+            # Zuerst die üblichen Stellen, dann feiner: mehr Stellen entlang der Linie, alle 3 Pixel im Band
+            for ts, fein in (((0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9), False),
+                             (tuple(n / 40 for n in range(2, 39)), True)):
+                for r, x, y in kandidaten(i, ts):
+                    for kasten in kaesten_bei(r, i, x, y, w, 16, fein):
+                        if not frei(kasten, r):
+                            continue
+                        s = stoerung(kasten, r, i)
+                        if beste is None or s < beste[0]:
+                            beste = (s, r, kasten)
+                        if s == 0:
+                            break
+                    if beste and beste[0] == 0:
                         break
                 if beste and beste[0] == 0:
                     break
-            if beste is None:          # kein freier Platz: graf() macht das Band höher und zeichnet neu
+            if beste is None:          # kein freier Platz: _bild_svg() macht das Band höher und zeichnet neu
                 r, x, y = kandidaten(i, (0.5,))[0]
                 merkmale["notfall"] += 1
-                merkmale.setdefault("enge_baender", set()).add(r)
+                merkmale["notfall_baender"].add(r)
                 beste = (0, r, kaesten_bei(r, i, x, y, w, 16)[0])
+            elif beste[0] > 0:         # nur Plätze, an denen eine fremde Linie unter der Nummer verschwände: Band höher
+                merkmale["stoerungen"] += 1
+                merkmale["enge_baender"][beste[1]] = merkmale["enge_baender"].get(beste[1], 0) + 1
             wahl = (beste[1], beste[2], "nummer", nummer)
             merkmale["nummer"] = True
         belegt.setdefault(wahl[0], []).append(wahl[1])
@@ -928,7 +1280,7 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
         merkmale["tief"] = merkmale["tief"] or v.tief
         spitzen = "".join(f'<path class="spitze" d="M{f(x)},{g_(y)}L{f(x - 4)},{g_(y - 7 * s)}L{f(x + 4)},{g_(y - 7 * s)}Z" fill="var(--gedaempft)"/>'
                           for x, y, s in w["spitzen"])
-        teile.append(f'<g class="kante" data-ids="{esc(" ".join(v.ids))}"><title>{esc(v.titel)}</title>'
+        teile.append(f'<g class="kante" data-ids="{esc(" ".join(v.ids))}"{_nabe_attr(v)}><title>{esc(v.titel)}</title>'
                      f'<path d="{d}" fill="none" stroke="var(--gedaempft)" stroke-width="1.4"{strich}/>{spitzen}</g>')
     for z in bild["zeilen"]:
         for gl in z:
@@ -939,11 +1291,11 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
         x0, y0, x1, y1 = m["kasten"]
         titel = f'Nr. {_nummern_text(v.nummern)}: {v.titel}'
         if m["art"] == "text":
-            teile.append(f'<g class="marke" data-ids="{esc(" ".join(v.ids))}"><title>{esc(titel)}</title>'
+            teile.append(f'<g class="marke" data-ids="{esc(" ".join(v.ids))}"{_nabe_attr(v)}><title>{esc(titel)}</title>'
                          f'<rect class="etikett" x="{f(x0)}" y="{g_(y0)}" width="{x1 - x0:.1f}" height="{y1 - y0:.1f}" rx="3" fill="var(--flaeche)"/>'
                          f'<text x="{f((x0 + x1) / 2)}" y="{g_(y0 + 12)}" text-anchor="middle" font-size="11" class="zweit">{esc(m["text"])}</text></g>')
         else:
-            teile.append(f'<g class="marke nummer" data-ids="{esc(" ".join(v.ids))}"><title>{esc(titel)}</title>'
+            teile.append(f'<g class="marke nummer" data-ids="{esc(" ".join(v.ids))}"{_nabe_attr(v)}><title>{esc(titel)}</title>'
                          f'<rect class="etikett" x="{f(x0)}" y="{g_(y0)}" width="{x1 - x0:.1f}" height="{y1 - y0:.1f}" rx="8" fill="var(--flaeche)" '
                          f'stroke="var(--gedaempft)" stroke-width="1"/>'
                          f'<text x="{f((x0 + x1) / 2)}" y="{g_(y0 + 12)}" text-anchor="middle" font-size="11" font-weight="600" class="zweit">{esc(m["text"])}</text></g>')
@@ -951,14 +1303,50 @@ def _zeichnen(bild: dict) -> tuple[str, dict]:
     return "".join(teile), merkmale
 
 
+def _nabe_attr(v: _Verbindung) -> str:
+    """Linie zu einer Sammelkarte oder Anschlusskarte für mehrere: Die Oberfläche blendet sie erst aus, wenn der Indikator am
+    anderen Ende oder alle Einträge ausgeblendet sind (tools/ui/app.js, grafEinrichten)."""
+    return f' data-nabe="{esc(v.nabe)}"' if v.nabe else ""
+
+
 def _bild_svg(bild: dict) -> tuple[str, dict]:
-    """Zeichnet einen Teil. Findet eine Beschriftung keinen freien Platz, wird ihr Band höher und das Bild neu gezeichnet."""
-    for _ in range(4):
+    """Zeichnet einen Teil. Findet eine Nummer keinen freien Platz, wird ihr Band höher und das Bild neu gezeichnet. Ebenso,
+    wenn an jedem freien Platz eine fremde Linie unter ihr verschwände, aber höchstens fünfmal je Band und nur, solange das
+    Bild auf eine Seite passt (sonst merkmale["seite_voll"])."""
+    erhoeht: dict[int, int] = {}
+    bestes, umsonst = None, 0
+    for _ in range(12):
         svg, merkmale = _zeichnen(bild)
-        if not merkmale.get("enge_baender"):
+        if not merkmale["notfall"]:
+            if bestes is None or merkmale["stoerungen"] < bestes[1]["stoerungen"]:
+                bestes, umsonst = (svg, merkmale, list(bild["band"])), 0
+            else:
+                umsonst += 1
+                if umsonst >= 3:          # dreimal höher gemacht, keine Nummer mehr frei: zurück zum besten Bild
+                    svg, merkmale = bestes[0], bestes[1]
+                    bild["band"][:] = bestes[2]
+                    _hoehen(bild)
+                    break
+        notfall = merkmale["notfall_baender"]
+        enge: set[int] = set()
+        platz = GRAF_HOEHE - bild["hoehe"] - 18 * len(notfall)
+        # Die Bänder mit den meisten Nummern auf fremden Linien zuerst, solange das Bild auf eine Seite passt
+        for r, _n in sorted(merkmale["enge_baender"].items(), key=lambda e: (-e[1], e[0])):
+            if r not in notfall and erhoeht.get(r, 0) < 5:
+                if platz >= 18:
+                    enge.add(r)
+                    platz -= 18
+                else:
+                    merkmale["seite_voll"] = True          # _plan() teilt den Teil dann weiter
+        if not notfall and not enge:
+            if bestes and bestes[1]["stoerungen"] < merkmale["stoerungen"]:
+                svg, merkmale = bestes[0], bestes[1]
+                bild["band"][:] = bestes[2]
+                _hoehen(bild)
             break
-        for r in sorted(merkmale["enge_baender"]):
+        for r in sorted(notfall | enge):
             bild["band"][r] += 18
+            erhoeht[r] = erhoeht.get(r, 0) + 1
         _hoehen(bild)
     return svg, merkmale
 
@@ -994,19 +1382,34 @@ def _karte_svg(karte: _Karte, x0: float, y0: float, merkmale: dict) -> str:
         for n, (m, text) in enumerate(zip(karte.mitglieder, karte.eintraege)):
             ex = x0 + 8 + (n // zeilen) * (karte.spaltenbreite + 14)
             cy = y0 + 31 + (n % zeilen) * 18
-            teile.append(f'<g class="knoten"><title>{esc(_titel_knoten(m))}</title>{_symbol(m, ex + 7, cy, 7, merkmale)}'
-                         f'<text x="{ex + 18:.1f}" y="{cy + 4:.1f}" font-size="11">{esc(text)}</text></g>')
+            nummer = ""
+            if karte.nummern:          # Nummer der Verbindung wie an einer Linie, Art und Beleg in der Tabelle «Verbindungen»
+                merkmale["nummer"] = True
+                nw = karte.nummernbreite
+                strich = ""
+                if karte.unsicher[n]:
+                    merkmale["nummer_tief"] = True
+                    strich = ' stroke-dasharray="3 2"'
+                nummer = (f'<rect class="nr" x="{ex:.1f}" y="{cy - 7:.1f}" width="{nw:.1f}" height="14" rx="7" fill="none" '
+                          f'stroke="var(--gedaempft)" stroke-width="1"{strich}/><text class="nr zweit" x="{ex + nw / 2:.1f}" y="{cy + 4:.1f}" '
+                          f'text-anchor="middle" font-size="11" font-weight="600">{esc(karte.nummern[n])}</text>')
+                ex += nw + 4
+            art = (f'<text x="{ex + 18 + karte.textbreite + 12:.1f}" y="{cy + 4:.1f}" font-size="11" class="zweit">{esc(karte.arten[n])}</text>'
+                   if karte.arten else "")
+            teile.append(f'<g class="knoten"><title>{esc(_titel_knoten(m))}</title>{nummer}{_symbol(m, ex + 7, cy, 7, merkmale)}'
+                         f'<text x="{ex + 18:.1f}" y="{cy + 4:.1f}" font-size="11">{esc(text)}</text>{art}</g>')
         return "".join(teile) + "</g>"
     if karte.art == "anschluss":
         merkmale["anschluss"] = True
         q = karte.quelle
-        titel = f"→ {_titel_knoten(q.knoten) if q.knoten else q.zeile1} · {karte.zeile2}"
+        titel = karte.titel or f"→ {_titel_knoten(q.knoten) if q.knoten else q.zeile1} · {karte.zeile2}"
         klasse = "anschluss"
     else:
         titel, klasse = _titel_knoten(karte.knoten), "knoten"
     return (f'<g class="{klasse}"><title>{esc(titel)}</title>{rahmen}{_symbol(karte.knoten, x0 + 17, y0 + 19, 9, merkmale)}'
             f'<text x="{x0 + 33:.1f}" y="{y0 + 16:.1f}" font-size="12" font-weight="600">{esc(karte.zeile1)}</text>'
-            f'<text x="{x0 + 33:.1f}" y="{y0 + 30:.1f}" font-size="11" class="zweit">{esc(karte.zeile2)}</text></g>')
+            + (f'<text x="{x0 + 33:.1f}" y="{y0 + 30:.1f}" font-size="11" class="zweit">{esc(karte.zeile2)}</text>' if karte.zeile2 else "")
+            + "</g>")
 
 
 def _grundlagen(knoten: list[dict], kanten: list[dict]) -> tuple[dict, dict, dict, list[dict], list[list[str]]]:
@@ -1049,10 +1452,36 @@ def _plan(knoten: list[dict], kanten: list[dict]) -> dict:
     bilder = []
     for nr, gruppe in enumerate(gruppen, 1):
         karten, verbindungen = _gruppe(gruppe, info, nb, paare, kanten_s)
-        teile = _teilen(karten, verbindungen)
-        teil_von = {kid: t for t, teil in enumerate(teile, 1) for kid in teil}
-        for t, teil in enumerate(teile, 1):
-            bilder.append({"gruppe": nr, "teil": t, "teile": len(teile), "bild": _anordnen(teil, karten, verbindungen, teil_von)})
+        teile = _teilen(list(karten), karten, verbindungen)
+        # Prüfung am fertigen Bild: Passt ein Teil doch nicht auf eine Seite (etwa weil eine Anschlusskarte für mehrere
+        # einzeln stehen muss) oder steht eine Nummer auf einer fremden Linie, weil das Bild nicht höher werden kann, wird er
+        # weiter geteilt. Die Teilung gilt nur, wenn sie besser ist: weniger Bilder über einer Seite, sonst weniger Nummern auf
+        # fremden Linien.
+        vorher = None
+        for runde in range(5):
+            teil_von = {kid: t for t, teil in enumerate(teile, 1) for kid in teil}
+            einzeln = _einzeln(teile, verbindungen)
+            gezeichnet = []
+            for t, teil in enumerate(teile, 1):
+                bild = _anordnen(teil, karten, verbindungen, teil_von, einzeln.get(t, frozenset()))
+                gezeichnet.append((bild, *_bild_svg(bild)))
+            zu_hoch = [t for t, (bild, _, _) in enumerate(gezeichnet) if bild["hoehe"] > GRAF_HOEHE or not bild["passt"]]
+            guete = (len(zu_hoch), sum(m["stoerungen"] for _, _, m in gezeichnet))
+            if vorher and vorher[0] <= guete:
+                _, teile, gezeichnet = vorher
+                break
+            vorher = (guete, teile, gezeichnet)
+            weiter = [t for t, (bild, _, m) in enumerate(gezeichnet) if len(teile[t]) > 1 and (t in zu_hoch or m["stoerungen"])]
+            if not weiter or runde == 4:
+                break
+            neu = []
+            for t, teil in enumerate(teile):
+                neu.extend(_teilen(teil, karten, verbindungen, einzeln.get(t + 1, frozenset()), zwingen=True) if t in weiter else [teil])
+            if len(neu) == len(teile):
+                break
+            teile = neu
+        for t, (bild, svg, m) in enumerate(gezeichnet, 1):
+            bilder.append({"gruppe": nr, "teil": t, "teile": len(teile), "bild": bild, "svg": svg, "merkmale": m})
     return {"bilder": bilder, "ohne": [info[i] for i in info if not nb[i]], "gruppen": gruppen}
 
 
@@ -1070,12 +1499,12 @@ def graf(knoten: list[dict], kanten: list[dict]) -> str:
     merkmale = {"status": set(), "formen": {}, "tief": False, "nummer": False, "anschluss": False, "sammel": False}
     teile = ['<div class="graf">']
     if plan["bilder"]:
-        teile.append('<div class="graf-bilder">')
+        figuren = []
         mehrere = len(plan["bilder"]) > 1
         for b in plan["bilder"]:
-            svg, m = _bild_svg(b["bild"])
-            for schluessel in ("tief", "nummer", "anschluss", "sammel"):
-                merkmale[schluessel] = merkmale[schluessel] or m[schluessel]
+            svg, m = b["svg"], b["merkmale"]
+            for schluessel in ("tief", "nummer", "anschluss", "sammel", "nummer_tief"):
+                merkmale[schluessel] = merkmale.get(schluessel) or m.get(schluessel, False)
             merkmale["status"] |= m["status"]
             for form, namen in m["formen"].items():
                 merkmale["formen"].setdefault(form, set()).update(namen)
@@ -1091,9 +1520,16 @@ def graf(knoten: list[dict], kanten: list[dict]) -> str:
                         + f'</b>: {_anzahl(n, "Indikator", "Indikatoren")}, {_anzahl(innen, "Verbindung", "Verbindungen")}'
                         + (f', {_anzahl(aussen, "Verbindung", "Verbindungen")} in andere Teile' if aussen else "")
                         + (f' (Nr. {esc(nummern)})' if textbreite(nummern, 13) <= 320 else "") + "</figcaption>")
-            teile.append(f'<figure class="graf-bild">{kopf}{svg}</figure>')
-        teile.append("</div>")
-        teile.append(_legende(merkmale))
+            figuren.append((kopf, svg))
+        # Die Legende steht bei einem Bild in seiner figure (im Druck nie auf einer anderen Seite als das Bild), bei mehreren
+        # Bildern vor dem ersten. Ein einzelnes Bild steht ohne den Flex-Behälter: Chromium hält die Überschrift davor nur bei
+        # gewöhnlichen Blöcken auf derselben Seite (break-after:avoid).
+        if mehrere:
+            teile.append(_legende(merkmale) + '<div class="graf-bilder">')
+        for kopf, svg in figuren:
+            teile.append(f'<figure class="graf-bild">{kopf}{svg}{"" if mehrere else _legende(merkmale)}</figure>')
+        if mehrere:
+            teile.append("</div>")
     if plan["ohne"]:
         teile.append(f'<h3>Ohne Verbindung</h3><p class="klein">{_anzahl(len(plan["ohne"]), "Indikator hat", "Indikatoren haben")} '
                      "keine festgestellte Verbindung zu einem anderen. Sie stehen deshalb nicht im Bild.</p><ul class=\"graf-liste\">")
@@ -1126,11 +1562,15 @@ def _legende(merkmale: dict) -> str:
     if merkmale["nummer"]:
         teile.append(f'<span><svg {klein.format(w=20)}><rect x="1" y="1" width="18" height="14" rx="7" fill="none" stroke="var(--gedaempft)"/></svg> '
                      "Nummer der Verbindung: Art und Beleg in der Tabelle «Verbindungen»</span>")
+    if merkmale.get("nummer_tief"):
+        teile.append(f'<span><svg {klein.format(w=20)}><rect x="1" y="1" width="18" height="14" rx="7" fill="none" stroke="var(--gedaempft)" '
+                     'stroke-dasharray="3 2"/></svg> Nummer einer unsicheren Verbindung (auf einer Sammelkarte)</span>')
     if merkmale["anschluss"]:
         teile.append(f'<span><svg {klein.format(w=24)}><rect x="1" y="2" width="22" height="12" rx="3" fill="none" stroke="var(--achse)" stroke-dasharray="4 3"/></svg> '
-                     "Indikator aus einem anderen Teil derselben Gruppe</span>")
+                     "Indikator (oder mehrere) aus einem anderen Teil derselben Gruppe</span>")
     if merkmale["sammel"]:
-        teile.append("<span>Sammelkarte: mehrere Indikatoren mit derselben Verbindung zum selben Indikator</span>")
+        teile.append("<span>Sammelkarte: mehrere Indikatoren, die auf dieselbe Weise am selben Indikator hängen (oder an "
+                     "denselben); verschiedene Verbindungen stehen mit Nummer und Art am Eintrag</span>")
     teile.append("</div>")
     return "".join(teile)
 

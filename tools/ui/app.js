@@ -1293,13 +1293,20 @@ function grafEinrichten(svg, fall) {
   schwenkbar(svg, leiste);
   // Knoten sind die Gruppen mit der Klasse «knoten» (auch die Einträge einer Sammelkarte), Linien und ihre Beschriftungen
   // tragen in data-ids die Indikatoren, die sie verbinden. Anschlusskarten (Indikator aus einem anderen Teil) sind keine Knoten.
+  // Eine Linie zu einer Sammelkarte (oder zu einer Anschlusskarte für mehrere) nennt in data-nabe den Indikator am anderen
+  // Ende: Sie verschwindet erst, wenn er oder alle Einträge ausgeblendet sind, nicht schon mit einem einzelnen Eintrag.
   const gruppen = $$("g", svg).map(g => ({ g, titel: (g.querySelector(":scope > title") || {}).textContent || "" }));
   const knoten = gruppen.filter(x => x.g.classList.contains("knoten") && /^I-\d+ · /.test(x.titel));
   const kanten = gruppen.filter(x => x.g.dataset.ids);
   const aus = new Set();
+  const verdeckt = (g) => {
+    const ids = g.dataset.ids.split(" "), nabe = g.dataset.nabe;
+    if (!nabe) return ids.some(i => aus.has(i));
+    return aus.has(nabe) || ids.filter(i => i !== nabe).every(i => aus.has(i));
+  };
   const zeigen = () => {
     for (const k of knoten) k.g.style.display = aus.has(k.titel.split(" ")[0]) ? "none" : "";
-    for (const k of kanten) { const ids = k.g.dataset.ids.split(" "); k.g.style.display = ids.some(i => aus.has(i)) ? "none" : ""; }
+    for (const k of kanten) k.g.style.display = verdeckt(k.g) ? "none" : "";
   };
   const wahl = el("details", { klasse: "ausblenden" }, el("summary", { text: "Teile ausblenden" }));
   for (const k of knoten) {

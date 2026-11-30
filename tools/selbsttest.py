@@ -14184,7 +14184,24 @@ def graf_messen(html_text: str) -> dict:
                     aus.append((u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3,
                                 u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3))
         return aus
-    befund = {"bilder": 0, "karten": 0, "kanten": 0, "marken": 0, "hoehe_max": 0.0, "fehler": []}
+    def durch(p: list[tuple[float, float]], k: tuple) -> bool:
+        """Läuft der Linienzug p durch das Innere des Rechtecks k (1 Pixel Rand)? Strecke gegen Rechteck nach Liang und Barsky."""
+        x0, y0, x1, y1 = k[0] + 1, k[1] + 1, k[2] - 1, k[3] - 1
+        for (ax, ay), (bx, by) in zip(p, p[1:]):
+            t0, t1, dx, dy = 0.0, 1.0, bx - ax, by - ay
+            for pp, qq in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+                if pp == 0:
+                    if qq < 0:
+                        break
+                else:
+                    t = qq / pp
+                    t0, t1 = (max(t0, t), t1) if pp < 0 else (t0, min(t1, t))
+                    if t0 > t1:
+                        break
+            else:
+                return True
+        return False
+    befund = {"bilder": 0, "karten": 0, "kanten": 0, "marken": 0, "hoehe_max": 0.0, "durch_beschriftung": 0, "fehler": []}
     fehler = befund["fehler"]
     for svg_text in re.findall(r'<svg [^>]*aria-label="Beziehungsgraf der Indikatoren">.*?</svg>', html_text, re.S):
         befund["bilder"] += 1
@@ -14221,6 +14238,21 @@ def graf_messen(html_text: str) -> dict:
             for j in range(i + 1, len(alle)):
                 if schnitt(alle[i][0], alle[j][0]):
                     fehler.append(f"Überlappung: «{(alle[i][1].findtext('title') or '')[:40]}» und «{(alle[j][1].findtext('title') or '')[:40]}»")
+        # Auf einer Sammelkarte: Nummern, Werte und Arten der Einträge überlappen einander nicht
+        for kasten, g in karten:
+            if g.get("class") != "sammel":
+                continue
+            teile = [(textkasten(t), "".join(t.itertext())) for t in g.iter("text") if "nr" not in (t.get("class") or "").split()]
+            for eintrag in g.findall("g"):
+                rahmen, nr = eintrag.find("rect[@class='nr']"), [t for t in eintrag.findall("text") if "nr" in (t.get("class") or "").split()]
+                if rahmen is not None:
+                    if len(nr) != 1 or not innen(textkasten(nr[0]), rechteck(rahmen)):
+                        fehler.append(f"Sammelkarte: Die Nummer steht nicht in ihrem Rahmen ({eintrag.findtext('title')[:40]})")
+                    teile.append((rechteck(rahmen), "Nummer " + "".join(nr[0].itertext()) if nr else "Nummer"))
+            for i in range(len(teile)):
+                for j in range(i + 1, len(teile)):
+                    if schnitt(teile[i][0], teile[j][0]):
+                        fehler.append(f"Sammelkarte: «{teile[i][1][:30]}» überlappt «{teile[j][1][:30]}»")
         for g in svg.findall("g[@class='kante']"):
             for pfad in g.findall("path"):
                 if pfad.get("class") == "spitze":
@@ -14233,6 +14265,11 @@ def graf_messen(html_text: str) -> dict:
                 for k, kg in karten:
                     if k not in enden and any(k[0] + 1 < x < k[2] - 1 and k[1] + 1 < y < k[3] - 1 for x, y in p):
                         fehler.append(f"Linie «{g.findtext('title')}» läuft durch die Karte «{(kg.findtext('title') or '')[:40]}»")
+                # Keine Linie verschwindet unter der Beschriftung einer anderen (sonst scheint die Nummer zu ihr zu gehören)
+                for k, mg in marken:
+                    if (mg.findtext("title") or "").split(": ", 1)[-1] != g.findtext("title") and durch(p, k):
+                        befund["durch_beschriftung"] += 1
+                        fehler.append(f"Linie «{(g.findtext('title') or '')[:40]}» läuft durch die Beschriftung «{(mg.findtext('title') or '')[:40]}»")
     return befund
 
 
@@ -14287,7 +14324,8 @@ def nummern_lesen(text: str) -> list[int]:
 def _():
     from tools import _html as hb, graf_proben
     lagen = graf_proben.lagen()
-    assert {"10_wenig", "25_viel_beschriftet", "50_gruppen_ohne", "80_gross", "80_gemischt", "lange_werte", "nabe"} <= set(lagen)
+    assert {"10_wenig", "25_viel_beschriftet", "50_gruppen_ohne", "80_gross", "80_gemischt", "lange_werte", "nabe", "nabe_verschieden",
+            "spinne", "naben_gemeinsam", "kette"} <= set(lagen)
     gesamt = {"bilder": 0, "karten": 0, "kanten": 0, "marken": 0}
     for name, (knoten, kanten) in lagen.items():
         html_text = hb.graf(knoten, kanten)
@@ -14412,7 +14450,8 @@ def _():
     # Die Oberfläche richtet jedes Bild ein, nicht nur das erste, und blendet über data-ids aus
     app = lesen(REPO / "tools" / "ui" / "app.js")
     assert "for (const graf of $$('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]', rapport)) grafEinrichten(graf, fall);" in app
-    assert 'k.g.dataset.ids.split(" ")' in app and 'classList.contains("knoten")' in app
+    assert 'const ids = g.dataset.ids.split(" "), nabe = g.dataset.nabe;' in app and 'classList.contains("knoten")' in app
+    assert "if (!nabe) return ids.some(i => aus.has(i));" in app and "for (const k of kanten) k.g.style.display = verdeckt(k.g) ? \"none\" : \"\";" in app
 
 
 @test("Beziehungsgraf: Die Nummer an einer Linie ist die Zeile der Tabelle «Verbindungen» (Nr., Von, Art, Nach, Sicherheit, Beleg); "
@@ -14449,6 +14488,173 @@ def _():
     assert len(re.findall(r"<tr><td class='zahl'>\d+</td>", abschnitt)) == 12 and "<h3>Ohne Verbindung</h3>" not in abschnitt
     mangel = rapport.pruefen({"indikatoren": [{"id": "I-01"}, {"id": "I-02"}], "beziehungen": kanten}, {}, True)[0]
     assert any(m.startswith("Beziehung 3 (I-02 → I-77)") for m in mangel), "die Prüfregeln zählen die Beziehungen wie die Tabelle"
+
+
+def graf_nummern(html_text: str, kanten: list[dict]) -> set[int]:
+    """Die Nummern der Verbindungen, die im Bild stehen: an einer Linie (Beschriftung oder Nummer) oder an einem Eintrag
+    einer Sammelkarte. Eine Nummer an einem Eintrag gehört zu einer Verbindung genau dieses Indikators, und ihr Rahmen ist
+    gestrichelt, wenn die Verbindung unsicher ist."""
+    gezeigt: set[int] = set()
+    for titel in re.findall(r'<g class="marke[^"]*"[^>]*><title>Nr\. ([^:]+):', html_text):
+        gezeigt.update(nummern_lesen(titel))
+    for kid, rahmen, nr in re.findall(r'<g class="knoten"><title>(I-\d+) · [^<]*</title><rect class="nr"([^>]*)/><text class="nr[^"]*"[^>]*>([^<]+)</text>', html_text):
+        nummern = nummern_lesen(nr)
+        assert all(kid in (str(kanten[n - 1]["von"]), str(kanten[n - 1]["nach"])) for n in nummern), f"Nr. {nr} am Eintrag {kid} gehört nicht zu ihm"
+        assert ("stroke-dasharray" in rahmen) == all(kanten[n - 1].get("sicherheit") == "tief" for n in nummern), f"Rahmen der Nr. {nr} an {kid}"
+        gezeigt.update(nummern)
+    return gezeigt
+
+
+@test("Beziehungsgraf: Eine Nabe mit vielen verschiedenen Verbindungen, eine Nabe mit Ästen (Spinne) und gemeinsame Naben ergeben wenige "
+      "Bilder, jedes höchstens eine Seite hoch, in Sekunden; jede Nummer steht im Bild, an einer Linie oder am Eintrag einer Sammelkarte")
+def _():
+    import time
+
+    from tools import _html as hb, graf_proben
+    # Jede Verbindung jeder Lage steht im Bild, mit ihrer Nummer oder ihrer Art an der Linie oder mit Nummer am Eintrag
+    for name, (knoten, kanten) in graf_proben.lagen().items():
+        assert graf_nummern(hb.graf(knoten, kanten), kanten) == set(range(1, len(kanten) + 1)), name
+    # Nabe mit n verschiedenen Verbindungen. Bis zum 30.11.2026: ab 22 ein Bild je Nachbar, das Bild der Nabe mehrere Seiten
+    # hoch, mit 150 fast zehn Minuten Rechenzeit
+    beginn = time.monotonic()
+    for n in (21, 22, 40, 80, 150):
+        knoten, kanten = graf_proben.nabe_verschieden(n, gemischt=False)
+        html_text = hb.graf(knoten, kanten)
+        m = graf_messen(html_text)
+        assert not m["fehler"] and m["bilder"] <= -(-n // hb._SAMMEL_ZEILEN) and m["hoehe_max"] <= hb.GRAF_HOEHE, (n, m["bilder"], m["hoehe_max"], m["fehler"][:3])
+        assert "verschiedene Verbindungen" in html_text and graf_nummern(html_text, kanten) == set(range(1, n + 1)), n
+    knoten, kanten = graf_proben.lagen()["nabe_verschieden"]          # Richtung und Sicherheit gemischt: eine Karte je Richtung
+    html_text = hb.graf(knoten, kanten)
+    assert html_text.count('<g class="sammel">') == 2 and "stroke-dasharray=\"3 2\"" in html_text and "Nummer einer unsicheren Verbindung" in html_text
+    # Spinne: Die Nabe steht mit einem Teil der Äste in einem Bild, die übrigen Äste in wenigen weiteren, je mit der Nabe als
+    # Anschlusskarte darüber. Im Bild der Nabe steht für sie eine Karte «… Indikatoren, weiter in Teil …». Bis zum 30.11.2026:
+    # ein Bild je Ast
+    for n, hoechstens in ((20, 3), (40, 5)):
+        knoten, kanten = graf_proben.spinne(n)
+        html_text = hb.graf(knoten, kanten)
+        m = graf_messen(html_text)
+        assert not m["fehler"] and 2 <= m["bilder"] <= hoechstens, (n, m["bilder"], m["fehler"][:3])
+        assert re.search(r'<g class="anschluss"><title>→ (I-\d+, ){3,}I-\d+ · weiter in Teil [^<]*</title>', html_text), "eine Anschlusskarte für mehrere"
+        assert sorted(re.findall(r'<g class="knoten"><title>(I-\d+) · ', html_text)) == [k["id"] for k in knoten], "jeder Indikator genau einmal"
+    # Drei Adressen, die dieselben zwölf Domains nutzen: eine Sammelkarte mit einer Linie je Adresse, die Adressen oben
+    knoten, kanten = graf_proben.lagen()["naben_gemeinsam"]
+    html_text = hb.graf(knoten, kanten)
+    assert html_text.count('<g class="sammel">') == 1 and "12 Indikatoren, gleiche Verbindungen" in html_text and html_text.count("<svg width=") == 1
+    assert sorted(re.findall(r'<g class="kante" data-ids="[^"]*" data-nabe="(I-\d+)">', html_text)) == ["I-01", "I-02", "I-03"]
+    oben = min(float(y) for y in re.findall(r'<g class="(?:knoten|sammel)"><title>[^<]*</title><rect class="karte" x="[^"]*" y="([^"]*)"', html_text))
+    assert {kid for kid, y in re.findall(r'<g class="knoten"><title>(I-\d+) · [^<]*</title><rect class="karte" x="[^"]*" y="([^"]*)"', html_text)
+            if float(y) == oben} == {"I-01", "I-02", "I-03"}, "die drei Adressen stehen in der obersten Zeile"
+    assert time.monotonic() - beginn < 60, f"{time.monotonic() - beginn:.0f} Sekunden"
+
+
+# SHA-256 über graf() aller Lagen aus tools/graf_proben.py. Eine gewollte Änderung am Graf ändert sie: dann hier eintragen
+GRAF_PRUEFSUMME = "dd2f4eede9daca53292380ea66b4b7d23359df5c2f5a4f0d228f951b4590a633"
+
+
+@test("Beziehungsgraf: gleiches Bild in jeder Python-Version: feste Prüfsumme über alle erfundenen Lagen")
+def _():
+    from tools import _html as hb, graf_proben
+    hier = hashlib.sha256("".join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest()
+    # Gewollte Änderungen am Graf ändern die Prüfsumme: Dann oben die neue eintragen und den Musterfall neu bauen
+    assert hier == GRAF_PRUEFSUMME, f"Prüfsumme der Lagen {hier}, erwartet {GRAF_PRUEFSUMME}"
+
+
+@test("Beziehungsgraf: Gleitkommasummen wie vor Python 3.12 (ohne Ausgleich der Rundungsfehler) ändern kein Byte am Bild")
+def _():
+    from tools import _html as hb, graf_proben
+    hier = hashlib.sha256("".join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest()
+    code = ("import builtins, hashlib, sys\n"
+            "def summe(werte, start=0):\n"
+            "    for w in werte:\n"
+            "        start = start + w\n"
+            "    return start\n"
+            "builtins.sum = summe\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "from tools import _html as hb, graf_proben\n"
+            "print(hashlib.sha256(''.join(hb.graf(k, v) for k, v in graf_proben.lagen().values()).encode()).hexdigest())\n")
+    r = subprocess.run([sys.executable, "-c", code, str(PROJEKT)], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip() == hier, (r.stdout[-200:], r.stderr[-400:])
+
+
+@test("Beziehungsgraf: Linien zu Sammelkarten tragen den Indikator am anderen Ende (data-nabe): Die Oberfläche blendet sie erst aus, "
+      "wenn er oder alle Einträge ausgeblendet sind")
+def _():
+    from tools import _html as hb, graf_proben
+    knoten, kanten = graf_proben.lagen()["nabe"]
+    html_text = hb.graf(knoten, kanten)
+    gruppen = re.findall(r'<g class="(kante|marke[^"]*)" data-ids="([^"]*)"( data-nabe="[^"]*")?>', html_text)
+    sammel = [(art, ids.split(), nabe[len(' data-nabe="'):-1]) for art, ids, nabe in gruppen if nabe]
+    assert len([s for s in sammel if s[0] == "kante"]) == 2, "zwei Linien zu Sammelkarten"
+    for _, ids, nabe in sammel:
+        assert nabe == "I-01" and nabe in ids and len(ids) > hb._BUENDEL_AB, (nabe, ids)
+    assert all(not nabe for art, ids, nabe in gruppen if len(ids.split()) == 2), "eine gewöhnliche Linie hat kein data-nabe"
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+    assert "return aus.has(nabe) || ids.filter(i => i !== nabe).every(i => aus.has(i));" in app
+
+
+@test("Beziehungsgraf im Rapport: Abschnitt 7 zeigt das Bild, die Indikatoren ohne Verbindung als Liste und die Tabelle «Verbindungen» "
+      "mit jeder Beziehung; der Mittelpunkt einer Gruppe steht oben")
+def _():
+    from tools import _html as hb
+    fall = "GRAF-0001"
+    ordner = PROJEKT / "faelle" / fall
+    for name in fallwerkzeug.UNTERORDNER:
+        (ordner / name).mkdir(parents=True, exist_ok=True)
+    fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": fall, "titel": "Selbsttest Graf", "freigaben": {}})
+    indikatoren = [{"id": f"I-0{i}", "typ": "domain", "wert": f"baum-{i}.example", "bewertung": "verdaechtig"} for i in range(1, 8)]
+    indikatoren.append({"id": "I-08", "typ": "ip", "wert": "203.0.113.88", "bewertung": "unbekannt"})       # ohne Verbindung
+    # Ein Baum mit drei Ästen um I-04: I-04 → I-03 → I-01, I-04 → I-05 → I-02, I-04 → I-06 → I-07
+    beziehungen = [{"von": a, "nach": b, "art": "leitet weiter an", "sicherheit": "hoch", "quelle": "Rapport Ziff. 2"}
+                   for a, b in (("I-04", "I-03"), ("I-03", "I-01"), ("I-04", "I-05"), ("I-05", "I-02"), ("I-04", "I-06"), ("I-06", "I-07"))]
+    html_text = rapport.bauen(fall, {"titel": "Selbsttest Graf"}, {"indikatoren": indikatoren, "beziehungen": beziehungen},
+                              belege_lesen(fall), kette_pruefen(fall), [], [], True)
+    abschnitt = html_text.split("<h2>7 Zusammenhänge</h2>")[1].split("<h2>")[0]
+    assert abschnitt.count("<svg width=") == 1 and "<h3>Ohne Verbindung</h3>" in abschnitt
+    liste = abschnitt.split('<ul class="graf-liste">')[1].split("</ul>")[0]
+    assert re.findall(r"<b>(I-\d+)</b>", liste) == ["I-08"] and "203.0.113.88" in liste and "I-08 · " not in abschnitt.split("<h3>Ohne Verbindung</h3>")[0]
+    zeilen = re.findall(r"<tr><td class='zahl'>(\d+)</td><td>(.*?)</td><td>(.*?)</td>", abschnitt)
+    assert [z[0] for z in zeilen] == [str(n) for n in range(1, 7)] and all("leitet weiter an" == z[2] for z in zeilen), zeilen
+    # Der Mittelpunkt steht oben: im Baum I-04, im Stern die Nabe, auch wenn sie die letzte Kennung hat
+    def oberste(html: str) -> str:
+        karten = re.findall(r'<g class="knoten"><title>(I-\d+) · [^<]*</title><rect class="karte" x="([^"]*)" y="([^"]*)"', html)
+        return min(karten, key=lambda k: (float(k[2]), float(k[1])))[0]
+    assert oberste(abschnitt) == "I-04", oberste(abschnitt)
+    stern = [{"id": f"I-0{i}", "typ": "domain", "wert": f"stern-{i}.example"} for i in range(1, 10)]
+    assert oberste(hb.graf(stern, [{"von": f"I-0{i}", "nach": "I-09", "art": f"Art {i}"} for i in range(1, 9)])) == "I-09"
+    # Eine Kette beginnt oben links mit dem ersten Glied und liest sich in Zeilen (hin und zurück), nicht ab der Mitte
+    kette = [{"id": f"I-0{i}", "typ": "url", "wert": f"https://weiter-{i}.example/"} for i in range(1, 9)]
+    html_kette = hb.graf(kette, [{"von": f"I-0{i + 1}", "nach": f"I-0{i}", "art": "leitet weiter an"} for i in range(1, 8)])
+    zeilen: dict[float, list[str]] = {}
+    for kid, x, y in re.findall(r'<g class="knoten"><title>(I-\d+) · [^<]*</title><rect class="karte" x="([^"]*)" y="([^"]*)"', html_kette):
+        zeilen.setdefault(float(y), []).append((float(x), kid))
+    reihen = [[kid for _, kid in sorted(zeilen[y])] for y in sorted(zeilen)]
+    assert len(reihen) >= 2 and len(reihen[0]) >= 3 and reihen[0][0] == "I-08" and reihen[1][-1] == f"I-0{8 - len(reihen[0])}", reihen
+
+
+@test("Beziehungsgraf: Die Legende steht bei einem Bild in seiner figure (im Druck auf derselben Seite), bei mehreren vor dem ersten; "
+      "gekürzte Werte verschiedener Indikatoren sehen im selben Bild nie gleich aus")
+def _():
+    from tools import _html as hb, graf_proben
+    lagen = graf_proben.lagen()
+    eins = hb.graf(*lagen["10_wenig"])
+    assert re.search(r'^<div class="graf"><figure class="graf-bild"><svg [^>]*>.*</svg><div class="legende">.*</div></figure></div>$', eins, re.S), eins[-300:]
+    mehrere = hb.graf(*lagen["50_gruppen_ohne"])
+    assert mehrere.startswith('<div class="graf"><div class="legende">') and mehrere.count('<div class="legende">') == 1
+    assert ".graf>.legende{break-after:avoid}" in hb.seite("x", "")
+    # Im Musterfall: E-Mail rechnung@kundenportal-sicher.example und Domain rechnung-portal.example. Bis zum 30.11.2026
+    # stand auf beiden Karten «rechnun….example»
+    zwei = [{"id": "I-06", "typ": "email", "wert": "rechnung@kundenportal-sicher.example"}, {"id": "I-09", "typ": "domain", "wert": "rechnung-portal.example"}]
+    html_text = hb.graf(zwei, [{"von": "I-06", "nach": "I-09", "art": "Absenderdomain"}])
+    werte = dict(re.findall(r'<g class="knoten"><title>(I-\d+) · .*?font-size="11" class="zweit">([^<]*)</text></g>', html_text))
+    # Verschieden und deutlich: Die Stelle, an der sich die Werte unterscheiden (@k und -p), steht auf der Karte
+    assert len(werte) == 2 and werte["I-06"] != werte["I-09"] and "@k" in werte["I-06"] and "-p" in werte["I-09"], werte
+    # In jedem Bild jeder Lage: verschiedene Werte, verschiedene Kurzformen (Karten und Einträge von Sammelkarten)
+    for name, (knoten, kanten) in lagen.items():
+        wert = {k["id"]: str(k["wert"]) for k in knoten}
+        for svg in re.findall(r"<svg width=.*?</svg>", hb.graf(knoten, kanten), re.S):
+            gesehen: dict[str, str] = {}
+            for kid, kurz in re.findall(r'<g class="knoten"><title>(I-\d+) · [^<]*</title>.*?(?:font-size="11" class="zweit">|font-size="11">I-\d+ · )([^<]*)</text>', svg):
+                assert gesehen.setdefault(kurz, wert[kid]) == wert[kid], f"{name}: «{kurz}» steht für {gesehen[kurz]} und {wert[kid]}"
 
 
 # --------------------------------------------------------------------------- Ausgabe
