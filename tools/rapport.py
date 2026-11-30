@@ -24,15 +24,22 @@ Der Rapport wird nur erzeugt, wenn jede Aussage belegt ist. Geprüft wird unter 
     abgefragt. Ein Fehlschlag zählt als gefragt und steht im Rapport. Nie gefragt ist ein Mangel, und was das Gateway
     abgelehnt hat, ist nie gefragt.
   - Das Abfrageprotokoll ist unverändert (Hash-Kette).
+  - Ein Befund, der einen Bezug zu einem anderen Fall nennt, stützt sich auf die Auswertung von fall_bezuege (oder
+    fall_suche), die diesen Bezug zeigt. Zeigt sie zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS), ist
+    der Befund keine Feststellung.
+Abschnitt 7 enthält «Bezüge zu anderen Fällen» aus der jüngsten Auswertung von fall_bezuege. Ist der Rapport erzeugt,
+kommt der Fall in die Fall-DB des Arbeitsplatzes (gateway/falldb.py), ausser dem Musterfall: Spätere Fälle finden ihn dort.
 Rückgabewert 0: erzeugt. 1: Mängel, nichts erzeugt. 2: Fall oder befunde.json fehlt.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -40,7 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import pflichtquellen, plattform, quellen as quellenverzeichnis  # noqa: E402
+from gateway import falldb, pflichtquellen, plattform, quellen as quellenverzeichnis  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -200,6 +207,60 @@ def an_zugangsanbieter(e: dict) -> bool:
     return e.get("adressat") == "zugangsanbieter" or bool(ZUGANG.search(str(e.get("text") or "")))
 
 
+# --------------------------------------------------------------------------- Bezüge zu anderen Fällen (Fall-DB)
+
+# Wie ein Befund einen Bezug zu einem anderen Fall nennt, auch ohne dessen Fall-ID
+BEZUG_WORT = re.compile(r"\b(?:in|aus|im|zu|mit|von)\s+(?:einem\s+|dem\s+)?(?:anderen|früheren|frueheren|weiteren)\s+Fall\b|\bFall-DB\b|"
+                        r"\bfallübergreifend|\bBezug zu(?:m)?\s+(?:einem\s+)?(?:anderen\s+)?Fall\b", re.I)
+
+
+def db_auswertungen(protokoll: dict[str, dict], pfad: Path | None) -> list[dict]:
+    """Die Auswertungen von fall_bezuege und fall_suche in der Fallakte, mit dem Inhalt ihrer Rohdatei, in der Reihenfolge des
+    Protokolls. Was die Rohdatei nicht hergibt, steht als nicht lesbar da: Der Rapport nimmt nichts aus der Erinnerung."""
+    aus = []
+    for e in protokoll.values():
+        if e.get("werkzeug") not in falldb.WERKZEUGE or e.get("art") != "auswertung" or e.get("ergebnis") not in BRAUCHBAR:
+            continue
+        try:
+            roh = json.loads((pfad / e["antwort"]["rohdaten"]).read_text(encoding="utf-8"))  # type: ignore[operator]
+        except (KeyError, OSError, ValueError, TypeError):
+            roh = None
+        befund = (roh or {}).get("befund") if isinstance((roh or {}).get("befund"), dict) else {}
+        details = (roh or {}).get("details") if isinstance((roh or {}).get("details"), dict) else {}
+        liste = details.get("bezuege") if isinstance(details.get("bezuege"), list) else befund.get("bezuege") or []
+        aus.append({"eintrag": e, "lesbar": roh is not None, "befund": befund, "parameter": (roh or {}).get("parameter") or {},
+                    "bezuege": [b for b in liste if isinstance(b, dict) and isinstance(b.get("dort"), dict)],
+                    "verglichen": details.get("verglichen") if isinstance(details.get("verglichen"), list) else None})
+    return sorted(aus, key=lambda a: a["eintrag"].get("nr") or 0)
+
+
+def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> list[str]:
+    """Prüfregel: Ein Befund, der einen Bezug zu einem anderen Fall nennt, braucht den Beleg der Auswertung, die ihn zeigt. Genannt ist
+    ein Bezug, wenn der Befund die Fall-ID eines anderen Falls nennt (aus der Fall-DB oder aus einer Auswertung der Fallakte) oder
+    in Worten von einem anderen Fall spricht. Zeigt die Auswertung zu dem genannten Fall nur schwache Bezüge, ist er keine Feststellung."""
+    text = " ".join(str(f.get(k) or "") for k in ("titel", "text", "erlaeuterung"))
+    je_beleg = {a["eintrag"]["id"]: a for a in db}
+    bekannt = {b["dort"].get("fall") for a in db for b in a["bezuege"]}
+    with contextlib.suppress(OSError, falldb.Fehler):
+        bekannt |= set(falldb.faelle())
+    genannt = sorted(x for x in bekannt if x and x != eigener_fall and re.search(rf"(?<![\w-]){re.escape(str(x))}(?![\w-])", text))
+    if not genannt and not BEZUG_WORT.search(text):
+        return []
+    belege = [pid for pid in f.get("belege") or [] if pid in je_beleg]
+    if not belege:
+        return [f"{wo}: nennt einen Bezug zu einem anderen Fall{' (' + ', '.join(genannt) + ')' if genannt else ''}. Ein solcher Befund braucht "
+                "unter 'belege' die Auswertung von fall_bezuege oder fall_suche, die den Bezug zeigt."]
+    maengel = []
+    for fall in genannt:
+        gezeigt = [b for pid in belege for b in je_beleg[pid]["bezuege"] if b["dort"].get("fall") == fall]
+        if not gezeigt:
+            maengel.append(f"{wo}: nennt den Fall {fall}, die zitierte Auswertung ({', '.join(belege)}) zeigt aber keinen Bezug zu ihm.")
+        elif f.get("art") == "feststellung" and all(b.get("staerke") == "schwach" for b in gezeigt):
+            maengel.append(f"{wo}: Zum Fall {fall} zeigt die Auswertung nur schwache Bezüge (gleiches Netz oder gleiches AS). Ein schwacher "
+                           "Bezug ist ein Hinweis, keine Feststellung: als Hypothese führen.")
+    return maengel
+
+
 # --------------------------------------------------------------------------- Prüfung
 
 def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | None = None) -> tuple[list[str], list[str]]:
@@ -264,9 +325,12 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
             for pid in stand["unlesbar"]:
                 maengel.append(f"{wo}: Die Einordnung {pid} liegt nicht lesbar in der Fallakte.")
 
+    db = db_auswertungen(protokoll, pfad)
+    eigener_fall = str(b.get("fall_id") or (pfad.name if pfad is not None else ""))
     for f in befunde:
         wo = f"Befund {f.get('id')}"
         art = f.get("art")
+        maengel.extend(db_bezug_maengel(f, wo, db, eigener_fall))
         if art not in ARTEN:
             maengel.append(f"{wo}: 'art' muss feststellung, bewertung oder hypothese sein.")
         if f.get("sicherheit") not in SICHERHEIT:
@@ -349,6 +413,15 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
                            "die betroffene IP angeben. Der Rapport setzt dann den Vorbehalt dazu, der zu ihrer Einordnung gehört.")
     if not b.get("luecken"):
         hinweise.append("'luecken' ist leer. Wirklich alles geklärt? Offene Punkte und Grenzen gehören in den Rapport.")
+    letzte = next((a for a in reversed(db) if a["eintrag"].get("werkzeug") == "fall_bezuege" and a["verglichen"] is not None), None)
+    if letzte:      # der Abschnitt «Bezüge zu anderen Fällen» stützt sich auf den jüngsten Abgleich: Kam danach ein Indikator dazu, fehlt er dort
+        verglichen = {(x.get("typ"), x.get("normal") or falldb.normalisieren(str(x.get("typ")), x.get("wert"), x))
+                      for x in letzte["verglichen"] if isinstance(x, dict)}
+        jetzt_im_fall = pflichtquellen.indikatoren_laden(pfad, b) if pfad is not None else b.get("indikatoren") or []     # wie das Gateway
+        neu = [x["id"] or x["wert"] for x in falldb.vergleichbar(jetzt_im_fall)[0] if (x["typ"], x["normal"]) not in verglichen]
+        if neu:
+            hinweise.append(f"Der Abgleich mit anderen Fällen ({letzte['eintrag']['id']}) ist älter als die Indikatorliste: {', '.join(neu[:12])}"
+                            f"{' …' if len(neu) > 12 else ''} wurden nicht abgeglichen. fall_bezuege vor dem Rapport noch einmal aufrufen.")
     if pfad is not None:        # was der Sachbearbeiter vorgegeben hat, muss gefragt worden sein: laut Protokoll, nicht laut Rapport
         pflicht = pflicht_stand(pfad, b, list(protokoll.values()))
         maengel.extend(pflichtquellen.maengel(pflicht))
@@ -383,6 +456,9 @@ def verwendete_belege(b: dict, protokoll: dict[str, dict] | None = None) -> set[
         for x in b.get(liste) or []:
             genutzt.update(x.get("belege") or [])
     genutzt.update(g.get("beleg") for g in b.get("geldfluesse") or [] if g.get("beleg"))
+    # Der Abschnitt «Bezüge zu anderen Fällen» nennt jeden Abgleich mit der Fall-DB, den die Fallakte enthält
+    genutzt.update(pid for pid, e in (protokoll or {}).items()
+                   if e.get("werkzeug") in falldb.WERKZEUGE and e.get("art") == "auswertung" and e.get("ergebnis") in BRAUCHBAR)
     for pid in list(genutzt):
         genutzt.update((protokoll or {}).get(pid, {}).get("grundlage") or [])
     return genutzt
@@ -654,6 +730,78 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
     return "\n".join(h)
 
 
+BEZUG_MARKE = {"stark": ("stark", "var(--kritisch)"), "abgeleitet": ("abgeleitet", "var(--warnung)"), "schwach": ("Hinweis (schwach)", "var(--neutral)")}
+BEZUG_ERKLAERT = ("Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle, deren Rapport "
+                  "erstellt ist. Ein Bezug heisst, dass derselbe Wert (oder ein eng verwandter) auch in einem anderen Fall vorkam. Das ist ein "
+                  "Ansatz, beide Fälle zusammen anzusehen. Er sagt nicht, dass dieselbe Person dahintersteht: Server werden vermietet und "
+                  "weitergegeben, und hinter derselben Adresse können verschiedene Täter stehen. «Stark» heisst: derselbe Wert. «Abgeleitet»: Die "
+                  "Adresse einer Webseite liegt auf der Domain oder IP-Adresse des anderen Falls. «Hinweis (schwach)»: nur dasselbe Netz oder "
+                  "derselbe Netzbetreiber (AS). Das teilen sich oft viele Unbeteiligte, es ist keine Feststellung. Platzhalter wie [ORG_01] "
+                  "werden nie verglichen: Sie stehen in jedem Fall für etwas anderes. Im Titel eines anderen Falls erscheinen sie als «[Platzhalter]».")
+
+
+def bezuege_abschnitt(db: list[dict], b: dict, protokoll: dict[str, dict]) -> str:
+    """«Bezüge zu anderen Fällen» aus der jüngsten Auswertung von fall_bezuege. Alles stammt aus deren Rohdatei. Frühere Abgleiche und
+    einzelne Suchen (fall_suche) stehen darunter mit ihrem Beleg."""
+    h = ["<h3>Bezüge zu anderen Fällen</h3>", f"<div class='einfach'><b>Einfach erklärt:</b> {esc(BEZUG_ERKLAERT)}</div>"]
+    abgleiche = [a for a in db if a["eintrag"].get("werkzeug") == "fall_bezuege"]
+    suchen = [a for a in db if a["eintrag"].get("werkzeug") == "fall_suche"]
+    if not abgleiche:
+        h.append("<p class='klein'>Nicht abgeglichen: In der Fallakte liegt keine Auswertung von fall_bezuege. Ob Werte dieses Falls in anderen "
+                 "Fällen des Arbeitsplatzes vorkamen, ist nicht geprüft.</p>")
+    else:
+        a = abgleiche[-1]
+        e, befund = a["eintrag"], a["befund"]
+        stand = befund.get("fall_db") if isinstance(befund.get("fall_db"), dict) else {}
+        ids = {i.get("id") for i in b.get("indikatoren") or []}
+        if not a["lesbar"]:
+            h.append(f"<p class='klein'>Die Auswertung {esc(e['id'])} liegt nicht lesbar in der Fallakte.</p>")
+        elif not a["bezuege"]:
+            h.append("<p><b>Keine.</b> Kein Indikator dieses Falls kam in einem anderen Fall der Fall-DB vor, weder mit demselben Wert noch "
+                     "abgeleitet oder im selben Netz.</p>")
+        else:
+            z = Counter(x.get("staerke") for x in a["bezuege"])
+            h.append(f"<p>{len(a['bezuege'])} {'Bezug' if len(a['bezuege']) == 1 else 'Bezüge'}: {z['stark']} stark, {z['abgeleitet']} abgeleitet, "
+                     f"{z['schwach']} {'Hinweis' if z['schwach'] == 1 else 'Hinweise'} (schwach).</p>")
+            h.append('<div class="tabelle-breit"><table><tr><th>Stärke und Art des Bezugs</th><th>In diesem Fall</th><th>Anderer Fall</th><th>Dort</th></tr>')
+            for x in a["bezuege"]:
+                hier, dort = x.get("hier") or {}, x.get("dort") or {}
+                text, farbe = BEZUG_MARKE.get(x.get("staerke"), (str(x.get("staerke")), None))
+                nr = (f"<a class='beleg' href='#{esc(hier['id'])}'>{esc(hier['id'])}</a> " if hier.get("id") in ids else
+                      f"{esc(hier.get('id') or '')} ")
+                bewertung = STATUS.get(dort.get("bewertung"), STATUS["unbekannt"])
+                h.append(f"<tr><td>{marke(text, farbe)}<div class='klein'>{esc(x.get('art') or '')}</div></td>"
+                         f"<td style='min-width:170px'>{nr}{esc(TYPEN.get(hier.get('typ'), (str(hier.get('typ') or ''),))[0])}"
+                         f"<div class='mono'>{esc(kuerzen(str(hier.get('wert') or ''), 80))}</div></td>"
+                         f"<td><b class='nw'>{esc(dort.get('fall') or '')}</b><div class='klein'>{esc(dort.get('titel') or '')}"
+                         f"{'<br>' if dort.get('titel') else ''}aufgenommen am {esc(zeit_zeigen(dort.get('aufgenommen')) or '–')}"
+                         f"{', Rapport als Entwurf' if dort.get('rapport') else ''}</div></td>"
+                         f"<td style='min-width:170px'>{esc(TYPEN.get(dort.get('typ'), (str(dort.get('typ')),))[0])}"
+                         f"<div class='mono'>{esc(kuerzen(str(dort.get('wert') or ''), 80))}</div>"
+                         f"<div class='klein'>Bewertung dort: {esc(bewertung[0])}</div></td></tr>")
+            h.append("</table></div>")
+        if a["lesbar"]:
+            verglichen = len(a["verglichen"]) if a["verglichen"] is not None else befund.get("verglichen")
+            ausgelassen = befund.get("ausgelassen") if isinstance(befund.get("ausgelassen"), dict) else {}
+            weg = ", ".join(f"{n} {falldb.AUSSCHLUSS_WORT.get(g, g)}" for g, n in ausgelassen.items() if n)
+            andere = stand.get("andere_faelle")
+            h.append(f"<p class='klein'>Abgleich {beleg_links([e['id']], protokoll)} vom {esc(zeit_zeigen(e.get('zeit_utc')))}: {esc(str(verglichen))} "
+                     f"Indikatoren dieses Falls, verglichen mit {esc(str(andere))} {'anderen Fall' if andere == 1 else 'anderen Fällen'} der Fall-DB"
+                     + (f" (zuletzt aufgenommen am {esc(zeit_zeigen(stand['zuletzt_aufgenommen']))})" if stand.get("zuletzt_aufgenommen") else "")
+                     + "." + (f" Nicht verglichen: {esc(weg)}." if weg else "") + "</p>")
+        if len(abgleiche) > 1:
+            h.append("<p class='klein'>Frühere Abgleiche in dieser Fallakte: " + "; ".join(
+                f"{beleg_links([x['eintrag']['id']], protokoll)} vom {esc(zeit_zeigen(x['eintrag'].get('zeit_utc')))} ({len(x['bezuege'])} Bezüge)"
+                for x in abgleiche[:-1]) + ". Es gilt der jüngste.</p>")
+    if suchen:
+        h.append("<p class='klein'>Einzelne Werte gesucht (fall_suche): " + "; ".join(
+            f"{beleg_links([x['eintrag']['id']], protokoll)} <span class='mono'>{esc(kuerzen(str(x['parameter'].get('wert') or x['eintrag'].get('ziel') or ''), 40))}</span>: "
+            f"{len(x['bezuege'])} {'Bezug' if len(x['bezuege']) == 1 else 'Bezüge'}" + ("".join(
+                f", {BEZUG_MARKE.get(y.get('staerke'), ('?',))[0]} zu {y['dort'].get('fall')}" for y in x["bezuege"][:3]))
+            for x in suchen) + ".</p>")
+    return "\n".join(h)
+
+
 def kennzahlen(b: dict, eintraege: list[dict]) -> dict:
     """Die Zahlen aus Abschnitt 3 des Rapports. Auch die Oberfläche nimmt sie von hier, damit beide nie voneinander abweichen.
     «Abfragen» sind Anfragen bei Quellen. Auswertungen des Gateways, lokal befragte Listen, was Robin im Container erledigt,
@@ -879,6 +1027,7 @@ def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand:
         h.append('<p class="klein">Keine Beziehungen zwischen Indikatoren festgestellt.</p>')
     for g in b.get("geldfluesse") or []:
         h.append(geldfluss_abschnitt(g, protokoll, fall_pfad(fall_id)))
+    h.append(bezuege_abschnitt(db_auswertungen(protokoll, fall_pfad(fall_id)), b, protokoll))
 
     # ---- 8 Zeitachse
     h.append("<h2>8 Zeitachse</h2>")
@@ -1025,6 +1174,15 @@ def main(argv: list[str]) -> int:
     print(f"\nRapport erzeugt: faelle/{fall_id}/rapport/Abschlussrapport.html"
           + (" (ENTWURF)" if entwurf and maengel else ""))
     print(f"Indikatorliste:  faelle/{fall_id}/rapport/indikatoren.csv")
+    if not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
+        try:
+            r = falldb.aufnehmen(fall_id, rapport="entwurf" if entwurf and maengel else "geprueft")
+            print(f"Fall-DB:         {'aufgenommen' if r['neu'] else 'auf den Stand gebracht'} ({r['indikatoren']} Indikatoren). "
+                  "Spätere Fälle finden seine Werte mit fall_bezuege.")
+        except falldb.Fehler as e:
+            print(f"Fall-DB:         nicht aufgenommen. {e}")
+        except (OSError, sqlite3.Error) as e:
+            print(f"Fall-DB:         nicht aufgenommen ({type(e).__name__}). Nachholen: {plattform.PY} tools/db.py aufnehmen {fall_id}")
     if not (ziel / "Ermittlungsprotokoll.html").is_file():
         print(f"Noch offen:      {plattform.PY} tools/protokoll.py {fall_id}")
     return 0
