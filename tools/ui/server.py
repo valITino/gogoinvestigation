@@ -42,10 +42,11 @@ SEITE = """<!DOCTYPE html>
 <body><a class="sprung" href="#mitte">Zum Inhalt</a>
 <div id="rahmen">
 <nav id="nav" aria-label="Navigation"></nav>
-<div id="haupt"><header id="kopf"></header><div id="mitte" tabindex="-1" aria-live="polite"><p class="klein">Die Oberfläche wird geladen …</p></div></div>
+<div id="haupt"><div id="leiste"></div><header id="kopf"></header>
+<div id="mitte" tabindex="-1" role="main"><p class="klein">Die Oberfläche wird geladen …</p></div></div>
 <aside id="rand" aria-label="Arbeitsspur und Chat" hidden><section id="spur" aria-label="Arbeitsspur"></section><section id="chatrand" aria-label="Chat" hidden></section></aside>
 </div>
-<div id="rueckfrage-ebene" hidden></div>
+<div id="rueckfrage-ebene" hidden></div><div id="ansage" class="nur-text" role="status"></div>
 <noscript><p class="banner">Die Oberfläche braucht JavaScript. Es wird nur die eigene Datei app.js geladen, nichts von aussen.</p></noscript>
 <script src="/app.js"></script></body></html>
 """

@@ -7523,6 +7523,28 @@ def _():
         "Druck und dunkle Darstellung"
 
 
+@test("Oberfläche, Schale: Wo echte Angaben stehen, bietet das Skript kein CSV, kein Fach, keinen Chat und kein Suchfeld an. Ein Fenster ohne Geheimnis "
+      "sperrt seine Formulare, statt sie erst beim Absenden scheitern zu lassen")
+def _():
+    from tools.ui import formulare as ui_formulare
+    js, formulare_quelle = lesen(PROJEKT / "tools" / "ui" / "app.js"), lesen(PROJEKT / "tools" / "ui" / "formulare.py")
+    # Kein CSV aus Klartext: Der Server kennzeichnet die zwei Tabellen mit echten Angaben (Akten-Eingang, Angaben und Platzhalter), das Skript baut dort
+    # keinen Knopf «CSV». Die Datei läge sonst im Ordner für Downloads, ausserhalb der geschützten Ablage
+    assert ui_formulare.ohne_csv(ui_seiten.tabelle(["A"], [["1"]], "Probe")).count("<table data-ohne-csv ") == 1
+    assert formulare_quelle.count("ohne_csv(tabelle(") == 2, "genau die zwei Tabellen mit echten Angaben"
+    assert 'ohne_csv(tabelle([ALLE, "Datei"' in formulare_quelle and 'ohne_csv(tabelle(["Platzhalter", "Klartext"' in formulare_quelle
+    assert 'const ohneCsv = tabelle.hasAttribute("data-ohne-csv");' in js
+    # Die eine Zeile, die Fach, Chat und Suche auf Klartext-Bildschirmen sperrt. Das Suchfeld (leisteBauen) und das Fach samt Chat (fachOffen) fragen sie
+    assert 'const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");' in js and 'zustand.klartext = Boolean($(".klartext-band", mitte));' in js
+    assert "fall = fachFall();" in js and 'if (!fachFall()) return "";' in js
+    # Ein Fenster ohne das Geheimnis kann nichts ändern: Seine Formulare sind gesperrt (inert)
+    assert 'if (zustand.bedienung && !zustand.geheimnis) for (const form of $$("form.aktion", wurzel)) form.setAttribute("inert", "");' in js
+    # Das Gerüst: Kopfzeile und Ansage dazu, die Mitte ist der Hauptbereich und sagt nicht mehr bei jedem Wechsel die ganze Ansicht an
+    assert '<div id="leiste"></div>' in ui_server.SEITE and '<div id="ansage" class="nur-text" role="status"></div>' in ui_server.SEITE
+    mitte = re.search(r'<div id="mitte"[^>]*>', ui_server.SEITE).group(0)
+    assert 'role="main"' in mitte and 'tabindex="-1"' in mitte and "aria-live" not in mitte, mitte
+
+
 @test("Oberfläche startet mit einem Befehl und prüft sich selbst: Seiten antworten, ein fremder Host-Kopf wird abgewiesen")
 def _():
     ui_vorbereiten()

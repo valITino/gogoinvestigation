@@ -942,7 +942,9 @@ def rapport_seite(fall: daten.Fall) -> str:
 
 
 def spur_daten(fall: daten.Fall, ab: int) -> dict:
-    return fall.spur(ab)
+    """Die Arbeitsspur ab einer Stelle. Jede erteilte Freigabe trägt dazu ihren Namen für die Anzeige («Dark Web» statt darkweb)."""
+    spur = fall.spur(ab)
+    return {**spur, "freigaben": [{**f, "anzeige": FREIGABE_NAME.get(f["name"], f["name"])} for f in spur["freigaben"]]}
 
 
 def begriffe() -> str:

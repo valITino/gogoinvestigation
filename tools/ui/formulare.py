@@ -22,11 +22,15 @@ from tools.ui import daten, fehlerbuch
 from tools.ui.seiten import FREIGABE_NAME, esc, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht, tabelle
 from tools.ui.worte import AB_WANN
 
-KLARTEXT_BAND = ('<div class="klartext-band" role="note"><b>lokal, Klartext</b> Dieser Bildschirm zeigt echte Angaben. Sie bleiben auf diesem Rechner: '
+# Das Band steht auf jedem Bildschirm mit echten Angaben und bleibt beim Rollen oben stehen. Das Schloss füllt das Skript ein (Symbol, kein Schriftzeichen).
+# An diesem Band erkennt das Skript einen Klartext-Bildschirm: Dort gibt es kein Fach, keinen Chat, kein Suchfeld und kein CSV
+KLARTEXT_BAND = ('<div class="klartext-band" role="note"><span class="sym" data-sym="schloss" aria-hidden="true"></span><b>lokal, Klartext</b> '
+                 "Dieser Bildschirm zeigt echte Angaben. Sie bleiben auf diesem Rechner: "
                  "im Speicher der Oberfläche und in der Ablage ausserhalb des Projektordners. Kein Sprachmodell sieht sie, und sie stehen in keinem Protokoll.</div>")
-NUR_LESEN = ('<p class="banner">Die Oberfläche läuft im Modus «nur lesen». Bedienen lässt sie sich, wenn der Sachbearbeiter sie selbst an einem Terminal '
+# Beide Sätze sind Auskunft, kein Mangel: grau, nicht gelb. Gelb heisst in der Oberfläche «braucht dich»
+NUR_LESEN = ('<p class="banner auskunft">Die Oberfläche läuft im Modus «nur lesen». Bedienen lässt sie sich, wenn der Sachbearbeiter sie selbst an einem Terminal '
              "startet (<code>python3 tools/oberflaeche.py</code>) und das Browserfenster benutzt, das sich dabei öffnet.</p>")
-OHNE_GEHEIMNIS = ('<p class="banner">Dieses Fenster kann nur lesen. Hochladen, ordnen und entfernen lässt sich aus dem Browserfenster, das die Oberfläche '
+OHNE_GEHEIMNIS = ('<p class="banner auskunft">Dieses Fenster kann nur lesen. Hochladen, ordnen und entfernen lässt sich aus dem Browserfenster, das die Oberfläche '
                   "beim Start geöffnet hat.</p>")
 STAND_MARKE = {"sauber": ("gut", "✓ bereit"), "personendaten": ("kritisch", "✕ Personendaten"), "nicht_lesbar": ("leer", "– nicht lesbar"),
                "risiko": ("warnung", "! Risiko übernommen")}
@@ -87,6 +91,12 @@ AUFNEHMEN_HINWEIS = '<p class="klein" data-aufnehmen-hinweis>Aufgenommen wird, w
 
 
 ALLE = '<input type="checkbox" data-alle aria-label="Alle auswählen" title="Alle auswählen">'
+
+
+def ohne_csv(tabelle_html: str) -> str:
+    """Kennzeichnet eine Tabelle, die echte Angaben zeigt (Dateinamen im Akten-Eingang, Klartext neben Platzhaltern): Das Skript baut dort
+    keinen Knopf «CSV». Die Datei läge sonst im Ordner für Downloads, ausserhalb der geschützten Ablage."""
+    return tabelle_html.replace("<table ", "<table data-ohne-csv ", 1)
 
 
 # --------------------------------------------------------------------------- Akten-Eingang: neuer Fall und weitere Dokumente
@@ -175,7 +185,7 @@ def akten_seite(bedienung, ziel: str) -> str:
                  '<button type="button" data-korb="rolle-auswahl" data-rolle="beilage">Als Beilage</button> '
                  '<button type="button" data-korb="entfernen" data-frage="Die gewählten Dateien aus dem Akten-Eingang entfernen? Sie werden aus dem Speicher der Oberfläche gelöscht.">Entfernen</button>'
                  + verschieben + "</div>"
-                 + tabelle([ALLE, "Datei", "Art", "Grösse", "PII-Prüfung", "Pseudonymisierung", "Rolle"], zeilen, "Akten-Eingang", klasse="daten auswahltabelle")
+                 + ohne_csv(tabelle([ALLE, "Datei", "Art", "Grösse", "PII-Prüfung", "Pseudonymisierung", "Rolle"], zeilen, "Akten-Eingang", klasse="daten auswahltabelle"))
                  + '<div class="ergebnis" data-korb-ergebnis aria-live="polite"></div>' + risiko + '</div>')
         hinweise = []
         if pii:
@@ -359,7 +369,7 @@ def klartext_seite(pseudo, kennung: str) -> str:
            + knopf("Alle offenen stehen lassen", art="alle_verwerfen") if kandidaten else "<p class='klein'>Keine offenen Kandidaten.</p>")
         + "<h2>Ergänzen</h2><p class='klein'>Steht eine Angabe noch im Text, die niemand erkannt hat: hier eintragen. Sie wird im ganzen Dokument ersetzt.</p>" + ergaenzen
         + "<h2>Angaben und Platzhalter</h2>"
-        + (tabelle(["Platzhalter", "Klartext", "Typ", "ersetzt", ""], zeilen, "Zuordnung", klasse="schlicht") if zeilen else "<p class='klein'>Noch keine Angabe erkannt.</p>")
+        + (ohne_csv(tabelle(["Platzhalter", "Klartext", "Typ", "ersetzt", ""], zeilen, "Zuordnung", klasse="schlicht")) if zeilen else "<p class='klein'>Noch keine Angabe erkannt.</p>")
         + "<h2>Übernehmen</h2><p class='klein'>Das Ergebnis geht in die PII-Prüfung. Besteht es, ersetzt es die Datei im Akten-Eingang, und der Klartext verlässt den Speicher. "
           "Die Zuordnungstabelle entsteht in der Ablage ausserhalb des Projekts, sobald die Akten in den Fall aufgenommen sind.</p>"
         + abschluss + verwerfen + "</div></div>")
@@ -657,6 +667,10 @@ def arbeitsplatz_seite(bedienung) -> str:
              if bedienung is not None else NUR_LESEN)
     return ("<h1>Arbeitsplatz</h1><p class='unter'>Was zu diesem Arbeitsplatz gehört und gerade läuft.</p>"
             + "<div data-ohne-leiste>" + tabelle(["Was", "Stand"], zeilen, "Was läuft") + "</div>"      # eine Handvoll Zeilen: ohne Filter und CSV
+            # Der Satz zu den Adressen stand bis zum 30.11.2026 dauernd unter der Navigation
+            + "<h2>Schutz dieser Oberfläche</h2><p class='klein'>Die Oberfläche antwortet nur auf diesem Rechner und lädt nichts von aussen. "
+              "Adressen aus dem Fall sind nie anklickbar: URLs, Domains und Onion-Adressen stehen als Text da. Was aus einer Quelle stammt, wird nie ausgeführt. "
+              "Ändern lässt sich etwas nur aus dem Browserfenster, das die Oberfläche beim Start geöffnet hat.</p>"
             + "<h2>Alles abschalten</h2>" + knopf
             + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. "
               f"Am Terminal schaltet <code>{dienste.PY} tools/dienste.py aus</code> auch Tor ab, <code>{dienste.PY} tools/dienste.py ein</code> schaltet "
@@ -747,9 +761,9 @@ def fehler_kopf(bedienung, claude: str = "") -> str:
 def fehler_lesen(bedienbar: bool) -> str:
     """Das Fehlerprotokoll für ein Fenster ohne Geheimnis: nur, wo es zu sehen ist. Einträge zeigt der Server nur dem Fenster des Starts."""
     return FEHLER_UNTER + (
-        '<p class="banner">Dieses Fenster kann nur lesen. Das Fehlerprotokoll zeigt die Oberfläche in dem Browserfenster, das sie beim Start geöffnet hat.</p>'
+        '<p class="banner auskunft">Dieses Fenster kann nur lesen. Das Fehlerprotokoll zeigt die Oberfläche in dem Browserfenster, das sie beim Start geöffnet hat.</p>'
         if bedienbar else
-        '<p class="banner">Die Oberfläche läuft im Modus «nur lesen» und führt kein Fehlerprotokoll. Was schiefgeht, steht im Terminal, in dem sie läuft.</p>')
+        '<p class="banner auskunft">Die Oberfläche läuft im Modus «nur lesen» und führt kein Fehlerprotokoll. Was schiefgeht, steht im Terminal, in dem sie läuft.</p>')
 
 
 def _fehler_eintrag(e: dict, dieser: bool) -> str:

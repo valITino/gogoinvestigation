@@ -48,14 +48,23 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Navigation | Fälle, «Neuer Fall», der geöffnete Fall (Fallübersicht, Akten, Ermittlung, Rapport, Indikatoren, Rohdaten, Suche, Ergebnisse, Bedienen), Quellen, Arbeitsplatz. «Neuer Fall», «Ermittlung» und «Bedienen» erscheinen nur, wenn die Oberfläche bedienbar ist. Darunter der Schalter Hell / Dunkel. |
-| Oben: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren. «Freigaben» führt zur Seite «Bedienen», wo die Freigaben heute stehen. Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
-| Mitte | Die Ansichten, siehe unten. |
-| Links unten: Fassung | Unter der Navigation steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
-| Rechts: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt (alle drei Sekunden). Je Eintrag steht, wie gefragt wurde: passiv, aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge und Stand der Protokollkette. |
-| Rechts unten: Chat | Nur bedienbar: der Chat mit der Ermittlung, klein und einklappbar. In der Ansicht «Ermittlung» steht er gross in der Mitte. |
+| Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
+| Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
+| Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
+| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg zu allen Rohdaten. |
+| Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». |
 | Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. |
+| Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
+
+**Schmale Fenster.** Unter 1280 px Breite liegt das Fach als Lade über der Mitte. Unter 1100 px wird auch die Leiste zur
+Lade, mit denselben Wörtern, geöffnet über den Knopf «Menü»; der Satz zur Lage steht dann nur im aufgeklappten Fallband.
+Unter 760 px steht die Kopfzeile in zwei Zeilen, und breite Tabellen rollen für sich seitlich. `Esc` schliesst, was obenauf
+liegt: ein eigenes Fenster, die Lade des Fachs, die Lade der Leiste, das aufgeklappte Fallband, das Schild, die oberste
+Meldung. Arbeitsspur, Chat und Fallband fragen den Server nicht, solange das Browserfenster im Hintergrund ist.
 
 **Wie der Fall steht.** Das Fallband zeigt genau einen Stand und genau einen nächsten Schritt. Die Oberfläche rechnet beides
 aus der Fallakte und, wenn sie bedienbar ist, aus dem Stand der Ermittlung, die sie selbst gestartet hat. Sie stellt fest und
@@ -103,13 +112,26 @@ auf demselben Rechner läuft:
 | `#/quellen` | Verzeichnis der Quellen und Begriffe |
 | `#/arbeitsplatz` | Was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» |
 
-Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift), filtern (Feld über der Tabelle) und als CSV
-ausgeben. Ausnahme: Auf einem Bildschirm mit dem Band «lokal, Klartext» (Akten-Eingang, Pseudonymisieren, Zurückführen)
-gibt es den Knopf «CSV» nicht. Die Datei läge im Ordner für Downloads, ausserhalb der geschützten Ablage, und auf dem
-Bildschirm «Pseudonymisieren» stünden darin Platzhalter und Klartext nebeneinander.
-Jede Ansicht lässt sich drucken: Navigation, Arbeitsspur und Bedienelemente fallen im Druck weg.
-Die Oberfläche ist mit der Tastatur bedienbar und folgt der hellen oder dunklen Einstellung des Systems. Der Sprungverweis
-«Zum Inhalt» (erster Halt der Tabulatortaste) setzt den Fokus auf die Ansicht und lässt die Adresse, wie sie ist.
+Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift) und als CSV ausgeben. Ab neun Zeilen steht über ihr
+ein Feld zum Filtern mit dem Zähler und dem Knopf «CSV», kleinere Tabellen haben nur ein leises «CSV» an ihrem Fuss.
+Ausnahme: Auf einem Bildschirm mit dem Band «lokal, Klartext» (Akten-Eingang, Pseudonymisieren, Zurückführen) gibt es den
+Knopf «CSV» nicht, und die zwei Tabellen mit echten Angaben (Akten-Eingang, «Angaben und Platzhalter») tragen dafür ein
+eigenes Merkmal vom Server. Die Datei läge im Ordner für Downloads, ausserhalb der geschützten Ablage, und auf dem
+Bildschirm «Pseudonymisieren» stünden darin Platzhalter und Klartext nebeneinander. Auf diesen Bildschirmen gibt es auch
+kein Fach, keinen Chat und kein Suchfeld, und das Band bleibt beim Rollen oben stehen. Ein Browserfenster ohne das
+Geheimnis des Starts zeigt die Formulare gesperrt.
+Führt die erste Zelle einer Zeile zu einer Ansicht (Beleg, Datenblatt), ist die ganze Zeile anklickbar. Kennungen
+(Adressen, Prüfsummen, Belege) brechen in Tabellen nicht um. Ist ein Wert länger als 36 Zeichen, steht er in der Mitte
+gekürzt da («…»): ganz im Schild, das beim Zeiger und beim Fokus erscheint, und ganz beim Kopieren, Filtern, Sortieren, in
+der CSV-Datei und im Druck. Ist eine Tabelle dann noch breiter als die Mitte, rollt sie für sich seitlich, und ihre erste
+Spalte bleibt stehen. Spalten, die belegen, woher ein Wert stammt (Abfragezeit, Stelle in der Rohdatei, Werkzeug, Datei),
+stehen leiser da.
+Jede Ansicht lässt sich drucken: Leiste, Kopfzeile, Fach und Bedienelemente fallen im Druck weg.
+Die Oberfläche ist mit der Tastatur bedienbar. Sie folgt der hellen oder dunklen Einstellung des Systems, oder der Wahl
+«Hell» oder «Dunkel» am Fuss der Leiste («System» kehrt zur Einstellung des Systems zurück). Der Sprungverweis «Zum Inhalt»
+(erster Halt der Tabulatortaste) setzt den Fokus auf die Ansicht, zeigt dort einen Rahmen und lässt die Adresse, wie sie
+ist. «Zurück» des Browsers führt zur vorigen Ansicht, an dieselbe Stelle. Eine Adresse, die es nicht gibt, zeigt die Liste
+der Fälle und die Meldung «Diese Adresse gibt es nicht.».
 
 ## Ansichten
 
@@ -515,8 +537,8 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
 ### Ermittlung und Chat
 
 Die Ansicht «Ermittlung» zeigt den Stand der Sitzung von Claude Code, den Chat und darunter, welcher Analyst woran
-arbeitet. In allen anderen Ansichten eines Falls steht derselbe Chat klein am rechten Rand, unter der Arbeitsspur. Er
-lässt sich einklappen.
+arbeitet. In allen anderen Ansichten eines Falls steht derselbe Chat im Fach rechts, hinter dem Knopf «Chat» der
+Kopfzeile. Das Fach ist zu, bis man es öffnet.
 
 - **Vorgaben.** Vor dem Start nimmt das Feld Vorgaben auf: ein Schwerpunkt, eine Eingrenzung, ein Hinweis. Sie gehen
   mit dem Auftrag `/ermittlung <Fall-ID>` an Claude Code. Der Skill berücksichtigt sie im Plan. Vorgaben ersetzen keine

@@ -602,9 +602,13 @@ Rechner, nachdem Fallakten und Sitzungsprotokolle gesichert sind. Siehe [Abschal
 
 ![Fallübersicht mit Kennzahlen, Schritten und Arbeitsspur](docs/bilder/oberflaeche-uebersicht.png)
 
-Links die Navigation, oben der Kopf des Falls mit Freigaben und Schrittleiste, rechts die Arbeitsspur: das
-Abfrageprotokoll, laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben.
-Ist die Oberfläche bedienbar, steht darunter ein kleines Chat-Fenster zur Ermittlung.
+Links die Leiste in drei festen Gruppen: oben die Fälle, dazwischen der offene Fall (Ablauf, dann Nachschlagen), unten
+Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall und den Knöpfen zum Fach,
+darunter das Fallband: wie der Fall steht, ein Satz zur Lage und ein Knopf zum nächsten Schritt, aufgeklappt mit
+Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet: die Arbeitsspur (das Abfrageprotokoll,
+laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
+Oberfläche bedienbar ist, der Chat zur Ermittlung. In schmalen Fenstern liegen Leiste und Fach als Lade über der Mitte.
+Das Bild zeigt den Stand vor diesem Umbau.
 
 **Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte und die Abdeckung
 Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind so sichtbar wie ein Treffer:
@@ -642,8 +646,10 @@ nie anklickbar.
 
 **Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Unter «Ergebnisse» stehen
 Abschlussrapport, Ermittlungsprotokoll und Datenblätter, als HTML und PDF, mit dem Vermerk, ob sie noch zum Stand
-der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben, jede
-Ansicht hat eine feste Adresse und lässt sich drucken. Die Oberfläche folgt der hellen oder dunklen Einstellung des Systems:
+der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben (nicht
+auf Bildschirmen mit echten Angaben), Kennungen brechen nicht um, lange Werte stehen in der Mitte gekürzt und ganz im
+Schild. Jede Ansicht hat eine feste Adresse und lässt sich drucken. Die Oberfläche folgt der hellen oder dunklen
+Einstellung des Systems, oder der Wahl am Fuss der Leiste:
 
 ![Datenblatt einer Wallet-Adresse in der dunklen Darstellung](docs/bilder/oberflaeche-dunkel.png)
 
@@ -674,7 +680,7 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
   jeden Schritt in Worten: wer im Team, welche Quelle, was sie gefragt wird, wozu, mit Beleg und Ergebnis. Antworten
   der Ermittlung erscheinen formatiert, mit Überschriften, Listen und Tabellen. Eine Nachricht an die Ermittlung wartet
   auf das Ende des laufenden Auftrags oder unterbricht ihn. Anhalten und fortsetzen geht jederzeit. Derselbe Chat steht
-  in den übrigen Ansichten klein am Rand.
+  in den übrigen Ansichten im Fach rechts, hinter dem Knopf «Chat» der Kopfzeile.
 - **Was in den Chat darf.** Jede Eingabe geht durch die PII-Prüfung. Sperrt sie eine Angabe der Täterseite (eine
   Rufnummer, ein Konto), lässt sich die Nachricht bewusst doch senden: «Trotzdem senden». Das Sitzungsprotokoll hält
   es fest. Angaben zu Geschädigten gehören nie in den Chat.
