@@ -554,9 +554,10 @@ main.abgeschaltet h1{margin-bottom:var(--a-2)}
 main.abgeschaltet h2{margin:var(--a-4) 0 var(--a-1)}
 main.abgeschaltet li{margin:var(--a-1) 0;overflow-wrap:anywhere}
 main.abgeschaltet code{overflow-wrap:anywhere}
-/* «Vollständig deinstallieren»: Danach steht der Bericht im Fenster, so wie er im Ordner der Sicherung liegt */
+/* «Vollständig deinstallieren»: Danach steht der Bericht im Fenster, so wie er im Ordner der Sicherung liegt. Seine Zeilen brechen nicht um,
+   der Kasten rollt für sich seitlich: Bis zum 30.11.2026 trennte der Umbruch Befehle und Pakete am Bindestrich («apt-» | «get autoremove») */
 main.abgeschaltet pre.bericht{max-height:50vh;margin:var(--a-2) 0;padding:var(--a-2) var(--a-3);overflow:auto;border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
-  font:var(--g-2)/var(--z-2) var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+  font:var(--g-2)/var(--z-2) var(--mono);white-space:pre}
 /* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
 details.gefahrenbereich{max-width:104ch;margin:var(--a-2) 0 var(--a-4);padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
 details.gefahrenbereich[open]{border-color:var(--kritisch)}

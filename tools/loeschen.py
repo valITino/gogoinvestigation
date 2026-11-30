@@ -97,6 +97,7 @@ SCHLUESSELDATEIEN = (".env", ".env.local")
 # den das Repository für eigene Unterlagen ausspart) und db/ (die Fall-DB: die Indikatoren aller Fälle für den Abgleich, samt
 # Suchindex). Nichts davon steht im Repository, und alles verschwände mit dem Projektordner.
 SICHERN_AUCH = ("protokoll", "intern", "db")
+PLAN_SICHERN = "Fallakten, Sitzungsprotokolle und Fall-DB"      # die Zeile im Plan, die sagt, was gesichert und dann gelöscht wird
 BLOCK = 1024 * 1024
 
 
@@ -301,12 +302,13 @@ def plan_zeilen(p: dict) -> list[Zeile]:
     echt = [f for f in p["faelle"] if not f["muster"]]
     if p["sichern"]["dateien"]:
         abgefragt = sum(1 for f in echt if f["eintraege"])
-        wie = (f"{len(echt)} {'Fall' if len(echt) == 1 else 'Fälle'}, davon {abgefragt} mit Abfragen" if echt else "kein Fall, aber Sitzungsprotokolle oder lose Dateien")
-        zeilen.append((GUT, "Fallakten und Sitzungsprotokolle", f"{wie} ({p['sichern']['dateien']} Dateien, {groesse(p['sichern']['bytes'])}): "
-                                                                "werden gesichert, dann aus dem Projekt gelöscht"))
+        # Die Zeile nennt alles, was zu_sichern() mitnimmt, auch die Fall-DB (db/). Bis zum 30.11.2026 hiess sie «Fallakten und Sitzungsprotokolle»
+        wie = (f"{len(echt)} {'Fall' if len(echt) == 1 else 'Fälle'}, davon {abgefragt} mit Abfragen" if echt else "kein Fall, aber Sitzungsprotokolle, Fall-DB oder lose Dateien")
+        zeilen.append((GUT, PLAN_SICHERN, f"{wie} ({p['sichern']['dateien']} Dateien, {groesse(p['sichern']['bytes'])}): "
+                                          "werden gesichert, dann aus dem Projekt gelöscht"))
         zeilen.append((GUT, "Sicherung", f"{p['sicherung']} (Archiv mit Prüfsummen, geprüft vor dem Löschen)"))
     else:
-        zeilen.append((AUS, "Fallakten und Sitzungsprotokolle", "keine ausser dem Musterfall: nichts zu sichern"))
+        zeilen.append((AUS, PLAN_SICHERN, "keine ausser dem Musterfall: nichts zu sichern"))
     zeilen.append((GUT, "Schlüsseldatei", f"{p['schluessel']} {'Eintrag' if p['schluessel'] == 1 else 'Einträge'}: wird gelöscht, nicht gesichert")
                   if p["schluessel"] else (AUS, "Schlüsseldatei", "kein Schlüssel eingetragen"))
     laeuft = p["laeuft"]
@@ -546,7 +548,7 @@ def daten_loeschen(projekt: Path = PROJEKT) -> tuple[list[Zeile], bool]:
     zeilen: list[Zeile] = []
     gelungen = True
     for was, pfade in (("Schlüsseldatei", [projekt / n for n in SCHLUESSELDATEIEN]),
-                       ("Fallakten und Sitzungsprotokolle im Projekt", [projekt / "faelle", *(projekt / n for n in SICHERN_AUCH)]),
+                       (f"{PLAN_SICHERN} im Projekt", [projekt / "faelle", *(projekt / n for n in SICHERN_AUCH)]),
                        ("Einstellungen des Arbeitsplatzes", [projekt / ".claude" / "settings.local.json"]),
                        ("Geladene Listen", [projekt / "listen"])):
         da = [p for p in pfade if p.exists() or p.is_symlink()]
@@ -1611,7 +1613,7 @@ def _berichtsanfang(zeit: datetime, projekt: Path, weg: str, zeilen: list[Zeile]
         text += [f"Sicherung der Fallakten: {sicherung['archiv']}", f"  SHA-256 des Archivs: {sicherung['sha256']}",
                  f"  {sicherung['dateien']} Dateien, {groesse(sicherung['bytes'])}, Fälle: {', '.join(sicherung['faelle']) or '(lose Dateien)'}", ""]
     else:
-        text += ["Sicherung der Fallakten: keine. Ausser dem Musterfall gab es weder Fallakten noch Sitzungsprotokolle.", ""]
+        text += ["Sicherung der Fallakten: keine. Ausser dem Musterfall gab es weder Fallakten noch Sitzungsprotokolle noch eine Fall-DB.", ""]
     if verlauf:
         text += [f"Sicherung der Gesprächsverläufe von Claude Code zu diesem Ordner: {verlauf['archiv']}", f"  SHA-256 des Archivs: {verlauf['sha256']}",
                  f"  {verlauf['dateien']} Dateien, {groesse(verlauf['bytes'])}", ""]
@@ -1706,7 +1708,7 @@ def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = No
             bericht.unlink()
         raise
     zeilen.append((GUT, "Fallakten gesichert", f"{gesichert['archiv']} ({gesichert['dateien']} Dateien, {groesse(gesichert['bytes'])}, geprüft)") if gesichert else
-                  (AUS, "Fallakten gesichert", "nichts zu sichern: Ausser dem Musterfall gab es weder Fallakten noch Sitzungsprotokolle"))
+                  (AUS, "Fallakten gesichert", "nichts zu sichern: Ausser dem Musterfall gab es weder Fallakten noch Sitzungsprotokolle noch eine Fall-DB"))
     if deinstallieren:
         zeilen.append((GUT, "Gesprächsverläufe gesichert", f"{verlauf['archiv']} ({verlauf['dateien']} Dateien, {groesse(verlauf['bytes'])}, geprüft)") if verlauf else
                       (AUS, "Gesprächsverläufe gesichert", "nichts zu sichern: Claude Code führte zu diesem Ordner nichts"))

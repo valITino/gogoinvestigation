@@ -935,15 +935,15 @@ dieser Reihenfolge:
 
 1. Jede laufende Ermittlung wird angehalten. Das steht im Sitzungsprotokoll ihres Falls und damit in der Sicherung.
    Dann wird der Bericht angelegt, im Ordner der Sicherung. Lässt er sich nicht schreiben, geschieht nichts weiter.
-2. Fallakten und Sitzungsprotokolle werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` im Benutzerordner. Es
-   enthält jede Datei unter `faelle/` ausser dem Musterfall, die Sitzungsprotokolle unter `protokoll/` und, falls
-   vorhanden, den Ordner `intern/`. `INHALT.txt` nennt je Datei die Prüfsumme. Unter Linux und macOS sind Archiv und
+2. Fallakten, Sitzungsprotokolle und die Fall-DB werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` im
+   Benutzerordner. Es enthält jede Datei unter `faelle/` ausser dem Musterfall, die Sitzungsprotokolle unter `protokoll/`
+   und, falls vorhanden, die Ordner `intern/` und `db/` (die Fall-DB). `INHALT.txt` nennt je Datei die Prüfsumme. Unter Linux und macOS sind Archiv und
    Bericht nur für das eigene Konto lesbar. Unter Windows gelten die Rechte des Ordners: Im Benutzerordner sind das das
    eigene Konto, die Administratoren und das System.
 3. Die Sicherung wird geprüft: Jede Datei im Archiv hat die Prüfsumme ihrer Quelle, und keine Quelle hat sich seit dem
    Lesen verändert. **Scheitert das, wird nichts gelöscht**, und die Oberfläche läuft weiter.
-4. Gelöscht werden: die Container und Abbilder von Web-Check und Robin, die Schlüsseldatei, Fallakten und
-   Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes.
+4. Gelöscht werden: die Container und Abbilder von Web-Check und Robin, die Schlüsseldatei, Fallakten,
+   Sitzungsprotokolle und Fall-DB im Projekt, die Einstellungen des Arbeitsplatzes.
 5. Die Oberfläche beendet sich. Das Fenster zeigt, was gelöscht wurde, wo die Sicherung liegt und was bleibt. Ein Helfer
    entfernt danach den Projektordner selbst, mit Code und Python-Umgebung, und hängt das Ergebnis an den Bericht im
    Ordner der Sicherung.

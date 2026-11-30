@@ -301,10 +301,10 @@ Für den Fall, dass ein Rechner den Arbeitsplatz nicht mehr führen soll. Was ge
 
 1. Der Bericht wird angelegt, im Ordner der Sicherung. Lässt er sich nicht schreiben, geschieht nichts.
 2. Was läuft, wird beendet: die Oberfläche samt laufender Ermittlung.
-3. Fallakten und Sitzungsprotokolle werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` in eurem Benutzerordner, mit
-   der Prüfsumme jeder Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt
+3. Fallakten, Sitzungsprotokolle und die Fall-DB (`db/`) werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` in
+   eurem Benutzerordner, mit der Prüfsumme jeder Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt
    alles, wie es ist.
-4. Gelöscht werden: die Schlüsseldatei, Fallakten und Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes,
+4. Gelöscht werden: die Schlüsseldatei, Fallakten, Sitzungsprotokolle und Fall-DB im Projekt, die Einstellungen des Arbeitsplatzes,
    die Container und Abbilder von Web-Check und Robin, und am Schluss der Projektordner selbst.
 
 Fallakten und Protokolle sind Beweismittel. Einen Weg, sie ohne Sicherung zu löschen, gibt es deshalb nicht. Wer auch die
@@ -664,7 +664,7 @@ Ein Befehl, auf Linux, macOS und Windows. Dahinter steht ein kleiner Server in P
 Standardbibliothek braucht: kein Bauschritt, kein zusätzliches Paket, kein Internet. Beenden mit Strg+C, oder mit
 «Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor),
 und hält mit einem Knopf alles an. Eingeklappt darunter steht «Arbeitsplatz löschen»: Es entfernt den Arbeitsplatz von diesem
-Rechner, nachdem Fallakten und Sitzungsprotokolle gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
+Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
 Einrichtung im System installiert hat und was Claude Code zu diesem Ordner führt. Siehe [Abschalten und einschalten](#einrichten),
 «Alles löschen» und «Vollständig deinstallieren» gleich danach.
 
@@ -852,7 +852,7 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 *Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Arbeitsplatz löschen.** Auf der Seite «Arbeitsplatz», eingeklappt: entfernt den Arbeitsplatz von diesem Rechner. Der
-  Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten und Sitzungsprotokolle werden vorher in ein Archiv
+  Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten, Sitzungsprotokolle und Fall-DB werden vorher in ein Archiv
   ausserhalb des Projekts gesichert, und das Archiv wird geprüft. Zur Bestätigung tippt ihr den Namen des Projektordners
   ein. Danach beendet sich die Oberfläche und sagt, wo Sicherung und Bericht liegen. Siehe «Alles löschen» unter
   [Einrichten](#einrichten).
@@ -1822,6 +1822,18 @@ PowerShell 7:
   Bereiche und der Bericht im Fenster (ein Bericht aus dem Lauf an Attrappen). Kein Querüberlauf, kein Fehler in der
   Konsole. **Nicht geprüft:** dasselbe in der bedienbaren Oberfläche selbst. Die Bilder unter `docs/bilder` zeigen den
   Abschnitt nicht.
+  **Nach der Prüfung des Zusammenführens mit der Fall-DB** (30.11.2026): Behoben war nur der eine Befehl. Die Befehle
+  hinter «Von Hand» brachen weiter am Bindestrich um, auf der Seite (bei 900 und 800 px «sudo apt-» am Ende der Zeile,
+  «get remove …» in der nächsten) und im Fenster nach der Deinstallation in jeder Breite («rm -» | «f ~/.local/bin/claude»),
+  im Bericht dort auch «apt-get autoremove». Jetzt hält ein Schalter («-f», «--now») und hinter «von Hand» jedes Wort mit
+  Bindestrich zusammen, auf der Seite und im Fenster nach derselben Regel. Ein Pfad darf weiter umbrechen. Der Bericht im
+  Fenster bricht nicht mehr um: Seine Zeilen stehen wie in der Datei, und der Kasten rollt für sich seitlich, auch mit der
+  Tastatur. Dazu nennen Rückfragen, Absätze und Plan beider Wege die Fall-DB in dem, was vorher gesichert wird: Gesichert
+  hat das Werkzeug sie schon, gesagt haben es die Texte nicht. **Gesehen** (wie oben, hell und dunkel, bei 1440, 1280,
+  1100, 1024, 900, 800 und 700 px): vorher 4 getrennte Befehlswörter auf der Seite, 14 in den Listen und 28 im Bericht des
+  Fensters, nachher keines. Kein Querüberlauf, kein Fehler in der Konsole. Am Bindestrich umbrechen nur noch Wörter im
+  Fliesstext («Python-Umgebung», «Fall-DB»). 18 Gegenproben zum erweiterten Test wurden rot, die Probe ohne Änderung blieb
+  grün. **Nicht geprüft:** wie oben die bedienbare Oberfläche selbst, und Windows.
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
   Terminal ablehnt, und erbten bis dahin die Eingabe dessen, der die Tests startet. **Gesehen** am 19.11.2026 in der
   Prüfumgebung, an einem nachgestellten Terminal und ohne die Variablen von Claude Code: Auf dem Stand vor dieser

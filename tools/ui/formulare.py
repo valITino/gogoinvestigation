@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 from datetime import datetime
 
 from gateway import pflichtquellen as pq, plattform, robin
@@ -775,8 +776,10 @@ def arbeitsplatz_seite(bedienung) -> str:
             + arbeitsplatz_deinstallieren(bedienung, stand))
 
 
-LOESCHEN_FRAGE = ("Den Arbeitsplatz von diesem Rechner löschen? Fallakten und Sitzungsprotokolle werden zuerst gesichert. Danach verschwinden Schlüssel, "
-                  "Fallakten, Einstellungen und der Projektordner. Das lässt sich nicht rückgängig machen.")
+# Was vor dem Löschen gesichert wird, nennt jeder Text vollständig, so wie tools/loeschen.py es sichert (SICHERN_AUCH): Bis zum
+# 30.11.2026 fehlte in Rückfrage und Absatz die Fall-DB (db/), obwohl beide Wege sie sichern
+LOESCHEN_FRAGE = ("Den Arbeitsplatz von diesem Rechner löschen? Fallakten, Sitzungsprotokolle und die Fall-DB werden zuerst gesichert. Danach verschwinden "
+                  "Schlüssel, Fallakten, Fall-DB, Einstellungen und der Projektordner. Das lässt sich nicht rückgängig machen.")
 
 
 def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
@@ -802,17 +805,43 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
                          + "</div>",
                          "Alles löschen", danach="abgeschaltet", klasse="loeschen", frage=LOESCHEN_FRAGE, gefahr=True)
     return (kopf + '<details class="gefahrenbereich"><summary>Den Arbeitsplatz von diesem Rechner entfernen</summary>'
-            "<p>Für den Fall, dass dieser Rechner den Arbeitsplatz nicht mehr führen soll. Zuerst werden Fallakten und Sitzungsprotokolle in ein Archiv "
-            "ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und das Archiv wird geprüft. Erst dann wird gelöscht. Scheitert die Sicherung, "
+            "<p>Für den Fall, dass dieser Rechner den Arbeitsplatz nicht mehr führen soll. Zuerst werden Fallakten, Sitzungsprotokolle und die Fall-DB "
+            "in ein Archiv ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und das Archiv wird geprüft. Erst dann wird gelöscht. Scheitert die Sicherung, "
             "bleibt alles, wie es ist. Fallakten und Protokolle sind Beweismittel: Einen Weg, sie ohne Sicherung zu löschen, gibt es nicht.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
             + f"<p class='klein'>Dasselbe am Terminal: <code>{loeschen.PY} tools/loeschen.py alles</code>. Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
               "</details>")
 
 
-DEINSTALLIEREN_FRAGE = ("Den Arbeitsplatz vollständig deinstallieren? Fallakten, Sitzungsprotokolle und die Gesprächsverläufe von Claude Code zu diesem Ordner "
-                        "werden zuerst gesichert. Danach verschwinden der Projektordner, was der Arbeitsplatz bei Docker angelegt hat, und was die Einrichtung "
-                        "im System installiert hat. Das lässt sich nicht rückgängig machen.")
+DEINSTALLIEREN_FRAGE = ("Den Arbeitsplatz vollständig deinstallieren? Fallakten, Sitzungsprotokolle, die Fall-DB und die Gesprächsverläufe von Claude Code "
+                        "zu diesem Ordner werden zuerst gesichert. Danach verschwinden der Projektordner, was der Arbeitsplatz bei Docker angelegt hat, und was "
+                        "die Einrichtung im System installiert hat. Das lässt sich nicht rückgängig machen.")
+_VON_HAND = re.compile(r"\b[Vv]on Hand\b")
+
+
+def befehle_zusammen(text: str, ganze: tuple[str, ...] = ()) -> str:
+    """`text` als HTML, in dem kein Befehl zum Abschreiben mitten im Schalter umbricht (Baustein .zusammen, white-space:nowrap).
+    Ein ganzer Befehl aus `ganze` steht als <code class="zusammen">. Sonst hält ein Wort zusammen, wenn es ein Schalter ist («-f»,
+    «--now», «--ablage») oder hinter «von Hand» steht und einen Bindestrich hat («apt-get», «poppler-utils», «Remove-Item»). Ein Wort
+    mit / oder \\ ist ein Pfad: Es darf weiter umbrechen, sonst liefe ein langer Pfad quer über die Seite. Bis zum 30.11.2026 trennte
+    der Browser die Befehle hinter «Von Hand» am Bindestrich: «rm -» am Zeilenende, «f ~/.local/bin/claude» in der nächsten Zeile.
+    Dieselbe Regel gilt im Fenster nach der Deinstallation (befehleZusammen in app.js)."""
+    hand = _VON_HAND.search(text)
+    ab = hand.end() if hand else len(text) + 1
+    teile = re.split("(" + "|".join(re.escape(g) for g in ganze) + ")", text) if ganze else [text]
+    aus: list[str] = []
+    stelle = 0
+    for i, teil in enumerate(teile):
+        if i % 2:
+            aus.append(f'<code class="zusammen">{esc(teil)}</code>')
+        else:
+            for m in re.finditer(r"\s+|\S+", teil):
+                wort = m.group()
+                halten = (not wort.isspace() and "/" not in wort and "\\" not in wort
+                          and ((len(wort) > 1 and wort.startswith("-")) or ("-" in wort and stelle + m.start() >= ab)))
+                aus.append(f'<span class="zusammen">{esc(wort)}</span>' if halten else esc(wort))
+        stelle += len(teil)
+    return "".join(aus)
 
 
 def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
@@ -822,12 +851,13 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
     from tools import loeschen
     kopf = "<h2>Vollständig deinstallieren</h2>"
     # Der Befehl am Terminal steht als Befehl da und bricht nie um (Baustein .zusammen). Bis zum 30.11.2026 trennte der Browser ihn im
-    # Fliesstext mitten im Schalter: «./setup.sh -» am Ende der Zeile, «-deinstallieren» am Anfang der nächsten
-    befehl = esc(f"{loeschen.SETUP} --deinstallieren")
-    als_befehl = f'<code class="zusammen">{befehl}</code>'
+    # Fliesstext mitten im Schalter: «./setup.sh -» am Ende der Zeile, «-deinstallieren» am Anfang der nächsten. Ebenso jeden Befehl
+    # hinter «Von Hand» (befehle_zusammen)
+    roh = f"{loeschen.SETUP} --deinstallieren"
+    als_befehl = f'<code class="zusammen">{esc(roh)}</code>'
 
     def mit_befehl(text: str) -> str:
-        return esc(text).replace(befehl, als_befehl)
+        return befehle_zusammen(text, (roh,))
 
     if bedienung is None:
         return (kopf + "<p class='klein'>Den Arbeitsplatz samt dem, was die Einrichtung im System installiert hat, entfernen kann nur der Sachbearbeiter: "
@@ -847,8 +877,8 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
                          "Vollständig deinstallieren", danach="abgeschaltet", klasse="loeschen", frage=DEINSTALLIEREN_FRAGE, gefahr=True)
     return (kopf + '<details class="gefahrenbereich"><summary>Den Arbeitsplatz und was dazugehört von diesem Rechner entfernen</summary>'
             "<p>Wie «Alles löschen», und dazu: was der Arbeitsplatz bei Docker sonst angelegt hat, die Gesprächsverläufe von Claude Code zu diesem Ordner "
-            "und was die Einrichtung nachweislich im System installiert hat. Zuerst werden Fallakten, Sitzungsprotokolle und Gesprächsverläufe in Archive "
-            "ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und die Archive werden geprüft. Erst dann wird entfernt. Scheitert eine "
+            "und was die Einrichtung nachweislich im System installiert hat. Zuerst werden Fallakten, Sitzungsprotokolle, die Fall-DB und die "
+            "Gesprächsverläufe in Archive ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und die Archive werden geprüft. Erst dann wird entfernt. Scheitert eine "
             "Sicherung, bleibt alles, wie es ist. Was es schon vor der Einrichtung gab, bleibt. Sicherung und Ablage bleiben ebenfalls: Sie entfernt nur "
             "ein Mensch, von Hand.</p>"
             "<p class='klein'>Nach einem Passwort (sudo) fragt die Oberfläche nie. Was im System eines bräuchte, bleibt hier stehen, und der Bericht nennt den "

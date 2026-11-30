@@ -1216,8 +1216,8 @@ class Bedienung:
     # ---- 10. Arbeitsplatz: alles löschen
     def arbeitsplatz_loeschen(self, d: dict) -> dict:
         """Entfernt den Arbeitsplatz von diesem Rechner (tools/loeschen.py). Zur Bestätigung gehört der Name des Projektordners, von
-        Hand eingetippt. Reihenfolge: Ermittlungen anhalten. Fallakten und Sitzungsprotokolle ausserhalb des Projekts sichern und die
-        Sicherung prüfen. Erst dann löschen: Schlüssel, Fallakten, Einstellungen, Container und Abbilder. Den Projektordner entfernt
+        Hand eingetippt. Reihenfolge: Ermittlungen anhalten. Fallakten, Sitzungsprotokolle und Fall-DB ausserhalb des Projekts sichern und
+        die Sicherung prüfen. Erst dann löschen: Schlüssel, Fallakten, Fall-DB, Einstellungen, Container und Abbilder. Den Projektordner entfernt
         ein Helfer, sobald die Oberfläche beendet ist: Der Server stösst sein Ende an, wenn diese Antwort draussen ist.
         Scheitert die Sicherung, ist nichts gelöscht."""
         from tools import loeschen

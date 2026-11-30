@@ -17,8 +17,9 @@ Fällen» im Rapport, nie ein Vergleich von Platzhaltern, Export im MISP-Format.
 | `db/index.sqlite` | Der Suchindex, gebaut aus den JSON-Dateien (Python `sqlite3`, keine neue Abhängigkeit). Volltext über FTS5 mit Trigrammen, wo SQLite es kann. Sonst sucht ein Rückfall mit `LIKE` und findet dasselbe (Selbsttest). Er lässt sich jederzeit neu aufbauen. |
 | `db/misp/<Fall-ID>.json` | Ausgabe von `tools/db.py misp`, wenn kein anderes Ziel genannt ist. Geht mit dem Fall: Wer ihn aus der Fall-DB nimmt oder löscht, nimmt auch diese Datei weg. Ein Export an einen selbst gewählten Ort (`--nach`) bleibt. |
 
-`db/` steht in `.gitignore` und bleibt auf dem Rechner wie die Fallakten. «Alles löschen» (`tools/loeschen.py`) sichert `db/`
-mit den Fallakten und löscht es danach.
+`db/` steht in `.gitignore` und bleibt auf dem Rechner wie die Fallakten. «Alles löschen» und «Vollständig deinstallieren»
+(`tools/loeschen.py`, in der Oberfläche auf der Seite «Arbeitsplatz») sichern `db/` mit den Fallakten und löschen es danach.
+Die Rückfragen und der Plan in der Oberfläche nennen die Fall-DB dabei ausdrücklich.
 
 ## Was hineinkommt und was nie
 

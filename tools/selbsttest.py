@@ -13394,7 +13394,7 @@ def _():
         assert not any(wort in b for b in docker for wort in ("prune", "system")), "entfernt wird nur, was zum Arbeitsplatz gehört"
         assert [b for b in docker if "volume" in b] == [f"docker volume inspect {dienste.ROBIN_VOLUME}"], "ein Volume wird nur angefasst, wenn es das von Robin ist"
         text = lesen(bericht)
-        for stueck in (f"Sicherung der Fallakten: {archiv}", "ERLEDIGT        Schlüsseldatei: gelöscht", "ERLEDIGT        Fallakten und Sitzungsprotokolle im Projekt: gelöscht",
+        for stueck in (f"Sicherung der Fallakten: {archiv}", "ERLEDIGT        Schlüsseldatei: gelöscht", "ERLEDIGT        Fallakten, Sitzungsprotokolle und Fall-DB im Projekt: gelöscht",
                        "Was bleibt:", f"Ablage des Sachbearbeiters: {heim / loeschen.ABLAGE}", "Letzter Schritt (der Projektordner selbst):"):
             assert stueck in text, f"der Bericht nennt «{stueck}» nicht:\n{text}"
         assert geheim not in text and "Ende des Berichts." not in text and projekt.is_dir(), "kein Schlüsselwert im Bericht, und der Helfer wartet noch"
@@ -14969,10 +14969,55 @@ def _():
         assert bereich_.count(befehl_) >= (1 if WINDOWS else 2) and bereich_.count(befehl_) == bereich_.count(ganz_), \
             f"der Befehl steht im Bereich nur zusammengehalten da: {bereich_.count(befehl_)} Mal, davon {bereich_.count(ganz_)} als {ganz_}"
         assert ".zusammen{white-space:nowrap}" in lesen(PROJEKT / "tools" / "ui" / "app.css")
-        # Der Bericht im Fenster danach nimmt die Farbrollen der Oberfläche, keine alten Farben (Paket W, BAUPLAN 5.1)
+        # Ebenso jeder Befehl hinter «Von Hand», im Plan und unter «Was bleibt». Bis zum 30.11.2026 stand dort bei 800 px «sudo apt-» am Ende
+        # einer Zeile und «get remove docker.io» in der nächsten (Prüfung des Zusammenführens mit der Fall-DB)
+        von_hand_ = re.compile(r"\b[Vv]on Hand\b")
+
+        def lose_(html_: str) -> list[str]:
+            """Was in einem Stück HTML umbrechen darf, aber zusammengehört: ein Schalter irgendwo, hinter «von Hand» jedes Wort mit Bindestrich.
+            Ein Wort mit / oder \\ ist ein Pfad und darf umbrechen."""
+            text_ = html_unescape(re.sub(r"<[^>]+>", "", re.sub(r'<(span|code) class="zusammen">.*?</\1>', " ", html_, flags=re.S)))
+            pfad_ = lambda w: "/" in w or "\\" in w      # noqa: E731
+            aus_ = [w for w in text_.split() if len(w) > 1 and w.startswith("-") and not pfad_(w)]
+            hand_ = von_hand_.search(text_)
+            return aus_ + ([w for w in text_[hand_.end():].split() if "-" in w and not pfad_(w)] if hand_ else [])
+        stellen_ = [h for _t, h in re.findall(r"<(li|td)\b[^>]*>(.*?)</\1>", bereich_, re.S)]
+        mit_hand_ = [h for h in stellen_ if von_hand_.search(h)]
+        assert mit_hand_ and any('<span class="zusammen">' in h for h in mit_hand_), "der Bereich nennt Befehle von Hand, mit Schaltern zusammengehalten"
+        assert not [h for h in stellen_ if lose_(h)], [(h[:160], lose_(h)) for h in stellen_ if lose_(h)]
+        z_, zu_ = ui_formulare.befehle_zusammen, (lambda w: f'<span class="zusammen">{w}</span>')
+        probe_ = z_("bleibt. Claude Code führt Verläufe zu 1 anderem Ordner. Von Hand: rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude")
+        assert zu_("-f") in probe_ and zu_("-rf") in probe_ and " ~/.local/bin/claude " in probe_ and probe_.count("zusammen") == 2, probe_
+        probe_ = z_("mit Python-Umgebung: texlive-binaries. Von Hand: sudo apt-get remove poppler-utils")
+        assert zu_("apt-get") in probe_ and zu_("poppler-utils") in probe_ and "zusammen\">Python" not in probe_ and "zusammen\">texlive" not in probe_, probe_
+        probe_ = z_('Wer sie mit --ablage startet. Später von Hand: Remove-Item -Recurse "C:\\Users\\a-b\\.claude"; dann sudo snap forget <Nummer>')
+        assert all(zu_(w) in probe_ for w in ("--ablage", "Remove-Item", "-Recurse")) and "zusammen\">&quot;C:" not in probe_ and "&lt;Nummer&gt;" in probe_, probe_
+        assert z_(f"am Terminal {befehl_}. Von Hand: sudo apt-get remove tor", (befehl_,)) == \
+            f"am Terminal {ganz_}. Von Hand: sudo {zu_('apt-get')} remove tor", "der ganze Befehl bleibt ein Stück, dahinter gilt die Regel weiter"
+        # Dieselbe Regel im Fenster nach der Deinstallation (app.js), für jeden Punkt in beiden Listen, auch nach «Alles löschen» und «Alles abschalten»
+        js_ = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        abg_ = js_[js_.index("function abgeschaltet(daten) {"):js_.index("function klartextZeigen(")]
+        assert "function befehleZusammen(text) {" in js_ and f"/{von_hand_.pattern}/" in js_ and "!/[\\/\\\\]/.test(wort)" in js_, "app.js: befehleZusammen fehlt"
+        assert abg_.count("el(\"li\", {}, ...befehleZusammen(punkt))") == 3 and "el(\"li\", { text:" not in abg_, "app.js: jeder Punkt im Fenster danach hält Befehle zusammen"
+        # Der Bericht im Fenster danach nimmt die Farbrollen der Oberfläche, keine alten Farben (Paket W, BAUPLAN 5.1). Seine Zeilen brechen nicht
+        # um, der Kasten rollt für sich seitlich (bis zum 30.11.2026 pre-wrap mit overflow-wrap:anywhere: «apt-» | «get autoremove»)
         regel_ = re.search(r"main\.abgeschaltet pre\.bericht\{([^}]*)\}", lesen(PROJEKT / "tools" / "ui" / "bedienung.css"))
         assert regel_ and "var(--flaeche-2)" in regel_[1] and "var(--achse)" in regel_[1] and "var(--rand)" not in regel_[1] \
             and not re.search(r"#[0-9a-fA-F]{3,8}\b", regel_[1]), regel_ and regel_[1]
+        assert re.search(r"white-space:pre(;|$)", regel_[1]) and "overflow-wrap" not in regel_[1] and "overflow:auto" in regel_[1], regel_[1]
+        assert 'el("pre", { klasse: "bericht", tabindex: "0"' in abg_, "der Kasten des Berichts lässt sich auch mit der Tastatur rollen"
+        # Was vor dem Löschen gesichert wird, nennen Rückfragen, Absätze und Plan vollständig, auch die Fall-DB (db/ in SICHERN_AUCH). Bis zum
+        # 30.11.2026 fehlte sie in allen dreien, obwohl beide Wege sie sichern
+        assert "db" in loeschen.SICHERN_AUCH and "Fall-DB" in loeschen.PLAN_SICHERN
+        for frage_ in (ui_formulare.LOESCHEN_FRAGE, ui_formulare.DEINSTALLIEREN_FRAGE):
+            assert re.search(r"Fall-DB[^.?]* werden zuerst gesichert", frage_), frage_
+        assert len(re.findall(r"Zuerst werden [^.]*Fall-DB[^.]* gesichert", text)) == 2, "beide Gefahrenbereiche nennen die Fall-DB in dem, was gesichert wird"
+        assert text.count(html_escape(loeschen.PLAN_SICHERN)) == 2, "der Plan beider Bereiche nennt die Fall-DB"
+        for dateien_ in (0, 3):     # beide Fälle der Zeile: nichts zu sichern, und etwas ohne echten Fall (etwa nur die Fall-DB)
+            p_ = {"faelle": [], "sichern": {"dateien": dateien_, "bytes": 0}, "schluessel": 0, "projekt": "/x", "git_offen": 0, "sicherung": "/s",
+                  "laeuft": {"oberflaechen": None, "docker": {"installiert": False}}}
+            zeile_ = loeschen.plan_zeilen(p_)[0]
+            assert zeile_[1] == loeschen.PLAN_SICHERN and (not dateien_ or "Fall-DB" in zeile_[2]), zeile_
         nur_lesen = ui_formulare.arbeitsplatz_seite(None)
         assert "arbeitsplatz_deinstallieren" not in nur_lesen and "<h2>Vollständig deinstallieren</h2>" in nur_lesen and "--deinstallieren" in nur_lesen \
             and "tools/loeschen.py deinstallieren" in nur_lesen and "gefahrenbereich" not in nur_lesen, "im Modus «nur lesen» steht nur der Weg da"
@@ -16008,6 +16053,8 @@ def _():
     try:
         assert probe in loeschen.zu_sichern(PROJEKT), "die Fall-DB fehlt in der Sicherung"
         assert "db/" in loeschen.LIESMICH and "tools/db.py neu-aufbauen" in loeschen.LIESMICH
+        # Beide Wege sichern db/, und die Anleitung sagt es für beide (bis zum 30.11.2026 nannte sie nur «Alles löschen»)
+        assert "«Alles löschen» und «Vollständig deinstallieren»" in " ".join(lesen(REPO / "docs" / "FALL_DB.md").split()), "docs/FALL_DB.md nennt nicht beide Wege"
     finally:
         probe.unlink()
 
