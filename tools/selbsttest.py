@@ -14653,6 +14653,713 @@ def _():
     u["server"].server_close()
 
 
+# --------------------------------------------------------------------------- Fall-DB: Bezüge zwischen Fällen, Suchindex, MISP-Format
+
+@contextlib.contextmanager
+def eigene_falldb(name: str):
+    """Eine eigene Fall-DB für einen Test (OSINT_DB): Er sieht nur die Fälle, die er selbst aufnimmt, nicht die der anderen Tests."""
+    alt = os.environ.get("OSINT_DB")
+    ordner = PROJEKT / f"falldb-{name}"
+    shutil.rmtree(ordner, ignore_errors=True)
+    os.environ["OSINT_DB"] = str(ordner)
+    try:
+        yield ordner
+    finally:
+        if alt is None:
+            os.environ.pop("OSINT_DB", None)
+        else:
+            os.environ["OSINT_DB"] = alt
+
+
+def db_fall(fall_id: str, indikatoren: list[dict], *, befunde: dict | None = None, titel: str = "", **mehr) -> Path:
+    """Eine Wegwerf-Fallakte mit der Liste der Extraktion (und auf Wunsch befunde.json). Alle Werte sind erfunden oder öffentliche Beispiele."""
+    p = PROJEKT / "faelle" / fall_id
+    if p.exists():
+        plattform.baum_loeschen(p)
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (p / ordner).mkdir(parents=True)
+    fallwerkzeug.schreiben(p / "fall.json", {"fall_id": fall_id, "titel": titel or f"Wegwerf-Fall {fall_id}", "eroeffnet": "2026-11-01T09:00:00+01:00",
+                                             "freigaben": {}, **mehr})
+    fallwerkzeug.schreiben(p / "arbeitsstand" / "indikatoren.json", {"fall_id": fall_id, "indikatoren": indikatoren})
+    if befunde is not None:
+        fallwerkzeug.schreiben(p / "befunde.json", befunde)
+    return p
+
+
+def ip_auswertung(fall_id: str, ip: str, as_nr: str, ergebnis: str = "ok") -> str:
+    """Eine Auswertung von ip_einordnung in der Fallakte, wie das Gateway sie schreibt: Von dort kommt das AS einer IP."""
+    inhalt = json.dumps({"werkzeug": "ip_einordnung", "parameter": {"ip": ip}, "grundlage": [],
+                         "befund": {"netz": {"as": as_nr, "praefix": ip.rsplit(".", 1)[0] + ".0/24"}}}, ensure_ascii=False).encode()
+    e = kern.protokollieren(kern.fall_laden(fall_id), {
+        "werkzeug": "ip_einordnung", "quelle": "Gateway", "art": "auswertung", "freigabe": None, "ziel": ip, "ziel_typ": "ip", "zweck": ZWECK,
+        "anfrage": None, "grundlage": [], "quellen": ["RIPEstat"], "antwort": {"status": None, "bytes": len(inhalt), "sha256": hashlib.sha256(inhalt).hexdigest(),
+                                                                                 "rohdaten": None, "dauer_ms": 0, "aus_cache": None},
+        "ergebnis": ergebnis, "fehler": None if ergebnis == "ok" else "Störung", "schluessel": None}, inhalt, "json")
+    return e["id"]
+
+
+@test("Fall-DB, Normalisierung: IP kanonisch, Domain klein ohne Schlusspunkt (IDNA), URL mit kleinem Schema und Rechner ohne Fragment, Hash und E-Mail "
+      "klein, Wallet je Kette, Onion klein, Konto mit Plattform. Ein Platzhalter ergibt nie einen Wert")
+def _():
+    from gateway import falldb
+    n = falldb.normalisieren
+    faelle_ = [("ip", " 203.0.113.7 ", "203.0.113.7"), ("ip", "203[.]0[.]113[.]7", "203.0.113.7"), ("ip", "::ffff:203.0.113.7", "203.0.113.7"),
+               ("ip", "2001:DB8:0:0::0001", "2001:db8::1"), ("ip", "203.0.113.999", None), ("ip", "203.0.113.7:443", None),
+               ("domain", "Kundenportal-Sicher.EXAMPLE.", "kundenportal-sicher.example"), ("domain", "example[.]com", "example.com"),
+               ("domain", "Bücher.Example", "xn--bcher-kva.example"), ("domain", "https://Example.com/pfad", "example.com"),
+               ("url", "HTTPS://Example.COM/Login?Konto=A#oben", "https://example.com/Login?Konto=A"), ("url", "hxxps://example[.]com", "https://example.com/"),
+               ("url", "https://example.com:443/a", "https://example.com/a"), ("url", "http://example.com:8080/a", "http://example.com:8080/a"),
+               ("url", "https://example.com/a b", None),
+               ("hash", "D55BE28CCDC9C4A065FBBE7EE97D07E964FAF02268AFA64C47A046D95E3719F4", "d55be28ccdc9c4a065fbbe7ee97d07e964faf02268afa64c47a046d95e3719f4"),
+               ("email", "Rechnung[@]Kundenportal-Sicher.Example", "rechnung@kundenportal-sicher.example"), ("email", "keine-adresse", None),
+               ("onion", "http://ABCDEFGHIJKLMNOP.onion/pfad", "abcdefghijklmnop.onion"), ("onion", "abcdefghijklmnop", "abcdefghijklmnop.onion"),
+               ("wallet", "0x52908400098527886E0F7030069857D2E4169EE7", "0x52908400098527886e0f7030069857d2e4169ee7"),
+               ("wallet", "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+               ("wallet", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"),
+               ("wallet", "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh", "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh"),
+               ("transaktion", "F4184FC596403B9D638783CF57ADFE4C75C605F6356FBC91338530E9831E9E16", "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16"),
+               ("gruppe", "  Muster   Locker ", "muster locker"),
+               ("konto", "https://t.me/Muster_Support", "telegram:muster_support"), ("konto", "@user@Mastodon.Example", "mastodon:user@mastodon.example"),
+               ("konto", "telegram:Muster_Support", "telegram:muster_support")]
+    for typ, wert, erwartet in faelle_:
+        assert n(typ, wert) == erwartet, f"{typ} {wert!r}: {n(typ, wert)!r} statt {erwartet!r}"
+    # Die Plattform eines Kontos steht im Fall oft nur in der Anmerkung. Ohne sie bleibt sie «unbekannt», und das ist ein anderer Wert
+    assert n("konto", "@Muster_Support", {"anmerkung": "Telegram-Kanal"}) == "telegram:muster_support" and n("konto", "@Muster_Support") == "unbekannt:muster_support"
+    # Ein Platzhalter ergibt in keinem Typ einen Wert: Er wird nie aufgenommen und nie verglichen
+    for typ, wert in (("domain", "[ORG_01].example"), ("email", "[EMAIL_01]"), ("konto", "PERSON_03"), ("url", "https://example.com/[PERSON_01]"),
+                      ("gruppe", "[org_02] Leaks"), ("ip", "[IP_01]")):
+        assert falldb.platzhalter(wert) and n(typ, wert) is None, (typ, wert)
+    # Ein Gruppenname mit Unterstrich und Nummer ist kein Platzhalter, solange er nicht ganz in Grossbuchstaben steht. «LOCKBIT_30» hat
+    # die Form eines Platzhalters (HEIMATORT_01) und gilt seit dem 30.11.2026 als einer: lieber ein Treffer weniger als ein Vergleich
+    # von Platzhaltern (Selbsttest «Platzhalter in jeder Form»)
+    for wert in ("LockBit_30", "lockbit_30"):
+        assert not falldb.platzhalter(wert) and n("gruppe", wert) == "lockbit_30", f"{wert}: ein Gruppenname mit Unterstrich ist kein Platzhalter"
+    # Netz für schwache Bezüge: IPv4 /24, IPv6 /64, keins für interne Bereiche
+    assert falldb.netz("203.0.113.7") == "203.0.113.0/24" and falldb.netz("2001:db8:1:2::5") == "2001:db8:1:2::/64"
+    assert falldb.netz("10.1.2.3") is None and falldb.netz("192.168.1.1") is None and falldb.netz("100.64.0.1") is None
+
+
+@test("Fall-DB, Platzhalter: Werte mit Platzhalter und die Seite der Geschädigten kommen nie hinein, werden nie gesucht und nie verglichen. "
+      "Im Titel eines anderen Falls steht «[Platzhalter]»")
+def _():
+    from gateway import falldb
+    with eigene_falldb("platzhalter") as ordner:
+        db_fall("DBP-A-0001", [{"id": "I-01", "typ": "domain", "wert": "[ORG_01].example"}, {"id": "I-02", "typ": "email", "wert": "[EMAIL_01]"},
+                               {"id": "I-03", "typ": "konto", "wert": "PERSON_03", "anmerkung": "Telegram"},
+                               {"id": "I-04", "typ": "domain", "wert": "portal.geschaedigte.example", "rolle": "Geschädigtenseite, nicht abfragen", "abfragen": False},
+                               {"id": "I-05", "typ": "wallet", "wert": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "rolle": "Konto der Geschädigten", "abfragen": False},
+                               {"id": "I-06", "typ": "ip", "wert": "203.0.113.70", "rolle": "Server"}], titel="Erpressung der [ORG_01] durch [PERSON_02]")
+        r = falldb.aufnehmen("DBP-A-0001")
+        assert r["indikatoren"] == 1 and r["ausgelassen"] == {"geschaedigtenseite": 2, "platzhalter": 3}, r
+        roh = lesen(ordner / "faelle" / "DBP-A-0001.json")
+        for wert in ("[ORG_01].example", "[EMAIL_01]", "PERSON_03", "geschaedigte.example", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"):
+            assert wert not in roh, f"{wert} steht in der Fall-DB"
+        # Ein zweiter Fall mit denselben Platzhaltern: Kein Bezug, denn [ORG_01] ist dort jemand anderes
+        db_fall("DBP-B-0002", [{"id": "I-01", "typ": "domain", "wert": "[ORG_01].example"}, {"id": "I-02", "typ": "email", "wert": "[EMAIL_01]"},
+                               {"id": "I-03", "typ": "ip", "wert": "203.0.113.70"}])
+        b = falldb.bezuege_fall("DBP-B-0002")
+        assert [(x["hier"]["wert"], x["staerke"]) for x in b["bezuege"]] == [("203.0.113.70", "stark")] and b["ausgelassen"] == {"platzhalter": 2}, b
+        assert b["bezuege"][0]["dort"]["titel"] == "Erpressung der [Platzhalter] durch [Platzhalter]", b["bezuege"][0]["dort"]
+        for wert in ("[ORG_01]", "[org_01].example", "PERSON_03", "EMAIL_01"):
+            try:
+                falldb.suchen(wert)
+            except falldb.Fehler as e:
+                assert "Platzhalter" in str(e)
+            else:
+                raise AssertionError(f"{wert}: ein Platzhalter wurde gesucht")
+        # Auch ein Eintrag, der nicht aus einer Fallakte kommt, hält sich an die Regel
+        eintrag = falldb.eintrag_lesen("DBP-A-0001")
+        eintrag["indikatoren"].append({"id": "I-09", "typ": "domain", "wert": "[ORG_01].example", "normal": "[org_01].example", "bewertung": "unbekannt"})
+        try:
+            falldb.eintrag_schreiben(eintrag)
+        except falldb.Fehler as e:
+            assert "Platzhalter" in str(e)
+        else:
+            raise AssertionError("ein Eintrag mit Platzhalter wurde geschrieben")
+        assert "[ORG_01].example" not in lesen(ordner / "faelle" / "DBP-A-0001.json")
+
+
+@test("Fall-DB, Bezüge: gleicher Wert in zwei Fällen ist stark, der Rechner einer URL als Domain des anderen Falls abgeleitet, dasselbe Netz oder AS "
+      "nur ein schwacher Hinweis. Das AS zählt nur, wenn es aus einer Auswertung im Fall belegt ist")
+def _():
+    from gateway import falldb
+    with eigene_falldb("bezuege"):
+        db_fall("DBB-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "bewertung": "boesartig"},
+                               {"id": "I-02", "typ": "url", "wert": "https://rechnung-portal.example/zahlung"},
+                               {"id": "I-03", "typ": "domain", "wert": "Kundenportal-Sicher.example."},
+                               {"id": "I-04", "typ": "ip", "wert": "198.51.100.77"},
+                               {"id": "I-05", "typ": "wallet", "wert": "0x52908400098527886E0F7030069857D2E4169EE7"}],
+                befunde={"indikatoren": [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "bewertung": "boesartig", "belege": ["P-0001"]}]})
+        ip_auswertung("DBB-A-0001", "203.0.113.45", "AS64500")
+        ip_auswertung("DBB-A-0001", "198.51.100.77", "AS64999", ergebnis="fehler")       # gescheitert: belegt kein AS
+        falldb.aufnehmen("DBB-A-0001")
+        a = falldb.eintrag_lesen("DBB-A-0001")
+        je = {i["id"]: i for i in a["indikatoren"]}
+        assert je["I-01"]["as"] == "AS64500" and je["I-01"]["as_beleg"] and "as" not in je["I-04"], "das AS nur aus einer gelungenen Auswertung"
+        assert je["I-01"]["bewertung"] == "boesartig" and je["I-01"]["belege"] == ["P-0001"] and je["I-03"]["normal"] == "kundenportal-sicher.example"
+        db_fall("DBB-B-0002", [{"id": "I-01", "typ": "url", "wert": "HTTPS://KUNDENPORTAL-SICHER.example/login#x"},
+                               {"id": "I-02", "typ": "domain", "wert": "rechnung-portal.example"},
+                               {"id": "I-03", "typ": "ip", "wert": "203.0.113.45"},
+                               {"id": "I-04", "typ": "ip", "wert": "203.0.113.9"},
+                               {"id": "I-05", "typ": "ip", "wert": "192.0.2.10"},
+                               {"id": "I-06", "typ": "wallet", "wert": "0x52908400098527886e0f7030069857d2e4169ee7"}])
+        r = falldb.bezuege_fall("DBB-B-0002")
+        gesehen = {(x["hier"]["id"], x["dort"]["wert"]): (x["staerke"], x["art"]) for x in r["bezuege"]}
+        assert gesehen[("I-03", "203.0.113.45")] == ("stark", "gleicher Wert"), gesehen
+        assert gesehen[("I-06", "0x52908400098527886E0F7030069857D2E4169EE7")][0] == "stark", "dieselbe Wallet in anderer Schreibweise"
+        assert gesehen[("I-01", "Kundenportal-Sicher.example.")] == ("abgeleitet", "Rechner der URL ist die Domain des anderen Falls"), gesehen
+        assert gesehen[("I-02", "https://rechnung-portal.example/zahlung")] == ("abgeleitet", "Domain ist der Rechner einer URL des anderen Falls"), gesehen
+        assert gesehen[("I-04", "203.0.113.45")] == ("schwach", "gleiches Netz 203.0.113.0/24"), "ohne eigenes belegtes AS nur das Netz"
+        assert ("I-05", "203.0.113.45") not in gesehen and len(r["bezuege"]) == 5 and r["zahlen"] == {"stark": 2, "abgeleitet": 2, "schwach": 1}, gesehen
+        assert [x["staerke"] for x in r["bezuege"]] == sorted((x["staerke"] for x in r["bezuege"]), key=falldb.STAERKEN.index), "stark zuerst"
+        # Das AS zählt erst, wenn es auch im laufenden Fall aus einer Auswertung belegt ist: dann auch ausserhalb des Netzes
+        assert not any(x["hier"]["id"] == "I-05" for x in r["bezuege"])
+        ip_auswertung("DBB-B-0002", "192.0.2.10", "AS64500")
+        r = falldb.bezuege_fall("DBB-B-0002")
+        gesehen = {(x["hier"]["id"], x["dort"]["wert"]): (x["staerke"], x["art"]) for x in r["bezuege"]}
+        assert gesehen[("I-05", "203.0.113.45")] == ("schwach", "gleiches AS (AS64500)"), gesehen
+        # Ein Bezug nennt vom anderen Fall nur Fall, Titel, Datum der Aufnahme, Typ, Wert und Bewertung
+        assert all(set(x["dort"]) <= {"fall", "titel", "aufgenommen", "typ", "wert", "bewertung", "rapport"} for x in r["bezuege"]), r["bezuege"][0]
+        # Der eigene Fall in der Fall-DB ist kein Bezug
+        falldb.aufnehmen("DBB-B-0002")
+        assert not any(x["dort"]["fall"] == "DBB-B-0002" for x in falldb.bezuege_fall("DBB-B-0002")["bezuege"])
+
+
+@test("Fall-DB, Gateway: fall_bezuege und fall_suche fragen nichts nach aussen, sind Auswertungen mit Beleg im Protokoll (Quelle «Fall-DB»), die Rohdatei "
+      "hält die Treffer, die Kette bleibt gültig. Ohne Zweck, ohne Indikatoren oder mit Platzhalter entsteht kein Eintrag. fall_status nennt den Stand")
+def _():
+    from gateway import falldb, quellen_falldb, server as gateway_server
+    with eigene_falldb("gateway"):
+        db_fall("DBG-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "rolle": "Server, gemietet bei [ORG_01]"},
+                               {"id": "I-02", "typ": "url", "wert": "https://rechnung-portal.example/zahlung"}], titel="Früherer Fall zu [ORG_01]")
+        falldb.aufnehmen("DBG-A-0001")
+        pfad_b = db_fall("DBG-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45"}, {"id": "I-02", "typ": "url", "wert": "https://example.org/"}])
+        vorher_transport, aufrufe = kern.transport, []
+        kern.transport = httpx.MockTransport(lambda anfrage: aufrufe.append(anfrage) or httpx.Response(500))
+        try:
+            stand = asyncio.run(gateway_server.fall_status("DBG-B-0002"))["fall_db"]
+            assert stand["bereit"] and stand["andere_faelle"] == 1 and stand["zuletzt_aufgenommen"], stand
+            r = asyncio.run(quellen_falldb.fall_bezuege("DBG-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+            s = asyncio.run(quellen_falldb.fall_suche("DBG-B-0002", zweck="Pivot I-02 aus der Extraktion in früheren Fällen suchen", wert="rechnung-portal.example"))
+            leer = asyncio.run(quellen_falldb.fall_suche("DBG-B-0002", zweck="Wert aus der Extraktion in früheren Fällen suchen", wert="198.51.100.200"))
+            eintraege = jsonl_lesen(pfad_b / "protokoll" / "abfragen.jsonl")
+            # Abgewiesen, ohne Eintrag: Zweck zu knapp, Platzhalter, ein Fall ohne Indikatoren
+            db_fall("DBG-C-0003", [])
+            for fn, fall, mehr in ((quellen_falldb.fall_bezuege, "DBG-B-0002", {"zweck": "x"}),
+                                   (quellen_falldb.fall_suche, "DBG-B-0002", {"zweck": ZWECK, "wert": "[ORG_01]"}),
+                                   (quellen_falldb.fall_bezuege, "DBG-C-0003", {"zweck": ZWECK})):
+                abgewiesen = asyncio.run(fn(fall, **mehr))
+                assert abgewiesen["ergebnis"] == "nicht_ausgefuehrt" and "protokoll_id" not in abgewiesen, abgewiesen
+        finally:
+            kern.transport = vorher_transport
+        assert not aufrufe, "die Fall-DB fragt nichts nach aussen"
+        assert jsonl_lesen(pfad_b / "protokoll" / "abfragen.jsonl") == eintraege and not (PROJEKT / "faelle" / "DBG-C-0003" / "protokoll" / "abfragen.jsonl").exists()
+        assert [e["werkzeug"] for e in eintraege] == ["fall_bezuege", "fall_suche", "fall_suche"] and all(
+            e["art"] == "auswertung" and e["quellen"] == [falldb.QUELLE] and e["antwort"]["rohdaten"] for e in eintraege), eintraege
+        assert [e["ergebnis"] for e in eintraege] == ["ok", "ok", "kein_treffer"] and kette_pruefen("DBG-B-0002")["ok"]
+        assert r["protokoll_id"] == eintraege[0]["id"] and r["befund"]["zahlen"]["stark"] == 1 and r["befund"]["fall_db"]["andere_faelle"] == 1, r
+        roh = json.loads(lesen(pfad_b / eintraege[0]["antwort"]["rohdaten"]))
+        assert roh["details"]["bezuege"] == r["befund"]["bezuege"] and [v["id"] for v in roh["details"]["verglichen"]] == ["I-01", "I-02"], roh
+        assert s["befund"]["bezuege"][0]["staerke"] == "abgeleitet" and s["befund"]["gesucht"] == [{"typ": "domain", "wert": "rechnung-portal.example"}], s
+        # Vom anderen Fall steht nur da, was ein Bezug braucht: keine Rolle, keine Belege. Ein Platzhalter im Titel ist verdeckt
+        alles = json.dumps([r, s, roh], ensure_ascii=False)
+        assert "gemietet" not in alles and "[ORG_01]" not in alles and "Früherer Fall zu [Platzhalter]" in alles, alles[:400]
+        assert "nicht, dass dieselbe Person" in r["hinweis"] and "Hinweise, nie Feststellungen" in r["hinweis"]
+    # Ohne andere Fälle: «kein Treffer», das gehört in den Rapport
+    with eigene_falldb("gateway-leer"):
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBG-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+        assert r["ergebnis"] == "kein_treffer" and r["befund"]["fall_db"]["andere_faelle"] == 0, r
+        assert asyncio.run(gateway_server.fall_status("DBG-B-0002"))["fall_db"]["andere_faelle"] == 0
+
+
+@test("Fall-DB, Index: Der Neuaufbau aus den JSON-Dateien ergibt denselben Index wie die laufende Aufnahme. Ein fehlender oder veralteter Index wird "
+      "neu gebaut. Ohne FTS5 findet die Suche dasselbe")
+def _():
+    from gateway import falldb
+    with eigene_falldb("index") as ordner:
+        for k in range(1, 6):
+            db_fall(f"DBI-{k:04d}", [{"id": "I-01", "typ": "ip", "wert": f"203.0.113.{k}"}, {"id": "I-02", "typ": "domain", "wert": f"portal-{k}.example"},
+                                     {"id": "I-03", "typ": "url", "wert": f"https://portal-{(k % 5) + 1}.example/anmeldung"},
+                                     {"id": "I-04", "typ": "gruppe", "wert": "MusterLocker" if k % 2 else "Beispiel Crew"}])
+            falldb.aufnehmen(f"DBI-{k:04d}")
+        falldb.aufnehmen("DBI-0002")             # ein zweites Mal: auf den Stand gebracht, nicht doppelt
+        db_fall("DBI-0003", [{"id": "I-01", "typ": "ip", "wert": "198.51.100.3"}])
+        falldb.aufnehmen("DBI-0003")             # geändert: die alten Zeilen sind weg
+        falldb.entfernen("DBI-0005")
+        laufend = falldb.abbild()
+        assert len(laufend["faelle"]) == 4 and not any("203.0.113.3" in str(z) for z in laufend["indikatoren"])
+        assert (laufend["volltext"] is not None) is falldb.volltext_moeglich(), "mit FTS5 gehört der Volltext in den Index"
+        falldb.neu_aufbauen()
+        assert falldb.abbild() == laufend, "Neuaufbau und laufende Aufnahme ergeben verschiedene Indizes"
+        (ordner / "index.sqlite").unlink()
+        assert falldb.stand()["faelle"] == 4 and falldb.abbild() == laufend, "ein fehlender Index wird aus den JSON-Dateien gebaut"
+        # Von Hand an einer JSON-Datei geändert: Der nächste Zugriff baut neu
+        datei = ordner / "faelle" / "DBI-0001.json"
+        e = json.loads(lesen(datei))
+        e["titel"] = "Neuer Titel"
+        datei.write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        assert falldb.suchen("203.0.113.1")["treffer"][0]["dort"]["titel"] == "Neuer Titel", "ein veralteter Index wurde nicht neu gebaut"
+        # Eine kaputte JSON-Datei hält den Index nicht auf: Sie fehlt dort und wird genannt
+        (ordner / "faelle" / "DBI-0099.json").write_text("{kaputt", encoding="utf-8")
+        assert falldb.stand()["unlesbar"] == ["DBI-0099"] and falldb.stand()["faelle"] == 4
+        (ordner / "faelle" / "DBI-0099.json").unlink()
+        suchtexte = ["portal-2", "MUSTER", "203.0.113", "anmeldung", "portal-4.example", "xyz", "beispiel c"]
+        mit = [falldb.suchen(t) for t in suchtexte]
+        assert any(r["volltext"] for r in mit), "die Volltextsuche findet nichts"
+        os.environ["OSINT_DB_OHNE_FTS"] = "1"
+        try:
+            assert not falldb.volltext_moeglich() and falldb.stand()["volltext"] is False
+            ohne = [falldb.suchen(t) for t in suchtexte]
+        finally:
+            del os.environ["OSINT_DB_OHNE_FTS"]
+        assert ohne == mit, "ohne FTS5 findet die Suche anderes"
+        assert falldb.stand()["volltext"] is falldb.volltext_moeglich()
+
+
+@test("Fall-DB, Löschen: Ein gelöschter Fall verschwindet aus der Fall-DB samt seinem MISP-Export unter db/misp/, das Entfernen verlangt ein "
+      "Terminal, «Alles löschen» sichert und löscht db/")
+def _():
+    from gateway import falldb
+    from tools import loeschen
+    with eigene_falldb("loeschen") as ordner:
+        db_fall("DBL-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.88"}])
+        db_fall("DBL-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.88"}])
+        falldb.aufnehmen("DBL-A-0001")
+        assert [x["dort"]["fall"] for x in falldb.bezuege_fall("DBL-B-0002")["bezuege"]] == ["DBL-A-0001"]
+        # Ein MISP-Export am Vorgabeort (db/misp/) gehört zur Fall-DB und geht mit dem Fall. Bis zum 30.11.2026 blieb er liegen
+        def misp_am_vorgabeort(fall: str) -> Path:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", fall], capture_output=True, text=True, encoding="utf-8",
+                               stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+            export = ordner / "misp" / f"{fall}.json"
+            assert r.returncode == 0 and export.is_file() and "203.0.113.88" in lesen(export), (r.returncode, r.stdout, r.stderr)
+            return export
+        export = misp_am_vorgabeort("DBL-A-0001")
+        fallwerkzeug.loeschen("DBL-A-0001", durch="Selbsttest")
+        assert "DBL-A-0001" not in falldb.faelle() and not falldb.bezuege_fall("DBL-B-0002")["bezuege"], "ein gelöschter Fall wird noch gefunden"
+        assert not falldb.suchen("203.0.113.88")["treffer"]
+        assert not export.exists(), "der MISP-Export eines gelöschten Falls liegt noch in der Fall-DB"
+        assert not [p for p in ordner.rglob("*") if p.is_file() and "DBL-A-0001" in p.name], sorted(map(str, ordner.rglob("*")))
+        # tools/db.py entfernen: nur am Terminal, ohne Terminal bleibt alles
+        falldb.aufnehmen("DBL-B-0002")
+        export = misp_am_vorgabeort("DBL-B-0002")
+        anderswo = PROJEKT / "misp-selbst-gewaehlt.json"
+        anderswo.write_text("{}", encoding="utf-8")
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "entfernen", "DBL-B-0002"], capture_output=True, text=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        assert r.returncode != 0 and "Terminal" in r.stderr and "DBL-B-0002" in falldb.faelle() and export.is_file(), (r.returncode, r.stdout, r.stderr)
+        assert falldb.entfernen("DBL-B-0002") and "DBL-B-0002" not in falldb.faelle() and not falldb.entfernen("DBL-B-0002")
+        assert not export.exists() and anderswo.is_file(), "entfernen: der Export unter db/misp/ geht mit, ein selbst gewählter Ort bleibt"
+        anderswo.unlink()
+    # «Alles löschen»: db/ gehört in die Sicherung und wird danach gelöscht wie Fallakten und Sitzungsprotokolle
+    assert "db" in loeschen.SICHERN_AUCH
+    probe = PROJEKT / "db" / "faelle" / "SICHERUNGSPROBE.json"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    probe.write_text("{}", encoding="utf-8")
+    try:
+        assert probe in loeschen.zu_sichern(PROJEKT), "die Fall-DB fehlt in der Sicherung"
+        assert "db/" in loeschen.LIESMICH and "tools/db.py neu-aufbauen" in loeschen.LIESMICH
+    finally:
+        probe.unlink()
+
+
+@test("Fall-DB, Rapport: Abschnitt «Bezüge zu anderen Fällen» aus der jüngsten Auswertung, ohne Treffer «Keine» mit dem Stand. Ein Befund mit Bezug "
+      "braucht den Beleg dieser Auswertung, ein schwacher Bezug ist keine Feststellung. Nach dem Rapport ist der Fall in der Fall-DB, der Musterfall nie")
+def _():
+    from gateway import falldb, quellen_falldb
+    with eigene_falldb("rapport"):
+        db_fall("DBR-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120"}, {"id": "I-02", "typ": "ip", "wert": "198.51.100.120"}],
+                titel="Früherer Fall")
+        falldb.aufnehmen("DBR-A-0001", zeit="2026-10-05T10:00:00+02:00")
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}},
+                       {"id": "I-02", "typ": "ip", "wert": "198.51.100.5", "herkunft": "Rapport Ziff. 2", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        pfad_b = db_fall("DBR-B-0002", [{k: v for k, v in i.items() if k in ("id", "typ", "wert", "herkunft")} for i in indikatoren])
+        zweck = "Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"
+
+        def befunde_mit(*befunde: dict) -> dict:
+            return {"fall_id": "DBR-B-0002", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "befunde": list(befunde),
+                    "luecken": ["keine"]}
+
+        def befund(text: str, art: str = "feststellung", belege: list | None = None) -> dict:
+            return {"id": "B-01", "titel": "Bezug", "art": art, "sicherheit": "mittel", "text": text, "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht.",
+                    "indikatoren": ["I-01"], "belege": belege or [], "gegenpruefung": "bestaetigt"}
+
+        def pruefen(b: dict) -> tuple[list[str], list[str]]:
+            return rapport.pruefen(b, {e["id"]: e for e in belege_lesen("DBR-B-0002")}, False, pfad_b)
+        # Ohne Abgleich: Der Abschnitt sagt es, und ein Befund, der einen Bezug nennt, ist ein Mangel
+        html = rapport.bauen("DBR-B-0002", json.loads(lesen(pfad_b / "fall.json")), befunde_mit(), belege_lesen("DBR-B-0002"), kette_pruefen("DBR-B-0002"), [], [], False)
+        assert "<h3>Bezüge zu anderen Fällen</h3>" in html and "Nicht abgeglichen" in html, "der Abschnitt fehlt oder verschweigt den fehlenden Abgleich"
+        maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.")))
+        assert any("DBR-A-0001" in m and "fall_bezuege" in m for m in maengel), maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam schon in einem früheren Fall vor.")))
+        assert any("Bezug zu einem anderen Fall" in m for m in maengel), maengel
+        # Mit Abgleich: stark zu I-01, schwach (Netz) zu I-02
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBR-B-0002", zweck=zweck))
+        pid = r["protokoll_id"]
+        assert r["befund"]["zahlen"] == {"stark": 1, "abgeleitet": 0, "schwach": 1}, r["befund"]
+        maengel, hinweise = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.", belege=[pid])))
+        assert not [m for m in maengel if "Bezug" in m or "DBR-A" in m], maengel
+        assert not any("tauchen im Rapport nicht auf" in h and pid in h for h in hinweise), "der Abgleich steht im Abschnitt und gilt als verwendet"
+        # Nur ein schwacher Bezug zu einem Fall: keine Feststellung, als Hypothese zulässig
+        db_fall("DBR-C-0003", [{"id": "I-01", "typ": "ip", "wert": "198.51.100.200"}], titel="Nur im selben Netz")
+        falldb.aufnehmen("DBR-C-0003")
+        r2 = asyncio.run(quellen_falldb.fall_bezuege("DBR-B-0002", zweck=zweck))
+        maengel, _ = pruefen(befunde_mit(befund("Die Anmelde-IP liegt im selben Netz wie eine IP aus Fall DBR-C-0003.", belege=[r2["protokoll_id"]])))
+        assert any("nur schwache Bezüge" in m for m in maengel), maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die Anmelde-IP liegt im selben Netz wie eine IP aus Fall DBR-C-0003.", art="hypothese", belege=[r2["protokoll_id"]])))
+        assert not [m for m in maengel if "schwach" in m or "DBR-C" in m], maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die IP kam auch im Fall DBR-C-0003 vor.", belege=[pid])))     # der ältere Abgleich kannte DBR-C noch nicht
+        assert any("zeigt aber keinen Bezug" in m for m in maengel), maengel
+        # Der Abschnitt nimmt die jüngste Auswertung und nennt die frühere
+        b = befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.", belege=[r2["protokoll_id"]]))
+        html = rapport.bauen("DBR-B-0002", json.loads(lesen(pfad_b / "fall.json")), b, belege_lesen("DBR-B-0002"), kette_pruefen("DBR-B-0002"), [], [], False)
+        abschnitt = html[html.index("<h3>Bezüge zu anderen Fällen</h3>"):html.index("<h2>8 Zeitachse")]
+        assert "DBR-C-0003" in abschnitt and "Nur im selben Netz" in abschnitt and "Hinweis (schwach)" in abschnitt and "stark" in abschnitt, abschnitt[:600]
+        assert f'href="Ermittlungsprotokoll.html#{r2["protokoll_id"]}"' in abschnitt and "Frühere Abgleiche" in abschnitt and pid in abschnitt
+        assert "dieselbe Person" in abschnitt and "verglichen mit 2 anderen Fällen" in abschnitt, abschnitt[-800:]
+        # Kam nach dem Abgleich ein Indikator dazu, sagt es ein Hinweis
+        b["indikatoren"] = indikatoren + [{"id": "I-03", "typ": "domain", "wert": "neu-nach-dem-abgleich.example", "herkunft": "Pivot", "bewertung": "unbekannt", "belege": []}]
+        assert any("ist älter als die Indikatorliste" in h and "I-03" in h for h in pruefen(b)[1])
+        # Ohne Treffer: «Keine.» mit dem Stand der Fall-DB
+        db_fall("DBR-D-0004", [{"id": "I-01", "typ": "domain", "wert": "einzelfall.example"}])
+        r3 = asyncio.run(quellen_falldb.fall_bezuege("DBR-D-0004", zweck=zweck))
+        assert r3["ergebnis"] == "kein_treffer"
+        html = rapport.bauen("DBR-D-0004", json.loads(lesen(PROJEKT / "faelle" / "DBR-D-0004" / "fall.json")), {"indikatoren": [], "befunde": []},
+                             belege_lesen("DBR-D-0004"), kette_pruefen("DBR-D-0004"), [], [], False)
+        assert "<b>Keine.</b>" in html and "verglichen mit 2 anderen Fällen" in html, "ohne Treffer steht «Keine» mit dem Stand"
+        # Nach dem Erzeugen ist der Fall in der Fall-DB. Der Musterfall nie
+        fallwerkzeug.schreiben(pfad_b / "befunde.json", b)
+        with contextlib.redirect_stdout(io.StringIO()) as ausgabe:
+            code = rapport.main(["DBR-B-0002", "--entwurf"])
+        assert code == 0 and "DBR-B-0002" in falldb.faelle() and "Fall-DB:" in ausgabe.getvalue(), ausgabe.getvalue()[-500:]
+        assert falldb.eintrag_lesen("DBR-B-0002")["rapport"] in ("geprueft", "entwurf")
+        db_fall("DBR-M-0005", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120"}], muster=True)
+        try:
+            falldb.aufnehmen("DBR-M-0005")
+        except falldb.Fehler as e:
+            assert "Musterfall" in str(e)
+        else:
+            raise AssertionError("ein Musterfall kam in die Fall-DB")
+        assert "DBR-M-0005" not in falldb.faelle()
+
+
+@test("Fall-DB, MISP-Format: Ein Ereignis nach dem MISP core format mit allen Pflichtfeldern, passendem Typ je Indikator, to_ids nur bei «bösartig», "
+      "Verteilung nur eigene Organisation, TLP als Tag (Vorgabe amber), Kommentar mit Fall und Beleg")
+def _():
+    import uuid
+    from gateway import falldb
+    with eigene_falldb("misp") as ordner:
+        db_fall("DBM-A-0001", [], titel="Phishing gegen [ORG_01]")
+        fallwerkzeug.schreiben(PROJEKT / "faelle" / "DBM-A-0001" / "befunde.json", {"indikatoren": [
+            {"id": "I-01", "typ": "ip", "wert": "203.0.113.7", "rolle": "Server der Täter", "bewertung": "boesartig", "belege": ["P-0001", "P-0003"]},
+            {"id": "I-02", "typ": "ip", "wert": "198.51.100.23", "rolle": "Anmeldung mit erbeuteten Zugangsdaten", "bewertung": "verdaechtig", "belege": ["P-0004"]},
+            {"id": "I-03", "typ": "domain", "wert": "Kundenportal-Sicher.EXAMPLE.", "bewertung": "boesartig", "belege": ["P-0005"]},
+            {"id": "I-04", "typ": "url", "wert": "https://kundenportal-sicher.example/login", "bewertung": "unbekannt"},
+            {"id": "I-05", "typ": "hash", "wert": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "bewertung": "boesartig", "belege": ["P-0006"]},
+            {"id": "I-06", "typ": "email", "wert": "rechnung@kundenportal-sicher.example", "bewertung": "verdaechtig"},
+            {"id": "I-07", "typ": "onion", "wert": "abcdefghijklmnop.onion", "bewertung": "verdaechtig"},
+            {"id": "I-08", "typ": "wallet", "wert": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bewertung": "boesartig"},
+            {"id": "I-09", "typ": "wallet", "wert": "0x52908400098527886E0F7030069857D2E4169EE7", "bewertung": "boesartig"},
+            {"id": "I-10", "typ": "transaktion", "wert": "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16", "bewertung": "unauffaellig"},
+            {"id": "I-11", "typ": "gruppe", "wert": "MusterLocker", "bewertung": "boesartig"},
+            {"id": "I-12", "typ": "konto", "wert": "https://github.com/beispiel", "bewertung": "verdaechtig"},
+            {"id": "I-13", "typ": "domain", "wert": "[ORG_01].example", "bewertung": "boesartig"}]})
+        falldb.aufnehmen("DBM-A-0001")
+        e = falldb.misp_ereignis("DBM-A-0001")["Event"]
+        # Pflicht ist, was die RFC mit MUST oder SHALL verlangt (RFC 2119: beides dasselbe). Gelesen am 30.11.2026 in raw.md der MISP-RFC
+        assert {"uuid", "published", "info", "date", "timestamp", "publish_timestamp", "org_id", "orgc_id", "distribution",
+                "id", "threat_level_id", "analysis", "attribute_count"} <= set(falldb.MISP_PFLICHT_EREIGNIS), "SHALL-Felder des Ereignisses fehlen"
+        assert {"uuid", "type", "category", "value", "to_ids", "distribution", "timestamp", "deleted", "event_id", "id"} <= set(falldb.MISP_PFLICHT_ATTRIBUT)
+        assert set(falldb.MISP_PFLICHT_TAG) == {"name", "colour", "id", "exportable"} and set(falldb.MISP_PFLICHT_ORGC) == {"uuid", "name", "id"}
+        for feld in falldb.MISP_PFLICHT_EREIGNIS:
+            assert feld in e, f"Pflichtfeld {feld} fehlt im Ereignis"
+        assert all(feld in e["Orgc"] for feld in falldb.MISP_PFLICHT_ORGC) and str(uuid.UUID(e["uuid"])) == e["uuid"]
+        assert all(feld in t for t in e["Tag"] for feld in falldb.MISP_PFLICHT_TAG), e["Tag"]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d", e["date"]) and e["timestamp"].isdigit() and e["published"] is False and e["publish_timestamp"] == "0"
+        assert e["distribution"] == "0" and e["Tag"] == [{"id": "0", "name": "tlp:amber", "colour": "#ffc000", "exportable": True}], (e["distribution"], e["Tag"])
+        assert all(isinstance(e[f], str) for f in ("id", "threat_level_id", "analysis", "attribute_count", "timestamp", "org_id", "orgc_id")), \
+            "die RFC verlangt diese Felder als JSON-Zeichenkette"
+        assert e["info"] == "DBM-A-0001: Phishing gegen [Platzhalter]" and "[ORG_01]" not in json.dumps(e), "kein Platzhalter im Export"
+        je = {a["comment"].split(", ")[1]: a for a in e["Attribute"]}
+        assert set(je) == {f"I-{k:02d}" for k in range(1, 13)} and e["attribute_count"] == "12", sorted(je)
+        for a in e["Attribute"]:
+            for feld in falldb.MISP_PFLICHT_ATTRIBUT:
+                assert feld in a, f"Pflichtfeld {feld} fehlt im Attribut {a.get('comment')}"
+            assert a["distribution"] == "0" and isinstance(a["to_ids"], bool) and a["deleted"] is False and a["comment"].startswith("Fall DBM-A-0001, I-")
+        typen = {i: (a["type"], a["category"]) for i, a in je.items()}
+        assert typen == {"I-01": ("ip-dst", "Network activity"), "I-02": ("ip-src", "Network activity"), "I-03": ("domain", "Network activity"),
+                         "I-04": ("url", "Network activity"), "I-05": ("sha256", "Payload delivery"), "I-06": ("email-src", "Payload delivery"),
+                         "I-07": ("onion-address", "Network activity"), "I-08": ("btc", "Financial fraud"), "I-09": ("text", "Financial fraud"),
+                         "I-10": ("text", "Financial fraud"), "I-11": ("threat-actor", "Attribution"), "I-12": ("github-username", "Social network")}, typen
+        assert {i for i, a in je.items() if a["to_ids"]} == {"I-01", "I-03", "I-05", "I-08"}, "to_ids nur bei «bösartig», und nur wo ein Typ für Erkennung taugt"
+        assert "Belege: P-0001 P-0003" in je["I-01"]["comment"] and "ohne Beleg" in je["I-04"]["comment"] and "Ethereum" in je["I-09"]["comment"]
+        # Typen mit fester Form bekommen den normalisierten Wert, ein Konto mit eigenem Typ nur den Namen. Wie es im Fall stand, sagt der Kommentar
+        assert je["I-03"]["value"] == "kundenportal-sicher.example" and "im Fall geschrieben: Kundenportal-Sicher.EXAMPLE." in je["I-03"]["comment"], je["I-03"]
+        assert je["I-12"]["value"] == "beispiel" and je["I-09"]["value"] == "0x52908400098527886E0F7030069857D2E4169EE7" and je["I-01"]["value"] == "203.0.113.7"
+        # Dieselbe UUID bei jedem Export: Eine MISP-Instanz aktualisiert das Ereignis, statt ein zweites anzulegen
+        zweites = falldb.misp_ereignis("DBM-A-0001", tlp="red")["Event"]
+        assert zweites["uuid"] == e["uuid"] and [a["uuid"] for a in zweites["Attribute"]] == [a["uuid"] for a in e["Attribute"]] and zweites["Tag"][0]["name"] == "tlp:red"
+        for falsch in ("gelb", "tlp:orange"):
+            try:
+                falldb.misp_ereignis("DBM-A-0001", tlp=falsch)
+            except falldb.Fehler:
+                pass
+            else:
+                raise AssertionError(f"TLP {falsch} angenommen")
+        # Über das Werkzeug: Die Datei liegt, wo verlangt
+        ziel = PROJEKT / "misp-probe.json"
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", "DBM-A-0001", "--nach", str(ziel), "--tlp", "green"],
+                           capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        try:
+            assert r.returncode == 0 and json.loads(lesen(ziel))["Event"]["Tag"][0]["name"] == "tlp:green", (r.returncode, r.stdout, r.stderr)
+        finally:
+            ziel.unlink(missing_ok=True)
+        try:
+            falldb.misp_ereignis("GIBT-ES-NICHT-9")
+        except falldb.Fehler as fehler:
+            assert "nicht in der Fall-DB" in str(fehler)
+        else:
+            raise AssertionError("ein Fall ohne Eintrag wurde exportiert")
+
+
+@test("Fall-DB, Konten aus Adressen: Kanal, Einladung, Gruppe, Beitrag oder Video ergeben nie den Namen eines anderen Kontos, verschiedene "
+      "Kanäle sind verschiedene Werte. Die Plattform aus freiem Text nur, wo sie eindeutig ist")
+def _():
+    from gateway import falldb
+    n = falldb.normalisieren
+    # Bis zum 30.11.2026 galt der erste Teil des Pfads als Name: t.me/s/kanal_eins und t.me/s/kanal_zwei waren beide «telegram:s»
+    for wert, soll in (("https://t.me/s/Kanal_Eins", "telegram:kanal_eins"), ("https://t.me/kanal_eins/12", "telegram:kanal_eins"),
+                       ("https://t.me/joinchat/AAAAAEaaaa", "telegram:+AAAAAEaaaa"), ("https://t.me/+AAAAAEaaaa", "telegram:+AAAAAEaaaa"),
+                       ("https://t.me/c/1234567890/55", "telegram:c/1234567890"), ("https://t.me/share/url?url=x", None),
+                       ("https://www.youtube.com/channel/UC1111111111", "youtube:channel/UC1111111111"), ("https://youtube.com/@Muster", "youtube:muster"),
+                       ("https://www.youtube.com/c/Muster", "youtube:c/muster"), ("https://www.youtube.com/watch?v=abc", None),
+                       ("https://www.facebook.com/profile.php?id=1000001", "facebook:1000001"), ("https://www.facebook.com/1000001", "facebook:1000001"),
+                       ("https://www.facebook.com/groups/Gruppe-Eins", "facebook:groups/gruppe-eins"), ("https://www.facebook.com/watch?v=1", None),
+                       ("https://www.instagram.com/p/POST1/", None), ("https://www.instagram.com/stories/muster/123", "instagram:muster"),
+                       ("https://x.com/i/status/1", None), ("https://x.com/Muster/status/1", "x:muster"), ("https://mobile.twitter.com/muster", "x:muster"),
+                       ("https://www.reddit.com/user/muster/comments/abc/titel", "reddit:muster"), ("https://www.reddit.com/r/beispiel", "reddit:r/beispiel"),
+                       ("https://www.tiktok.com/@muster/video/1", "tiktok:muster"), ("https://www.tiktok.com/discover", None),
+                       ("https://discord.gg/AbCdEf", "discord:+AbCdEf"), ("https://github.com/orgs/beispiel", "github:beispiel"),
+                       ("https://github.com/settings/profile", None), ("telegram:+AbC", "telegram:+AbC"), ("telegram:Muster", "telegram:muster")):
+        assert n("konto", wert) == soll, f"{wert}: {n('konto', wert)!r} statt {soll!r}"
+    for a, b in (("https://t.me/s/kanal_eins", "https://t.me/s/kanal_zwei"), ("https://t.me/joinchat/AAAAAEaaaa", "https://t.me/joinchat/BBBBBbbbbb"),
+                 ("https://t.me/joinchat/AAAAAEaaaa", "https://t.me/joinchat/aaaaaeAAAA"), ("https://t.me/c/1111111111/1", "https://t.me/c/2222222222/1"),
+                 ("https://www.youtube.com/channel/UC1111111111", "https://www.youtube.com/channel/UC2222222222"),
+                 ("https://www.facebook.com/profile.php?id=1000001", "https://www.facebook.com/profile.php?id=1000002"),
+                 ("https://www.facebook.com/groups/gruppe-eins", "https://www.facebook.com/groups/gruppe-zwei"),
+                 ("https://www.reddit.com/user/muster/comments/a/x", "https://www.reddit.com/user/beispiel/comments/a/x")):
+        assert n("konto", a) != n("konto", b), f"{a} und {b} ergeben denselben Wert {n('konto', a)!r}"
+    # Die Plattform aus freiem Text: «Session», «Signal» und «Tox» sind auch gewöhnliche Wörter und zählen nur am Anfang oder im Feld «plattform»
+    for anmerkung, soll in (("Absender, auch in der Session vom 3.10. aktiv", "unbekannt"), ("Kanal; Signal an die Geschädigte", "unbekannt"),
+                            ("Signal-Konto", "signal"), ("Kontakt per Telegram, früher Signal", "telegram"), ("Telegram-Kanal", "telegram")):
+        assert n("konto", "@muster_handle", {"anmerkung": anmerkung}) == f"{soll}:muster_handle", (anmerkung, n("konto", "@muster_handle", {"anmerkung": anmerkung}))
+    assert n("konto", "@muster_handle", {"plattform": "Session"}) == "session:muster_handle"
+    # Zwei Wegwerf-Fälle: verschiedene Kanäle und Einladungen sind kein Bezug, derselbe Kanal in zwei Schreibweisen ist einer
+    with eigene_falldb("konten"):
+        db_fall("DBK-A-0001", [{"id": "I-01", "typ": "konto", "wert": "https://t.me/s/kanal_eins"},
+                               {"id": "I-02", "typ": "konto", "wert": "https://t.me/joinchat/AAAAAEaaaa"},
+                               {"id": "I-03", "typ": "konto", "wert": "https://x.com/i/status/1"}])
+        r = falldb.aufnehmen("DBK-A-0001")
+        assert r["indikatoren"] == 2 and r["ausgelassen"] == {"unlesbar": 1}, r
+        db_fall("DBK-B-0002", [{"id": "I-01", "typ": "konto", "wert": "https://t.me/s/kanal_zwei"},
+                               {"id": "I-02", "typ": "konto", "wert": "https://t.me/joinchat/BBBBBbbbbb"},
+                               {"id": "I-03", "typ": "konto", "wert": "https://x.com/i/status/2"},
+                               {"id": "I-04", "typ": "konto", "wert": "t.me/Kanal_Eins"}, {"id": "I-05", "typ": "konto", "wert": "https://t.me/+AAAAAEaaaa"}])
+        b = falldb.bezuege_fall("DBK-B-0002")["bezuege"]
+        assert sorted((x["hier"]["id"], x["staerke"]) for x in b) == [("I-04", "stark"), ("I-05", "stark")], b
+
+
+@test("Fall-DB, Platzhalter in jeder Form: ohne Klammern mit jedem Typ (HEIMATORT_01, @NAME_03), mit Bindestrich, in Prozent-Schreibweise. "
+      "Nie aufgenommen, gesucht oder verglichen, im Titel eines anderen Falls verdeckt")
+def _():
+    from gateway import falldb
+    # Bis zum 30.11.2026 erkannte die Fall-DB ohne Klammern nur die zwölf Typen dieses Arbeitsplatzes, und keine Prozent-Schreibweise
+    for wert in ("HEIMATORT_01", "HEIMATORT_01 Crew", "@NAME_03", "FIRMA_02@evil.example", "https://evil.example/TELEFON_01", "LOCKBIT_30",
+                 "https://evil.example/login?user=%5BPERSON_01%5D", "https://evil.example/%255BPERSON_01%255D", "https://evil.example/?u=[PERSON-01]", "[ORG 2]"):
+        assert falldb.platzhalter(wert), f"{wert}: Platzhalter nicht erkannt"
+        assert all(falldb.normalisieren(typ, wert) is None for typ in falldb.TYPEN), wert
+        try:
+            falldb.suchen(wert)
+        except falldb.Fehler as e:
+            assert "Platzhalter" in str(e)
+        else:
+            raise AssertionError(f"{wert}: ein Platzhalter wurde gesucht")
+    # Kein Platzhalter: gemischte oder kleine Schreibweise, ein Hash in Grossbuchstaben, ein Pfad ohne Nummer, eine IPv6-Adresse in Klammern
+    for wert in ("LockBit_30", "person_01@evil.example", "D55BE28CCDC9C4A065FBBE7EE97D07E964FAF02268AFA64C47A046D95E3719F4", "MusterLocker",
+                 "https://example.com/DOWNLOAD_V2", "https://[2001:db8::1]/x"):
+        assert not falldb.platzhalter(wert), f"{wert}: als Platzhalter erkannt"
+    assert falldb.verdeckt("Fall gegen [ORG_01] in HEIMATORT_01, Kunde %5BPERSON_02%5D, [PERSON-03]") == \
+        "Fall gegen [Platzhalter] in [Platzhalter], Kunde [Platzhalter], [Platzhalter]"
+    with eigene_falldb("platzhalter-formen") as ordner:
+        werte = [{"id": "I-01", "typ": "konto", "wert": "HEIMATORT_01", "anmerkung": "Telegram"}, {"id": "I-02", "typ": "konto", "wert": "@NAME_03"},
+                 {"id": "I-03", "typ": "email", "wert": "FIRMA_02@evil.example"},
+                 {"id": "I-04", "typ": "url", "wert": "https://evil.example/login?user=%5BPERSON_01%5D"},
+                 {"id": "I-05", "typ": "gruppe", "wert": "HEIMATORT_01 Crew"}, {"id": "I-06", "typ": "ip", "wert": "203.0.113.71"}]
+        db_fall("DBF-A-0001", werte, titel="Erpressung in HEIMATORT_01")
+        r = falldb.aufnehmen("DBF-A-0001")
+        assert r["indikatoren"] == 1 and r["ausgelassen"] == {"platzhalter": 5}, r
+        inhalt = json.dumps(json.loads(lesen(ordner / "faelle" / "DBF-A-0001.json"))["indikatoren"], ensure_ascii=False).casefold()
+        for teil in ("heimatort_01", "name_03", "firma_02", "person_01"):
+            assert teil not in inhalt, f"{teil} steht in der Fall-DB"
+        # Ein zweiter Fall mit denselben Platzhaltern: Kein Bezug, denn HEIMATORT_01 ist dort ein anderer Ort
+        db_fall("DBF-B-0002", werte)
+        b = falldb.bezuege_fall("DBF-B-0002")
+        assert [(x["hier"]["id"], x["staerke"]) for x in b["bezuege"]] == [("I-06", "stark")] and b["ausgelassen"] == {"platzhalter": 5}, b
+        assert b["bezuege"][0]["dort"]["titel"] == "Erpressung in [Platzhalter]", b["bezuege"][0]["dort"]
+
+
+@test("Fall-DB, interne Adressen und Konten ohne Plattform: 192.168.1.1 oder 127.0.0.1 in zwei Fällen sind kein Bezug, ein Kontoname ohne "
+      "Plattform («admin») nur ein schwacher Hinweis")
+def _():
+    from gateway import falldb
+    with eigene_falldb("intern") as ordner:
+        # Bis zum 30.11.2026 ergaben 192.168.1.1, 127.0.0.1 und «admin» in zwei Fällen einen starken Bezug
+        gemeinsam = [{"id": "I-01", "typ": "ip", "wert": "192.168.1.1"}, {"id": "I-02", "typ": "ip", "wert": "127.0.0.1"},
+                     {"id": "I-03", "typ": "url", "wert": "http://10.0.0.1/admin"}, {"id": "I-04", "typ": "ip", "wert": "fe80::1"},
+                     {"id": "I-07", "typ": "ip", "wert": "224.0.0.251"}, {"id": "I-08", "typ": "ip", "wert": "240.0.0.1"}]
+        db_fall("DBN-A-0001", gemeinsam + [{"id": "I-05", "typ": "konto", "wert": "admin"},
+                                           {"id": "I-06", "typ": "konto", "wert": "@muster_kanal", "anmerkung": "Telegram"}])
+        r = falldb.aufnehmen("DBN-A-0001")
+        assert r["indikatoren"] == 2 and r["ausgelassen"] == {"intern": 6}, r
+        assert "192.168.1.1" not in lesen(ordner / "faelle" / "DBN-A-0001.json")
+        db_fall("DBN-B-0002", gemeinsam + [{"id": "I-05", "typ": "konto", "wert": "Admin"}, {"id": "I-06", "typ": "konto", "wert": "t.me/Muster_Kanal"}])
+        b = falldb.bezuege_fall("DBN-B-0002")
+        gesehen = {x["hier"]["id"]: (x["staerke"], x["art"]) for x in b["bezuege"]}
+        assert gesehen == {"I-05": ("schwach", "gleicher Kontoname, Plattform unbekannt"), "I-06": ("stark", "gleicher Wert")}, gesehen
+        assert b["zahlen"] == {"stark": 1, "abgeleitet": 0, "schwach": 1} and b["ausgelassen"] == {"intern": 6}, b
+        # Die Bereiche für Dokumentation sind keine internen Adressen: Sie sind die öffentlich bekannten Beispielwerte
+        assert all(falldb.ausschluss({"typ": "ip", "wert": w}) is None for w in ("192.0.2.10", "198.51.100.23", "203.0.113.7", "2001:db8::1"))
+        for wert in ("192.168.1.1", "127.0.0.1"):
+            try:
+                falldb.suchen(wert)
+            except falldb.Fehler as e:
+                assert "interne" in str(e)
+            else:
+                raise AssertionError(f"{wert}: eine interne Adresse wurde gesucht")
+        # Auch ein Eintrag, der nicht aus einer Fallakte kommt, bringt keine interne Adresse hinein
+        eintrag = falldb.eintrag_lesen("DBN-A-0001")
+        eintrag["indikatoren"].append({"id": "I-09", "typ": "ip", "wert": "192.168.1.1", "normal": "192.168.1.1", "bewertung": "unbekannt"})
+        try:
+            falldb.eintrag_schreiben(eintrag)
+        except falldb.Fehler as e:
+            assert "interne" in str(e)
+        else:
+            raise AssertionError("ein Eintrag mit interner Adresse wurde geschrieben")
+
+
+@test("Fall-DB, weitere Zusagen der Doku: eine Onion-Adresse als Domain des anderen Falls, eine URL auf einer IP-Adresse, die Rolle mit Platzhalter "
+      "in der Suche verdeckt, die Geschädigtenseite schon über die Rolle. fall_status meldet einen unlesbaren Index als «bereit: false»")
+def _():
+    from gateway import falldb, quellen_falldb, server as gateway_server
+    onion = "abcdefghijklmnop.onion"
+    with eigene_falldb("zusagen") as ordner:
+        db_fall("DBZ-A-0001", [{"id": "I-01", "typ": "domain", "wert": onion}, {"id": "I-02", "typ": "ip", "wert": "203.0.113.150"},
+                               {"id": "I-03", "typ": "url", "wert": "https://198.51.100.150/gate.php"},
+                               {"id": "I-04", "typ": "domain", "wert": "kundenportal-sicher.example", "rolle": "Phishing-Domain gegen [ORG_01]"},
+                               {"id": "I-05", "typ": "konto", "wert": "@geschaedigte_firma", "rolle": "Geschädigtenseite, nicht abfragen"}])
+        r = falldb.aufnehmen("DBZ-A-0001")
+        assert r["indikatoren"] == 4 and r["ausgelassen"] == {"geschaedigtenseite": 1}, ("die Geschädigtenseite gilt schon über die Rolle", r)
+        assert "geschaedigte_firma" not in lesen(ordner / "faelle" / "DBZ-A-0001.json")
+        db_fall("DBZ-B-0002", [{"id": "I-01", "typ": "onion", "wert": f"http://{onion.upper()}/"},
+                               {"id": "I-02", "typ": "url", "wert": "http://203.0.113.150/login"}, {"id": "I-03", "typ": "ip", "wert": "198.51.100.150"}])
+        gesehen = {x["hier"]["id"]: (x["staerke"], x["art"], x["dort"]["wert"]) for x in falldb.bezuege_fall("DBZ-B-0002")["bezuege"]}
+        assert gesehen == {"I-01": ("stark", "gleicher Wert", onion),
+                           "I-02": ("abgeleitet", "Rechner der URL ist die IP-Adresse des anderen Falls", "203.0.113.150"),
+                           "I-03": ("abgeleitet", "IP-Adresse ist der Rechner einer URL des anderen Falls", "https://198.51.100.150/gate.php")}, gesehen
+        # Die Suche (tools/db.py suchen, später die Oberfläche) zeigt die Rolle eines Treffers, mit verdeckten Platzhaltern
+        s = falldb.suchen("portal-sicher")
+        assert [t["dort"]["rolle"] for t in s["treffer"] if t["staerke"] == "volltext"] == ["Phishing-Domain gegen [Platzhalter]"], s
+        assert "[ORG_01]" not in json.dumps(s, ensure_ascii=False), s
+        # Ein Index, der sich weder lesen noch neu bauen lässt: fall_status sagt es mit Grund, fall_bezuege meldet es, nichts bricht ab
+        (ordner / "index.sqlite").unlink()
+        (ordner / "index.sqlite").mkdir()
+        stand = falldb.stand()
+        assert stand["bereit"] is False and "neu-aufbauen" in stand["grund"], stand
+        assert asyncio.run(gateway_server.fall_status("DBZ-B-0002"))["fall_db"] == {"bereit": False, "grund": stand["grund"]}
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBZ-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "Index der Fall-DB" in r["fehler"] and "protokoll_id" not in r, r
+        # Eine beschädigte Datei dagegen baut der nächste Zugriff aus den JSON-Dateien neu auf
+        (ordner / "index.sqlite").rmdir()
+        (ordner / "index.sqlite").write_bytes(b"kein SQLite")
+        assert falldb.stand()["bereit"] is True and falldb.stand()["faelle"] == 1
+
+
+@test("Fall-DB, Prüfregel im Rapport: Ein Bezug in der Mehrzahl, in der Falldatenbank oder in einem Verfahren dieses Arbeitsplatzes braucht den "
+      "Beleg des Abgleichs. Ein anderes Verfahren oder eine unbekannte Fall-ID ohne Beleg gibt einen Hinweis, ebenso ein schwacher Bezug in einer "
+      "Feststellung neben starken")
+def _():
+    from gateway import falldb, quellen_falldb
+    with eigene_falldb("pruefregel"):
+        db_fall("DBQ-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130"}, {"id": "I-02", "typ": "ip", "wert": "198.51.100.130"}])
+        falldb.aufnehmen("DBQ-A-0001")
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}},
+                       {"id": "I-02", "typ": "ip", "wert": "198.51.100.131", "herkunft": "Rapport Ziff. 2", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        pfad = db_fall("DBQ-B-0002", [{k: v for k, v in i.items() if k in ("id", "typ", "wert", "herkunft")} for i in indikatoren])
+        pid = asyncio.run(quellen_falldb.fall_bezuege("DBQ-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))["protokoll_id"]
+
+        def pruefen(text: str, art: str = "feststellung", belege: list | None = None) -> tuple[list[str], list[str]]:
+            """Mängel und Hinweise der Prüfregel zu einem Befund B-01 mit diesem Text (andere Regeln, etwa «Feststellung ohne Beleg», bleiben aussen vor)."""
+            b = {"fall_id": "DBQ-B-0002", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "luecken": ["keine"],
+                 "befunde": [{"id": "B-01", "titel": "Bezug", "art": art, "sicherheit": "mittel", "text": text, "indikatoren": ["I-01"],
+                              "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht.", "belege": belege or [], "gegenpruefung": "bestaetigt"}]}
+            maengel, hinweise = rapport.pruefen(b, {e["id"]: e for e in belege_lesen("DBQ-B-0002")}, False, pfad)
+            return [m for m in maengel if "B-01" in m and "Fall" in m], [h for h in hinweise if "B-01" in h]
+        # Sicher ein Bezug zu einem Fall dieses Arbeitsplatzes: ohne Beleg ein Mangel, mit dem Beleg des Abgleichs keiner
+        for text in ("Die IP-Adresse kam schon in zwei früheren Fällen vor.", "Die IP-Adresse ist aus früheren Fällen bekannt.",
+                     "Die IP-Adresse ist in der Falldatenbank bereits erfasst.", "Die IP-Adresse steht schon in der Fall-Datenbank.",
+                     "Dieselbe Adresse wurde bereits in einem anderen Verfahren dieses Arbeitsplatzes festgestellt.",
+                     "Die IP-Adresse kam schon in einem früheren Fall vor.", "Die IP-Adresse kam auch im Fall DBQ-A-0001 vor."):
+            maengel, _ = pruefen(text)
+            assert any("Bezug zu einem anderen Fall" in m for m in maengel), (text, maengel)
+            assert pruefen(text, belege=[pid]) == ([], []), (text, pruefen(text, belege=[pid]))
+        # Vielleicht ein Bezug, vielleicht aus dem Eingangsdokument oder allgemein gemeint: ohne Beleg ein Hinweis, kein Mangel
+        for text in ("Dieselbe Domain wurde bereits in einem anderen Verfahren festgestellt.", "Die Wallet taucht auch in einer älteren Ermittlung auf.",
+                     "Die Wallet ist im Zusammenhang mit Fall 2025-0042 genannt.", "In anderen Fällen nutzen Täter solche Dienste ebenso."):
+            maengel, hinweise = pruefen(text)
+            assert not maengel and any("anderen Verfahren oder Fall" in h for h in hinweise), (text, maengel, hinweise)
+        assert any("2025-0042" in h for h in pruefen("Die Wallet ist im Zusammenhang mit Fall 2025-0042 genannt.")[1])
+        # Mit dem Beleg des Abgleichs, aber einer Fall-ID, die er nicht zeigt und die Fall-DB nicht kennt: Hinweis
+        for text in ("Die Wallet taucht auch in einer älteren Ermittlung auf (Fall 2025-0042).", "Die IP-Adresse kam auch im Fall 2025-0042 vor."):
+            maengel, hinweise = pruefen(text, belege=[pid])
+            assert not maengel and any("2025-0042" in h and "weder die Fall-DB" in h for h in hinweise), (text, maengel, hinweise)
+        # Kein Bezug: «Falls», der eigene Fall, ein Satz ohne anderen Fall
+        for text in ("Falls 100 Franken bezahlt wurden, ist das belegt.", "Im Fall DBQ-B-0002 liegt die Adresse beim Hosting-Anbieter.",
+                     "Die Adresse liegt bei einem Hosting-Anbieter."):
+            assert pruefen(text) == ([], []), (text, pruefen(text))
+        # Ein schwacher Bezug in einer Feststellung neben einem starken: Hinweis, ihn als Hypothese zu führen
+        text = "Die IP-Adresse kam auch im Fall DBQ-A-0001 vor. Eine zweite Adresse liegt im selben Netz wie eine Adresse jenes Falls."
+        maengel, hinweise = pruefen(text, belege=[pid])
+        assert not maengel and any("schwachen Bezug" in h and "hypothese" in h for h in hinweise), (maengel, hinweise)
+        assert pruefen(text, art="hypothese", belege=[pid]) == ([], [])
+
+
+@test("Fall-DB, Berechtigungen und Doku: Agenten können db/ weder lesen noch schreiben, tools/db.py ist ihnen verboten, fall_bezuege und fall_suche sind "
+      "erlaubt. db/ steht nicht im Repository. Ermittlung, Standard, Analysten und Doku kennen den Abgleich")
+def _():
+    regeln = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["permissions"]
+    for regel in ("Read(./db/**)", "Edit(./db/**)", "Bash(python3 tools/db.py *)", "Bash(python tools/db.py *)"):
+        assert regel in regeln["deny"], f"in .claude/settings.json fehlt das Verbot {regel}"
+    assert not any("db.py" in r or "./db/" in r for r in regeln["allow"] + regeln["ask"]), "eine Erlaubnis öffnet die Fall-DB"
+    assert {"mcp__osint__fall_bezuege", "mcp__osint__fall_suche"} <= set(regeln["allow"])
+    assert "/db/" in lesen(REPO / ".gitignore").splitlines(), "die Fall-DB gehört nicht ins Repository"
+    for agent in ("infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "socmint-analyst", "blockchain-analyst"):
+        k = kopf(PROJEKT / ".claude" / "agents" / f"{agent}.md")
+        assert "mcp__osint__fall_suche" in k and "mcp__osint__fall_bezuege" not in k, f"{agent}: sucht einzelne Werte, den Abgleich macht die Ermittlung"
+    ermittlung = lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md")
+    assert ermittlung.count("fall_bezuege") >= 2 and "Phase 1" in ermittlung, "die Ermittlung gleicht nach der Extraktion und vor dem Rapport ab"
+    standard = lesen(PROJEKT / ".claude" / "skills" / "ermittlungsstandard" / "SKILL.md")
+    assert "Bezüge zu anderen Fällen" in standard and "dieselbe Person" in standard
+    assert "Bezüge zu anderen Fällen" in lesen(PROJEKT / ".claude" / "skills" / "abschlussrapport" / "SKILL.md")
+    for datei in ("README.md", "CLAUDE.md", "docs/FALL_DB.md"):
+        text = lesen(REPO / datei)
+        # CLAUDE.md nennt die Regel selbst: «(ss, kein ß)». Sonst steht nirgends ein ß
+        assert "tools/db.py" in text and "fall_bezuege" in text and "ß" not in text.replace("kein ß", ""), \
+            f"{datei} beschreibt die Fall-DB nicht (oder nicht in Schweizer Schreibweise)"
+
+
 # --------------------------------------------------------------------------- Ausgabe
 
 for ok, name, grund in ergebnisse:

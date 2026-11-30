@@ -153,6 +153,30 @@ kennzeichnest sie mit `Z` (2026-09-28T10:15:00Z). Die Umrechnung in Ortszeit mac
 - Über Sammeladressen von Börsen, Mischdienste und Tauschprogramme hinweg lässt sich Geld nicht belastbar zuordnen.
 - Etiketten aus einer lokalen Liste (GraphSense TagPacks) geben den Stand ihres Datums wieder. Eine Adresse kann
   seither den Besitzer gewechselt haben.
+- Ein Bezug zu einem anderen Fall (unten) sagt, dass ein Wert dort auch vorkam, nicht dass dieselbe Person dahintersteht.
+
+## Bezüge zu anderen Fällen
+
+Die Fall-DB (`db/`) ist das Gedächtnis des Arbeitsplatzes: die technischen Indikatoren der Täterseite aus früheren Fällen.
+`mcp__osint__fall_bezuege` gleicht alle Indikatoren des laufenden Falls mit ihr ab, `mcp__osint__fall_suche` einen einzelnen
+Wert (etwa einen Pivot). Beide fragen nichts nach aussen und brauchen trotzdem einen Zweck. Das Ergebnis ist eine Auswertung
+mit Beleg (`P-…`, Quelle «Fall-DB»).
+
+So liest du einen Bezug:
+
+| Stärke | heisst | so meldest du ihn |
+|---|---|---|
+| stark | derselbe Wert (nach Normalisierung: Kleinschreibung, IP kanonisch …) | Feststellung: «Wert X kam in Fall Y vor (aufgenommen am …), dort bewertet als …». Beleg: die Auswertung |
+| abgeleitet | der Rechner einer URL ist eine Domain oder IP des anderen Falls | Feststellung mit der Art des Bezugs, Beleg: die Auswertung |
+| schwach | nur dasselbe Netz (/24) oder derselbe Netzbetreiber (AS), oder derselbe Kontoname ohne bekannte Plattform | nie als Feststellung: als Hypothese in einem eigenen Befund oder unter Lücken. Viele Unbeteiligte teilen sich ein Netz, und «admin» gibt es auf jeder Plattform |
+
+- Ein Bezug sagt nicht, dass dieselbe Person dahintersteht: Server werden weitervermietet, VPN-Adressen teilen sich viele.
+  Du nennst nie einen Täter, nur den Ansatzpunkt («Fall Y beiziehen», «gemeinsames Editionsbegehren»).
+- Platzhalter werden nie verglichen: `[ORG_01]` in zwei Fällen ist nicht dieselbe Organisation. Im Titel eines anderen
+  Falls steht deshalb «[Platzhalter]». Löse ihn nicht auf und rate nicht.
+- Vom anderen Fall erfährst du nur Fall-ID, Titel, Datum der Aufnahme, Typ, Wert und Bewertung dort. Mehr gibt es nicht und
+  wird nicht gesucht: Die Akte des anderen Falls liest du nicht.
+- «Keine Bezüge» ist ein Ergebnis und gehört mit dem Beleg in die Meldung.
 
 ## Befundmeldung
 
@@ -185,6 +209,9 @@ Zeitpunkte
 
 Pflichtquellen (nur wenn der Sachbearbeiter welche vorgegeben hat)
 - <Quelle>: abgefragt für I-03 (P-0007) und I-04 (P-0011). Nicht möglich für I-05: <Grund> (P-0012).
+
+Bezüge zu anderen Fällen (nur aus fall_bezuege oder fall_suche)
+- <Indikator> kam in Fall <Fall-ID> vor (stark/abgeleitet/schwach, Bewertung dort: …). Beleg: P-0021.
 
 Pivot-Vorschläge (nicht selbst ausgeführt)
 - <neuer Indikator>, gefunden in P-0009, Verbindung: <wie>. Vorschlag: <welche Abfrage, warum>.

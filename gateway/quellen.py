@@ -735,8 +735,14 @@ VORGABEN: dict[str, Vorgabe] = {
 }
 
 
+# Werkzeuge des Gateways, die keine Quelle fragen, sondern die Fall-DB des Arbeitsplatzes (gateway/falldb.py): Abgleich mit
+# anderen Fällen, ohne Abfrage nach aussen. Wie fall_status gehören sie zu keiner Quelle und haben keinen Schalter
+EIGENE_WERKZEUGE = ("fall_bezuege", "fall_suche")
+
+
 def alle_werkzeuge() -> set[str]:
-    return {w for q in QUELLEN for w in q.werkzeuge}
+    """Alle Werkzeuge des Gateways ausser fall_status: die der Quellen und die eigenen (Fall-DB)."""
+    return {w for q in QUELLEN for w in q.werkzeuge} | set(EIGENE_WERKZEUGE)
 
 
 # ----- Quellen ausschalten: Der Sachbearbeiter nimmt eine Quelle aus dem Spiel, ohne ihren Schlüssel zu entfernen

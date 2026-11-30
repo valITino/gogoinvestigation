@@ -9,9 +9,9 @@ Was «alles» tut, in dieser Reihenfolge:
 
   1. Der Bericht wird angelegt, im Ordner der Sicherung. Lässt er sich nicht schreiben, geschieht nichts.
   2. Was läuft, wird beendet: die Oberfläche samt laufender Ermittlung, Robin und Web-Check.
-  3. Die Fallakten und die Sitzungsprotokolle werden gesichert: ein Archiv ausserhalb des Projekts, mit der Prüfsumme jeder
-     Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt alles, wie es ist.
-  4. Gelöscht werden: die Schlüsseldatei, Fallakten und Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes,
+  3. Die Fallakten, die Sitzungsprotokolle und die Fall-DB (db/) werden gesichert: ein Archiv ausserhalb des Projekts, mit der
+     Prüfsumme jeder Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt alles, wie es ist.
+  4. Gelöscht werden: die Schlüsseldatei, Fallakten, Sitzungsprotokolle und Fall-DB im Projekt, die Einstellungen des Arbeitsplatzes,
      die Container und Abbilder von Web-Check und Robin, und am Schluss der Projektordner selbst, mit Code und Python-Umgebung.
      Gibt es aus einer früheren Einrichtung noch das Docker-Volume, in das Robin eigene Recherchen ablegen konnte, kommt sein
      Inhalt in den Sicherungsordner, dann wird es entfernt.
@@ -67,9 +67,10 @@ ABLAGE = "OSINT-Ablage"             # die Vorgabe der Oberfläche für Klartext 
 # Woran der Projektordner erkannt wird, bevor er entfernt wird: Diese Dateien gibt es nur hier
 KENNZEICHEN = ("gateway/kern.py", "tools/loeschen.py", "tools/fall.py", ".mcp.json", ".claude/settings.json")
 SCHLUESSELDATEIEN = (".env", ".env.local")
-# Neben faelle/ gehört in die Sicherung: protokoll/ (die Sitzungsprotokolle aller Fälle liegen dort) und intern/ (ein Ordner,
-# den das Repository für eigene Unterlagen ausspart). Beides steht nicht im Repository und verschwände mit dem Projektordner.
-SICHERN_AUCH = ("protokoll", "intern")
+# Neben faelle/ gehört in die Sicherung: protokoll/ (die Sitzungsprotokolle aller Fälle liegen dort), intern/ (ein Ordner,
+# den das Repository für eigene Unterlagen ausspart) und db/ (die Fall-DB: die Indikatoren aller Fälle für den Abgleich, samt
+# Suchindex). Nichts davon steht im Repository, und alles verschwände mit dem Projektordner.
+SICHERN_AUCH = ("protokoll", "intern", "db")
 BLOCK = 1024 * 1024
 
 
@@ -149,7 +150,8 @@ def fallakten(projekt: Path = PROJEKT) -> list[dict]:
 
 def zu_sichern(projekt: Path = PROJEKT) -> list[Path]:
     """Jede Datei, die Beweismittel sein kann und nicht zum Repository gehört: alle Fallakten unter faelle/ ausser dem
-    Musterfall (auch lose Dateien), die Sitzungsprotokolle unter protokoll/ und, falls vorhanden, der Ordner intern/."""
+    Musterfall (auch lose Dateien), die Sitzungsprotokolle unter protokoll/ und, falls vorhanden, die Ordner intern/ und db/
+    (Fall-DB)."""
     dateien: list[Path] = []
     wurzel = projekt / "faelle"
     if wurzel.is_dir():
@@ -297,7 +299,7 @@ def plan_zeilen(p: dict) -> list[Zeile]:
                                          "Sie gehen verloren"))
     elif p["git_offen"] is None:
         zeilen.append((AUS, "Eigene Dateien", "Ob im Projektordner eigene Dateien liegen, lässt sich hier nicht feststellen (kein Git-Arbeitsverzeichnis, oder "
-                                              "Git antwortet nicht). Gesichert wird nur, was unter faelle/, protokoll/ und intern/ liegt"))
+                                              "Git antwortet nicht). Gesichert wird nur, was unter faelle/, protokoll/, intern/ und db/ liegt"))
     return zeilen
 
 
@@ -318,12 +320,14 @@ Angelegt am {zeit} von «Alles löschen» ({weg}), bevor der Arbeitsplatz von di
 Projektordner: {projekt}
 
 Inhalt: jede Datei unter faelle/ ausser dem erfundenen Musterfall, die Sitzungsprotokolle aller Fälle unter protokoll/
-und, falls vorhanden, der Ordner intern/. INHALT.txt nennt je Datei SHA-256, Grösse und Pfad.
+und, falls vorhanden, die Ordner intern/ und db/ (Fall-DB: die Indikatoren der Fälle für den Abgleich zwischen Fällen).
+INHALT.txt nennt je Datei SHA-256, Grösse und Pfad.
 Die Protokollkette jedes Falls ist unverändert: Sie lässt sich nach dem Zurückspielen prüfen.
 
 Zurückspielen in einen neu eingerichteten Arbeitsplatz:
-  1. Dieses Archiv im Projektordner entpacken. Die Ordner landen unter faelle/ und protokoll/.
+  1. Dieses Archiv im Projektordner entpacken. Die Ordner landen unter faelle/, protokoll/ und db/.
   2. Je Fall prüfen:  python3 tools/audit_pruefen.py <Fall-ID>
+  3. Den Suchindex der Fall-DB neu aufbauen:  python3 tools/db.py neu-aufbauen
 
 Fallakten und Protokolle sind Beweismittel. Wer diese Sicherung löscht, entscheidet das bewusst und nach den Regeln
 seiner Dienststelle. Zum Zurückführen der Rapporte braucht es zusätzlich die Zuordnungstabellen aus der Ablage.

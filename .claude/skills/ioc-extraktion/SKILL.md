@@ -98,3 +98,11 @@ aufnehmen mit `abfragen: false`. Abgefragt werden die Zahlung selbst und die Adr
 
 Die IDs (`I-01` …) bleiben für den ganzen Fall gültig. Indikatoren aus Pivots bekommen später fortlaufende
 Nummern und als `herkunft` den Beleg, aus dem sie stammen («Pivot aus P-0009»).
+
+Die Liste ist auch die Grundlage für den Abgleich mit anderen Fällen (`fall_bezuege`, Fall-DB). Dort zählt die Markierung:
+Was `abfragen: false` trägt oder als «Geschädigtenseite» bezeichnet ist, wird nicht verglichen und kommt nicht in die
+Fall-DB, ebenso jeder Wert mit einem Platzhalter (in jeder Form, auch `HEIMATORT_01` oder `%5BPERSON_01%5D` in einer Adresse)
+und jede interne Adresse. Schreibe die Plattform eines Kontos an den Anfang der Anmerkung (`Telegram`, `X`, `Mastodon` …): Ohne
+sie gilt das Konto als «Plattform unbekannt», findet ein gleichnamiges Konto auf Telegram nicht und ergibt mit einem
+gleichnamigen Konto ohne Plattform nur einen schwachen Hinweis. Ist ein Konto als Adresse erfasst, nimm die Adresse des Kontos
+oder Kanals (`t.me/kanal`), nicht die eines einzelnen Beitrags: Ein Beitrag, ein Video oder eine Suche ergibt kein Konto.

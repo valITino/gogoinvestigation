@@ -12,6 +12,8 @@ faelle/*
 !faelle/README.md
 /protokoll/
 /intern/
+# Die Fall-DB (Indikatoren aller Fälle für den Abgleich, Suchindex, MISP-Ausgaben) bleibt auf dem Rechner wie die Fallakten
+/db/
 *.lock
 
 # Betriebssystem, Editor
