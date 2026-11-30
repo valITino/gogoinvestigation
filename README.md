@@ -1644,13 +1644,19 @@ PowerShell 7:
   (vorher die Legende auf der nächsten), die Werte von I-06 und I-09 sind unterscheidbar («…ung@kun…» und «…ung-port…»).
   In Chromium mit dem Code aus `tools/ui/app.js`: Ein Eintrag einer Sammelkarte aus, Linie und Beschriftung bleiben;
   alle Einträge oder die Nabe aus, die Linie verschwindet.
+  **Gesehen nach dem Zusammenführen** mit der neu gestalteten Oberfläche und der Fall-DB (30.11.2026, Linux, Chromium
+  1243 ohne Fenster, Musterfall): Im PDF des Rapports stehen das Bild mit Legende und Lesehilfe, die Tabelle
+  «Verbindungen» mit 12 Zeilen und der Abschnitt «Bezüge zu anderen Fällen». In der Oberfläche (Modus «nur lesen»)
+  ein Bild mit eigener Leiste und das neue Bild `docs/bilder/oberflaeche-graf.png`. Mit I-10 ausgeblendet verschwinden
+  seine Karte und genau die 8 Linien und Beschriftungen, die ihn nennen, alle übrigen bleiben. Enter auf einer Karte
+  öffnet ihr Datenblatt. Keine Fehler in der Konsole, keine Anfrage nach aussen.
   **Nicht geprüft:** die Schriften von Windows (Segoe UI) und macOS (San Francisco) im Browser. Sie sind schmaler als
   DejaVu Sans, die Schätzung sollte sie also abdecken; gesehen ist es nicht. Firefox und Safari. Der echte Fall des
   Eigentümers (nur nachgestellt). Die feste Prüfsumme unter macOS und Windows (dort rechnet `math.cos` für die Formen
-  der Symbole vielleicht im letzten Bit anders; der Byte-Vergleich des Musterfalls hängt schon heute daran). Die
-  Oberfläche selbst mit dem neuen Graf (nur ihr Code zum Ausblenden, in einer Probe). Sehr dichte Gruppen bleiben
-  schwer zu lesen: Drei Adressen, die zwölf Domains mit wechselnder Sicherheit nutzen, teilen sich in vier Bilder,
-  damit keine Nummer auf einer fremden Linie liegt; sie brauchen dafür sechs Sekunden.
+  der Symbole vielleicht im letzten Bit anders; der Byte-Vergleich des Musterfalls hängt schon heute daran). In der
+  Oberfläche selbst eine Sammelkarte (der Musterfall hat keine; das Ausblenden dort nur in einer Probe). Sehr dichte
+  Gruppen bleiben schwer zu lesen: Drei Adressen, die zwölf Domains mit wechselnder Sicherheit nutzen, teilen sich in
+  vier Bilder, damit keine Nummer auf einer fremden Linie liegt; sie brauchen dafür sechs Sekunden.
 - Zwei gelten den Pflichtquellen (`gateway/pflichtquellen.py`), Stand 17.11.2026: die Regeln an erfundenen
   Indikatoren und Protokolleinträgen (fällig ist nur, was aus den Eingangsdokumenten stammt und abgefragt werden darf;
   «kein Treffer» und ein Fehlschlag gelten als gefragt, eine vom Gateway abgelehnte Abfrage nicht; hinter einer
