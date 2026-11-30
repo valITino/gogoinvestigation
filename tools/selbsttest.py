@@ -5609,9 +5609,12 @@ def _():
         kopf = {"x-balance-remaining": "49282"}
         if dt and lage["kopf"] != "fehlt":
             kopf["x-result-dt"] = dt if lage["kopf"] == "gleich" else "20200101"
-        if lage.get("form") == "leer":
-            return httpx.Response(200, json={}, headers=kopf)
-        fremd = "198.51.100.99" if lage.get("form") == "fremd" else anfrage.url.path.rsplit("/", 1)[-1]
+        gefragt = anfrage.url.path.rsplit("/", 1)[-1]
+        form = {"leer": {}, "nur_ip": {"ip": gefragt, "tunnels": [], "risks": []}, "ohne_ip": {**koerper, "ip": None},
+                "objekt": {**koerper, "ip": gefragt, "tunnels": {"operator": "MUSTER_VPN"}}}.get(lage.get("form") or "")
+        if form is not None:
+            return httpx.Response(200, json=form, headers=kopf)
+        fremd = "198.51.100.99" if lage.get("form") == "fremd" else gefragt
         return httpx.Response(200, json={**koerper, "ip": fremd}, headers=kopf)
 
     async def schlaf(sekunden: float) -> None:
@@ -5659,9 +5662,13 @@ def _():
         assert "Die Auskunft gilt für den Abfragezeitpunkt" not in r["befund"]["erklaerung"]
         # ---- Eine leere Antwort oder eine für eine andere Adresse ist keine Auskunft: «nicht geprüft», nie «kein Hinweis»
         lage["kopf"] = "gleich"
-        for form, wort in (("leer", "keines der bekannten Felder"), ("fremd", "eine andere Adresse als die abgefragte")):
+        # Ebenso eine Antwort ohne Adresse, eine, die nur die Adresse nennt, und eine, deren Tunnel keine Liste sind. Bis zum 30.11.2026
+        # ergaben {"ip": null} und {"ip": …, "tunnels": []} ein «kein Hinweis», mit Tatzeit sogar «gedeckt»
+        for form, wort, ip_ in (("leer", "keines der bekannten Felder", "198.51.100.43"), ("fremd", "eine andere Adresse als die abgefragte", "198.51.100.44"),
+                                ("ohne_ip", "nennt die abgefragte Adresse nicht", "198.51.100.46"), ("nur_ip", "ausser der Adresse keine Angabe", "198.51.100.47"),
+                                ("objekt", "tunnels ist keine Liste", "198.51.100.48")):
             lage["form"] = form
-            r, s = einordnung("198.51.100.43" if form == "leer" else "198.51.100.44")
+            r, s = einordnung(ip_)
             offen = r["befund"]["anonymisierung"]
             assert offen["wert"] == "nicht geprüft" and wort in offen["nicht_geantwortet"][0]["grund"] and s["geantwortet"] is False, (form, offen)
             assert r["befund"]["quellenstand"]["Spur"]["ergebnis"] == "fehler", r["befund"]["quellenstand"]
@@ -6210,7 +6217,8 @@ def _():
     assert ipq.tatspanne("20261002", ipq.zeit_lesen("20261002")) == ipq.tatspanne("2026-10-02", ipq.zeit_lesen("2026-10-02"))
     assert "Uhrzeit nicht angegeben" in ipq.tat_zeigen("20261002", ipq.zeit_lesen("20261002"))
     assert not ipq.nur_tag("2026-10-02T14:10:00Z") and ipq.zeit_lesen("2026-10-02T14:10") == datetime(2026, 10, 2, 14, 10, tzinfo=timezone.utc)
-    for unlesbar in ("2026-10", "2026-W40", "2026-W40-5", "02.10.2026", "gestern", "2026-10-02T"):
+    assert ipq.zeit_lesen("2026-10-02 14:10+02:00") == datetime(2026, 10, 2, 12, 10, tzinfo=timezone.utc)
+    for unlesbar in ("2026-10", "2026-W40", "2026-W40-5", "02.10.2026", "gestern", "2026-10-02T", "2026-10-02Z", "2026-10-02+02:00", "2026-10-02 +02:00"):
         try:
             ipq.zeit_lesen(unlesbar)
             raise AssertionError(f"als Zeit angenommen: {unlesbar}")
@@ -6245,7 +6253,7 @@ def _():
     fragen: list[dict] = []
     tabelle = {ip: ("Hosting", "Musterhosting AG", {"vpn": True, "anonymous": True, "risk": 66, "first_seen": "2026-06-01T08:00:00Z",
                                                     "last_seen": "2027-03-01T09:00:00Z", "times_seen": 420},
-                    None, ("MusterVPN", ["datacenter_vpns"], []), None) for ip in ("203.0.113.160", "203.0.113.161", "203.0.113.162", "203.0.113.163")}
+                    None, ("MusterVPN", ["datacenter_vpns"], []), None) for ip in ("203.0.113.160", "203.0.113.161", "203.0.113.162", "203.0.113.163", "203.0.113.164")}
 
     warnung = {"text": ""}
 
@@ -6275,6 +6283,10 @@ def _():
         assert "vor dem Fenster der Historie" not in json.dumps(r["befund"], ensure_ascii=False), r["befund"]["erklaerung"]
         r = einordnen("203.0.113.162", tatzeit=(frueh - timedelta(days=61)).strftime("%Y-%m-%dT%H:%M:%SZ"))
         assert "days" not in fragen[-1] and "vor dem Fenster der Historie (60 Tage)" in r["befund"]["erklaerung"], (fragen[-1], r["befund"]["erklaerung"])
+        # Drei Minuten nach der Uhr (ip_einordnung lässt bis fünf zu): wie jetzt, mit Historie, nie «vor dem Fenster»
+        r = einordnen("203.0.113.164", tatzeit=(frueh + timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert r["ergebnis"] == "ok" and fragen[-1].get("days") == "1" and fragen[-1].get("history") == "1", fragen[-1]
+        assert "vor dem Fenster der Historie" not in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
 
         # Antwortet die Quelle mit einem Hinweis (status warning) und dem Eintrag zur Adresse, zählt die Antwort, und der Hinweis steht dabei
         warnung["text"] = "You are within 10% of your query limit for today."
@@ -6349,6 +6361,35 @@ def _():
             assert stand["wert"] == "kein Hinweis" and satz.startswith(f"Zu {adresse}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: Spur)"), satz
             assert "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies (CALLBACK_PROXY)" in satz, satz
         assert rapport.ip_vorbehalt(adresse, {**stand, "proxy_netz": []}, False) is None, "ohne Merkmal und ohne Zugangsanbieter bleibt es ohne Vorbehalt"
+        # Ein Tor-Knoten, an dem ipapi.is zugleich den Ausgang eines VPN beobachtet hat: In der Tabelle steht die Art bei der Rolle
+        u = ipq.urteil([ipapi(is_tor=True, is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "exit_node"})])
+        akte = {"P-0005": auswertung("P-0005", adresse, u, ipq.ansatz(adresse, u, netz))}
+        html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        assert "Als Ausgang (VPN) geführt von ipapi.is" in html and "Als Ausgang geführt von ipapi.is" not in html, html
+        # Ein Tunnel, dazu CALLBACK_PROXY: Wert «ja», und der Ansatzpunkt (damit der Vorbehalt im Rapport) nennt das Merkmal
+        tunnel_und_merkmal = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True}], risks=["CALLBACK_PROXY"])
+        u = ipq.urteil([tunnel_und_merkmal])
+        wo = ipq.ansatz(adresse, u, netz)
+        assert u["wert"] == "ja" and "Merkmal für Residential Proxies (CALLBACK_PROXY), ohne beobachteten Verkehr" in wo, wo
+        akte = {"P-0006": auswertung("P-0006", adresse, u, wo)}
+        assert "CALLBACK_PROXY" in rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        # Nur von Hand «ja», das Gateway nennt das Merkmal: Auch der eigene Satz des Rapports nennt es
+        (ablage / "X-0002.json").write_text(json.dumps({"quelle": "Beispieldienst", "abgeklaert_am": "2026-11-28T09:00:00Z", "erfasst_durch": "sb-01",
+                                                        "anonymisierung": {"wert": "ja", "art": "VPN"}}), encoding="utf-8")
+        u = ipq.urteil([nur_merkmal])
+        akte = {"P-0007": auswertung("P-0007", adresse, u, ipq.ansatz(adresse, u, netz)),
+                "X-0002": {"id": "X-0002", "ziel": adresse, "ergebnis": "ok", "art": "von_hand", "werkzeug": "abklaerung_von_hand",
+                           "antwort": {"rohdaten": "X-0002.json"}}}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "gehört laut Beispieldienst (von Hand erfasst)" in satz and "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies" in satz, satz
+        # Zugang einer Firma bei «kein Hinweis»: im Vorbehalt und als Zeile in der Tabelle
+        firma = spur([{"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}], infrastructure="DATACENTER")
+        u = ipq.urteil([firma])
+        akte = {"P-0008": auswertung("P-0008", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        satz = rapport.ip_vorbehalt(adresse, stand, False)
+        assert stand["wert"] == "kein Hinweis" and "Spur führt die Adresse als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in (satz or ""), satz
+        assert "Als Zugang einer Firma geführt von Spur" in rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
         # Tor ohne genannte Rolle: nie «ist laut … ein Ausgang des Tor-Netzes»
         u = ipq.urteil([ipapi(is_tor=True)])
         akte = {"P-0003": auswertung("P-0003", adresse, u, ipq.ansatz(adresse, u, netz))}
@@ -6718,6 +6759,18 @@ def _():
         ipq._IPAPI_AUS, lage["ipapi"] = None, {"error": "Too many requests."}
         aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.133", quellen=["ipapi"])
         assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+        # Leeres Kontingent in dieser Akte, danach weist ipapi.is die Kontoabfrage in der zweiten Akte ab (die Aussetzung wird strenger).
+        # Ein Eintrag in dieser Akte nennt weiter die eigene Abweisung. Bis zum 30.11.2026 hiess es dann «in einer anderen Fallakte»
+        ipq._IPAPI_AUS, lage["ipapi"] = None, None
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.134", quellen=["ipapi"])
+        eigene = r["befund"]["quellenstand"]["ipapi.is"]["beleg"]
+        assert ipq._IPAPI_AUS[2] is False and ipq._IPAPI_AUS[1] == eigene, ipq._IPAPI_AUS
+        lage.update(inhalt=b'{"error":"forbidden"}', status=403, kopf={})
+        asyncio.run(ipq.ipapi_kontingent(zweiter, zweck=ZWECK))
+        assert ipq._IPAPI_AUS[2] is True and ipq._IPAPI_AUS[3] == zweiter, ipq._IPAPI_AUS
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.135", quellen=["ipapi"])
+        hier = [e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert hier["ergebnis"] == "nicht_ausgefuehrt" and hier["ausgesetzt"] == {"wegen": eigene} and f"Beleg {eigene}" in hier["fehler"], hier
     finally:
         ipq._IPAPI_AUS = None
         kern.transport, kern.schlaf = alt[:2]

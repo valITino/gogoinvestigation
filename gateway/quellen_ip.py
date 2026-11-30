@@ -81,8 +81,11 @@ def zeit_lesen(text: str | None) -> datetime | None:
     tag = _tagtext(text)
     t = f"{tag}T12:00:00+00:00" if tag else str(text).strip().replace("Z", "+00:00")
     try:
-        if not tag and not re.search(r"\d\d:\d\d", t):
-            raise ValueError("weder ein Tag noch ein Zeitpunkt mit Uhrzeit")       # sonst bekäme etwa eine Kalenderwoche still eine Uhrzeit
+        # Ein Zeitpunkt hat nach dem Datum ein «T» oder ein Leerzeichen und eine Uhrzeit. Sonst bekäme etwa eine Kalenderwoche oder ein
+        # Tag mit Zeitzone («2026-10-02Z», «2026-10-02+02:00») still eine Uhrzeit: Bis zum 30.11.2026 genügte ein «hh:mm» irgendwo,
+        # und das stand dann in der Zeitzone
+        if not tag and not re.match(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d", str(text).strip()):
+            raise ValueError("weder ein Tag noch ein Zeitpunkt mit Uhrzeit")
         d = datetime.fromisoformat(t)
     except ValueError as e:
         raise Abbruch(f"'{text}' ist keine lesbare Zeit. Format: 2026-10-02 oder 2026-10-02T14:10:00Z.") from e
@@ -263,6 +266,8 @@ async def _proxycheck(v: Vorgang, ip: str, tat: datetime | None, spanne: tuple[d
         # Das Fenster reicht 60 Tage zurück. Gerechnet wird ab dem Anfang der Tatspanne (ohne Uhrzeit: ab Tagesbeginn), und eine
         # Tat am Rand des Fensters fragt mit dem ganzen Fenster: Bis zum 29.11.2026 fiel sie mit 59 Tagen und einer halben Stunde heraus
         alter = (kern.uhr() - (spanne[0] if spanne else tat)).total_seconds() / 86400
+        if -5 / 1440 <= alter < 0:      # bis fünf Minuten nach der Uhr des Arbeitsplatzes (so lässt ip_einordnung die Tatzeit zu): wie jetzt
+            alter = 0.0
         if 0 <= alter <= PC_FENSTER:
             params.update(days=min(math.ceil(alter) + 1, PC_FENSTER), history=1)
             im_fenster = True
@@ -409,6 +414,9 @@ _IPAPI_ABWEISUNG = {
 # Die Aussetzung gilt je Lauf des Gateways, die Belegnummer nur in der Fallakte, in der sie steht: In einer anderen Fallakte
 # nennt der Eintrag sie nicht (bis zum 29.11.2026 stand dort eine Nummer, die es in dieser Akte nicht gab).
 _IPAPI_AUS: tuple[str, str, bool, str, str] | None = None
+# Je Fallakte die erste Abweisung, die dort im Protokoll steht (Grund, Beleg). Stuft eine Abweisung in einer anderen Fallakte die
+# Aussetzung hoch, nennt ein Eintrag hier weiter den eigenen Beleg. Bis zum 30.11.2026 ging er dabei verloren
+_IPAPI_JE_FALL: dict[str, tuple[str, str]] = {}
 _ipapi_sperren: "weakref.WeakKeyDictionary[Any, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
 
@@ -423,9 +431,14 @@ def _ipapi_halt(fall: str, konto: bool = False):
     hinaus (sie zeigt gerade dann den Stand), nicht aber nach einer Sperre des Anschlusses oder des Schlüssels. ``fall`` ist
     die Fallakte, in der gefragt wird: Nur dort, wo die Abweisung im Protokoll steht, nennt der Eintrag ihren Beleg."""
     def halt() -> tuple[str, str | None] | None:
-        if _IPAPI_AUS and (not konto or _IPAPI_AUS[2]):
-            return (_IPAPI_AUS[0], _IPAPI_AUS[1]) if _IPAPI_AUS[3] == fall else (_IPAPI_AUS[4], None)
-        return None
+        if not _IPAPI_AUS or (konto and not _IPAPI_AUS[2]):
+            return None
+        if _IPAPI_AUS[3] == fall:
+            return _IPAPI_AUS[0], _IPAPI_AUS[1]
+        eigene = _IPAPI_JE_FALL.get(fall)
+        if eigene and not konto:        # eine eigene Abweisung in dieser Akte: Sie belegt, weshalb ipapi.is nicht mehr gefragt wird
+            return eigene
+        return _IPAPI_AUS[4], None
     return halt
 
 
@@ -436,12 +449,15 @@ def _ipapi_aussetzen(a: Antwort, daten_code: Any, fall: str, konto: bool = False
     global _IPAPI_AUS
     if a.status not in (403, 429) or a.aus_cache:
         return
+    if _IPAPI_AUS is None:
+        _IPAPI_JE_FALL.clear()          # eine neue Aussetzung (im Betrieb nur nach einem Neustart)
     nur_kontingent = not konto and daten_code == "ERR_QUOTA_EXCEEDED"
     if _IPAPI_AUS and (_IPAPI_AUS[2] or nur_kontingent):
         return          # schon ausgesetzt, und diese Abweisung reicht nicht weiter als die erste
     def grund(wo: str) -> str:
         return (f"ipapi.is hat in dieser Sitzung eine Abfrage abgewiesen (HTTP {a.status}, {wo}): {a.fehler} Danach wurde ipapi.is nicht "
                 "mehr gefragt, bis das Gateway neu startet: Der Anbieter sperrt Anschlüsse, die nach einer Abweisung weiterfragen.")
+    _IPAPI_JE_FALL.setdefault(fall, (grund(f"Beleg {a.id}"), a.id))
     _IPAPI_AUS = (grund(f"Beleg {a.id}"), a.id, not nur_kontingent, fall,
                   grund("die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs"))
 
@@ -570,8 +586,14 @@ def spur_form(d: Any, ip: str | None = None) -> str | None:
     werden: Die Lesart ist nie am echten Dienst geprüft."""
     if not isinstance(d, dict) or not any(feld in d for feld in _SPUR_FELDER):
         return "Die Antwort von Spur hat eine unbekannte Form (keines der bekannten Felder). Rohdaten prüfen."
-    if ip and d.get("ip") not in (None, ip):
-        return "Die Antwort von Spur nennt eine andere Adresse als die abgefragte. Rohdaten prüfen."
+    if ip and d.get("ip") != ip:
+        # Die Antwort nennt die Adresse, zu der sie gilt (docs.spur.us). Fehlt sie oder ist sie eine andere, ist das keine Auskunft
+        # zur abgefragten Adresse. Bis zum 30.11.2026 zählte eine Antwort ohne Adresse ({"ip": null}) als «kein Hinweis»
+        return ("Die Antwort von Spur nennt die abgefragte Adresse nicht. Rohdaten prüfen." if d.get("ip") in (None, "") else
+                "Die Antwort von Spur nennt eine andere Adresse als die abgefragte. Rohdaten prüfen.")
+    if not any(d.get(feld) not in (None, "", [], {}) for feld in _SPUR_FELDER if feld != "ip"):
+        # Nur die Adresse, sonst nichts (auch keine Angabe zum Netz): Eine echte Antwort nennt mindestens AS oder Standort
+        return "Die Antwort von Spur enthält ausser der Adresse keine Angabe. Rohdaten prüfen."
     if d.get("tunnels") is not None and not isinstance(d.get("tunnels"), list):
         return "Die Antwort von Spur hat eine unbekannte Form (tunnels ist keine Liste). Rohdaten prüfen."
     return None

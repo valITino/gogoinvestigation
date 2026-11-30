@@ -112,6 +112,7 @@ def ip_stand(ip: str, protokoll: dict[str, dict], pfad: Path | None) -> dict:
                             "residential": bool(a.get("residential")), "dienste": a.get("dienste") or [], "arten": a.get("arten") or [],
                             "quellen": a.get("geantwortet") or [], "fuehrend": fuehrend,
                             "rollen": a.get("rollen") if isinstance(a.get("rollen"), dict) else {}, "rolle": a.get("rolle"),
+                            "rollen_arten": a.get("rollen_arten") if isinstance(a.get("rollen_arten"), dict) else {},
                             "nur_geloescht": bool(a.get("nur_geloescht")), "firmenzugang": a.get("firmenzugang") or [],
                             "proxy_netz": a.get("proxy_netz") or [], "abfragezeit": b.get("abfragezeit"),
                             "aelteste_antwort": b.get("aelteste_antwort"), "tatzeit": b.get("tatzeit"),
@@ -136,6 +137,7 @@ def ip_stand(ip: str, protokoll: dict[str, dict], pfad: Path | None) -> dict:
             "quellen": (_einmal([q for s in ja for q in s.get("fuehrend") or s.get("quellen") or []]) if ja else
                         _einmal([q for s in stimmen if s.get("wert") == "kein Hinweis" for q in s.get("quellen") or []])),
             "ansatzpunkt": (gateway_ja or {}).get("ansatzpunkt"), "rollen": (gateway_ja or {}).get("rollen") or {},
+            "rollen_arten": (gateway_ja or {}).get("rollen_arten") or {},
             "rolle": (gateway_ja or {}).get("rolle"), "nur_geloescht": bool(ja) and all(s.get("nur_geloescht") for s in ja),
             "firmenzugang": bezug.get("firmenzugang") or [], "proxy_netz": bezug.get("proxy_netz") or []}
 
@@ -146,6 +148,15 @@ def ip_vorbehalt(ip: str, stand: dict, an_zugang: bool) -> str | None:
     gesichert). Der Rapport bildet dazu keinen eigenen Satz mehr: Der eigene sagte bis zum 29.11.2026 «ist laut … der Ausgang»,
     auch wenn keine Quelle eine Rolle nannte, der Eintrag gelöscht war oder die Adresse nur als Eingang geführt wurde.
     Eine Person nennt er nie: Eine IP-Adresse identifiziert niemanden."""
+    # Nennt eine Quelle für das Netz der Adresse ein Merkmal für Residential Proxies (Spur: CALLBACK_PROXY), zählt das nicht als
+    # Eintrag. Es steht aber bei jeder Empfehlung zu dieser Adresse: Hinter ihr kann ein Unbeteiligter stehen. Ebenso der Zugang einer
+    # Firma: Auch dessen Betreiber kann wissen, wer über die Adresse kam. Der Ansatzpunkt des Gateways nennt beides schon
+    merkmal = (f" {', '.join(str(q) for q in stand['proxy_netz'])} nennt für das Netz der Adresse ein Merkmal für Residential Proxies "
+               "(CALLBACK_PROXY), ohne beobachteten Verkehr von dieser Adresse. Das gehört ins Begehren und in die Würdigung der Antwort."
+               if stand.get("proxy_netz") else "")
+    f = next((x for x in stand.get("firmenzugang") or [] if isinstance(x, dict)), None)
+    firma = (f" {f.get('quelle')} führt die Adresse als Zugang einer Firma ({f.get('art')}, Betreiber: {f.get('betreiber') or 'nicht genannt'}): "
+             "Auch dessen Betreiber kann wissen, wer über die Adresse kam." if f else "")
     if stand["wert"] == "ja":
         if stand.get("ansatzpunkt"):
             t = f"Zu {ip}: {stand['ansatzpunkt']}"
@@ -160,23 +171,19 @@ def ip_vorbehalt(ip: str, stand: dict, an_zugang: bool) -> str | None:
             if "Tor" in stand["arten"]:
                 t += (" Ist die Adresse ein Ausgang des Tor-Netzes, führt auch ein Begehren an dessen Betreiber nicht zum Nutzer: Der "
                       "Ausgang kennt die Herkunft der Verbindungen nicht.")
+            t += firma + merkmal
         if stand["residential"] and "Residential Proxy" not in t:
             t += (" Bei einem Residential Proxy läuft der Dienst über das Gerät eines Anschlussinhabers, der davon in der Regel "
                   "nichts weiss. Er ist voraussichtlich unbeteiligt.")
         if stand["vermerk"] and "uneinig" not in t:
             t += " Die Abklärungen in der Fallakte sind uneinig, siehe Einordnung der IP-Adressen."
         return t
-    # Nennt eine Quelle für das Netz der Adresse ein Merkmal für Residential Proxies (Spur: CALLBACK_PROXY), zählt das nicht als
-    # Eintrag. Es steht aber bei jeder Empfehlung zu dieser Adresse: Hinter ihr kann ein Unbeteiligter stehen
-    merkmal = (f" {', '.join(str(q) for q in stand['proxy_netz'])} nennt für das Netz der Adresse ein Merkmal für Residential Proxies "
-               "(CALLBACK_PROXY), ohne beobachteten Verkehr von dieser Adresse. Das gehört ins Begehren und in die Würdigung der Antwort."
-               if stand.get("proxy_netz") else "")
     if stand["wert"] == "nicht geprüft":
         return (f"Zu {ip}: Ob die Adresse zu einem Anonymisierungsdienst gehört, ist nicht geprüft. {IP_VORBEHALT} Die Abklärung vor "
-                "einem Begehren nachholen: mit dem Werkzeug ip_einordnung, oder von Hand und als Beleg erfasst (tools/beleg.py)." + merkmal)
-    if an_zugang or merkmal:
+                "einem Begehren nachholen: mit dem Werkzeug ip_einordnung, oder von Hand und als Beleg erfasst (tools/beleg.py)." + firma + merkmal)
+    if an_zugang or merkmal or firma:
         return (f"Zu {ip}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: {', '.join(stand['quellen']) or '–'}). "
-                f"Das ist kein «nein». {IP_VORBEHALT}" + merkmal)
+                f"Das ist kein «nein». {IP_VORBEHALT}" + firma + merkmal)
     return None
 
 
@@ -551,8 +558,10 @@ def ip_abschnitt(indikatoren: list[dict], protokoll: dict[str, dict], pfad: Path
                           or "Art und Dienst von der Quelle nicht benannt")
             zusatz.append("Laut " + ", ".join(stand["quellen"]))
             je_rolle: dict[str, list[str]] = {}
-            for quelle, rolle in stand["rollen"].items():       # die Rolle steht bei der Quelle, die sie nennt
-                je_rolle.setdefault(str(rolle), []).append(str(quelle))
+            mehrere = len(stand["arten"]) > 1
+            for quelle, rolle in stand["rollen"].items():       # die Rolle steht bei der Quelle, die sie nennt, für die Art, zu der sie sie nennt
+                arten = stand.get("rollen_arten", {}).get(quelle) or []
+                je_rolle.setdefault(str(rolle) + (f" ({', '.join(map(str, arten))})" if mehrere and arten else ""), []).append(str(quelle))
             zusatz.extend(f"Als {rolle} geführt von {', '.join(wer)}" for rolle, wer in je_rolle.items())
             if stand["rolle"] == "Eingang":
                 zusatz.append("Als Ausgang führt sie keine Quelle")

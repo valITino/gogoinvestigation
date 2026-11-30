@@ -573,7 +573,8 @@ QUELLEN: tuple[Quelle, ...] = (
                       "ist nicht dokumentiert.",
                stand="Kein Endpunkt und keine Kopfzeilen dokumentiert.",
                bei_429="Nicht dokumentiert. Das Gateway wartet 6 Sekunden und fragt einmal nach. Bei Störung antwortet der Dienst "
-                       "laut Anbieter mit HTTP 503 und Retry-After 5 oder 30: Das Gateway fragt nach 2 Sekunden einmal nach.",
+                       "laut Anbieter mit HTTP 503 und Retry-After 5 oder 30: Das Gateway wartet so lange, wie Retry-After verlangt (mindestens 2, höchstens "
+                       "30 Sekunden), und fragt einmal nach. Verlangt die Quelle mehr oder nennt sie eine unlesbare Zeit, fragt es nicht nach.",
                bedingungen="Terms & Conditions vom 18.6.2026, österreichisches Recht: automatischer Zugriff nur über die API. "
                            "Untersagt sind unter anderem das Veröffentlichen der Daten und der Zugang für Dritte. Ein Platz je "
                            "Person in den Paketen Free und Professional. Keine Klausel für Behörden, keine Pflicht zur "
