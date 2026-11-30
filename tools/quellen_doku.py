@@ -17,7 +17,7 @@ PROJEKT = Path(__file__).resolve().parent.parent
 if str(PROJEKT) not in sys.path:
     sys.path.insert(0, str(PROJEKT))
 
-from gateway.quellen import QUELLEN  # noqa: E402
+from gateway.quellen import QUELLEN, abfrage_werkzeuge, kontingent_werkzeuge  # noqa: E402
 
 DOKU = PROJEKT / "docs" / "QUELLEN.md"
 ANFANG, ENDE = "<!-- kontingente:anfang -->", "<!-- kontingente:ende -->"
@@ -29,14 +29,28 @@ def _zelle(text: str) -> str:
     return " ".join(str(text).split()).replace("|", "\\|")
 
 
+# Die gebündelten Werkzeuge, die eine Quelle ohne eigenes Werkzeug fragen. Bis zum 29.11.2026 stand bei jeder dieser Quellen
+# «(`ip_einordnung`, `krypto_…`)»: ip_einordnung fragt nie Chainabuse, die Werkzeuge krypto_… nie proxycheck.io
+GEBUENDELT_IP = ("proxycheck.io", "ipapi.is", "RIPEstat")
+
+
+def werkzeuge_satz(werkzeuge, name: str = "") -> str:
+    """Womit eine Quelle gefragt wird. Hat sie kein eigenes Werkzeug zum Abfragen, fragt sie ein gebündeltes: Das steht auch dann
+    da, wenn es für sie ein Werkzeug gibt, das nur den Stand des Kontingents liest (ipapi.is, Etherscan)."""
+    if abfrage_werkzeuge(werkzeuge):
+        return ", ".join(f"`{w}`" for w in werkzeuge)
+    stand = ", ".join(f"`{w}`" for w in kontingent_werkzeuge(werkzeuge))
+    womit = "über das gebündelte Werkzeug `ip_einordnung`" if name in GEBUENDELT_IP else "über die gebündelten Werkzeuge `krypto_…`"
+    return womit + (f", den Stand des Kontingents liest {stand}" if stand else "")
+
+
 def abschnitt() -> str:
     teile: list[str] = []
     for q in QUELLEN:
         if q.grenzen is None:
             continue
         kopf = f"### {q.name}" + (f" (`{q.env}`)" if q.env else " (ohne Schlüssel)")
-        werkzeuge = ", ".join(f"`{w}`" for w in q.werkzeuge) or "über gebündelte Werkzeuge (`ip_einordnung`, `krypto_…`)"
-        zeilen = [kopf, "", f"Werkzeuge: {werkzeuge}. Für die Ermittlung in einem Satz: {_zelle(q.grenzen.kurz)}", "", "| | |", "|---|---|"]
+        zeilen = [kopf, "", f"Werkzeuge: {werkzeuge_satz(q.werkzeuge, q.name)}. Für die Ermittlung in einem Satz: {_zelle(q.grenzen.kurz)}", "", "| | |", "|---|---|"]
         zeilen += [f"| {name} | {_zelle(getattr(q.grenzen, feld))} |" for name, feld in ZEILEN]
         teile.append("\n".join(zeilen))
     return "\n\n".join(teile)

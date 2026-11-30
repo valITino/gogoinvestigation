@@ -615,11 +615,13 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
              "indikatoren": ["I-03"], "belege": [p["shodan_server"], p["abuse_server"], p["spur_server"], p["vt_ip_server"], p["ip_server"]],
              "gegenpruefung": "bestaetigt"},
             {"id": "B-04", "titel": "Die Anmelde-IP ist der Ausgang eines VPN-Dienstes", "art": "bewertung", "sicherheit": "hoch", "quellenbewertung": "B2",
-             "text": f"{IP_LOGIN} wird von {len(vpn['aussagen'])} Quellen als Ausgang eines VPN-Dienstes geführt ({', '.join(a['quelle'] for a in vpn['aussagen'])}; "
-                     f"als Dienst genannt: {', '.join(vpn['dienste'])}). proxycheck.io sah die Adresse erstmals vor der Tat und zuletzt danach "
-                     "als VPN-Ausgang. Ob sie genau zur Tatzeit geführt war, sagt diese Quelle nicht. Spur führt sie im Stand vom Tag der Tat "
-                     "als VPN-Ausgang. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der Adresse. Offen sind die Ports 443 und "
-                     "1194, wie für VPN-Knoten üblich. Missbrauchsmeldungen gibt es wenige (Score 12 von 100).",
+             "text": f"{IP_LOGIN} gehört laut {len(vpn['aussagen'])} Quellen zu einem VPN-Dienst ({', '.join(a['quelle'] for a in vpn['aussagen'])}; "
+                     f"als Dienst genannt: {', '.join(vpn['dienste'])}). Als Ausgang des Dienstes führen sie "
+                     f"{' und '.join(q for q, rolle in vpn['rollen'].items() if 'Ausgang' in rolle)}. proxycheck.io sah die Adresse erstmals vor "
+                     "der Tat und zuletzt danach und nennt keine Rolle. Ob sie genau zur Tatzeit geführt war, sagt diese Quelle nicht. Spur "
+                     "führt sie im Stand vom Tag der Tat als VPN-Ausgang. Spur beobachtete rund 214 Geräte aus 31 Ländern hinter der "
+                     "Adresse. Offen sind die Ports 443 und 1194, wie für VPN-Knoten üblich. Missbrauchsmeldungen gibt es wenige (Score 12 "
+                     "von 100).",
              "erlaeuterung": "Wer über einen VPN-Dienst ins Internet geht, tritt nach aussen mit der Adresse des Dienstes auf, zusammen mit "
                              "Hunderten anderer Kunden. Die Adresse aus dem Serverprotokoll gehört also dem VPN-Anbieter und nicht dem Täter. "
                              "Eine Anfrage beim Anschlussanbieter würde ins Leere laufen.",

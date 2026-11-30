@@ -104,7 +104,7 @@
   "quelle": "Gateway",
   "ziel": "185.220.101.1",
   "datei": "ip_einordnung.json",
-  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 28.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 29.11.2026; E-Mail-Adressen ersetzt, Listen und Texte vollständig (Erklärung und Ansatzpunkt entstehen aus ihnen)",
   "art": "echt"
  },
  {

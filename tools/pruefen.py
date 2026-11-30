@@ -460,7 +460,7 @@ def live(bereit: list, env: dict[str, str] | None = None) -> None:
         if e["quelle"] in offen:
             offen.remove(e["quelle"])
         if e["ergebnis"] in ("ok", "kein_treffer"):
-            zeile(GUT, e["quelle"], f"{e['werkzeug']} antwortet ({e['ergebnis']}, {e['id']})")
+            zeile(GUT, e["quelle"], f"{e['werkzeug']} antwortet ({e['ergebnis']}, {e['id']})" + (f". {e['kurz']}" if e.get("kurz") else ""))
         else:
             fehler = str(e["fehler"])
             ohne_verbindung += rat in fehler

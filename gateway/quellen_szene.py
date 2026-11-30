@@ -358,7 +358,7 @@ async def telegram_suche(fall: Fall, zweck: Zweck, suchtext: str,
     host = "telegram-scraper-api.p.rapidapi.com"
     a = await abfrage(fall, zweck, werkzeug="telegram_suche", quelle="RapidAPI Telegram Scraper", ziel=q,
                       ziel_typ="suchtext", url=f"https://{host}/entity/search", params={"q": q, "limit": limit},
-                      kopf=_rapid(host), freigabe="personenbezug")
+                      kopf=_rapid(host), freigabe="personenbezug", kontingent=True)
     return a.als_dict(kappen(a.daten) if a.ergebnis == "ok" else None, hinweis=FREMD)
 
 

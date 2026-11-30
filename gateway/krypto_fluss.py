@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .kern import Abbruch, Vorgang
-from .krypto_ketten import (SEITE, Kette, Quellfehler, Wert, btc_tx, btc_txs, btc_verbleib, dezimal, evm_adresse,
+from .krypto_ketten import (SEITE, Kette, Quellfehler, Wert, abweisung, abweisungen, btc_tx, btc_txs, btc_verbleib, dezimal, evm_adresse,
                             evm_token_stand, gleich, konto_zahlungen, nach, tron_konto, zeit_iso)
 from .krypto_zuordnung import Zuordner, dienst, kurz, mischer
 
@@ -198,6 +198,9 @@ async def btc_fluss(v: Vorgang, z: Zuordner, g: Graf, posten: list[tuple], grenz
     klein = max(1, int(g.start * grenzen.min_anteil))
     verbleib: dict[str, list[dict]] = {}
     geholt: dict[str, dict | None] = {}
+    # Grund, sobald die Quelle Abfragen abweist: Drossel (HTTP 429, auch nach dem zweiten Versuch) oder Sperre (HTTP 403). Bis zum
+    # 29.11.2026 fragte der Geldfluss auf Bitcoin danach für jede weitere Station erneut: je Station ein oder zwei Anfragen mehr
+    gedrosselt: str | None = None
     ebene: dict[tuple[str, int], dict] = {}
     for _, tx, nr, adresse, betrag, zeit in posten:
         g.station(adresse or f"{tx}:{nr}", adresse, 0)["betrag"] += betrag
@@ -233,20 +236,37 @@ async def btc_fluss(v: Vorgang, z: Zuordner, g: Graf, posten: list[tuple], grenz
                     g.ende(schluessel, "liegt", anteil, f"unbewegt seit {zeit_iso(zeit) or 'Eingang (noch unbestätigt)'}", seit=zeit)
                     continue
                 else:
+                    # Braucht die Station eine Abfrage, und die Quelle hat eben erst abgewiesen: nicht für jede weitere Station erneut
+                    # anklopfen. Was schon gelesen ist (Verbleib, weiterleitende Transaktion), wird weiter ausgewertet
                     if tx not in verbleib:
+                        if gedrosselt:
+                            g.ende(schluessel, "grenze", anteil, gedrosselt, fortsetzen=weiter_bei)
+                            continue
                         _, verbleib[tx] = await btc_verbleib(v, tx, schritt=f"Station {k['nr']}: Wurde der Ausgang weitergeleitet?")
                     stand = verbleib[tx][nr] if nr < len(verbleib[tx]) else {"ausgegeben": False}
                     if not stand["ausgegeben"]:
                         g.ende(schluessel, "liegt", anteil, f"unbewegt seit {zeit_iso(zeit) or 'Eingang (noch unbestätigt)'}", seit=zeit)
                         continue
                     if stand["tx"] not in geholt:
+                        if gedrosselt:
+                            g.ende(schluessel, "grenze", anteil, gedrosselt, fortsetzen=weiter_bei)
+                            continue
                         _, geholt[stand["tx"]] = await btc_tx(v, stand["tx"], schritt=f"Station {k['nr']}: Transaktion, die den Betrag weiterleitet")
                     folge = geholt[stand["tx"]]
                     if folge is None:
                         g.ende(schluessel, "unklar", anteil, f"Die weiterleitende Transaktion {stand['tx']} ist der Quelle nicht bekannt")
                         continue
             except Quellfehler as fehler:
-                g.ende(schluessel, "grenze", anteil, f"Abfrage fehlgeschlagen ({fehler.antwort.id}): {fehler.antwort.fehler}", fortsetzen=weiter_bei)
+                if abweisung(fehler.antwort):
+                    # Drossel oder Sperre: Die nächste Station bekäme dieselbe Antwort. Bei zwei Quellen (mempool.space, Blockstream) ist
+                    # das die Antwort der zweiten: Die erste war in diesem Vorgang schon ausgefallen, sonst wäre nicht die zweite gefragt
+                    gedrosselt = abweisung(fehler.antwort)
+                    abweisungen(v)[fehler.antwort.quelle or ""] = fehler.antwort
+                    g.ende(schluessel, "grenze", anteil, gedrosselt, fortsetzen=weiter_bei)
+                    g.hinweis(f"{fehler.antwort.fehler} Beleg {fehler.antwort.id}. Danach wurde in diesem Lauf keine weitere Station abgefragt: "
+                              "Die betroffenen Stationen stehen unter «Nicht weiterverfolgt».")
+                else:
+                    g.ende(schluessel, "grenze", anteil, f"Abfrage fehlgeschlagen ({fehler.antwort.id}): {fehler.antwort.fehler}", fortsetzen=weiter_bei)
                 continue
             art, grund = muster(folge)
             if art:
@@ -333,7 +353,7 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
     belegt: Counter = Counter()                # schon zugeordneter Teil jedes Abgangs
     rest_guthaben: dict[str, int] = {}         # Guthaben je Adresse, das noch keinem Eingang zugeordnet ist
     abgaenge: dict[str, tuple[dict | None, list[dict], bool]] = {}
-    gedrosselt: str | None = None              # Name der Quelle, sobald sie Abfragen mit HTTP 429 abweist
+    gedrosselt: str | None = None              # Grund, sobald eine Quelle Abfragen abweist: Drossel (HTTP 429) oder Sperre (HTTP 403)
     sammler: dict[str, tuple[str, str | None]] = {}     # Adressen, die dieser Lauf schon als Sammeladresse oder Programm erkannt hat
     ebene = [{"tiefe": 0, **s} for s in start]
     while ebene:
@@ -368,7 +388,7 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
                        fortsetzen={"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")})
                 continue
             if gedrosselt:           # die Quelle hat eben erst zweimal abgewinkt: nicht für jede weitere Station erneut anklopfen
-                g.ende(adresse, "grenze", summe, f"{gedrosselt} drosselt die Abfragen (HTTP 429)",
+                g.ende(adresse, "grenze", summe, gedrosselt,
                        fortsetzen={"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")})
                 continue
             try:
@@ -398,9 +418,13 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
                     abgaenge[adresse] = (erster, liste, voll)
             except Quellfehler as e:
                 weiter = {"adresse": adresse, "tx": (eingaenge[0]["ab"] or {}).get("tx")}
-                if e.antwort.status == 429 and not e.nur_hier:
-                    gedrosselt = e.antwort.quelle or "Die Quelle"
-                    g.ende(adresse, "grenze", summe, f"{gedrosselt} drosselt die Abfragen (HTTP 429)", fortsetzen=weiter)
+                if abweisung(e.antwort) and not e.nur_hier:
+                    # Drossel oder Sperre: Die nächste Station bekäme dieselbe Antwort. Wer nach einer Abweisung weiterfragt,
+                    # verlängert sie bei manchen Anbietern (TronGrid nennt 403 für Drossel und Sperre). Der Vorgang merkt sich die
+                    # Abweisung: Auch die Nacharbeit fragt diese Quelle dann nicht mehr (Sperrliste von Tether über TronGrid)
+                    gedrosselt = abweisung(e.antwort)
+                    abweisungen(v)[e.antwort.quelle or ""] = e.antwort
+                    g.ende(adresse, "grenze", summe, gedrosselt, fortsetzen=weiter)
                     g.hinweis(f"{e.antwort.fehler} Beleg {e.antwort.id}. Die betroffenen Stationen stehen unter «Nicht weiterverfolgt».")
                 else:
                     g.ende(adresse, "grenze", summe, f"Abfrage fehlgeschlagen ({e.antwort.id}): {e.antwort.fehler}", fortsetzen=weiter)
@@ -484,7 +508,9 @@ async def konto_fluss(v: Vorgang, z: Zuordner, g: Graf, start: list[dict], grenz
 
 async def nacharbeit(v: Vorgang, z: Zuordner, g: Graf, hoechstens: int = 8) -> None:
     """Fragt für die wichtigsten Enden nach, ob dahinter ein benannter Dienst steht, und kennzeichnet
-    mutmassliche Einzahlungsadressen. Kostet je Adresse eine oder mehrere Abfragen, deshalb begrenzt."""
+    mutmassliche Einzahlungsadressen. Kostet je Adresse eine oder mehrere Abfragen, deshalb begrenzt.
+    Eine Quelle, die in diesem Vorgang schon abgewiesen hat (krypto_ketten.abweisungen), wird hier nicht mehr gefragt: Die
+    Sperrliste von Tether läuft über TronGrid. Welche Adressen deshalb ohne Auskunft bleiben, steht im Quellenstand."""
     kandidaten = sorted((e for e in g.enden if e["knoten"] and e["art"] in ("sammel", "liegt", "grenze")
                          and g.knoten[e["knoten"]].get("adresse")), key=lambda e: (e["art"] != "sammel", -e["betrag"]))
     alle = [k["adresse"] for k in g.knoten.values() if k.get("adresse")]

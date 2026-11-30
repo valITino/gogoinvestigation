@@ -25,12 +25,14 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, tzinfo
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any, Callable
@@ -153,7 +155,7 @@ INTERVALL = {
     "proxycheck.io": 0.3,       # Gratis-Paket: 1'000 Abfragen am Tag
     "ipapi.is": 0.3,            # Gratis-Paket: 1'000 Abfragen am Tag
     "RIPEstat": 0.25,           # höchstens acht gleichzeitige Anfragen je Anschluss. Das Gateway fragt nacheinander
-    "ransomware.live": 1.0,     # 60 Anfragen je Minute und Schlüssel (Kopfzeile X-RateLimit-Limit: 60, gesehen am 28.11.2026)
+    "ransomware.live": 1.1,     # 60 Anfragen je Minute und Schlüssel (Kopfzeile X-RateLimit-Limit: 60, gesehen am 28.11.2026), mit etwas Luft
     "urlquery": 1.3,            # 50 Anfragen je Minute, 500 je Stunde und Tag (Kopfzeilen des kostenlosen Kontos, gesehen am 28.11.2026)
     "urlscan.io": 1.1,          # kostenloses Konto: 120 Suchen und 120 Abrufe je Minute (gesehen am 28.11.2026). Das Gateway bleibt darunter
 }
@@ -254,7 +256,7 @@ ROHENDUNG = {"html": "html.txt", "htm": "html.txt", "svg": "svg.txt", "xml": "xm
 class Antwort:
     id: str
     status: int
-    ergebnis: str            # ok | kein_treffer | fehler
+    ergebnis: str            # ok | kein_treffer | fehler | nicht_ausgefuehrt (die Quelle ist ausgesetzt, es ging nichts hinaus)
     daten: Any = None        # geparstes JSON
     text: str | None = None  # Text, wenn kein JSON
     rohdaten: str | None = None
@@ -264,6 +266,7 @@ class Antwort:
     warten: float | None = None   # Sekunden, die die Quelle bei Überlast zu warten bittet (Retry-After, bei urlscan.io X-Rate-Limit-Reset-After)
     drossel: dict | None = None   # Kopfzeilen der Quelle zu Drossel und Kontingent, wenn sie welche schickte (nicht aus dem Cache)
     kopf: dict | None = None      # Kopfzeilen, die das Werkzeug zum Verständnis der Antwort braucht (merke_kopf), auch aus dem Cache
+    warten_unklar: bool = False   # die Quelle nennt bei HTTP 429 oder 503 eine Wartezeit, die sich nicht lesen lässt: nicht von selbst wiederholen
 
     def als_dict(self, befund: Any = None, **zusatz: Any) -> dict:
         d: dict[str, Any] = {"protokoll_id": self.id, "ergebnis": self.ergebnis, "status": self.status}
@@ -278,6 +281,16 @@ class Antwort:
             d["hinweis"] = FREMD          # jeder Befund stammt von einer fremden Quelle. Ein Werkzeug kann den Hinweis ersetzen
         d.update(zusatz)
         return d
+
+
+def stand_der_antwort(akte: Fallakte, a: Antwort) -> str | None:
+    """Zeit (UTC) der Abfrage, auf die eine Antwort zurückgeht: bei einer Antwort aus dem Fall-Cache die der ursprünglichen
+    Abfrage, sonst die der Abfrage selbst. Der neue Eintrag trägt die Zeit von jetzt, der Inhalt ist so alt wie die Abfrage von damals."""
+    nummer = a.aus_cache or a.id
+    for e in reversed(protokoll_lesen(akte.protokoll)):
+        if e.get("id") == nummer:
+            return e.get("zeit_utc")
+    return None
 
 
 def _maskiert(url: str, params: dict | None, geheim: tuple[str, ...], im_pfad: tuple[str, ...] = ()) -> str:
@@ -300,7 +313,93 @@ GEHEIM_AB = 6       # kürzere Werte werden nicht geschwärzt: Sie kämen in jed
 def _varianten(wert: str) -> set[str]:
     """Die Schreibweisen, in denen ein Dienst einen Schlüssel wiederholen kann: wörtlich, für eine Adresse kodiert, in JSON maskiert."""
     in_json = json.dumps(wert)[1:-1]
-    return {wert, quote(wert, safe=""), quote(wert, safe="/"), quote_plus(wert), in_json, in_json.replace("/", "\\/")}
+    kodiert = {quote(wert, safe=""), quote(wert, safe="/"), quote_plus(wert)}
+    # Prozentfolgen schreibt ein Dienst gross (%2F) oder klein (%2f): Beide Schreibweisen zählen
+    klein = {re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), k) for k in kodiert}
+    return {wert, *kodiert, *klein, in_json, in_json.replace("/", "\\/")}
+
+
+def _eigene_werte(daten: Any, felder: tuple[str, ...]) -> list[tuple[str, str]]:
+    """(Feld, Wert) für die Felder, in denen eine Quelle das eigene Konto nennt. Ein Name gilt auf der obersten Ebene der
+    Antwort, mit «**.» davor in jeder Tiefe (VirusTotal nennt die Kennung der Gruppe unter data.<Kontingent>.group). Gross-
+    und Kleinschreibung des Namens zählt nicht, und der Wert ist ein Text oder eine Liste von Texten (mehrere Adressen zum
+    selben Konto). Andere Namen als die genannten erkennt das Gateway nicht: Die Liste nennt, was die Quelle dokumentiert."""
+    gefunden: list[tuple[str, str]] = []
+
+    def werte(w: Any) -> list[str]:
+        return [x for x in (w if isinstance(w, list) else [w]) if isinstance(x, str) and len(x) >= 4]
+
+    def tief(knoten: Any, name: str) -> None:
+        if isinstance(knoten, dict):
+            for k, w in knoten.items():
+                if isinstance(k, str) and k.lower() == name and werte(w):
+                    gefunden.extend((name, x) for x in werte(w))
+                else:
+                    tief(w, name)
+        elif isinstance(knoten, list):
+            for w in knoten:
+                tief(w, name)
+    for feld in felder:
+        if feld.startswith("**."):
+            tief(daten, feld[3:].lower())
+        elif isinstance(daten, dict):
+            gefunden.extend((feld, x) for k, w in daten.items() if isinstance(k, str) and k.lower() == feld.lower() for x in werte(w))
+    return list(dict.fromkeys(gefunden))
+
+
+# Was wie eine E-Mail-Adresse aussieht. Nur für die Antwort einer Kontoabfrage, die sich nicht als JSON lesen lässt (siehe abfrage)
+_EMAIL = re.compile(rb"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def _kommt_vor(knoten: Any, werte: list[str]) -> bool:
+    """Steht einer der Werte irgendwo im gelesenen Inhalt, als ganzer Text oder als Teil eines längeren?"""
+    if isinstance(knoten, dict):
+        return any(_kommt_vor(k, werte) or _kommt_vor(w, werte) for k, w in knoten.items())
+    if isinstance(knoten, list):
+        return any(_kommt_vor(w, werte) for w in knoten)
+    return isinstance(knoten, str) and any(w in knoten for w in werte)
+
+
+def _ohne_werte(knoten: Any, werte: list[str]) -> Any:
+    """Der gelesene Inhalt, in dem jeder der Werte durch *** ersetzt ist: auch mitten in einem längeren Text und in einem Feldnamen."""
+    if isinstance(knoten, dict):
+        return {(_ohne_werte(k, werte) if isinstance(k, str) else k): _ohne_werte(w, werte) for k, w in knoten.items()}
+    if isinstance(knoten, list):
+        return [_ohne_werte(w, werte) for w in knoten]
+    if isinstance(knoten, str):
+        for w in werte:
+            knoten = knoten.replace(w, "***")
+    return knoten
+
+
+def _wartezeit(drossel: dict, status: int) -> tuple[float | None, bool]:
+    """Wie lange die Quelle zu warten bittet, in Sekunden, und ob sie eine Angabe macht, die sich nicht lesen lässt.
+    Retry-After ist eine Zahl von Sekunden oder ein Datum (RFC 9110). urlscan.io nennt bei HTTP 429 die Sekunden bis zum
+    Ende des Fensters in X-Rate-Limit-Reset-After (an Antworten gesehen am 28.11.2026). Eine unlesbare Angabe ist kein
+    «sofort»: Dann wird nicht von selbst wiederholt."""
+    def sekunden(text: str) -> float | None:
+        try:
+            zahl = float(text)
+        except ValueError:
+            try:
+                wann = parsedate_to_datetime(text)
+            except (TypeError, ValueError):
+                return None
+            wann = wann if wann.tzinfo else wann.replace(tzinfo=timezone.utc)
+            return max(0.0, (wann - uhr()).total_seconds())
+        return zahl if math.isfinite(zahl) and zahl >= 0 else None
+    unlesbar = False
+    if "retry-after" in drossel:
+        wert = sekunden(drossel["retry-after"])
+        if wert is not None:
+            return wert, False
+        unlesbar = True
+    if status == 429 and "x-rate-limit-reset-after" in drossel:
+        wert = sekunden(drossel["x-rate-limit-reset-after"])
+        if wert is not None:
+            return wert, False
+        unlesbar = True
+    return None, unlesbar
 
 
 def _geheimnisse(params: dict | None, kopf: dict | None, geheim: tuple[str, ...], koerper: dict | None = None,
@@ -378,7 +477,8 @@ def _meldung_der_quelle(daten: Any, text: str | None) -> str:
     """Was die Quelle selbst zu einer Ablehnung sagt («Requires membership or higher to access»). Oft steht dort
     der eigentliche Grund. Fremdtext: gesäubert und gekürzt."""
     if isinstance(daten, dict):
-        for feld in ("error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description", "reason"):
+        # «Error» mit grossem Anfangsbuchstaben schreibt die Knoten-Schnittstelle von TronGrid, «reason» Chainabuse
+        for feld in ("error", "Error", "message", "detail", "error_message", "errorMessage", "msg", "result", "description", "reason"):
             wert = daten.get(feld)
             if isinstance(wert, dict):
                 wert = wert.get("message") or wert.get("detail") or wert.get("code")
@@ -438,7 +538,7 @@ def _parsen(inhalt: bytes, endung: str) -> tuple[Any, str | None]:
         return None, None
     if endung == "json":
         try:
-            return json.loads(inhalt.decode("utf-8", "replace")), None
+            return json.loads(inhalt.decode("utf-8-sig", "replace")), None      # mit Byte-Order-Mark am Anfang liest json.loads sonst nichts
         except json.JSONDecodeError:
             pass
     return None, inhalt.decode("utf-8", "replace")
@@ -483,14 +583,16 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
                   zeitlimit: float = 45.0, hilfe: str = "", kontingent: bool = False,
                   eigene_angaben: tuple[str, ...] = (), pfad_geheim: tuple[str, ...] = (),
                   merke_kopf: tuple[str, ...] = (), cache_leer_h: float | None = None,
+                  aussetzen: Callable[[], tuple[str, str | None] | None] | None = None,
                   deutung: Callable[[int, Any, str | None], tuple[str, str | None] | None] | None = None) -> Antwort:
     """Führt eine protokollierte Abfrage aus. ``art``: passiv | aktiv.
 
     ``hilfe`` ist ein Hinweis, der bei Verbindungsfehlern an die Meldung angehängt wird.
-    ``eigene_angaben`` nennt Felder der obersten Ebene, in denen die Quelle das eigene Konto wiederholt (etwa die
-    E-Mail-Adresse, auf die der Schlüssel lautet). Ihr Wert wird in der Rohdatei durch *** ersetzt, wie ein
-    Schlüssel, und der Protokolleintrag vermerkt das. Die Fallakte soll nichts über den Sachbearbeiter enthalten,
-    was die Quelle ungefragt mitschickt.
+    ``eigene_angaben`` nennt Felder, in denen die Quelle das eigene Konto wiederholt (etwa die E-Mail-Adresse, auf die
+    der Schlüssel lautet): ein Name der obersten Ebene, mit «**.» davor in jeder Tiefe. Ihr Wert wird in der Rohdatei
+    durch *** ersetzt, wie ein Schlüssel, überall wo er steht, auch im Fehlertext, und der Protokolleintrag vermerkt das.
+    Die Fallakte soll nichts über den Sachbearbeiter enthalten, was die Quelle ungefragt mitschickt. Erkannt wird nur,
+    was in einem der genannten Felder steht.
     ``kontingent``: Die Kopfzeilen der Quelle zu Drossel und Kontingent kommen bei jeder Antwort ins Protokoll,
     nicht nur bei HTTP 429.
     ``pfad_geheim`` nennt Werte, die im Pfad der Adresse stehen und nie ins Protokoll gehören (ein Schlüssel als Teil
@@ -501,6 +603,11 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     ``deutung`` liest den Inhalt der Antwort, wo der HTTP-Status allein nichts sagt (manche Dienste
     melden Fehler oder «unbekannt» mit Status 200). Sie bekommt (status, daten, text) und gibt
     (ergebnis, fehlertext) zurück oder None, wenn es beim Urteil nach Status bleibt.
+    ``aussetzen`` wird unmittelbar vor dem Senden gefragt, ob die Quelle in diesem Lauf des Gateways nicht mehr gefragt
+    werden darf (sie hat zuvor abgewiesen, und der Anbieter sperrt Anschlüsse, die weiterfragen). Gibt es (Grund, Beleg der
+    Abweisung) zurück, geht nichts hinaus. Eine gültige Antwort aus dem Fall-Cache wird vorher noch bedient. Sonst entsteht
+    ein Eintrag mit dem Ergebnis «nicht_ausgefuehrt» und dem Vermerk ``ausgesetzt``: Er zählt nicht als Abfrage. Für eine
+    Pflichtquelle gilt er als gefragt und gescheitert (gateway/pflichtquellen.py), nicht als offen.
     """
     akte = fall_laden(fall_id)
     zweck = " ".join((zweck or "").split())
@@ -539,7 +646,9 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     if treffer:
         alt = treffer["antwort"]
         inhalt = (akte.pfad / alt["rohdaten"]).read_bytes() if alt.get("rohdaten") else b""
-        e = protokollieren(akte, {**basis, "antwort": {**alt, "dauer_ms": 0, "aus_cache": treffer["id"]},
+        # Grenze und Rest des Kontingents galten für die Abfrage von damals: Am Eintrag aus dem Fall-Cache stehen sie nicht noch
+        # einmal, sonst läse sich ein alter Rest als der von heute. Sie stehen am Eintrag, auf den 'aus_cache' verweist
+        e = protokollieren(akte, {**basis, "antwort": {**{k: w for k, w in alt.items() if k != "drossel"}, "dauer_ms": 0, "aus_cache": treffer["id"]},
                                   "ergebnis": treffer["ergebnis"], "fehler": None, "schluessel": key})
         daten, text = _parsen(inhalt, endung) if inhalt else (None, None)
         if deutung and treffer["ergebnis"] != "fehler":
@@ -552,6 +661,14 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         return Antwort(e["id"], alt["status"], treffer["ergebnis"], daten, text,
                        f"faelle/{akte.id}/{alt['rohdaten']}" if alt.get("rohdaten") else None,
                        treffer["id"], None, quelle, kopf=alt.get("kopf"))
+
+    halt = aussetzen() if aussetzen is not None else None
+    if halt:
+        # Die Quelle hat in diesem Lauf schon abgewiesen. Der Eintrag hält fest, dass für dieses Ziel gefragt werden sollte und
+        # warum nichts hinausging: Sonst sähe das Protokoll aus, als wäre die Quelle für dieses Ziel nie vorgesehen gewesen.
+        e = protokollieren(akte, {**basis, "antwort": None, "ergebnis": "nicht_ausgefuehrt", "fehler": halt[0], "schluessel": key,
+                                  "ausgesetzt": {"wegen": halt[1]}})
+        return Antwort(e["id"], 0, "nicht_ausgefuehrt", fehler=halt[0], quelle=quelle)
 
     await _takt(quelle)
     kopfzeilen = {"User-Agent": einstellung("OSINT_USER_AGENT", "osint-gateway/1.0"),
@@ -573,7 +690,9 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         async with httpx.AsyncClient(**client_args) as client:
             r = await _senden(client, methode, url, params, kopfzeilen, set(kopf or {}), json_koerper, form)
         inhalt, status, fehler = r.content, r.status_code, None
-        if status == 429 or kontingent:     # was die Quelle zu Drossel und Kontingent sagt, gehört ins Protokoll: Es erklärt die Lücke
+        # Was die Quelle zu Drossel und Kontingent sagt, gehört ins Protokoll: Es erklärt die Lücke. Auch bei HTTP 503 kann sie
+        # eine Wartezeit nennen (Retry-After, RFC 9110)
+        if status in (429, 503) or kontingent:
             drossel = {name: r.headers[name][:40] for name in _DROSSEL_KOPF if name in r.headers}
         gemerkt = {name: r.headers[name][:80] for name in merke_kopf if name in r.headers}
     except Umleitung as exc:
@@ -601,13 +720,33 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         if wert.encode("utf-8") in inhalt:
             inhalt = inhalt.replace(wert.encode("utf-8"), b"***")
             bereinigt.append("den Zugangsschlüssel")
+    eigene: list[tuple[str, str]] = []
+    neu_geschrieben = False
     if eigene_angaben and inhalt:       # Felder, in denen die Quelle das eigene Konto nennt (E-Mail des Schlüsselinhabers)
         vorab, _ = _parsen(inhalt, endung)
-        for feld in eigene_angaben if isinstance(vorab, dict) else ():
-            wert = vorab.get(feld)
-            if isinstance(wert, str) and len(wert) >= 4 and wert.encode("utf-8") in inhalt:
-                inhalt = inhalt.replace(wert.encode("utf-8"), b"***")
-                bereinigt.append(f"die Kennung des eigenen Kontos (Feld «{feld}»)")
+        eigene = _eigene_werte(vorab, eigene_angaben)
+        for feld, wert in eigene:
+            # In jeder Schreibweise, in der die Antwort den Wert tragen kann: wörtlich und so, wie JSON Umlaute und «/» maskiert
+            for form in sorted(_varianten(wert), key=len, reverse=True):
+                if form.encode("utf-8") in inhalt:
+                    inhalt = inhalt.replace(form.encode("utf-8"), b"***")
+                    bereinigt.append(f"die Kennung des eigenen Kontos (Feld «{feld}»)")
+        werte = sorted({wert for _, wert in eigene}, key=len, reverse=True)
+        nachher, _ = _parsen(inhalt, endung)
+        if werte and endung == "json" and _kommt_vor(nachher, werte):
+            # Der Wert steht noch da: Die Quelle schreibt ihn anders, als er sich im Text suchen lässt (ein Zeichen als \u-Folge),
+            # im Feld selbst oder mitten in einem längeren Text. Dann wird er im gelesenen Inhalt ersetzt, überall wo er steht,
+            # und die Rohdatei aus diesem Inhalt neu geschrieben. Bis zum 29.11.2026 galt das nur für das Feld selbst: Stand der
+            # Wert daneben in einem längeren Text, zeigte ihn die neu geschriebene Rohdatei dort sogar im Klartext
+            inhalt = json.dumps(_ohne_werte(nachher, werte), ensure_ascii=False, indent=1).encode("utf-8")
+            neu_geschrieben = True
+            bereinigt.extend(f"die Kennung des eigenen Kontos (Feld «{feld}», die Rohdatei ist dafür neu geschrieben)" for feld, _ in eigene)
+        if vorab is None and endung == "json" and any(feld.lower().endswith("email") for feld in eigene_angaben):
+            # Die Antwort ist kein lesbares JSON: Das Feld des Kontos lässt sich nicht bestimmen. Wo das Werkzeug die E-Mail-Adresse
+            # des Kontos erwartet, wird ersetzt, was wie eine E-Mail-Adresse aussieht
+            inhalt, zahl = _EMAIL.subn(b"***", inhalt)
+            if zahl:
+                bereinigt.append("eine E-Mail-Adresse (die Antwort war nicht als JSON lesbar, das Feld des Kontos liess sich nicht bestimmen)")
 
     daten, text = _parsen(inhalt, endung) if inhalt else (None, None)
     if fehler:
@@ -627,18 +766,22 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
         urteil = deutung(status, daten, text)
         if urteil:
             ergebnis, fehler = urteil[0], (urteil[1] if urteil[0] == "fehler" else None)
-    try:
-        # urlscan.io nennt die Sekunden bis zum Ende des Fensters in X-Rate-Limit-Reset-After (an Antworten gesehen am 28.11.2026)
-        warten = (float(drossel["retry-after"]) if "retry-after" in drossel else
-                  float(drossel["x-rate-limit-reset-after"]) if status == 429 and "x-rate-limit-reset-after" in drossel else None)
-    except ValueError:
-        warten = None
-    if status == 429 and fehler and warten and warten > HOECHSTWARTEZEIT:
-        # Ab dieser Wartezeit fragt kein Vorgang von selbst ein zweites Mal: Dann nennt die Meldung, wie lange es dauert. Eine
-        # Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt» (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
-        fehler += (f" Die Quelle nennt eine Wartezeit von rund {warten / 3600:.1f} Stunden." if warten >= 5400 else
-                   f" Die Quelle nennt eine Wartezeit von rund {round(warten / 60)} Minuten." if warten >= 90 else
-                   f" Die Quelle nennt eine Wartezeit von {round(warten)} Sekunden.")
+    if fehler:
+        for _, wert in eigene:      # nennt die Meldung einer Abweisung das Konto, steht dort ***: Der Fehlertext geht ins Protokoll und ins Ergebnis
+            fehler = fehler.replace(wert, "***")
+    warten, warten_unklar = _wartezeit(drossel, status)
+    if status in (429, 503) and fehler and warten is not None:
+        # Nennt die Quelle eine Wartezeit, steht sie in der Meldung, auch eine kurze: Ein Werkzeug, das abfrage direkt ruft, fragt
+        # nie von selbst ein zweites Mal (urlscan_suche: Das Minutenfenster endet nach höchstens 60 Sekunden). Bis zum 28.11.2026 stand
+        # sie erst ab HOECHSTWARTEZEIT da. Eine Wartezeit von Stunden heisst: Das Kontingent ist leer, nicht «kurz zu dicht gefragt»
+        # (AbuseIPDB nennt die Zeit bis zur Rücksetzung)
+        stunden = f"{warten / 3600:.1f}".replace(".", ",")
+        fehler += (f" Die Quelle nennt eine Wartezeit von rund {stunden} Stunden." if warten >= 5400 else
+                   f" Die Quelle nennt eine Wartezeit von rund {int(warten / 60 + 0.5)} Minuten." if warten >= 90 else
+                   f" Die Quelle nennt eine Wartezeit von {int(warten + 0.5)} Sekunden." if warten >= 1 else
+                   " Die Quelle nennt eine Wartezeit von unter einer Sekunde.")
+    elif status in (429, 503) and fehler and warten_unklar:
+        fehler += " Die Quelle nennt eine Wartezeit, die sich nicht lesen lässt: Das Gateway wiederholt nicht von selbst."
     antwort = {"status": status, "bytes": len(inhalt),
                "sha256": hashlib.sha256(inhalt).hexdigest() if inhalt else None,
                "rohdaten": None, "dauer_ms": dauer, "aus_cache": None}
@@ -647,13 +790,15 @@ async def abfrage(fall_id: str, zweck: str, *, werkzeug: str, quelle: str, ziel:
     if gemerkt:
         antwort["kopf"] = gemerkt
     if bereinigt:
-        antwort["bereinigt"] = (f"Die Quelle hat in ihrer Antwort {' und '.join(dict.fromkeys(bereinigt))} wiederholt. "
-                                "In der Rohdatei steht dafür ***, sonst ist sie unverändert.")
+        antwort["bereinigt"] = (f"Die Quelle hat in ihrer Antwort {' und '.join(dict.fromkeys(bereinigt))} wiederholt. In der Rohdatei steht dafür ***"
+                                + (": Sie ist aus dem gelesenen Inhalt neu geschrieben, Zeichenfolge und Einrückung entsprechen nicht mehr der Antwort."
+                                   if neu_geschrieben else ", sonst ist sie unverändert."))
     e = protokollieren(akte, {**basis, "antwort": antwort, "ergebnis": ergebnis, "fehler": fehler,
                               "schluessel": key}, inhalt if inhalt else None, endung)
     roh = e["antwort"]["rohdaten"]
     return Antwort(e["id"], status, ergebnis, daten, text,
-                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None)
+                   f"faelle/{akte.id}/{roh}" if roh else None, None, fehler, quelle, warten, drossel or None, gemerkt or None,
+                   warten_unklar=warten_unklar)
 
 
 def quelle_sagt(daten: Any, text: str | None) -> str:
@@ -675,6 +820,8 @@ _DROSSEL_KOPF = ("retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x
                  # urlquery, Schnittstelle v1: je Fenster eigene Namen (gesehen am 28.11.2026)
                  "x-ratelimit-limit-minute", "x-ratelimit-remaining-minute", "x-ratelimit-limit-hour", "x-ratelimit-remaining-hour",
                  "x-ratelimit-limit-day", "x-ratelimit-remaining-day", "x-ratelimit-reset-day",
+                 # ... und Zähler, die auch die Reputationsabfrage trägt: Sie nennt keine Grenze (gesehen am 28.11.2026)
+                 "x-apirate-minute", "x-apirate-hour", "x-apirate-day",
                  # RapidAPI laut Dokumentation des Marktplatzes (nicht gesehen: kein Schlüssel in der Prüfung)
                  "x-ratelimit-requests-limit", "x-ratelimit-requests-remaining", "x-ratelimit-requests-reset")
 
@@ -729,9 +876,11 @@ class Vorgang:
         a = await abfrage(self.fall, zweck, werkzeug=self.abruf, quelle=quelle, ziel=ziel, ziel_typ=ziel_typ,
                           url=url, **angaben)
         self._merken(a, quelle, ziel)
-        zu_lang = a.status == 429 and (a.warten or 0) > HOECHSTWARTEZEIT
+        # Verlangt die Quelle mehr Geduld als HOECHSTWARTEZEIT, oder ist ihre Angabe unlesbar, folgt kein zweiter Versuch. Das gilt auch
+        # bei einer Störung: Bis zum 29.11.2026 wurde HTTP 503 mit «Retry-After: 3600» nach zwei Sekunden wiederholt
+        zu_lang = a.status in (429, 503) and ((a.warten or 0) > HOECHSTWARTEZEIT or a.warten_unklar)
         if nochmal and a.ergebnis == "fehler" and a.status in (0, 429, 500, 502, 503, 504) and a.status not in nicht_wiederholen and not zu_lang:
-            await schlaf(min(max(a.warten or 6.0, 1.0), HOECHSTWARTEZEIT) if a.status == 429 else 2.0)
+            await schlaf(min(max(a.warten or 6.0, 1.0), HOECHSTWARTEZEIT) if a.status == 429 else min(max(a.warten or 2.0, 2.0), HOECHSTWARTEZEIT))
             a = await abfrage(self.fall, zweck + " (zweiter Versuch)", werkzeug=self.abruf, quelle=quelle, ziel=ziel,
                               ziel_typ=ziel_typ, url=url, **angaben)
             self._merken(a, quelle, ziel)
@@ -739,6 +888,9 @@ class Vorgang:
 
     def _merken(self, a: Antwort, quelle: str, ziel: str) -> None:
         self.belege.append(a.id)
+        if a.ergebnis == "nicht_ausgefuehrt":       # die Quelle ist ausgesetzt: Es ging nichts hinaus, der Eintrag steht im Protokoll
+            self.fehlschlaege.append({"beleg": a.id, "quelle": quelle, "ziel": ziel, "fehler": a.fehler})
+            return
         if a.aus_cache:
             self.aus_cache += 1
         else:
@@ -811,7 +963,12 @@ def werkzeug(fn: Callable) -> Callable:
         geschrieben: list[str] = []
         marke = _GESCHRIEBEN.set(geschrieben)
         try:
-            return await fn(*args, **kwargs)
+            ergebnis = await fn(*args, **kwargs)
+            if isinstance(ergebnis, dict) and len(geschrieben) > 1 and "belege" not in ergebnis:
+                # Ein Werkzeug hat mehr als einen Eintrag geschrieben und nennt nur den letzten (zweiter Versuch nach HTTP 429 bei
+                # Shodan). Ohne die Nummern stünde der erste Versuch im Ermittlungsprotokoll ohne «durch»
+                ergebnis = {**ergebnis, "belege": list(geschrieben)}
+            return ergebnis
         except Abbruch as e:
             aus = {**({"protokoll_id": e.protokoll_id} if e.protokoll_id else {}),
                    "ergebnis": "nicht_ausgefuehrt", "fehler": str(e)}
