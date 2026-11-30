@@ -631,6 +631,10 @@ Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat:
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und
   PDF zum Herunterladen. Dazu die Indikatorliste und das Protokoll als CSV und die Befunde als JSON. «Alle Unterlagen neu
   erzeugen» ruft die Werkzeuge des Projekts auf.
+- **Protokoll der Sitzung:** Zahl der Einträge, was verlangt, aber nicht ausgeführt wurde, und seit dem 30.11.2026 in
+  einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
+  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit). Einzelheiten stehen im
+  Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort».
 - **Alles mitnehmen:** drei Archive (ZIP).
 
 | Archiv | Inhalt |
