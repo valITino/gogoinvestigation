@@ -7,7 +7,7 @@ Bitcoin-Adressen und Transaktionen aus einer erfundenen Kette. Sie haben gültig
 
 | Dokument | Inhalt |
 |---|---|
-| [Abschlussrapport.pdf](Abschlussrapport.pdf) | Zusammenfassung, Indikatoren, Einordnung der beiden IP-Adressen (Anonymisierungsdienst ja, kein Hinweis oder nicht geprüft), vierzehn Befunde mit «Einfach erklärt», Beziehungsgraf mit Tabelle «Verbindungen», Geldfluss der Lösegeldzahlung mit Flussbild, Bezüge zu einem früheren Fall, Zeitachse, Lücken, Empfehlungen mit Vorbehalt zur Anmelde-IP, Glossar. 22 Seiten A4. |
+| [Abschlussrapport.pdf](Abschlussrapport.pdf) | Zusammenfassung, Indikatoren, Einordnung der beiden IP-Adressen (Anonymisierungsdienst ja, kein Hinweis oder nicht geprüft), fünfzehn Befunde mit «Einfach erklärt», Beziehungsgraf mit Tabelle «Verbindungen», Geldfluss der Lösegeldzahlung mit Flussbild, Bezüge zu einem früheren Fall, Zeitachse, Lücken, Empfehlungen mit Vorbehalt zur Anmelde-IP, Glossar. 22 Seiten A4. |
 | [Ermittlungsprotokoll.pdf](Ermittlungsprotokoll.pdf) | Alle 81 Abfragen, 9 Auswertungen und 3 Nachschläge in der lokalen Etikettenliste mit Zeit, Quelle, Ziel, Zweck, Ergebnis, Prüfsumme, Rohdatei und ausführendem Agenten. Dazu, was verlangt, aber nicht ausgeführt wurde, Sitzungsverlauf und Integritätsprüfung. 29 Seiten A4. |
 | [Datenblaetter.pdf](Datenblaetter.pdf) | Anhang: je Indikator ein Datenblatt mit allem, was die Quellen geliefert haben, in festen Abschnitten. Jede Angabe nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. 96 Seiten A4. |
 
@@ -41,17 +41,18 @@ im Protokoll verlinkt. Sie liegen mit der ganzen Fallakte unter
   er fragt mit einem vollständigen Zweck noch einmal. Der zurückgewiesene Aufruf bekommt keine Nummer und zählt nicht
   als Abfrage. Er steht im Ermittlungsprotokoll in Abschnitt 4, mit dem Grund.
 - Sicherheit «hoch» tragen nur Befunde mit mindestens zwei verschiedenen Quellen. Die Zahlung selbst ist «hoch»
-  (zwei Explorer zeigen dasselbe), ihr Weg über mehrere Stationen eine Bewertung mit «mittel». Eine Hypothese ist
-  als solche gekennzeichnet. Zwei Befunde sind nur «mit Einschränkung» gegengeprüft, mit Begründung.
+  (zwei Explorer zeigen dasselbe), ihr Weg über mehrere Stationen eine Bewertung mit «mittel». Zwei Hypothesen (B-08,
+  B-15) sind als solche gekennzeichnet. Zwei Befunde sind nur «mit Einschränkung» gegengeprüft, mit Begründung.
 - Der Name der geschädigten Organisation bleibt ein Platzhalter. Was sich deshalb nicht prüfen liess, weist
   der Rapport als «im Haus nachzuholen» aus.
 - Vor dem Rapport gleicht die Ermittlung die Indikatoren mit früheren Fällen ab (`fall_bezuege`, P-0093). Dafür hat der
   Musterfall eine eigene, vorübergehende Fall-DB mit einem ebenso erfundenen Fall `MUSTER-2025-017`. Der Abgleich findet
   dieselbe Server-IP (stark), eine URL auf der zweiten Domain (abgeleitet) und eine Anmelde-IP im selben Netz und AS
-  (schwach, nur ein Hinweis). Der Rapport zeigt das im Abschnitt «Bezüge zu anderen Fällen». Befund B-14 nennt den Bezug
-  als Feststellung mit Beleg und sagt dazu, dass er nicht auf dieselben Täter schliessen lässt. Der Platzhalter im Titel
-  des früheren Falls erscheint als «[Platzhalter]». Die Fall-DB des Arbeitsplatzes berührt der Musterfall nicht, und er
-  kommt selbst nie hinein.
+  (schwach, nur ein Hinweis). Der Rapport zeigt das im Abschnitt «Bezüge zu anderen Fällen». Befund B-14 nennt die
+  Server-IP und die URL als Feststellung mit Beleg und sagt dazu, dass sie nicht auf dieselben Täter schliessen lassen.
+  Befund B-15 führt die Anmelde-IP im selben Netz als Hypothese mit Sicherheit «tief»: Die Anmelde-IP ist der Ausgang
+  eines VPN-Dienstes, den viele Kunden zugleich nutzen. Der Platzhalter im Titel des früheren Falls erscheint als
+  «[Platzhalter]». Die Fall-DB des Arbeitsplatzes berührt der Musterfall nicht, und er kommt selbst nie hinein.
 
 ## Selbst erzeugen
 

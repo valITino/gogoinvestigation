@@ -207,7 +207,8 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
 
 - Jeder Beleg ist ein Verweis auf den Protokolleintrag und von dort auf die Rohdatei.
 - Die Befunde lassen sich filtern: nach Sicherheitsstufe, nach Indikator, nach Analyst.
-- Der Beziehungsgraf lässt sich verschieben und vergrössern. Ein Knoten führt zum Datenblatt, Knoten lassen sich nach Art ausblenden.
+- Der Beziehungsgraf lässt sich verschieben (ziehen) und vergrössern. Ein Klick auf einen Knoten (oder Enter) führt zum
+  Datenblatt, ein Zug, der auf einem Knoten beginnt, verschiebt nur das Bild. Knoten lassen sich einzeln ausblenden.
   Hat der Graf mehrere Bilder (je Gruppe zusammenhängender Indikatoren eines, eine grosse Gruppe in Teilen), hat jedes
   Bild seine eigene Leiste. Wer einen Indikator ausblendet, blendet auch seine Linien und deren Beschriftungen aus,
   auf einer Sammelkarte nur seinen Eintrag: Die Linie zur Sammelkarte verschwindet erst, wenn alle Einträge oder der

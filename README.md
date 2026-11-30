@@ -1590,8 +1590,8 @@ PowerShell 7:
   Messung an 45 Rapporten. Ein eigener Schritt der CI prüft, dass die Tabellen im README zum Stand des Codes
   passen (`python3 tools/pseudo_messen.py --pruefen`). Nicht geprüft: echte Rapporte, die Liste eurer
   Feldmarken, die Tabellen des BFS und der Dialog in einer Windows-Konsole.
-- Elf gelten dem Beziehungsgraf (`tools/_html.py`, `tools/graf_proben.py`), Stand 30.11.2026, nachgebessert nach einer
-  unabhängigen Prüfung am selben Tag. Anlass: Der
+- Zwölf gelten dem Beziehungsgraf (`tools/_html.py`, `tools/graf_proben.py`, `tools/ui/app.js`), Stand 30.11.2026,
+  nachgebessert nach einer unabhängigen Prüfung am selben Tag. Anlass: Der
   Eigentümer fand den Graf eines Falls «ineinander gequetscht und unübersichtlich». Nachgestellt mit vierzehn erfundenen
   Lagen: 10 bis 80 Indikatoren, wenige und viele Verbindungen, ein grosser Zusammenhang, mehrere getrennte Gruppen,
   viele Indikatoren ohne Verbindung, lange Werte und lange Beschriftungen, eine Nabe mit 24 Blättern, eine Nabe mit 40
@@ -1650,6 +1650,17 @@ PowerShell 7:
   ein Bild mit eigener Leiste und das neue Bild `docs/bilder/oberflaeche-graf.png`. Mit I-10 ausgeblendet verschwinden
   seine Karte und genau die 8 Linien und Beschriftungen, die ihn nennen, alle übrigen bleiben. Enter auf einer Karte
   öffnet ihr Datenblatt. Keine Fehler in der Konsole, keine Anfrage nach aussen.
+  **Mausklick auf eine Karte** (Nachbesserung nach einer unabhängigen Prüfung, 30.11.2026): Ein Mausklick öffnete das
+  Datenblatt nicht, obwohl Leiste und Doku es sagen. Das Bild übernahm den Zeiger schon beim Drücken (zum Verschieben),
+  und der Browser gab den Klick deshalb dem Bild statt der Karte. Jetzt übernimmt es ihn erst, wenn er sich mit
+  gedrückter Taste um 4 Pixel bewegt; ein Zug, der auf einer Karte endet, öffnet nichts. Ein Selbsttest steuert dafür
+  einen Chromium ohne Fenster über das DevTools-Protokoll auf zwei Leitungen (nur Standardbibliothek, kein Port), wo
+  einer da ist (Linux, macOS): Klick auf jede Karte, Klick mit kleinem Zittern, Zug, Klick ins Leere, Enter, und als
+  Gegenprobe die alte Zeigerführung, bei der der Klick nicht ankommt. Unter Windows und ohne Browser prüft er nur den
+  Code. **Gesehen** (Linux, Chromium 1243 ohne Fenster und Google Chrome): vorher in der Oberfläche (Modus «nur lesen»)
+  ein Mausklick auf I-03 und I-01 ohne Wirkung, nachher öffnet er die Datenblätter, Ziehen verschiebt das Bild um
+  60 und 20 Einheiten und öffnet nichts. Ein Klick nur auf dblclick umgestellt macht den Test in beiden Browsern rot.
+  **Nicht geprüft:** Berührung und Stift (Tablet), Firefox und Safari.
   **Nicht geprüft:** die Schriften von Windows (Segoe UI) und macOS (San Francisco) im Browser. Sie sind schmaler als
   DejaVu Sans, die Schätzung sollte sie also abdecken; gesehen ist es nicht. Firefox und Safari. Der echte Fall des
   Eigentümers (nur nachgestellt). Die feste Prüfsumme unter macOS und Windows (dort rechnet `math.cos` für die Formen

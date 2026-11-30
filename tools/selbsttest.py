@@ -16197,6 +16197,196 @@ def _():
     assert "return aus.has(nabe) || ids.filter(i => i !== nabe).every(i => aus.has(i));" in app
 
 
+class Chromium:
+    """Ein lokaler Browser der Chromium-Familie ohne Fenster, gesteuert über das DevTools-Protokoll auf zwei Leitungen
+    (--remote-debugging-pipe): Befehle gehen auf Kanal 3 hinein, Antworten kommen auf Kanal 4 heraus, je eine JSON-Nachricht mit
+    einem Nullbyte am Ende. Nur Standardbibliothek, kein Port, kein Netz: Die Seite entsteht in about:blank. Linux und macOS."""
+
+    def __init__(self, browser: str, profil: Path):
+        import fcntl
+        befehle_lesen, self.befehle = os.pipe()
+        self.antworten, antworten_schreiben = os.pipe()
+        # Die Enden für den Browser liegen über 9, damit sie beim Umlegen auf 3 und 4 nichts überschreiben
+        hoch = [fcntl.fcntl(fd, fcntl.F_DUPFD, 10) for fd in (befehle_lesen, antworten_schreiben)]
+        os.close(befehle_lesen)
+        os.close(antworten_schreiben)
+        umlegen = ("import os, sys; a, b = int(sys.argv[1]), int(sys.argv[2]); os.dup2(a, 3); os.dup2(b, 4); os.close(a); os.close(b); "
+                   "os.execv(sys.argv[3], sys.argv[3:])")
+        befehl = [browser, "--headless=new", "--remote-debugging-pipe", "--disable-gpu", "--no-first-run", "--disable-extensions",
+                  "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
+                  "--disable-features=Translate,OptimizationHints,MediaRouter", f"--user-data-dir={profil}", "about:blank"]
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            befehl.insert(1, "--no-sandbox")       # Chromium startet als root nur so (wie tools/pdf.py)
+        try:
+            self.prozess = subprocess.Popen([sys.executable, "-I", "-S", "-c", umlegen, *map(str, hoch), *befehl], pass_fds=tuple(hoch),
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        finally:
+            for fd in hoch:
+                os.close(fd)
+        self.puffer, self.nummer = b"", 0
+
+    def rufen(self, methode: str, angaben: dict | None = None, sitzung: str | None = None, zeit: float = 30) -> dict:
+        import select
+        import time
+        self.nummer += 1
+        nachricht = {"id": self.nummer, "method": methode, "params": angaben or {}, **({"sessionId": sitzung} if sitzung else {})}
+        os.write(self.befehle, json.dumps(nachricht).encode("utf-8") + b"\0")
+        ende = time.monotonic() + zeit
+        while True:
+            while b"\0" in self.puffer:
+                stueck, self.puffer = self.puffer.split(b"\0", 1)
+                antwort = json.loads(stueck)
+                if antwort.get("id") == self.nummer:
+                    assert "error" not in antwort, f"{methode}: {antwort['error']}"
+                    return antwort.get("result", {})
+            rest = ende - time.monotonic()
+            if rest <= 0:
+                raise TimeoutError(f"Der Browser hat nach {zeit} Sekunden nicht auf {methode} geantwortet")
+            if select.select([self.antworten], [], [], rest)[0]:
+                daten = os.read(self.antworten, 1 << 16)
+                if not daten:
+                    raise EOFError(f"Der Browser hat die Leitung geschlossen ({methode})")
+                self.puffer += daten
+
+    def schliessen(self) -> None:
+        from tools import pdf
+        with contextlib.suppress(OSError, AssertionError, TimeoutError, EOFError, ValueError):
+            self.rufen("Browser.close", zeit=10)
+        try:
+            self.prozess.wait(10)
+        except subprocess.TimeoutExpired:
+            pdf.beenden(self.prozess)
+        for fd in (self.befehle, self.antworten):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+
+def chromium_lokal() -> str | None:
+    """Ein Browser, der hier ohne Fenster laufen kann (wie für die PDF): unter Linux und macOS, nicht der von Windows unter WSL,
+    kein Snap ohne sichtbaren Inhalt. Sonst None."""
+    from tools import pdf
+    if WINDOWS:
+        return None
+    return next((b for b in pdf.browser_alle() if not pdf.von_windows(b) and not pdf.snap_ohne_inhalt(b)), None)
+
+
+# Die Zeigerführung des Grafs bis zum 30.11.2026: Das Bild übernahm den Zeiger schon beim Drücken. Ein Klick ohne Bewegung ging dadurch an
+# das Bild, nie an die Karte darunter: Ein Mausklick öffnete kein Datenblatt. Für die Gegenprobe
+GRAF_ZEIGER_ALT = '''  let zug = null;
+  svg.style.cursor = "grab";
+  svg.addEventListener("pointerdown", (e) => { zug = { x: e.clientX, y: e.clientY, box: box.slice() }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointermove", (e) => {
+    if (!zug) return;
+    const mass = box[2] / svg.clientWidth;
+    box[0] = zug.box[0] - (e.clientX - zug.x) * mass; box[1] = zug.box[1] - (e.clientY - zug.y) * mass; setzen();
+  });
+  svg.addEventListener("pointerup", () => { zug = null; });
+'''
+
+
+@test("Beziehungsgraf in der Oberfläche: Ein Mausklick auf eine Karte öffnet ihr Datenblatt (wie Enter), Ziehen verschiebt das Bild und öffnet "
+      "nichts, ein Klick ins Leere auch nicht. In Chromium mit echten Mausereignissen, wo einer da ist (Linux, macOS); Gegenprobe mit der "
+      "Zeigerführung bis zum 30.11.2026, bei der ein Klick nie ankam")
+def _():
+    from tools import _html as hb
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    schwenk = stueck(r"^function schwenkbar\(.*?\n}\n")
+    # Ohne Browser: Das Bild übernimmt den Zeiger nie schon beim Drücken. Gegenprobe: Die alte Führung tat es
+    beim_druecken = r'addEventListener\("pointerdown"[^\n]*setPointerCapture'
+    assert not re.search(beim_druecken, schwenk) and re.search(beim_druecken, GRAF_ZEIGER_ALT), "das Bild übernimmt den Zeiger schon beim Drücken"
+    assert "setPointerCapture" in schwenk and 'svg.addEventListener("click", (e) => { if (gezogen)' in schwenk, \
+        "das Bild übernimmt den Zeiger erst im Zug, und der Klick am Ende eines Zugs öffnet nichts"
+    alt = re.sub(r"  let zug = null.*?(?=  svg\.addEventListener\(\"wheel\")", lambda _m: GRAF_ZEIGER_ALT, schwenk, count=1, flags=re.S)
+    assert alt != schwenk and "setPointerCapture(e.pointerId); });" in alt
+    browser = chromium_lokal()
+    if not browser:
+        return
+    helfer = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), stueck(r"^function weg\(.*?$"), stueck(r"^const ZUG_AB = .*?$")])
+    graf_fn = stueck(r"^function grafEinrichten\(.*?\n}\n")
+    knoten = [{"id": "I-01", "typ": "domain", "wert": "klick-probe.example", "bewertung": "boesartig"},
+              {"id": "I-02", "typ": "ip", "wert": "203.0.113.61", "bewertung": "verdaechtig"},
+              {"id": "I-03", "typ": "url", "wert": "https://klick-probe.example/anmelden", "bewertung": "boesartig"}]
+    bild = hb.graf(knoten, [{"von": "I-01", "nach": "I-02", "art": "zeigt auf"}, {"von": "I-03", "nach": "I-01", "art": "liegt auf"}])
+    with tempfile.TemporaryDirectory(prefix="graf-klick-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster (wie ein Snap ohne Zugang): Es bleibt die Prüfung oben
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+            b.rufen("Emulation.setDeviceMetricsOverride", {"width": 1000, "height": 700, "deviceScaleFactor": 1, "mobile": False}, s)
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def maus(art: str, x: float, y: float, knopf: str = "none", knoepfe: int = 0, klicks: int = 0) -> None:
+                b.rufen("Input.dispatchMouseEvent", {"type": art, "x": x, "y": y, "button": knopf, "buttons": knoepfe, "clickCount": klicks}, s)
+
+            def druecken(x: float, y: float, dx: float = 0, dy: float = 0) -> str:
+                """Drückt bei (x, y), bewegt mit gedrückter Taste um (dx, dy) und lässt los. Gibt den Weg in der Adresse zurück."""
+                werten("location.hash = ''; true")
+                maus("mouseMoved", x, y)
+                maus("mousePressed", x, y, "left", 1, 1)
+                for i in range(1, 6 if dx or dy else 1):
+                    maus("mouseMoved", x + dx * i / 5, y + dy * i / 5, "left", 1)
+                maus("mouseReleased", x + dx, y + dy, "left", 0, 1)
+                return werten("new Promise(r => setTimeout(() => r(location.hash), 50))")
+
+            def mitte(kid: str, pruefen: bool = True) -> tuple[float, float, bool]:
+                """Die Mitte einer Karte und ob sie dort oben liegt (sonst prüfte ein Klick nichts)."""
+                lage = werten("(() => { const g = [...document.querySelectorAll('g.knoten')].find(x => (x.querySelector(':scope > title') || {})"
+                              f".textContent.startsWith('{kid} · ')); g.scrollIntoView({{block: 'center'}}); const r = g.getBoundingClientRect(); "
+                              "const x = r.left + r.width / 2, y = r.top + r.height / 2; const e = document.elementFromPoint(x, y); "
+                              "return [x, y, Boolean(e && e.closest('g.knoten') === g)]; })()")
+                assert lage[2] or not pruefen, f"die Mitte der Karte {kid} liegt nicht oben"
+                return lage[0], lage[1], lage[2]
+
+            def klick(kid: str) -> str:
+                return druecken(*mitte(kid)[:2])
+
+            def seite(schwenk_js: str) -> None:
+                werten("document.body.style.margin = '0'; document.body.innerHTML = " + json.dumps(bild) + "; true")
+                werten("(() => {\n" + helfer + "\n" + schwenk_js + "\n" + graf_fn + "\nfor (const g of $$('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]')) "
+                       "grafEinrichten(g, 'KLICK-0001');\n})(); true")
+                assert werten("document.querySelectorAll('.bildleiste').length") == 1, "der Graf ist nicht eingerichtet"
+
+            datenblatt = {k["id"]: f"#/fall/KLICK-0001/indikator/{k['id']}" for k in knoten}
+            seite(schwenk)
+            for kid in ("I-01", "I-02", "I-03"):
+                assert klick(kid) == datenblatt[kid], f"ein Mausklick auf die Karte {kid} öffnet ihr Datenblatt nicht"
+            x, y, _ = mitte("I-02")
+            assert druecken(x, y, 2, 1) == datenblatt["I-02"], "ein Klick mit kleinem Zittern ist ein Klick"
+            box = werten("document.querySelector('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]').getAttribute('viewBox')")
+            assert druecken(x, y, 40, 15) == "", "Ziehen auf einer Karte öffnet kein Datenblatt"
+            assert werten("document.querySelector('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]').getAttribute('viewBox')") != box, \
+                "Ziehen verschiebt das Bild"
+            # Nach dem Zug: der nächste Klick auf eine Karte, die noch ganz im Bild liegt
+            sichtbar = [kid for kid in ("I-01", "I-02", "I-03") if mitte(kid, pruefen=False)[2]]
+            assert sichtbar and klick(sichtbar[0]) == datenblatt[sichtbar[0]], ("nach einem Zug öffnet der nächste Klick wieder ein Datenblatt", sichtbar)
+            leer = werten("(() => { const v = document.querySelector('svg[aria-label=\"Beziehungsgraf der Indikatoren\"]'); const r = v.getBoundingClientRect(); "
+                          "for (let y = r.top + 3; y < r.bottom - 3; y += 5) for (let x = r.left + 3; x < r.right - 3; x += 5) "
+                          "if (document.elementFromPoint(x, y) === v) return [x, y]; return null; })()")
+            assert leer and druecken(*leer) == "", "ein Klick ins Leere öffnet nichts"
+            werten("location.hash = ''; true")
+            werten("(() => { const g = [...document.querySelectorAll('g.knoten')].find(x => x.querySelector(':scope > title').textContent.startsWith('I-01 · ')); "
+                   "g.focus(); g.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })(); true")
+            assert werten("location.hash") == datenblatt["I-01"], "Enter auf einer Karte öffnet ihr Datenblatt"
+            # Gegenprobe: Mit der Führung bis zum 30.11.2026 kommt derselbe Klick nicht an. Das zeigt, dass der Test den Fehler sieht
+            seite(alt)
+            assert klick("I-01") == "", "Gegenprobe: Mit der alten Zeigerführung müsste der Klick ins Leere gehen"
+        finally:
+            b.schliessen()
+
+
 @test("Beziehungsgraf im Rapport: Abschnitt 7 zeigt das Bild, die Indikatoren ohne Verbindung als Liste und die Tabelle «Verbindungen» "
       "mit jeder Beziehung; der Mittelpunkt einer Gruppe steht oben")
 def _():
@@ -16969,6 +17159,42 @@ def _():
         # CLAUDE.md nennt die Regel selbst: «(ss, kein ß)». Sonst steht nirgends ein ß
         assert "tools/db.py" in text and "fall_bezuege" in text and "ß" not in text.replace("kein ß", ""), \
             f"{datei} beschreibt die Fall-DB nicht (oder nicht in Schweizer Schreibweise)"
+
+
+def muster_readme_maengel(text: str, fall: Path) -> list[str]:
+    """Was muster/README.md über den Musterfall zählt und was die Fallakte sagt: Befunde, Hypothesen, eingeschränkt gegengeprüfte
+    Befunde, Abfragen, Auswertungen, Nachschläge, Quellen und der Beleg des Abgleichs mit früheren Fällen. Leer, wenn alles stimmt."""
+    worte = ["keine", "eine", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn",
+             "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn", "zwanzig"]
+    wort = lambda n: worte[n] if n < len(worte) else str(n)      # noqa: E731
+    befunde = json.loads(lesen(fall / "befunde.json"))["befunde"]
+    eintraege = jsonl_lesen(fall / "protokoll" / "abfragen.jsonl")
+    hinaus = [e for e in eintraege if e.get("art") in ("passiv", "aktiv")]
+    hypothesen = [b["id"] for b in befunde if b["art"] == "hypothese"]
+    eingeschraenkt = [b for b in befunde if b.get("gegenpruefung") == "eingeschraenkt"]
+    abgleich = [e["id"] for e in eintraege if e.get("werkzeug") == "fall_bezuege"]
+    erwartet = [
+        f"{wort(len(befunde))} Befunde mit «Einfach erklärt»".replace("eine Befunde", "ein Befund"),
+        f"{wort(len(hypothesen)).capitalize()} Hypothese{'n' if len(hypothesen) != 1 else ''} ({', '.join(hypothesen)})",
+        f"{wort(len(eingeschraenkt)).capitalize()} Befunde sind nur «mit Einschränkung» gegengeprüft",
+        f"Alle {len(hinaus)} Abfragen, {sum(e.get('art') == 'auswertung' for e in eintraege)} Auswertungen und "
+        f"{sum(e.get('art') == 'lokal' for e in eintraege)} Nachschläge",
+        f"{len(hinaus)} Abfragen bei {len({e.get('quelle') for e in hinaus})} Quellen",
+        f"(`fall_bezuege`, {', '.join(abgleich)})",
+    ]
+    flach = " ".join(text.split())          # Zeilenumbrüche im Absatz zählen nicht
+    return [satz for satz in erwartet if satz not in flach]
+
+
+@test("Musterfall: muster/README.md zählt Befunde, Hypothesen, eingeschränkt gegengeprüfte Befunde, Abfragen, Auswertungen, Nachschläge und "
+      "Quellen so, wie sie in der Fallakte stehen, und nennt den Beleg des Abgleichs. Gegenprobe mit dem Stand vor dem 30.11.2026 (vierzehn Befunde)")
+def _():
+    fall = REPO / "faelle" / "MUSTER-2026-001"
+    text = lesen(REPO / "muster" / "README.md")
+    assert muster_readme_maengel(text, fall) == [], f"muster/README.md passt nicht zur Fallakte, erwartet: {muster_readme_maengel(text, fall)}"
+    # Gegenprobe: B-15 kam mit der Fall-DB dazu, das README nannte weiter vierzehn Befunde und eine Hypothese
+    alt = text.replace("fünfzehn Befunde", "vierzehn Befunde").replace("Zwei Hypothesen (B-08,\n  B-15)", "Eine Hypothese")
+    assert alt != text and len(muster_readme_maengel(alt, fall)) == 2, muster_readme_maengel(alt, fall)
 
 
 # --------------------------------------------------------------------------- Ausgabe

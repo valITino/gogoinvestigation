@@ -2064,6 +2064,8 @@ function rapportEinrichten(rapport, a) {
   if (achse) zeitachseEinrichten(achse, JSON.parse(rapport.dataset.zeitachse || "[]"));
 }
 
+const ZUG_AB = 4;       // Pixel: Ab so viel Bewegung mit gedrückter Taste verschiebt der Zeiger das Bild, darunter ist es ein Klick
+
 function schwenkbar(svg, leiste) {
   const start = svg.getAttribute("viewBox").split(/\s+/).map(Number);
   let box = start.slice();
@@ -2074,15 +2076,26 @@ function schwenkbar(svg, leiste) {
   knopf("←", "Nach links", () => { box[0] -= box[2] * 0.15; setzen(); }); knopf("→", "Nach rechts", () => { box[0] += box[2] * 0.15; setzen(); });
   knopf("↑", "Nach oben", () => { box[1] -= box[3] * 0.15; setzen(); }); knopf("↓", "Nach unten", () => { box[1] += box[3] * 0.15; setzen(); });
   knopf("Ganz", "Ganzes Bild zeigen", () => { box = start.slice(); setzen(); });
-  let zug = null;
+  // Den Zeiger übernimmt das Bild erst, wenn er sich bewegt. Übernähme es ihn schon beim Drücken, ginge auch ein Klick ohne Bewegung an das
+  // Bild und nie an den Knoten darunter: Bis zum 30.11.2026 öffnete ein Mausklick auf eine Karte deshalb kein Datenblatt, nur Enter tat es
+  let zug = null, gezogen = false;
   svg.style.cursor = "grab";
-  svg.addEventListener("pointerdown", (e) => { zug = { x: e.clientX, y: e.clientY, box: box.slice() }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointerdown", (e) => { zug = { x: e.clientX, y: e.clientY, box: box.slice(), id: e.pointerId, fest: false }; gezogen = false; });
   svg.addEventListener("pointermove", (e) => {
-    if (!zug) return;
+    if (!zug || e.pointerId !== zug.id) return;
+    if (!e.buttons) { zug = null; return; }        // losgelassen, ohne dass das Bild es erfahren hat (ausserhalb, vor dem ersten Zug)
+    if (!zug.fest) {
+      if (Math.hypot(e.clientX - zug.x, e.clientY - zug.y) < ZUG_AB) return;
+      zug.fest = true; gezogen = true;
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { /* Zeiger schon fort: Das Bild folgt ihm trotzdem, solange er darüber ist */ }
+    }
     const mass = box[2] / svg.clientWidth;
     box[0] = zug.box[0] - (e.clientX - zug.x) * mass; box[1] = zug.box[1] - (e.clientY - zug.y) * mass; setzen();
   });
-  svg.addEventListener("pointerup", () => { zug = null; });
+  const loslassen = () => { zug = null; };
+  svg.addEventListener("pointerup", loslassen); svg.addEventListener("pointercancel", loslassen);
+  // Wer gezogen hat, wollte verschieben: Der Klick am Ende eines Zugs öffnet kein Datenblatt, auch wenn er über einem Knoten endet
+  svg.addEventListener("click", (e) => { if (gezogen) { gezogen = false; e.stopPropagation(); e.preventDefault(); } }, true);
   svg.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 0.9 : 1.1); } }, { passive: false });
 }
 
