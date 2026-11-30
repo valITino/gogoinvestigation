@@ -26,6 +26,8 @@ FRAGE_WERKZEUG = "AskUserQuestion"
 # Werkzeug des Gateways -> (Quelle, was gefragt wird). Ein Selbsttest hält die Liste mit dem Gateway in Deckung.
 GATEWAY_WORT: dict[str, tuple[str, str]] = {
     "fall_status": ("Fallakte", "Stand, Freigaben und Pflichtquellen lesen"),
+    "fall_bezuege": ("Fall-DB", "Indikatoren mit früheren Fällen dieses Arbeitsplatzes abgleichen, ohne Abfrage nach aussen"),
+    "fall_suche": ("Fall-DB", "einen Wert in früheren Fällen dieses Arbeitsplatzes suchen, ohne Abfrage nach aussen"),
     "shodan_host": ("Shodan", "offene Dienste, Zertifikate und Betreiber einer IP"),
     "shodan_internetdb": ("Shodan InternetDB", "Schnellübersicht einer IP (Ports, bekannte Schwachstellen)"),
     "shodan_dns": ("Shodan", "Subdomains und DNS-Einträge einer Domain"),

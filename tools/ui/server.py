@@ -42,17 +42,19 @@ SEITE = """<!DOCTYPE html>
 <body><a class="sprung" href="#mitte">Zum Inhalt</a>
 <div id="rahmen">
 <nav id="nav" aria-label="Navigation"></nav>
-<div id="haupt"><header id="kopf"></header><div id="mitte" tabindex="-1" aria-live="polite"><p class="klein">Die Oberfläche wird geladen …</p></div></div>
+<div id="haupt"><div id="leiste"></div><header id="kopf"></header>
+<div id="mitte" tabindex="-1" role="main"><p class="klein">Die Oberfläche wird geladen …</p></div></div>
 <aside id="rand" aria-label="Arbeitsspur und Chat" hidden><section id="spur" aria-label="Arbeitsspur"></section><section id="chatrand" aria-label="Chat" hidden></section></aside>
 </div>
-<div id="rueckfrage-ebene" hidden></div>
+<div id="rueckfrage-ebene" hidden></div><div id="ansage" class="nur-text" role="status"></div>
 <noscript><p class="banner">Die Oberfläche braucht JavaScript. Es wird nur die eigene Datei app.js geladen, nichts von aussen.</p></noscript>
 <script src="/app.js"></script></body></html>
 """
 ANSICHTEN = {"uebersicht": ("Fallübersicht", lambda f, a: seiten.uebersicht(f)), "rapport": ("Rapport", lambda f, a: seiten.rapport_seite(f)),
              "indikatoren": ("Indikatoren", lambda f, a: seiten.indikatoren_seite(f)), "indikator": ("Datenblatt", lambda f, a: seiten.datenblatt(f, a)),
              "beleg": ("Beleg", lambda f, a: seiten.beleg_seite(f, a)), "roh": ("Rohdatei", lambda f, a: seiten.roh_seite(f, a)),
-             "rohdaten": ("Rohdaten", lambda f, a: seiten.rohdaten_seite(f)), "suche": ("Suche", lambda f, a: seiten.suche_seite(f, a)),
+             "rohdaten": ("Rohdaten", lambda f, a: seiten.rohdaten_seite(f)), "belege": ("Belege", lambda f, a: seiten.belege_seite(f)),
+             "suche": ("Suche", lambda f, a: seiten.suche_seite(f, a)),
              "dokumente": ("Dokumente", lambda f, a: seiten.dokumente_seite(f)), "dokument": ("Dokument", lambda f, a: seiten.dokument_seite(f, a)),
              "ergebnisse": ("Ergebnisse", lambda f, a: seiten.ergebnisse_seite(f))}
 OHNE_GEHEIMNIS = ("Diese Anfrage trägt das Geheimnis der Oberfläche nicht. Es wurde nichts geändert. "
@@ -394,19 +396,43 @@ class Bearbeiter(BaseHTTPRequestHandler):
                                {"Content-Disposition": f'attachment; filename="{weg[1]}_{paket.dateiname(teile)}.zip"'})
         raise daten.NichtGefunden("Diese Adresse gibt es in der Oberfläche nicht.")
 
+    def lage_holen(self, fall: daten.Fall) -> tuple[dict, dict | None, bool]:
+        """Wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung: für das Fallband und den Block «Lage» der Fallübersicht,
+        damit beide dasselbe sagen. Dazu der Stand der Sitzung und ob die Oberfläche bedienbar ist."""
+        bedienbar = self.bedienung is not None
+        sitzung = sitzung_modul.stand(self.bedienung, fall.id)
+        return seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60), sitzung, bedienbar
+
     def api(self, weg: list[str], frage: dict) -> None:
         if weg == ["faelle"]:
-            return self.json({"titel": "Fälle", "html": seiten.faelle_seite(self.bedienung is not None), "faelle": daten.faelle()})
+            # Die Startseite: je Fall die Lage (leicht gerechnet, mit der Sitzung, die diese Oberfläche gestartet hat), was auf den Sachbearbeiter
+            # wartet, und die Quellen. Das Skript bekommt je Fall Stand und Stufe dazu und einmal die Zahl der bereiten Quellen (für die Leiste)
+            bedienbar = self.bedienung is not None
+            lagen = seiten.faelle_stand(bedienbar, self.zustand.fall, lambda fall_id: sitzung_modul.stand(self.bedienung, fall_id),
+                                        sitzung_modul.WARTEZEIT // 60)
+            fehlt = sitzung_modul.verfuegbar() if bedienbar else ""
+            faelle = [{**f, "stand": seiten.stand_text(lagen[f["id"]]) if f["id"] in lagen else "",
+                       "stufe": (lagen.get(f["id"], {}).get("lage") or {}).get("stufe", "")} for f in daten.faelle()]
+            return self.json({"titel": "Fälle", "html": seiten.faelle_seite(bedienbar, lagen, [fehlt] if fehlt else []), "faelle": faelle,
+                              "quellen": seiten.quellen_kurz()})
         if weg == ["rueckfragen"]:      # Rückfragen, die gerade auf den Sachbearbeiter warten, über alle Fälle: für den Dialog in jeder Ansicht
             fragen = sitzung_modul.offene_fragen(self.bedienung)
-            antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen)}
+            # Der Dialog nennt, wie lange die Ermittlung wartet, und bei einer aktiven Massnahme, ob der Fall der ersten Rückfrage die Freigabe hat
+            freigaben = None
+            if fragen:
+                try:
+                    freigaben = self.zustand.fall(str(fragen[0].get("fall") or "")).freigaben()
+                except (daten.NichtGefunden, OSError, ValueError):     # der Fall lässt sich nicht lesen: Dann fehlt der Satz zur Freigabe
+                    freigaben = None
+            antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen, sitzung_modul.WARTEZEIT // 60, freigaben)}
             if self.bedienung is not None:      # dazu, wie viele Einträge das Fehlerprotokoll in diesem Lauf hat: für die Zahl in der Navigation
                 antwort["fehler"] = self.bedienung.fehlerbuch.zahl()
             return self.json(antwort)
         if weg == ["fehler"]:           # ohne Geheimnis nur der Hinweis, wo das Fehlerprotokoll zu sehen ist
             return self.json({"titel": "Fehlerprotokoll", "html": formulare.fehler_lesen(self.bedienung is not None)})
         if weg == ["quellen"]:
-            return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe()})
+            return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe(),
+                              "quellen": seiten.quellen_kurz()})       # die Zahl am Eintrag «Quellen»: nach einem neuen Schlüssel gleich wieder richtig
         if weg == ["bedienung"]:        # ob sich die Oberfläche bedienen lässt, und wer hier antwortet. Das Geheimnis steht hier nie
             from tools import dienste
             # Prozess und Projekt: Daran prüft «tools/dienste.py aus», dass hinter einem Merker wirklich diese Oberfläche steht
@@ -427,6 +453,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
                 return self.json(seiten.spur_daten(fall, ab))
             if ansicht == "bedienen":
                 return self.json({"titel": f"Bedienen · {fall.id}", "html": formulare.bedienen_seite(fall, self.bedienung)})
+            if ansicht == "freigaben":      # die drei Freigaben allein. Im Modus «nur lesen» dieselben Karten ohne Formular
+                return self.json({"titel": f"Freigaben · {fall.id}", "html": formulare.bedienen_seite(fall, self.bedienung, teil="freigaben")})
             if ansicht == "akten":      # ohne Geheimnis: nur, was im Eingang des Falls liegt. Den Akten-Eingang gibt es per POST
                 return self.json({"titel": f"Akten · {fall.id}", "html": formulare.akten_lesen(fall.id, self.bedienung is not None)})
             if ansicht == "ermittlung":
@@ -447,10 +475,22 @@ class Bearbeiter(BaseHTTPRequestHandler):
                                   "pflicht": seiten.pflichtquellen_html(fall, formulare.PFLICHT_STAND_KOPF), "pflicht_kurz": seiten.pflichtquellen_kurz(fall)})
             if ansicht == "ergebnisse":
                 return self.json({"titel": f"Ergebnisse · {fall.id}", "html": seiten.ergebnisse_seite(fall, self.bedienung is not None)})
+            if ansicht == "belege":         # bedienbar steht am Fuss der Weg, eine Abklärung von Hand zu erfassen
+                return self.json({"titel": f"Belege · {fall.id}", "html": seiten.belege_seite(fall, self.bedienung is not None)})
             if ansicht == "zurueck":
                 return self.json({"titel": f"Zurückführen · {fall.id}", "html": formulare.zurueck_seite(fall, self.bedienung)})
             if ansicht == "kopf":
-                return self.json({"html": seiten.kopf(fall), "titel": fall.daten.get("titel") or "", "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()]})
+                # Das Fallband: wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung. Daneben dieselbe Aussage für das
+                # Skript (lage) und was die Navigation an den Einträgen des Falls zeigt (nav), dazu die Zahl am Eintrag «Quellen»: Ein Fenster,
+                # das direkt im Fall öffnet, hat die Liste der Fälle nie geholt
+                lage, sitzung, bedienbar = self.lage_holen(fall)
+                return self.json({"html": seiten.kopf(fall, lage), "titel": fall.daten.get("titel") or "",
+                                  "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()],
+                                  "lage": {k: lage[k] for k in ("regel", "stufe", "zeichen", "wort", "ziel")},
+                                  "nav": {**seiten.nav_stand(fall, sitzung, bedienbar), "quellen": seiten.quellen_kurz()}})
+            if ansicht == "uebersicht":     # dieselbe Lage wie im Fallband, und bedienbar die Wege zu den weiteren Schritten
+                lage, _sitzung, bedienbar = self.lage_holen(fall)
+                return self.json({"titel": f"Fallübersicht · {fall.id}", "html": seiten.uebersicht(fall, lage, bedienbar)})
             if ansicht in ANSICHTEN:
                 titel, bauen = ANSICHTEN[ansicht]
                 return self.json({"titel": f"{titel}{' ' + arg if arg and ansicht != 'suche' else ''} · {fall.id}", "html": bauen(fall, arg)})

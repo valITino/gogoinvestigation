@@ -33,7 +33,11 @@ hast keinen Zugang zu externen Quellen.
    `protokoll_id` von `ip_einordnung` (Skill `abschlussrapport`). Hat niemand die IP eingeordnet, heisst der Wert
    «nicht geprüft». Du setzt nie «kein Hinweis» oder «ja» ohne Beleg, und nie ein «nein». Eine Empfehlung, die
    eine IP betrifft, nennt sie unter `indikatoren`: Der Rapport setzt den Vorbehalt dazu selbst.
-9. `python3 tools/rapport.py <Fall-ID> --nur-pruefen` ausführen, Mängel beheben, wiederholen bis nur noch die
+9. Bezüge zu anderen Fällen: Den Abschnitt dazu setzt der Rapport aus dem jüngsten Abgleich (`fall_bezuege`), dessen
+   `protokoll_id` dir die Hauptsitzung nennt. Einen starken oder abgeleiteten Bezug, der für den Auftrag zählt, schreibst du
+   als Feststellung «Wert X kam in Fall Y vor» mit diesem Beleg (Skill `abschlussrapport`). Ein schwacher Bezug ist
+   höchstens eine Hypothese, in einem eigenen Befund. Kein Bezug macht aus zwei Fällen dieselbe Person.
+10. `python3 tools/rapport.py <Fall-ID> --nur-pruefen` ausführen, Mängel beheben, wiederholen bis nur noch die
    offene Gegenprüfung beanstandet wird.
 
 Melde zurück: Zahl der Indikatoren und Befunde, verbleibende Mängel, und was dir an den Meldungen widersprüchlich

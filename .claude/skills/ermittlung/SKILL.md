@@ -59,8 +59,8 @@ Unter Windows heisst der Interpreter `python` statt `python3`. Die Befehle unten
    nicht: Keine einzige käme durch. Versuche keine Abfrage und beauftrage keinen Analysten. Gib dem Sachbearbeiter den
    Text aus `proxy_hinweis` weiter. Am Proxy vorbei wird nie abgefragt.
 5. Melde in drei bis fünf Zeilen: Titel und Auftrag, welche Freigaben erteilt sind, welche Quellen bereitstehen und
-   welche fehlen (mit dem Namen des fehlenden Schlüssels), und welche Pflichtquellen der Sachbearbeiter vorgegeben hat.
-   Fahre ohne Rückfrage fort.
+   welche fehlen (mit dem Namen des fehlenden Schlüssels), welche Pflichtquellen der Sachbearbeiter vorgegeben hat und
+   mit wie vielen anderen Fällen die Fall-DB abgleichen kann (`fall_db`). Fahre ohne Rückfrage fort.
 6. **Liegt schon Arbeit vor?** Sieh nach, was in `faelle/<Fall-ID>/arbeitsstand/` liegt, bevor du etwas neu erarbeitest.
    Eine frühere Ermittlung zu diesem Fall kann angehalten oder abgebrochen worden sein, oder ihre Sitzung liess sich
    nicht fortsetzen. Was sie abgelegt hat, übernimmst du, statt es ein zweites Mal zu erarbeiten:
@@ -90,6 +90,13 @@ Unter Windows heisst der Interpreter `python` statt `python3`. Die Befehle unten
 
 Lies die Dokumente aus `eingang` (nur die von `fall_status` genannten) und folge dem Skill `ioc-extraktion`.
 Ergebnis: `faelle/<Fall-ID>/arbeitsstand/indikatoren.json`.
+
+**Bezüge zu anderen Fällen.** Ist die Liste geschrieben, rufst du `mcp__osint__fall_bezuege` auf (Zweck zum Beispiel: «Abgleich
+der Indikatoren aus der Extraktion mit früheren Fällen»). Das Werkzeug fragt nichts nach aussen: Es vergleicht mit der
+Fall-DB dieses Arbeitsplatzes (`fall_status` nennt unter `fall_db`, wie viele andere Fälle sie hat). Wie ein Bezug zu lesen
+ist, steht im Ermittlungsstandard, Abschnitt «Bezüge zu anderen Fällen». Nimm starke und abgeleitete Bezüge in den Plan und
+in den Auftrag des zuständigen Analysten («I-03 kam in Fall 2026-0117 vor, dort bösartig, P-0004»). Schwache Bezüge sind
+Hinweise, keine Spur, der du eigens folgst. «Keine» ist ein Ergebnis. Die Akte eines anderen Falls liest niemand.
 
 **Personendaten im Dokument.** Es gilt «Was pseudonymisiert ist» in CLAUDE.md. Kurz:
 
@@ -204,6 +211,10 @@ Zustimmung: als Empfehlung in den Rapport.
 
 ## Phase 6: Befunde schreiben
 
+Vorher rufst du `mcp__osint__fall_bezuege` noch einmal auf: Seit Phase 1 sind Pivots und Stationen eines Geldflusses
+dazugekommen, und der Rapport zeigt im Abschnitt «Bezüge zu anderen Fällen» den jüngsten Abgleich. Nenne dem `rapportfuehrer`
+dessen `protokoll_id`. Kommt danach noch ein Indikator dazu, wiederholst du den Abgleich: `rapport.py` meldet sonst einen Hinweis.
+
 Beauftrage den `rapportfuehrer`: Er liest `arbeitsstand/` und schreibt `befunde.json` nach dem Skill
 `abschlussrapport`, alle Befunde mit `gegenpruefung: "offen"`. Er führt `python3 tools/rapport.py <Fall-ID> --nur-pruefen`
 aus und behebt formale Mängel.
@@ -227,6 +238,9 @@ noch einmal zum `gegenpruefer`.
 python3 tools/rapport.py <Fall-ID>
 python3 tools/protokoll.py <Fall-ID>
 ```
+
+Ist der Rapport erzeugt, nimmt `rapport.py` den Fall in die Fall-DB auf: Spätere Fälle finden seine Werte. Das geschieht von
+selbst, du tust dafür nichts, und `db/` fasst niemand von Hand an.
 
 Meldet `rapport.py` Mängel, behebt sie der `rapportfuehrer` an der Sache (Beleg ergänzen, herabstufen, streichen).
 Ein Mangel «Pflichtquelle …» lässt sich in `befunde.json` nicht beheben: Er verlangt die Abfrage (Phase 4b).

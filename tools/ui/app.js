@@ -1,7 +1,9 @@
 /* Die Oberfläche im Browser. Eine Datei, keine Bibliothek, nichts von aussen.
-   Der Server liefert jede Ansicht als fertiges HTML. Dieses Skript holt sie, setzt sie ein und macht sie bedienbar:
-   Navigation, feste Adressen, sortierbare Tabellen mit Filter und CSV, Arbeitsspur, Filter und Bilder im Rapport,
-   dazu die Bedienung: Akten hochladen und ordnen, Chat mit der Ermittlung, Rückfragen.
+   Der Server liefert jede Ansicht als fertiges HTML. Dieses Skript holt sie, setzt sie ein und macht sie bedienbar.
+   Es baut die Schale: links die Leiste (Arbeitsplatz, Fall, Verwaltung), oben die Kopfzeile mit Pfad, Suche und den Knöpfen
+   zum Fach, darunter das Fallband (vom Server), rechts das Fach mit Arbeitsspur und Chat. Dazu feste Adressen, sortierbare
+   Tabellen mit Filter und CSV, Filter und Bilder im Rapport, und die Bedienung: Akten hochladen und ordnen, Chat mit der
+   Ermittlung, Rückfragen.
    Was aus Quellen stammt, hat der Server als Text maskiert. Dieses Skript setzt eigene Texte nur über textContent. */
 "use strict";
 
@@ -17,11 +19,65 @@ const el = (name, attribute = {}, ...kinder) => {
 };
 const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, spurFall: null, spurFilter: new Set(), spurTimer: null, indikatoren: [],
   bedienung: false, geheimnis: "", auswahl: {}, warteschlange: null, hochgeladen: null, titel: "OSINT-Arbeitsplatz",
-  chat: { fall: null, feld: null, v: 0, timer: null, knoten: new Map(), merkmal: "", feldStand: "", tafelStand: "", pflichtStand: null }, rueckfrage: "", rueckfrageTimer: null,
+  chat: { fall: null, feld: null, v: 0, timer: null, knoten: new Map(), merkmal: "", feldStand: "", tafelStand: "", pflichtStand: null },
+  rueckfrage: "", rueckfrageKennung: "", rueckfrageTimer: null,      // das HTML des Rückfrage-Fensters und die Kennung der Rückfrage darin
   fehler: { zahl: 0, gesehen: 0, lauf: "", gemeldet: 0 },      // Fehlerprotokoll: Fehler in diesem Lauf, wie viele davon schon gesehen sind, was dieses Fenster selbst gemeldet hat
   quellen: { filter: "", suche: "", offen: new Set() },        // Seite «Quellen»: Filter, Suche und was aufgeklappt ist, bleiben über ein Speichern hinweg
+  kopf: { html: "", lage: null, nav: null, titel: "", timer: null },      // was …/kopf zuletzt geliefert hat: Fallband, Lage, Angaben für die Leiste
+  ort: { fall: null },        // der Fall, den Leiste und Pfad zeigen: der offene, oder der, zu dem ein Dokument auf dem Bildschirm «Pseudonymisieren» gehört
+  fach: "", fachNeu: 0,       // das Fach rechts: zu (leer), «spur» oder «chat», und wie viele Einträge der Arbeitsspur seit dem Schliessen dazukamen
+  klartext: false,            // die Ansicht trägt das Band «lokal, Klartext»
+  rueckfragen: 0,             // so viele Rückfragen warten, über alle Fälle
+  quellenZahl: null,          // {bereit, alle}: für den Eintrag «Quellen» der Leiste, sobald die Liste der Fälle sie geliefert hat
+  wege: [], eintrag: "", eintraege: 0, start: Date.now().toString(36), rollstand: new Map(),      // für den Rückweg: die Adressen im offenen Fall, und je Eintrag im Verlauf des Browsers der Rollstand
+  spurAnzahl: null, spurHolt: false,      // Arbeitsspur: Zahl der Einträge laut Server, und ob gerade ein Abruf läuft
   aus: false };       // wahr nach «Alles abschalten»: Der Server ist beendet, das Fenster fragt nichts mehr ab
 const DATEI_GROESSE = 60 * 1024 * 1024;     // wie auf dem Server: grösste einzelne Datei im Akten-Eingang
+
+/* ---------- Symbole: nur für Orte und Handlungen, immer neben einem Wort. Gezeichnet als SVG aus diesem Skript, nichts wird geladen ---------- */
+
+const SYMBOLE = {
+  faelle: "M1.75 4.25a1 1 0 0 1 1-1h3.1l1.4 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z",
+  plus: "M8 3v10M3 8h10",
+  uebersicht: "M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z",
+  akten: "M4 1.75h5.25L12.5 5v9.25H4zM9 1.75V5h3.5",
+  freigaben: "M8 1.75l5 1.75v4.25c0 3-2.1 5.2-5 6.5-2.9-1.3-5-3.5-5-6.5V3.5zM5.75 8l1.6 1.6 2.9-3.1",
+  ermittlung: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM7 6l3 2-3 2z",
+  ergebnisse: "M8 2v8M4.75 7L8 10.25 11.25 7M2.5 11.5v1.75a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V11.5",
+  rapport: "M4 1.75h5.25L12.5 5v9.25H4zM9 1.75V5h3.5M6 8.5h4.5M6 11h4.5",
+  indikatoren: "M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3",
+  belege: "M3 4h1M6 4h7M3 8h1M6 8h7M3 12h1M6 12h7",
+  bedienen: "M10.75 2.5l2.75 2.75-8 8H2.75V10.5zM9 4.25L11.75 7",
+  quellen: "M3 4.5c0-1.1 2.2-2 5-2s5 .9 5 2-2.2 2-5 2-5-.9-5-2zM3 4.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M3 8c0 1.1 2.2 2 5 2s5-.9 5-2",
+  arbeitsplatz: "M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3",
+  fehler: "M8 2.5l6 10.5H2zM8 6.5v3M8 11.3v.2",
+  suche: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.5 10.5l3 3",
+  spur: "M1.5 8h3l2-4.5 3 9 2-4.5h3",
+  chat: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z",
+  schloss: "M4.5 7.5h7v6h-7zM6 7.5v-2a2 2 0 0 1 4 0v2",
+  winkel: "M6 4l4 4-4 4",
+  zurueck: "M13 8H3M6.5 4.5L3 8l3.5 3.5",
+  zu: "M4 4l8 8M12 4l-8 8",
+  menue: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11",
+  holen: "M8 2.5v7M5 7l3 3 3-3M3 11.5v2h10v-2",
+};
+
+function symbol(name) {
+  // Eine Zeichenfläche für alle: 16 auf 16, nur Strich, in der Farbe der Schrift. Ohne Text und ohne Verweis: Das Wort daneben trägt die Bedeutung
+  const ns = "http://www.w3.org/2000/svg";
+  const bild = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "1.5",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false", class: "sym" })) bild.setAttribute(k, v);
+  const strich = document.createElementNS(ns, "path");
+  strich.setAttribute("d", SYMBOLE[name] || "");
+  bild.append(strich);
+  return bild;
+}
+
+function symboleEinrichten(wurzel) {
+  // HTML vom Server nennt ein Symbol nur beim Namen (<span class="sym" data-sym="schloss">): Hier wird es gezeichnet
+  for (const ort of $$("span.sym[data-sym]", wurzel)) if (SYMBOLE[ort.dataset.sym] && !ort.firstChild) ort.append(symbol(ort.dataset.sym));
+}
 
 async function antwortLesen(antwort) {
   let daten = null;
@@ -97,16 +153,46 @@ function ergebnisZeigen(feld, daten, fehler) {
   if (daten && daten.dateinamen) feld.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
 }
 
-function hinweisZeigen(text) {
-  // Eine Meldung, die einen Wechsel der Ansicht übersteht: unten im Fenster, bis sie weggeklickt wird oder ihre Zeit um ist
+/* Meldungen, die einen Wechsel der Ansicht überstehen: ein Ort oben über der Bühne, sie schieben nichts. Höchstens drei sind zu sehen,
+   die übrigen warten. Ein Erfolg geht nach acht Sekunden von selbst. Trägt er Einzelheiten (Ausgabe eines Werkzeugs, Ort der
+   Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird: Nichts Wichtiges verschwindet von selbst. */
+const meldungen = [];
+
+function meldungenZeigen() {
   let feld = $("#hinweis");
   if (!feld) { feld = el("div", { id: "hinweis", role: "status" }); document.body.append(feld); }
-  clearTimeout(feld.zeit);
-  const zu = el("button", { type: "button", "aria-label": "Meldung schliessen", text: "×" });
-  zu.addEventListener("click", () => { feld.hidden = true; });
-  feld.replaceChildren(el("span", { text }), zu);
-  feld.hidden = false;
-  feld.zeit = setTimeout(() => { feld.hidden = true; }, 15000);
+  const sichtbar = meldungen.slice(0, 3);
+  feld.replaceChildren(...sichtbar.map(m => m.knoten));
+  if (meldungen.length > 3) feld.append(el("p", { klasse: "meldung-mehr", text: `+ ${meldungen.length - 3} weitere` }));
+  feld.hidden = meldungen.length === 0;
+  for (const m of sichtbar) if (m.frist && !m.zeit) m.zeit = setTimeout(() => meldungSchliessen(m), m.frist);       // die Frist läuft erst, wenn die Meldung zu sehen ist
+}
+
+function meldungSchliessen(m) {
+  clearTimeout(m.zeit);
+  if (meldungen.includes(m)) meldungen.splice(meldungen.indexOf(m), 1);
+  meldungenZeigen();
+}
+
+function hinweisZeigen(text, art = "erfolg", daten = null) {
+  // `art`: «erfolg» oder «fehler». `daten`: die Antwort des Servers, wenn die Ansicht gleich neu lädt und das Formular mit seiner Ausgabe verschwindet
+  const fehler = art === "fehler";
+  const gleich = meldungen.find(m => m.text === text && m.art === art);
+  if (gleich) return;        // dieselbe Meldung steht schon da
+  const m = { text, art, zeit: null, frist: 0 };
+  const zu = el("button", { type: "button", klasse: "leise", "aria-label": "Meldung schliessen" }, symbol("zu"));
+  zu.addEventListener("click", () => meldungSchliessen(m));
+  const inhalt = el("div", { klasse: "meldung-text" }, el("b", { text: fehler ? "✕ Fehler" : "✓ Erledigt" }), el("span", { text }));
+  const mehr = el("details", { klasse: "mehr" }, el("summary", { text: "Einzelheiten" }));
+  if (daten && daten.ausgabe) mehr.append(el("pre", { klasse: "rohtext", text: daten.ausgabe }));
+  if (daten && daten.zuordnung) mehr.append(el("p", { klasse: "klein", text: "Zuordnungstabelle: " + daten.zuordnung + " (ausserhalb des Projektordners)" }));
+  if (daten && daten.dateinamen) mehr.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
+  const einzelheiten = mehr.childElementCount > 1;
+  if (einzelheiten) inhalt.append(mehr);
+  m.knoten = el("div", { klasse: "meldung " + (fehler ? "fehler" : "erfolg"), ...(fehler ? { role: "alert" } : {}) }, inhalt, zu);
+  m.frist = fehler || einzelheiten ? 0 : 8000;
+  meldungen.push(m);
+  meldungenZeigen();
 }
 
 /* ---------- Rückfrage vor einem Schritt, Eingabe eines Namens: ein eigenes Fenster statt der Dialoge des Browsers ---------- */
@@ -185,7 +271,8 @@ async function formularSenden(form) {
     const gelungen = (daten.aufgenommen !== false || daten.angelegt === true) && daten.gelungen !== false && daten.uebernommen !== false;
     const danach = gelungen ? (form.dataset.danach || "") : "";
     if (gelungen && bereich && (form.classList.contains("mit-auswahl") || form.classList.contains("aufnehmen"))) delete zustand.auswahl[auswahlName(bereich)];
-    if (danach && daten.meldung && danach !== "rueckfrage") hinweisZeigen(daten.meldung);
+    // Die Ansicht lädt gleich neu oder wechselt: Was das Formular gemeldet hat, steht dann oben, samt Ausgabe und Ort der Zuordnungstabelle
+    if (danach && daten.meldung && danach !== "rueckfrage") hinweisZeigen(daten.meldung, "erfolg", daten);
     if (danach === "fall" && daten.fall) location.hash = weg("fall", daten.fall, daten.bleibt ? "akten" : "ermittlung");
     else if (danach === "weiter") await naechstesDokument(daten.ziel || "");
     else if (danach === "rueckfrage") rueckfragenHolen();
@@ -253,6 +340,8 @@ function klartextZeigen(daten) {
 
 function bedienungEinrichten(wurzel) {
   for (const form of $$("form.aktion", wurzel)) form.addEventListener("submit", (e) => { e.preventDefault(); formularSenden(form); });
+  // Ein Fenster ohne das Geheimnis kann nichts ändern: Seine Formulare stehen da, sind aber gesperrt. Bis zum 30.11.2026 scheiterten sie erst beim Absenden
+  if (zustand.bedienung && !zustand.geheimnis) for (const form of $$("form.aktion", wurzel)) form.setAttribute("inert", "");
   for (const verweis of $$("[data-zeigen]", wurzel)) verweis.addEventListener("click", (e) => {
     e.preventDefault();
     const ziel = document.getElementById(verweis.dataset.zeigen);
@@ -417,7 +506,7 @@ async function naechstesDokument(ziel) {
       const daten = await senden("/api/aktion/korb_pseudo", { ziel: w.ziel, id });
       location.hash = weg("klartext", daten.vorgang);
       return;
-    } catch (e) { hinweisZeigen(e.message); }     // die Datei ist nicht mehr da oder nicht lesbar: weiter mit der nächsten
+    } catch (e) { hinweisZeigen(e.message, "fehler"); }     // die Datei ist nicht mehr da oder nicht lesbar: weiter mit der nächsten
   }
   if (w && w.ausAuswahl) delete zustand.auswahl["korb:" + w.ziel];      // die Auswahl galt dem Pseudonymisieren und ist damit erledigt
   zustand.warteschlange = null;
@@ -608,7 +697,8 @@ function chatBauen(feld, fall, gross) {
   feld.replaceChildren();
   feld.classList.add("chat");
   feld.dataset.fall = fall;
-  const kopf = el("div", { klasse: "chat-kopf" }, el("h2", { text: "Chat mit der Ermittlung" }), el("span", { klasse: "marke", "data-chat-status": "", text: "…" }),
+  // Die Marke im Kopf des grossen Chats ist verborgen (Stilregel): In der Ansicht «Ermittlung» sagt die Marke darüber, wie es steht. Ein Stand, nicht zwei
+  const kopf = el("div", { klasse: "chat-kopf" }, el("h2", { text: "Chat mit der Ermittlung", "data-chat-titel": "" }), el("span", { klasse: "marke", "data-chat-status": "", text: "…" }),
     // nach einem Abbruch: der Weg zu dem, was dazu im Fehlerprotokoll steht
     el("a", { klasse: "klein", href: "#/fehler", "data-chat-fehler": "", hidden: "", text: "Fehlerprotokoll" }));
   // Die Lage in einem Satz: was die Ermittlung gerade tut, worauf sie wartet, wie es weitergeht
@@ -625,15 +715,11 @@ function chatBauen(feld, fall, gross) {
     verlauf.scrollTop = verlauf.scrollHeight;
   });
   kopf.append(el("label", { klasse: "klein" }, schritte, document.createTextNode(" jeden Schritt zeigen")));
-  if (!gross) {
-    const zu = el("button", { type: "button", klasse: "klein-knopf", "aria-expanded": "true", text: "einklappen" });
-    const klappen = (eingeklappt) => { feld.classList.toggle("zu", eingeklappt); zu.textContent = eingeklappt ? "aufklappen" : "einklappen"; zu.setAttribute("aria-expanded", String(!eingeklappt)); };
-    zu.addEventListener("click", () => { const jetzt = !feld.classList.contains("zu"); klappen(jetzt); try { sessionStorage.setItem("chat-zu", jetzt ? "1" : "0"); } catch (e) { /* siehe oben */ } });
-    try { klappen(sessionStorage.getItem("chat-zu") === "1"); } catch (e) { /* siehe oben */ }
-    kopf.append(zu);
-  }
+  // Im Fach gibt es kein «einklappen» mehr: Wer den Chat nicht sehen will, schliesst das Fach
   const text = el("textarea", { name: "text", rows: "2", id: "chat-text", "aria-label": "Nachricht an die Ermittlung" });
-  const form = el("form", { klasse: "chat-eingabe" }, text, el("div", { klasse: "knopfzeile", "data-chat-knoepfe": "" }), el("div", { klasse: "ergebnis", "aria-live": "polite" }));
+  // Unter den Knöpfen steht als Text, was sie tun, und welcher Knopf auf Strg+Eingabe hört
+  const form = el("form", { klasse: "chat-eingabe" }, text, el("div", { klasse: "knopfzeile", "data-chat-knoepfe": "" }), el("p", { klasse: "klein chat-hilfe", "data-chat-hilfe": "" }),
+    el("div", { klasse: "ergebnis", "aria-live": "polite" }));
   form.addEventListener("submit", (e) => { e.preventDefault(); const erster = $("[data-chat-knoepfe] button", form); if (erster) erster.click(); });
   text.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const erster = $("[data-chat-knoepfe] button", form); if (erster) erster.click(); } });
   feld.append(kopf, lage, verlauf, el("div", { klasse: "chat-wartend" }), form);
@@ -644,7 +730,7 @@ function chatBauen(feld, fall, gross) {
     // Was über dem Chat steht, ändert seine Höhe (Pflichtquellen aufgeklappt, eine Meldung kommt dazu): Der Chat passt sich an
     if (typeof ResizeObserver === "function") {
       c.beobachter = new ResizeObserver(chatHoehe);
-      for (const davor of [$("#ermittlung"), $("[data-pflicht]"), $("#kopf")]) if (davor) c.beobachter.observe(davor);
+      for (const davor of [$("#ermittlung"), $("[data-vor-start]"), $("[data-pflicht]"), $("#kopf")]) if (davor) c.beobachter.observe(davor);
     }
   }
   chatHolen();
@@ -652,8 +738,10 @@ function chatBauen(feld, fall, gross) {
 
 function chatHoehe() {
   // Der grosse Chat füllt, was vom Fenster unter ihm bleibt: So steht die Eingabe immer am unteren Rand, und der Verlauf hat den Platz
+  // Vor dem ersten Start (Klasse «start») gibt es keinen Verlauf: Feld und Knopf stehen direkt unter «Vor dem Start», ohne gesetzte Höhe
   const feld = zustand.chat.feld, mitte = $("#mitte");
   if (!feld || !feld.isConnected || !feld.classList.contains("gross")) return;
+  if (feld.classList.contains("start")) { feld.style.height = ""; return; }
   const oben = feld.getBoundingClientRect().top - mitte.getBoundingClientRect().top + mitte.scrollTop;
   feld.style.height = Math.max(440, mitte.clientHeight - oben - 18) + "px";
 }
@@ -695,27 +783,49 @@ async function chatSenden(aktion, zusatz, textfeld, frage, ja) {
 }
 
 function chatKnoepfe(d) {
-  const feld = zustand.chat.feld, zeile = $("[data-chat-knoepfe]", feld), eingabe = $("textarea", feld);
+  // Gefüllt ist höchstens der nächste Schritt, und nur in der Ansicht «Ermittlung»: vor dem ersten Start «Ermittlung starten», ist eine Sitzung
+  // angehalten «Fortsetzen» (die Stufe «ruht» der Lage, Regel 6). Ist sie beendet oder abgebrochen, oder gibt es nur eine frühere, ist keiner gefüllt:
+  // Was dann ansteht, sagt der Knopf im Fallband (etwa «Rapport lesen»). Arbeitet die Ermittlung, ist keiner gefüllt, und im Fach nie einer.
+  // Gestartet wird nur in der Ansicht «Ermittlung»: Dort stehen Akten, Freigaben, Pflichtquellen und Abrechnung davor. Das Fach führt ohne Sitzung dorthin
+  const feld = zustand.chat.feld, zeile = $("[data-chat-knoepfe]", feld), eingabe = $("textarea", feld), hilfe = $("[data-chat-hilfe]", feld);
+  const gross = feld.classList.contains("gross");
   zeile.replaceChildren();
-  const knopf = (text, tun, haupt, titel) => { const k = el("button", { type: "button", klasse: haupt ? "haupt" : "", text }); if (titel) k.title = titel; k.addEventListener("click", tun); zeile.append(k); };
+  hilfe.textContent = "";
+  const knopf = (text, tun, haupt, titel) => { const k = el("button", { type: "button", klasse: haupt && gross ? "haupt" : "", text }); if (titel) k.title = titel; k.addEventListener("click", tun); zeile.append(k); };
   eingabe.disabled = Boolean(d.claude);
-  if (d.claude) { zeile.append(el("p", { klasse: "banner", text: d.claude })); return; }
+  eingabe.hidden = false;
+  if (d.claude) { zeile.append(el("p", { klasse: "banner", text: d.claude })); bandKnopf(); return; }
   const arbeitet = d.status === "laeuft" || d.status === "wartet";
   eingabe.placeholder = arbeitet || d.sitzung || d.frueher ? "Nachricht an die Ermittlung, ohne Personendaten" : "Vorgaben für die Ermittlung (freiwillig), ohne Personendaten";
+  let was = "";
   if (arbeitet) {
-    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), true, "Die Nachricht wartet, bis der laufende Auftrag zu Ende ist (Strg+Eingabe)");
+    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), false, "Die Nachricht wartet, bis der laufende Auftrag zu Ende ist (Strg+Eingabe)");
     knopf("Jetzt unterbrechen und senden", () => chatSenden("ermittlung_nachricht", { jetzt: "1" }, "text"), false, "Bricht den laufenden Schritt ab und gibt der Ermittlung die Nachricht sofort");
     knopf("Anhalten", () => chatSenden("ermittlung_anhalten", {}, ""), false, "Hält die Ermittlung an. Sie lässt sich fortsetzen");
+    was = "Senden wartet auf das Ende des laufenden Auftrags.";
   } else if (d.sitzung || d.frueher) {
-    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), true,
+    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), false,
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu, die Nachricht geht als Vorgabe mit (Strg+Eingabe)"
         : "Setzt die Sitzung mit dieser Nachricht fort (Strg+Eingabe)");
-    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), false,
+    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), d.status === "angehalten",
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu" : "Setzt die Sitzung fort, wo sie aufgehört hat");
     knopf("Neu starten", () => chatSenden("ermittlung_starten", {}, "vorgaben", "Eine neue Ermittlung starten? Sie beginnt in einer neuen Sitzung, mit dem Text im Feld als Vorgabe. Was im Arbeitsstand schon abgelegt ist " +
       "(Indikatoren, Plan, Befundmeldungen), übernimmt sie. Soll sie ganz von vorn beginnen, schreib das als Vorgabe ins Feld. Was schon abgefragt ist, bleibt im Protokoll.", "Neu starten"), false,
       "Beginnt eine neue Sitzung mit /ermittlung. Sie übernimmt den Arbeitsstand. Der Text im Feld geht als Vorgabe mit");
-  } else knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true, "Startet Claude Code mit /ermittlung für diesen Fall. Der Text im Feld geht als Vorgabe mit");
+    was = d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln: Jeder dieser Knöpfe beginnt eine neue Sitzung, der Chat bleibt."
+      : "Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt.";
+  } else if (!gross) {
+    eingabe.hidden = true;
+    zeile.append(el("a", { klasse: "knopf", href: weg("fall", zustand.chat.fall, "ermittlung"), text: "Zur Ermittlung" }));
+    bandKnopf();
+    return;
+  } else {
+    knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true, "Startet Claude Code mit /ermittlung für diesen Fall. Der Text im Feld geht als Vorgabe mit");
+    was = "Der Text im Feld geht als Vorgabe mit.";
+  }
+  const erster = $("button", zeile);
+  hilfe.textContent = `${was} Strg+Eingabe löst «${erster.textContent}» aus.`;
+  bandKnopf();       // ein gefüllter Knopf im Chat: Der Knopf im Fallband tritt dann zurück
 }
 
 function chatZeigen(d) {
@@ -728,10 +838,15 @@ function chatZeigen(d) {
     c.knoten.set(z.nr, neu);
   }
   c.v = d.v || 0;
+  const gross = feld.classList.contains("gross");
+  // Vor dem ersten Start: Der Chat heisst «Ermittlung starten», sein leerer Verlauf ist verborgen, und Feld und Knopf stehen direkt unter «Vor dem Start»
+  const start = gross && d.status === "aus" && !d.sitzung && !d.frueher && !c.knoten.size;
+  if (feld.classList.contains("start") !== start) { feld.classList.toggle("start", start); chatHoehe(); }
+  $("[data-chat-titel]", feld).textContent = start ? "Ermittlung starten" : "Chat mit der Ermittlung";
   const leer = $(".chat-leer", liste);
   const leertext = d.frueher_alt ? d.frueher_alt + " Das geschieht mit «Fortsetzen», mit einer Nachricht oder mit «Neu starten»." :
     d.frueher ? "Zu diesem Fall gibt es eine frühere Sitzung. Eine Nachricht setzt sie fort." :
-    "Hier erscheint jeder Schritt der Ermittlung. Vorgaben eintragen, wenn es welche gibt, und starten.";
+    gross ? "Hier erscheint jeder Schritt der Ermittlung. Vorgaben eintragen, wenn es welche gibt, und starten." : "Die Ermittlung ist nicht gestartet.";
   if (!c.knoten.size && !leer) liste.append(el("li", { klasse: "chat-leer klein", text: leertext }));
   else if (c.knoten.size && leer) leer.remove();
   else if (leer && leer.textContent !== leertext) leer.textContent = leertext;      // die Regeln wurden geändert, während die Seite offen war
@@ -759,7 +874,15 @@ function chatZeigen(d) {
     if (vorher && zustand.fall === c.fall) kopfLaden(c.fall).catch(() => {});        // der Stand der Schritte im Kopf ändert sich mit der Ermittlung
   }
   const stand = $("#ermittlung"), tafel = $("#ermittlung-wer");        // Stand mit Knöpfen und die Tafel «Wer arbeitet woran» in der Ansicht Ermittlung
-  if (stand && d.feld && d.feld !== c.feldStand) { c.feldStand = d.feld; einsetzen(stand, d.feld); bedienungEinrichten(stand); }
+  if (stand && d.feld && d.feld !== c.feldStand) {
+    const offen = Boolean($("details.mehr[open]", stand));      // «Einzelheiten» (Sitzung, Modell) bleibt offen, wer es geöffnet hat
+    c.feldStand = d.feld; einsetzen(stand, d.feld); bedienungEinrichten(stand);
+    const mehr = $("details.mehr", stand);
+    if (mehr) mehr.open = offen;
+  }
+  // «Vor dem Start» gilt, solange keine Ermittlung arbeitet. Arbeitet sie, bleibt davon nur die Auswahl der Pflichtquellen stehen (Stilregel zu data-arbeitet)
+  const vor = $("[data-vor-start]");
+  if (vor) vor.toggleAttribute("data-arbeitet", d.status === "laeuft" || d.status === "wartet");
   if (tafel && (d.tafel || "") !== c.tafelStand) { c.tafelStand = d.tafel || ""; einsetzen(tafel, d.tafel || ""); }
   const pflicht = $("#pflicht-stand"), felder = $("[data-pflicht-felder]");       // Pflichtquellen: der Stand laut Protokoll, und die Auswahl ruht, solange gearbeitet wird
   if (pflicht && (d.pflicht || "") !== c.pflichtStand) { c.pflichtStand = d.pflicht || ""; einsetzen(pflicht, d.pflicht || ""); }
@@ -773,6 +896,7 @@ async function chatHolen() {
   const c = zustand.chat, fall = c.fall;
   clearTimeout(c.timer);
   if (!fall || !c.feld || !c.feld.isConnected) return;
+  if (document.hidden) return;        // im Hintergrund ruht der Chat: sichtbarkeitGeaendert holt ihn wieder, sobald das Fenster zu sehen ist
   let pause = 4000;
   try {
     const d = await holen(`/api/fall/${encodeURIComponent(fall)}/verlauf?v=${c.v}`);
@@ -785,16 +909,18 @@ async function chatHolen() {
 }
 
 function chatEinrichten(a) {
-  // Der Chat steht gross in der Ansicht «Ermittlung» und sonst klein am rechten Rand, unter der Arbeitsspur
+  // Der Chat steht gross in der Ansicht «Ermittlung» und sonst im Fach, solange es auf dem Reiter «Chat» offen ist.
+  // Ist keiner zu sehen, fragt auch keiner den Server: Das Zustandswort an «Ermittlung» und das Fallband sagen, wie es steht
   const rand = $("#chatrand"), gross = $("#mitte [data-chat]");
-  const klein = bedienbar() && a.fall && !gross && a.ansicht !== "klartext";
-  rand.hidden = !klein;
-  if (gross && bedienbar()) { rand.replaceChildren(); chatBauen(gross, a.fall, true); }
+  const klein = bedienbar() && a.fall && !gross && fachOffen() === "chat";
+  if (gross && bedienbar()) { rand.replaceChildren(); if (zustand.chat.feld !== gross) chatBauen(gross, a.fall, true); }
   else if (klein) { if (zustand.chat.feld !== rand || zustand.chat.fall !== a.fall || !rand.firstChild) chatBauen(rand, a.fall, false); }
   else {
     clearTimeout(zustand.chat.timer);
     if (zustand.chat.beobachter) { zustand.chat.beobachter.disconnect(); zustand.chat.beobachter = null; }
     zustand.chat.feld = null; zustand.chat.fall = null; rand.replaceChildren();
+    // Ein Fenster ohne das Geheimnis: Am Platz des Chats steht, weshalb es dort keinen gibt
+    if (gross && zustand.bedienung) gross.replaceChildren(el("p", { klasse: "banner auskunft", text: OHNE_GEHEIMNIS }));
   }
 }
 
@@ -802,31 +928,62 @@ function chatEinrichten(a) {
 
 function titelSetzen() { document.title = (zustand.rueckfrage ? "● Rückfrage · " : "") + zustand.titel; }
 
+// Woran eine Rückfrage zu erkennen ist: am Wert ihres Feldes «frage». Der Server setzt ihn maskiert, ein Anführungszeichen steht darin nie
+function frageKennung(html) { const m = /name="frage" value="([^"]*)"/.exec(html || ""); return m ? m[1] : ""; }
+
+function rueckfrageFokus(e) {
+  // Der Fokus bleibt im Rückfrage-Fenster, wie im eigenen Fenster: Tab und Umschalt+Tab kreisen in ihm. Liegt ein eigenes Fenster darüber,
+  // hält das den Fokus selbst (dialogZeigen)
+  const ebene = $("#rueckfrage-ebene");
+  if (e.key !== "Tab" || ebene.hidden || $(".dialog-ebene")) return;
+  const ziele = $$("a[href], button, input, select, textarea, summary, [tabindex]", ebene)
+    .filter(x => !x.disabled && x.tabIndex >= 0 && x.type !== "hidden" && x.getClientRects().length && !x.closest("[inert]"));
+  if (!ziele.length) return;
+  const i = ziele.indexOf(document.activeElement);
+  const dorthin = e.shiftKey ? (i <= 0 ? ziele[ziele.length - 1] : null) : (i === -1 || i === ziele.length - 1 ? ziele[0] : null);
+  if (dorthin) { e.preventDefault(); dorthin.focus(); }
+}
+
 async function rueckfragenHolen() {
   clearTimeout(zustand.rueckfrageTimer);
   if (!bedienbar()) return;
   try {
     const d = await holen("/api/rueckfragen");
     if (d.fehler) fehlerStand(d.fehler);      // derselbe Abruf sagt, wie viele Fehler das Fehlerprotokoll in diesem Lauf hat
-    if (d.html !== zustand.rueckfrage) {
+    if ((d.anzahl || 0) !== zustand.rueckfragen) {
+      // Eine Rückfrage kam dazu oder ist erledigt: Die Zahl steht am Eintrag «Fälle», und die Lage des offenen Falls hat sich damit geändert
+      zustand.rueckfragen = d.anzahl || 0;
+      navStand();
+      if (zustand.fall) kopfLaden(zustand.fall).catch(() => {});
+    }
+    const ebene = $("#rueckfrage-ebene"), dialog = $(".rueckfrage", ebene);
+    const alt = zustand.rueckfrageKennung, neu = frageKennung(d.html);
+    // Dieselbe Rückfrage, und darin ist schon etwas gewählt oder getippt: Das Fenster bleibt, wie es ist. Neu eingesetzt verlöre es die Eingabe.
+    // Der Satz «Danach folgen n weitere» bleibt dann beim alten Stand
+    const angefangen = Boolean(dialog && neu && neu === alt && $$("input, textarea", dialog).some(x => (x.type === "radio" || x.type === "checkbox") ? x.checked
+      : (x.type === "text" || x.tagName === "TEXTAREA") && x.value !== ""));
+    if (d.html !== zustand.rueckfrage && !angefangen) {
       zustand.rueckfrage = d.html;
-      const ebene = $("#rueckfrage-ebene"), hinweis = $("#rueckfrage-hinweis");
-      if (hinweis) hinweis.remove();
+      zustand.rueckfrageKennung = neu;
+      const verborgen = Boolean(neu && neu === alt && $("#rueckfrage-hinweis"));      // «Erst nachsehen» gilt, bis eine neue Rückfrage kommt
+      if (!verborgen && $("#rueckfrage-hinweis")) $("#rueckfrage-hinweis").remove();
       einsetzen(ebene, d.html);         // Werkzeug und Eingabe der Rückfrage sind dort als Text maskiert
-      ebene.hidden = !d.html;
+      ebene.hidden = !d.html || verborgen;
       if (d.html) {
         bedienungEinrichten(ebene);
-        const dialog = $(".rueckfrage", ebene);
-        const spaeter = el("button", { type: "button", klasse: "verweis klein", text: "Erst nachsehen: Dialog ausblenden" });
+        const fenster = $(".rueckfrage", ebene);
+        const spaeter = el("button", { type: "button", klasse: "verweis klein", "data-spaeter": "", text: "Erst nachsehen: Dialog ausblenden" });
         spaeter.addEventListener("click", () => {
           ebene.hidden = true;
+          if ($("#rueckfrage-hinweis")) return;
           const zurueck = el("button", { type: "button", id: "rueckfrage-hinweis", klasse: "banner", text: "Claude Code fragt nach und wartet: zur Rückfrage" });
-          zurueck.addEventListener("click", () => { ebene.hidden = false; zurueck.remove(); dialog.focus(); });
+          zurueck.addEventListener("click", () => { ebene.hidden = false; zurueck.remove(); $(".rueckfrage", ebene).focus(); });
           $("#kopf").after(zurueck);
+          zurueck.focus();        // wer mit der Tastatur ausblendet, findet den Weg zurück gleich vor sich
         });
-        dialog.append(spaeter);
-        dialog.setAttribute("tabindex", "-1");
-        dialog.focus();
+        fenster.append(spaeter);
+        fenster.setAttribute("tabindex", "-1");
+        if (neu !== alt && !ebene.hidden) fenster.focus();        // den Fokus nimmt das Fenster nur für eine neue Rückfrage
       }
       titelSetzen();
     }
@@ -977,68 +1134,407 @@ function fehlerMelden(meldung, einzelheiten) {
 
 /* ---------- Navigation und Adressen ---------- */
 
+// Die Ansichten eines Falls. Jede andere Adresse zeigt die Liste der Fälle und sagt, dass es sie nicht gibt: auch …/kopf, …/spur und
+// …/verlauf, denn das sind Abrufe dieses Skripts, keine Ansichten
+const FALL_ANSICHTEN = ["uebersicht", "akten", "freigaben", "ermittlung", "rapport", "indikatoren", "indikator", "belege", "rohdaten", "beleg", "roh", "suche",
+  "ergebnisse", "dokumente", "dokument", "bedienen", "zurueck"];
+// Auf einem Klartext-Bildschirm gibt es kein Fach, keinen Chat und kein Suchfeld: Neben echten Angaben steht kein Feld, das Text an das Sprachmodell schickt
+const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");
+// Wo eine Ansicht steht: der Eintrag der Leiste, der markiert ist, und ihr Name im Pfad und im Rückweg. Eine Unteransicht markiert ihren Elternteil
+const ORTE = { uebersicht: ["uebersicht", "Fallübersicht"], akten: ["akten", "Akten"], freigaben: ["freigaben", "Freigaben"], ermittlung: ["ermittlung", "Ermittlung"],
+  rapport: ["rapport", "Rapport"], indikatoren: ["indikatoren", "Indikatoren"], indikator: ["indikatoren", ""], belege: ["belege", "Belege"], rohdaten: ["belege", "Rohdaten"],
+  beleg: ["belege", ""], roh: ["belege", "Rohdatei"], suche: ["", "Suche"], ergebnisse: ["ergebnisse", "Ergebnisse"], dokumente: ["ergebnisse", "Dokumente"], dokument: ["ergebnisse", ""],
+  bedienen: ["bedienen", "Bedienen"], zurueck: ["bedienen", "Zurückführen"] };
+const DOKUMENT_NAME = { Datenblaetter: "Datenblätter" };
+const OHNE_GEHEIMNIS = "Dieses Fenster kann nur lesen. Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat.";
+
 function adresse() {
-  const teile = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  let teile = [];
+  try { teile = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent); } catch (e) { return { fall: null, ansicht: "?", arg: "" }; }
   if (teile[0] === "fall" && teile[1]) return { fall: teile[1], ansicht: teile[2] || "uebersicht", arg: teile.slice(3).join("/") };
   if (teile[0] === "klartext" && teile[1]) return { fall: null, ansicht: "klartext", arg: teile[1] };
   return { fall: null, ansicht: teile[0] || "faelle", arg: "" };
 }
 
+const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext"].includes(a.ansicht);
+
+function darstellungBauen() {
+  // System, Hell, Dunkel: drei verbundene Knöpfe, genau einer gilt. «System» heisst: kein Merkmal am Dokument und kein Eintrag im Speicher
+  const gruppe = el("div", { klasse: "darstellung", role: "group", "aria-label": "Darstellung" });
+  for (const [wert, text] of [["", "System"], ["hell", "Hell"], ["dunkel", "Dunkel"]]) {
+    const knopf = el("button", { type: "button", "aria-pressed": String((document.documentElement.dataset.farbe || "") === wert), text });
+    knopf.addEventListener("click", () => {
+      if (wert) document.documentElement.dataset.farbe = wert; else delete document.documentElement.dataset.farbe;
+      try { if (wert) localStorage.setItem("farbe", wert); else localStorage.removeItem("farbe"); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
+      for (const k of gruppe.children) k.setAttribute("aria-pressed", String(k === knopf));
+    });
+    gruppe.append(knopf);
+  }
+  return gruppe;
+}
+
 function navigation(a) {
-  const nav = $("#nav");
-  nav.replaceChildren();
-  nav.append(el("div", { klasse: "marke-app", text: "OSINT-Arbeitsplatz" }));
-  const liste = el("ul");
-  const punkt = (text, ziel, aktiv, unter = false) => {
-    const verweis = el("a", { href: ziel, text });
-    if (aktiv) verweis.setAttribute("aria-current", "page");
-    liste.append(el("li", unter ? { klasse: "unter" } : {}, verweis));
-    return verweis;
+  // Die Leiste zeigt das Ganze und springt nicht: oben der Arbeitsplatz, dazwischen der offene Fall (Ablauf, dann Nachschlagen), unten
+  // angeheftet die Verwaltung. Gebaut wird sie nur, wenn sich Fall oder Modus ändern. Sonst wandert nur die Markierung: So hält der Fokus
+  const nav = $("#nav"), fall = zustand.ort.fall;
+  const merkmal = [fall || "", zustand.bedienung, Boolean(zustand.geheimnis)].join("|");
+  if (nav.dataset.merkmal !== merkmal) {
+    nav.dataset.merkmal = merkmal;
+    const punkt = (text, ziel, name, zeichen, liste) => {
+      const verweis = el("a", { href: ziel, "data-nav": name }, symbol(zeichen), el("span", { klasse: "nav-wort", text }), el("span", { klasse: "nav-stand", "data-stand": name }));
+      liste.append(el("li", {}, verweis));
+      return verweis;
+    };
+    const oben = el("ul", { klasse: "nav-gruppe", "aria-label": "Arbeitsplatz" }), unten = el("ul", { klasse: "nav-gruppe", "aria-label": "Verwaltung" });
+    punkt("Fälle", "#/", "faelle", "faelle", oben);
+    if (zustand.bedienung) punkt("Neuer Fall", "#/neu", "neu", "plus", oben);
+    const mitte = el("div", { klasse: "nav-fall" });
+    if (fall) {
+      const zu = (ansicht) => weg("fall", fall, ansicht);
+      const ablauf = el("ul", { "aria-labelledby": "nav-ablauf" }), nachschlagen = el("ul", { "aria-labelledby": "nav-nachschlagen" });
+      punkt("Fallübersicht", weg("fall", fall), "uebersicht", "uebersicht", ablauf);
+      punkt("Akten", zu("akten"), "akten", "akten", ablauf);
+      punkt("Freigaben", zu("freigaben"), "freigaben", "freigaben", ablauf);
+      if (zustand.bedienung) punkt("Ermittlung", zu("ermittlung"), "ermittlung", "ermittlung", ablauf);
+      punkt("Ergebnisse", zu("ergebnisse"), "ergebnisse", "ergebnisse", ablauf);
+      punkt("Rapport", zu("rapport"), "rapport", "rapport", nachschlagen);
+      punkt("Indikatoren", zu("indikatoren"), "indikatoren", "indikatoren", nachschlagen);
+      punkt("Belege", zu("belege"), "belege", "belege", nachschlagen);      // Rohdaten, Beleg und Rohdatei markieren diesen Eintrag (ORTE)
+      mitte.append(el("div", { klasse: "nav-fallkopf" }, el("span", { klasse: "fallid", text: fall }), el("span", { klasse: "nav-falltitel" })),
+        el("p", { klasse: "nav-titel", id: "nav-ablauf", text: "Ablauf" }), ablauf, el("p", { klasse: "nav-titel", id: "nav-nachschlagen", text: "Nachschlagen" }), nachschlagen);
+      if (zustand.bedienung) {
+        const rest = el("ul", { klasse: "nav-rest" });
+        punkt("Bedienen", zu("bedienen"), "bedienen", "bedienen", rest);
+        mitte.append(rest);
+      }
+    }
+    punkt("Quellen", "#/quellen", "quellen", "quellen", unten);
+    punkt("Arbeitsplatz", "#/arbeitsplatz", "arbeitsplatz", "arbeitsplatz", unten);
+    if (zustand.bedienung) {        // mit der Zahl der Fehler, die seit dem letzten Blick dazugekommen sind
+      punkt("Fehlerprotokoll", "#/fehler", "fehler", "fehler", unten).append(el("span", { klasse: "nav-zahl", id: "nav-fehler", hidden: "" }));
+    }
+    const fuss = el("div", { klasse: "nav-fuss" }, unten, darstellungBauen());
+    // Darf dieses Fenster ändern? Nur wenn nicht, steht es da: im Modus «nur lesen», oder weil das Fenster das Geheimnis des Starts nicht hat
+    if (!bedienbar()) fuss.append(el("p", { klasse: "nav-modus" }, symbol("schloss"), zustand.bedienung ? "Dieses Fenster liest nur" : "Nur lesen"));
+    fuss.append(el("div", { id: "fassung" }));
+    nav.replaceChildren(el("div", { klasse: "nav-kopf" }, el("a", { href: "#/", text: "OSINT-Arbeitsplatz" })), oben, mitte, fuss);
+    fassungZeigen();
+    fehlerMarke();
+  }
+  // «Hier bin ich»: genau ein Eintrag trägt die Markierung. Führen zwei Einträge zur selben Ansicht, gilt der mit ihrem Namen
+  const name = a.ansicht === "klartext" ? (fall ? "akten" : "neu") : a.fall ? (ORTE[a.ansicht] || [""])[0] : a.ansicht;
+  const eintraege = $$("a[data-nav]", nav);
+  const hier = eintraege.find(v => v.dataset.nav === name) || (a.fall ? eintraege.find(v => v.getAttribute("href") === weg("fall", a.fall, a.ansicht)) : null);
+  for (const v of eintraege) { if (v === hier) v.setAttribute("aria-current", "page"); else v.removeAttribute("aria-current"); }
+  navStand();
+}
+
+function navStand() {
+  // Der Zustand am Eintrag: immer Zeichen und Wort, und nur, wenn es etwas zu sagen gibt. Er wird an Ort und Stelle nachgeführt, die Leiste bleibt stehen.
+  // `sagt`: was ein Vorleseprogramm statt der Kurzform liest («0 von 3 erteilt» für «0/3»)
+  const nav = $("#nav"), da = Boolean(zustand.kopf.nav && zustand.ort.fall && zustand.ort.fall === zustand.fall), n = da ? zustand.kopf.nav : {};
+  const setzen = (name, text, sagt = "", klasse = "") => {
+    const ort = $(`[data-stand="${name}"]`, nav);
+    if (!ort) return;
+    ort.className = "nav-stand" + (klasse ? " " + klasse : "");
+    if (!text) ort.replaceChildren();
+    else if (sagt) ort.replaceChildren(el("span", { "aria-hidden": "true", text }), el("span", { klasse: "nur-text", text: sagt }));
+    else ort.replaceChildren(text);
   };
-  punkt("Fälle", "#/", !a.fall && a.ansicht === "faelle");
-  if (zustand.bedienung) punkt("Neuer Fall", "#/neu", !a.fall && (a.ansicht === "neu" || a.ansicht === "klartext"));
-  if (a.fall) {
-    liste.append(el("li", { klasse: "gruppe", text: a.fall }));
-    const eintraege = [["uebersicht", "Fallübersicht"], ["akten", "Akten"]];
-    if (zustand.bedienung) eintraege.push(["ermittlung", "Ermittlung"]);
-    eintraege.push(["rapport", "Rapport"], ["indikatoren", "Indikatoren"], ["rohdaten", "Rohdaten"], ["suche", "Suche"], ["ergebnisse", "Ergebnisse"]);
-    if (zustand.bedienung) eintraege.push(["bedienen", "Bedienen"]);
-    const gleich = { indikator: "indikatoren", beleg: "rohdaten", roh: "rohdaten", dokument: "ergebnisse", dokumente: "ergebnisse", zurueck: "bedienen" };
-    for (const [name, text] of eintraege) punkt(text, weg("fall", a.fall, name), (gleich[a.ansicht] || a.ansicht) === name, true);
+  const r = zustand.rueckfragen;
+  setzen("faelle", r ? "! " + r : "", r === 1 ? "1 Rückfrage wartet" : `${r} Rückfragen warten`, "s-achtung");
+  setzen("akten", n.akten || "", "", "s-kritisch");
+  const f = String(n.freigaben || "").split("/");
+  setzen("freigaben", n.freigaben || "", f.length === 2 ? `${f[0]} von ${f[1]} erteilt` : "");
+  const e = n.ermittlung;
+  setzen("ermittlung", e ? ((e.zeichen ? e.zeichen + " " : "") + e.wort) : "", "", e ? "s-" + e.stufe : "");
+  setzen("ergebnisse", n.ergebnisse || "", "", "s-achtung");
+  setzen("indikatoren", da && zustand.indikatoren.length ? String(zustand.indikatoren.length) : "");
+  const b = da && typeof n.belege === "number" ? n.belege : null;        // die Zahl der Protokolleinträge
+  setzen("belege", b !== null ? String(b) : "", b !== null ? (b === 1 ? "1 Eintrag im Protokoll" : `${b} Einträge im Protokoll`) : "");
+  const q = zustand.quellenZahl;
+  setzen("quellen", q ? `${q.bereit}/${q.alle}` : "", q ? `${q.bereit} von ${q.alle} bereit` : "");
+  const titel = $(".nav-falltitel", nav);
+  if (titel) { titel.textContent = da ? zustand.kopf.titel : ""; titel.dataset.schild = titel.textContent; }
+}
+
+function pfadStufen(a) {
+  // Die Stufen des Pfads in der Kopfzeile, je [Text, Adresse]. Die letzte ist die Ansicht selbst
+  const fall = a.ansicht === "klartext" ? zustand.ort.fall : a.fall, stufen = [["Fälle", "#/"]];
+  if (!fall) {
+    if (a.ansicht === "klartext") return stufen.concat([["Neuer Fall", "#/neu"], ["Pseudonymisieren", ""]]);
+    return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]]) : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll" }[a.ansicht] || "Fälle", ""]];
   }
-  punkt("Quellen", "#/quellen", !a.fall && a.ansicht === "quellen");
-  punkt("Arbeitsplatz", "#/arbeitsplatz", !a.fall && a.ansicht === "arbeitsplatz");
-  if (zustand.bedienung) {        // mit der Zahl der Fehler, die seit dem letzten Blick dazugekommen sind
-    punkt("Fehlerprotokoll", "#/fehler", !a.fall && a.ansicht === "fehler").append(el("span", { klasse: "nav-zahl", id: "nav-fehler", hidden: "" }));
-  }
-  nav.append(liste);
-  fehlerMarke();
-  const farbe = el("button", { type: "button", klasse: "farbwahl", text: "Hell / Dunkel" });
-  farbe.addEventListener("click", () => {
-    const jetzt = document.documentElement.dataset.farbe || (matchMedia("(prefers-color-scheme: dark)").matches ? "dunkel" : "hell");
-    document.documentElement.dataset.farbe = jetzt === "dunkel" ? "hell" : "dunkel";
-    try { localStorage.setItem("farbe", document.documentElement.dataset.farbe); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
+  const zu = (...teile) => weg("fall", fall, ...teile), name = (ORTE[a.ansicht] || ["", ""])[1];
+  stufen.push([fall, zu(), "fall"]);
+  if (a.ansicht === "klartext") stufen.push(["Akten", zu("akten")], ["Pseudonymisieren", ""]);
+  else if (a.ansicht === "indikator") stufen.push(["Indikatoren", zu("indikatoren")], [a.arg, ""]);
+  else if (a.ansicht === "beleg") stufen.push(["Belege", zu("belege")], [a.arg, ""]);
+  else if (a.ansicht === "roh") stufen.push(["Belege", zu("belege")], [a.arg, zu("beleg", a.arg)], ["Rohdatei", ""]);
+  else if (a.ansicht === "rohdaten") stufen.push(["Belege", zu("belege")], [name, ""]);
+  else if (a.ansicht === "dokument") stufen.push(["Ergebnisse", zu("ergebnisse")], [DOKUMENT_NAME[a.arg] || a.arg, ""]);
+  else if (a.ansicht === "dokumente") stufen.push(["Ergebnisse", zu("ergebnisse")], [name, ""]);
+  else if (a.ansicht === "zurueck") stufen.push(["Bedienen", zu("bedienen")], [name, ""]);
+  else if (a.ansicht === "rapport" && a.arg) stufen.push(["Rapport", zu("rapport")], [a.arg, ""]);
+  else if (a.ansicht !== "uebersicht") stufen.push([name, ""]);
+  return stufen;
+}
+
+function pfadZeigen(a) {
+  const ort = $("#leiste .pfad");
+  if (!ort) return;
+  const stufen = pfadStufen(a), liste = el("ol");
+  stufen.forEach(([text, ziel, art], i) => {
+    const letzte = i === stufen.length - 1;
+    const stufe = letzte ? el("span", { "aria-current": "page", text }) : el("a", { href: ziel, text });
+    if (art === "fall") stufe.classList.add("fallid");
+    const punkt = el("li", art === "fall" ? { klasse: "pfad-fall" } : {}, ...(i ? [symbol("winkel")] : []), stufe);
+    // nach der Fall-ID leise der Titel des Falls, gekürzt
+    if (art === "fall" && zustand.fall === text && zustand.kopf.titel) punkt.append(el("span", { klasse: "pfad-titel", text: zustand.kopf.titel, "data-schild": zustand.kopf.titel }));
+    liste.append(punkt);
   });
-  const modus = !zustand.bedienung ? "Die Oberfläche liest nur." : zustand.geheimnis ? "Bedienbar aus diesem Fenster." :
-    "Dieses Fenster kann nur lesen: Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat.";
-  nav.append(farbe, el("p", { klasse: "klein", text: modus + " Adressen aus dem Fall sind nie anklickbar." }), el("div", { id: "fassung" }));
-  fassungZeigen();
-  if (zustand.anmeldefehler) nav.append(el("p", { klasse: "banner", text: zustand.anmeldefehler }));
+  ort.replaceChildren(liste);
+}
+
+function fachKnopf(name, text) {
+  const knopf = el("button", { type: "button", klasse: "fachknopf", "data-fach": name, "aria-expanded": "false", "aria-controls": "rand" }, symbol(name), text);
+  if (name === "spur") knopf.append(el("span", { klasse: "fach-zahl" }), el("span", { klasse: "fach-neu" }));
+  knopf.addEventListener("click", () => fachSetzen(fachOffen() === name ? "" : name));
+  return knopf;
+}
+
+function leisteBauen(a) {
+  // Die Kopfzeile steht in jeder Ansicht: «Menü» (nur in schmalen Fenstern), der Pfad, mit Fall die Suche und die Knöpfe zum Fach. Darunter, nur bei
+  // Bedarf, eine stehende Zeile Auskunft. Gebaut wird sie nur, wenn sich ändert, was sie anbietet. Der Pfad folgt jeder Adresse
+  const leiste = $("#leiste"), fall = fachFall();
+  const chat = Boolean(fall) && bedienbar() && a.ansicht !== "ermittlung";
+  const auskunft = zustand.anmeldefehler || (zustand.bedienung && !zustand.geheimnis ? OHNE_GEHEIMNIS : "");
+  const merkmal = [fall, chat, auskunft].join("|");
+  if (leiste.dataset.merkmal !== merkmal) {
+    leiste.dataset.merkmal = merkmal;
+    const menue = el("button", { type: "button", klasse: "leise menue-knopf", "aria-expanded": String(document.documentElement.hasAttribute("data-menue")), "aria-controls": "nav" },
+      symbol("menue"), "Menü");
+    menue.addEventListener("click", () => menueSetzen(!document.documentElement.hasAttribute("data-menue")));
+    const zeile = el("div", { klasse: "kopfzeile" }, menue, el("nav", { klasse: "pfad", "aria-label": "Pfad" }));
+    if (fall) {
+      const feld = el("input", { type: "search", name: "q", placeholder: "Im Fall suchen", "aria-label": "Im Fall suchen", autocomplete: "off" });
+      const suche = el("form", { klasse: "suche", role: "search" }, symbol("suche"), feld);
+      suche.addEventListener("submit", (e) => { e.preventDefault(); const text = feld.value.trim(); if (text) location.hash = weg("fall", fall, "suche", text); });
+      zeile.append(suche, fachKnopf("spur", "Arbeitsspur"));
+      if (chat) zeile.append(fachKnopf("chat", "Chat"));
+    }
+    leiste.replaceChildren(zeile);
+    if (auskunft) leiste.append(el("p", { klasse: "auskunft" + (zustand.anmeldefehler ? " fehler" : ""), role: "note" }, ...(zustand.anmeldefehler ? [] : [symbol("schloss")]), auskunft));
+  }
+  pfadZeigen(a);
+  fachKnoepfe();
+}
+
+function menueSetzen(offen) {
+  // In schmalen Fenstern ist die Leiste eine Lade über der Mitte, geöffnet über den Knopf «Menü». Sie trägt dieselben Wörter, nie nur Zeichen
+  const knopf = $("#leiste .menue-knopf");
+  if (offen) document.documentElement.dataset.menue = "1"; else delete document.documentElement.dataset.menue;
+  if (knopf) knopf.setAttribute("aria-expanded", String(offen));
+  const erster = offen ? ($("#nav a[aria-current]") || $("#nav a")) : null;
+  if (erster) erster.focus();
+}
+
+/* ---------- Fach: Arbeitsspur und Chat rechts, zu als Vorgabe. Es öffnet sich nie von selbst ---------- */
+
+function fachOffen() {
+  // Welcher Reiter des Fachs zu sehen ist: keiner, «spur» oder «chat». Ohne Fall und auf einem Klartext-Bildschirm gibt es kein Fach.
+  // Den Chat gibt es nur bedienbar, und nicht in der Ansicht «Ermittlung»: Dort steht er gross in der Mitte
+  if (!fachFall()) return "";
+  if (zustand.fach === "chat" && (!bedienbar() || zustand.ansicht === "ermittlung")) return "";
+  return zustand.fach === "chat" || zustand.fach === "spur" ? zustand.fach : "";
+}
+
+function fachEinrichten() {
+  // Einmal beim Start: zwei Reiter und der Knopf zum Schliessen. Die Wahl gilt für dieses Fenster (sessionStorage)
+  const reiter = el("div", { klasse: "fach-reiter", role: "tablist", "aria-label": "Arbeitsspur und Chat" });
+  for (const [name, text, feld] of [["spur", "Arbeitsspur", "spur"], ["chat", "Chat", "chatrand"]]) {
+    const knopf = el("button", { type: "button", role: "tab", id: "reiter-" + name, "data-fach": name, "aria-controls": feld, "aria-selected": "false", text });
+    knopf.addEventListener("click", () => fachSetzen(name));
+    reiter.append(knopf);
+    $("#" + feld).setAttribute("role", "tabpanel");
+  }
+  reiter.addEventListener("keydown", (e) => {       // Pfeiltasten wechseln den Reiter
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const andere = $$("[role=tab]", reiter).filter(k => !k.hidden && k !== document.activeElement)[0];
+    if (andere) { e.preventDefault(); fachSetzen(andere.dataset.fach); }
+  });
+  const zu = el("button", { type: "button", klasse: "leise fach-zu", "aria-label": "Fach schliessen" }, symbol("zu"));
+  zu.addEventListener("click", () => fachSetzen(""));
+  $("#rand").prepend(el("div", { klasse: "fach-kopf" }, reiter, zu));
+  try { zustand.fach = sessionStorage.getItem("fach") || ""; } catch (e) { /* ohne Speicher ist das Fach zu */ }
+}
+
+function fachSetzen(name) {
+  // Öffnen, wechseln oder schliessen. Nach dem Schliessen kehrt der Fokus zum Knopf in der Kopfzeile zurück
+  const vorher = fachOffen();
+  zustand.fach = name;
+  try { sessionStorage.setItem("fach", name); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
+  fachZeigen();
+  tabellenBreite();       // angedockt nimmt das Fach der Mitte Breite weg (oder gibt sie zurück)
+  const ziel = name ? $(`.fach-reiter [data-fach="${name}"]`) : $(`#leiste .fachknopf[data-fach="${vorher || "spur"}"]`);
+  if (ziel) ziel.focus();
+}
+
+function fachZeigen() {
+  // Was vom Fach zu sehen ist, folgt aus der Wahl, dem Fall und der Ansicht
+  const offen = fachOffen();
+  $("#rand").hidden = !offen;
+  if (offen) document.documentElement.dataset.fach = offen; else delete document.documentElement.dataset.fach;
+  $("#spur").hidden = offen !== "spur";
+  $("#chatrand").hidden = offen !== "chat";
+  for (const knopf of $$(".fach-reiter [role=tab]")) {
+    knopf.setAttribute("aria-selected", String(knopf.dataset.fach === offen));
+    if (knopf.dataset.fach === "chat") knopf.hidden = !bedienbar() || zustand.ansicht === "ermittlung";
+  }
+  if (offen === "spur") zustand.fachNeu = 0;
+  fachKnoepfe();
+  chatEinrichten({ fall: zustand.fall, ansicht: zustand.ansicht });
+  if (offen === "spur") spurHolen();        // wer die Arbeitsspur öffnet, sieht sie sofort auf dem Stand
+}
+
+function fachKnoepfe() {
+  // Die Knöpfe in der Kopfzeile: was offen ist, wie viele Einträge die Arbeitsspur hat, und leise, wie viele seit dem Schliessen dazukamen
+  const offen = fachOffen(), zahl = $("#leiste .fach-zahl"), neu = $("#leiste .fach-neu");
+  for (const knopf of $$("#leiste .fachknopf")) knopf.setAttribute("aria-expanded", String(knopf.dataset.fach === offen));
+  if (zahl) zahl.textContent = zustand.spurFall === zustand.fall && zustand.spurAnzahl != null ? String(zustand.spurAnzahl) : "";
+  if (neu) neu.textContent = zustand.fachNeu ? "+" + zustand.fachNeu : "";
+}
+
+/* ---------- Rückweg: In einer Unteransicht führt eine Zeile zurück, woher man kam ---------- */
+
+function ortName(hash) {
+  // Wie eine Adresse im Rückweg heisst: die Ansicht, bei einer Unteransicht ihre Kennung
+  const teile = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const ansicht = teile[2] || "uebersicht", arg = teile.slice(3).join("/");
+  if (ansicht === "rapport" && arg) return "Rapport, " + arg;
+  if (ansicht === "roh") return "Rohdatei zu " + arg;
+  if (ansicht === "beleg") return "Beleg " + arg;         // «zurück zu Beleg P-0007», nicht nur «zurück zu P-0007»
+  if (ansicht === "indikator") return "Datenblatt " + arg;
+  return (ORTE[ansicht] || ["", ""])[1] || DOKUMENT_NAME[arg] || arg;
+}
+
+function rueckwegZeigen(a, mitte) {
+  // Ziel ist die letzte andere Adresse im selben Fall. Fehlt sie (Lesezeichen, neues Fenster), gilt der feste Elternteil.
+  // Wer im Rapport aus einer Befundkarte einen Beleg öffnet, kommt an den Befund zurück (rapportEinrichten merkt ihn vor)
+  if (!a.fall || !["indikator", "beleg", "roh", "dokument", "zurueck", "suche"].includes(a.ansicht)) return;
+  const zu = (...teile) => weg("fall", a.fall, ...teile), w = zustand.wege;
+  const eltern = { indikator: zu("indikatoren"), beleg: zu("belege"), roh: zu("beleg", a.arg), dokument: zu("ergebnisse"), zurueck: zu("bedienen"), suche: zu() }[a.ansicht];
+  const ziel = w.length > 1 ? w[w.length - 2] : eltern;
+  mitte.prepend(el("p", { klasse: "rueckweg nicht-drucken" }, el("a", { href: ziel }, symbol("zurueck"), "zurück zu " + ortName(ziel))));
+}
+
+function wegMerken(a) {
+  // Die Adressen im offenen Fall, in der Reihenfolge des Besuchs. Führt eine Adresse zur vorletzten zurück, fällt die letzte weg.
+  // Der Rapport an einem Befund (…/rapport/B-03) und der Rapport sind dabei derselbe Ort
+  const w = zustand.wege, neu = location.hash;
+  const gleich = (x, y) => x === y || (/\/rapport$/.test(x) && y.startsWith(x + "/")) || (/\/rapport$/.test(y) && x.startsWith(y + "/"));
+  if (!a.fall || a.fall !== zustand.fall) w.length = 0;
+  if (!a.fall) return;
+  if (w.length > 1 && gleich(w[w.length - 2], neu)) w.pop();
+  else if (!w.length || !gleich(w[w.length - 1], neu)) w.push(neu);
+}
+
+/* ---------- Schild: ein kleines Feld beim Zeiger und beim Fokus, für gekürzte Werte, die Stelle in der Rohdatei und Originalzeiten.
+   Es ersetzt das Verlassen auf das Merkmal title: Das erscheint spät, lässt sich nicht gestalten und nie mit der Tastatur erreichen ---------- */
+
+let schild = null;
+
+function schildWeg() { if (schild) { schild.remove(); schild = null; } }
+
+function schildZeigen(ziel) {
+  schildWeg();
+  if (!ziel.dataset.schild) return;
+  schild = el("div", { klasse: "schild", role: "tooltip", text: ziel.dataset.schild });
+  schild.ziel = ziel;
+  document.body.append(schild);
+  const r = ziel.getBoundingClientRect(), b = schild.getBoundingClientRect();
+  schild.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + "px";
+  schild.style.top = Math.max(8, r.bottom + 6 + b.height > innerHeight ? r.top - b.height - 6 : r.bottom + 6) + "px";
+}
+
+function schildEinrichten() {
+  const ziel = (e) => e.target instanceof Element ? e.target.closest("[data-schild]") : null;
+  document.addEventListener("mouseover", (e) => { const z = ziel(e); if (z) { if (!schild || schild.ziel !== z) schildZeigen(z); } else schildWeg(); });
+  document.addEventListener("focusin", (e) => { const z = ziel(e); if (z) schildZeigen(z); else schildWeg(); });
+  document.addEventListener("scroll", schildWeg, true);
+}
+
+/* ---------- Esc und Hintergrund ---------- */
+
+function tasteEsc(e) {
+  // Esc schliesst, was obenauf liegt, eines nach dem anderen: das Rückfrage-Fenster, das Fach als Lade, die Leiste als Lade, das aufgeklappte
+  // Feld des Fallbands, das Schild, die oberste Meldung. Ein eigenes Fenster fängt Esc vorher selbst ab (dialogZeigen). Im Rückfrage-Fenster
+  // wirkt Esc wie «Erst nachsehen»: Es blendet das Fenster aus und beantwortet nichts. Die Ermittlung wartet weiter
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  const ebene = $("#rueckfrage-ebene");
+  if (!ebene.hidden) {
+    const spaeter = $("[data-spaeter]", ebene);
+    if (spaeter) { e.preventDefault(); spaeter.click(); }
+    return;
+  }
+  const feld = $("#kopf details.fallstand[open]");
+  if (fachOffen() && matchMedia("(max-width: 1279px)").matches) fachSetzen("");
+  else if (document.documentElement.hasAttribute("data-menue")) { menueSetzen(false); const knopf = $("#leiste .menue-knopf"); if (knopf) knopf.focus(); }
+  else if (feld) { feld.open = false; $("summary", feld).focus(); }
+  else if (schild) schildWeg();
+  else if (meldungen.length) meldungSchliessen(meldungen[0]);
+  else return;
+  e.preventDefault();
+}
+
+function sichtbarkeitGeaendert() {
+  // Im Hintergrund ruhen Arbeitsspur, Chat und der Takt des Fallbands (jeder Abruf prüft document.hidden). Kommt das Fenster wieder nach vorn,
+  // holen sie gleich den Stand. Der Abruf der Rückfragen ruht nie: Er setzt den Titel des Reiters, und dort sieht man eine Rückfrage im Hintergrund
+  if (document.hidden || zustand.aus) return;
+  spurHolen();
+  chatHolen();
+  if (zustand.fall) kopfLaden(zustand.fall).catch(kopfTakt);
 }
 
 async function laden() {
   if (zustand.aus) return;          // nach «Alles abschalten» gibt es nichts mehr zu laden, auch nicht über «Zurück» im Browser
-  const a = adresse(), lauf = ++zustand.lauf;
+  let a = adresse();
+  const lauf = ++zustand.lauf;
+  if (!bekannt(a)) {        // bis zum 30.11.2026 erschien dann stumm die Liste der Fälle
+    hinweisZeigen("Diese Adresse gibt es nicht.", "fehler");
+    a = { fall: null, ansicht: "faelle", arg: "" };
+  }
   const gleiche = zustand.adresse === location.hash;
-  navigation(a);
   const mitte = $("#mitte"), hoehe = mitte.scrollTop;
+  let zurueckgekehrt = false;
+  if (!gleiche) {
+    // Jeder Eintrag im Verlauf des Browsers trägt eine Kennung, und zu jeder merkt sich das Fenster den Rollstand: «Zurück» stellt Ansicht und Stelle wieder her
+    if (zustand.eintrag) zustand.rollstand.set(zustand.eintrag, hoehe);
+    const kennung = history.state && history.state.nr;
+    if (kennung) { zustand.eintrag = kennung; zurueckgekehrt = zustand.rollstand.has(kennung); }
+    else {
+      zustand.eintrag = `${zustand.start}:${++zustand.eintraege}`;
+      try { history.replaceState({ nr: zustand.eintrag }, ""); } catch (e) { /* ohne Verlauf beginnt jede Ansicht oben */ }
+    }
+    wegMerken(a);
+    const feld = $("#kopf details.fallstand[open]");
+    if (feld) feld.open = false;        // das aufgeklappte Feld des Fallbands liegt über der Bühne: Es schliesst mit dem Wechsel der Ansicht
+    if (document.documentElement.hasAttribute("data-menue")) menueSetzen(false);       // ebenso die Leiste als Lade in schmalen Fenstern
+    schildWeg();        // ein Schild gehört zu einem Element der alten Ansicht
+  }
+  if (a.ansicht !== "klartext") zustand.ort.fall = a.fall;
+  navigation(a);
   mitte.setAttribute("aria-busy", "true");
   try {
     if (a.fall !== zustand.fall) {
       zustand.fall = a.fall;
       $("#kopf").replaceChildren();
+      clearTimeout(zustand.kopf.timer);
+      Object.assign(zustand.kopf, { html: "", lage: null, nav: null, titel: "" });
+      zustand.indikatoren = [];
       spurNeu(a.fall);
     }
+    leisteBauen(a);
     if (!gleiche && !["neu", "akten", "klartext"].includes(a.ansicht)) zustand.hochgeladen = null;       // die Meldung zum Hochladen gehört zum Akten-Eingang
     if (a.fall) await kopfLaden(a.fall);
     if (lauf !== zustand.lauf) return;          // inzwischen wurde eine andere Ansicht verlangt
@@ -1052,26 +1548,59 @@ async function laden() {
       : bedienbar() && !a.fall && a.ansicht === "fehler" ? await senden("/api/klartext/fehler", {})
       : await holen(pfad);
     if (lauf !== zustand.lauf) return;
+    if (daten.quellen && typeof daten.quellen.bereit === "number") { zustand.quellenZahl = daten.quellen; navStand(); }        // aus der Liste der Fälle
     einsetzen(mitte, daten.html);
+    // Der Balken des Ladens nimmt Platz am Anfang der Mitte ein: Er geht, bevor der Rollstand gesetzt wird, sonst liegt die Stelle danach um einen Abstand daneben
+    mitte.removeAttribute("aria-busy");
+    zustand.klartext = Boolean($(".klartext-band", mitte));      // Klartext-Bildschirm: kein Fach, kein Chat und kein Suchfeld neben echten Angaben (fachFall)
+    mitte.toggleAttribute("data-klartext", zustand.klartext);      // ein Merkmal, keine Klasse: «klartext» heisst schon das Raster des Bildschirms «Pseudonymisieren»
+    if (a.ansicht === "klartext" && zustand.ort.fall !== (daten.ziel || null)) {
+      // Gehört das Dokument zu einem bestehenden Fall, zeigen Leiste und Pfad ihn, mit «Akten» markiert. Das ist nur Orientierung: Offen ist kein Fall
+      zustand.ort.fall = daten.ziel || null;
+      navigation(a);
+    }
     zustand.titel = `${daten.titel} · OSINT-Arbeitsplatz`;
     titelSetzen();
+    symboleEinrichten(mitte);
     einrichten(mitte, a);
     bedienungEinrichten(mitte);
     fehlerEinrichten(mitte, daten);
     quellenEinrichten(mitte);
-    chatEinrichten(a);
-    if (a.ansicht === "rapport" && a.arg) { const ziel = document.getElementById(a.arg); if (ziel) { ziel.scrollIntoView(); ziel.classList.add("ziel"); } }
-    else mitte.scrollTop = gleiche ? hoehe : 0;        // dieselbe Ansicht neu geladen: Die Stelle bleibt
-    if (!gleiche) mitte.focus({ preventScroll: true });
+    rueckwegZeigen(a, mitte);
+    leisteBauen(a);
+    fachZeigen();
+    bandKnopf();
+    bandHoehe();
+    tabellenBreite();
+    const befund = a.ansicht === "rapport" && a.arg ? document.getElementById(a.arg) : null;
+    if (befund) befund.classList.add("ziel");
+    if (befund && !gleiche && !zurueckgekehrt) befund.scrollIntoView();
+    else mitte.scrollTop = gleiche ? hoehe : zurueckgekehrt ? zustand.rollstand.get(zustand.eintrag) || 0 : 0;        // dieselbe Ansicht neu geladen: Die Stelle bleibt
+    if (!gleiche) {
+      mitte.removeAttribute("data-sprung");
+      mitte.focus({ preventScroll: true });
+      $("#ansage").textContent = String(daten.titel || "");        // ein Vorleseprogramm hört den Titel der neuen Ansicht, nicht die ganze Ansicht
+    }
     zustand.adresse = location.hash;
   } catch (e) {
     if (lauf !== zustand.lauf) return;
     zustand.adresse = "";
-    const zurueck = a.ansicht === "klartext" ? ["#/neu", "Zum Akten-Eingang"] : a.fall ? [weg("fall", a.fall), "Zur Fallübersicht"] : ["#/", "Zur Liste der Fälle"];
+    zustand.klartext = false;
+    mitte.removeAttribute("data-klartext");
+    // Gibt es den Fall nicht, führt der Weg zur Liste der Fälle: Die Fallübersicht desselben Falls zeigte nur wieder diese Seite
+    const zurueck = a.ansicht === "klartext" ? ["#/neu", "Zum Akten-Eingang"] : a.fall && zustand.kopf.html ? [weg("fall", a.fall), "Zur Fallübersicht"] : ["#/", "Zur Liste der Fälle"];
     const wege = el("p", {}, el("a", { href: zurueck[0], text: zurueck[1] }));
     if (bedienbar() && a.ansicht !== "fehler") wege.append(" · ", el("a", { href: "#/fehler", text: "Zum Fehlerprotokoll" }));
-    mitte.replaceChildren(el("h1", { text: "Das hat nicht geklappt" }), el("p", { klasse: "banner", text: e.message }), wege);
-    chatEinrichten({ fall: null, ansicht: "" });
+    mitte.replaceChildren(el("h1", { text: "Das hat nicht geklappt" }), el("p", { klasse: "banner fehler", text: e.message }), wege);
+    if (a.fall && !zustand.kopf.html) {
+      // Zu diesem Fall kam kein Fallband: Es gibt ihn nicht (mehr). Dann ist auch keiner offen, und nichts fragt weiter nach seiner Arbeitsspur
+      zustand.fall = null; zustand.ort.fall = null;
+      spurNeu(null);
+      a = { fall: null, ansicht: "", arg: "" };
+      navigation(a);
+    }
+    leisteBauen(a);
+    fachZeigen();
   }
   mitte.removeAttribute("aria-busy");
 }
@@ -1079,8 +1608,81 @@ async function laden() {
 async function kopfLaden(fall) {
   const daten = await holen(`/api/fall/${encodeURIComponent(fall)}/kopf`);
   if (fall !== zustand.fall) return;
-  einsetzen($("#kopf"), daten.html);
+  const k = zustand.kopf, kopf = $("#kopf");
+  if (daten.html !== k.html) {
+    // Ersetzt wird das Fallband nur, wenn es sich geändert hat: So bleibt das aufgeklappte Feld offen, und was dort den Fokus hält, behält ihn
+    const offen = Boolean($("details.fallstand[open]", kopf));
+    einsetzen($("#kopf"), daten.html);
+    k.html = daten.html;
+    const feld = $("details.fallstand", kopf);
+    if (feld) feld.open = offen;
+    symboleEinrichten(kopf);
+  }
+  const titel = k.titel;
+  Object.assign(k, { lage: daten.lage || null, nav: daten.nav || null, titel: daten.titel || "" });
   zustand.indikatoren = daten.indikatoren || [];
+  const q = (daten.nav || {}).quellen;        // die Zahl an «Quellen» auch in einem Fenster, das direkt im Fall öffnet
+  if (q && typeof q.bereit === "number") zustand.quellenZahl = q;
+  navStand();
+  if (titel !== k.titel) pfadZeigen(adresse());
+  bandKnopf();
+  lageAbgleichen();
+  kopfTakt();
+}
+
+function lageAbgleichen() {
+  // Der Block «Lage» der Fallübersicht sagt ausgeschrieben, was das Fallband kurz sagt. Er kam mit der Ansicht, das Band wird nachgeführt (kopfTakt).
+  // Ist die Lage inzwischen eine andere (Zustandsmarke, «laut Akte», nächster Schritt, Fortschritt, Hinweise), holt das Skript die Ansicht neu, an
+  // derselben Stelle: Band und Block widersprechen sich nie. Was sich in derselben Lage laufend ändert (der Satz einer laufenden Ermittlung, woran ein
+  // Schritt erkannt wird, die Zeit des letzten Eintrags), übernimmt es an Ort und Stelle aus dem Band: Sonst lüde die Übersicht bei jedem Schritt neu.
+  // Lädt gerade eine Ansicht, gibt es nichts abzugleichen: Sie kommt ohnehin mit dem neuesten Stand
+  const mitte = $("#mitte"), block = $("section.lage", mitte), band = $("#kopf .fallzeile");
+  if (!block || !band || mitte.hasAttribute("aria-busy")) return;
+  const text = (x) => (x ? x.textContent.replace(/\s+/g, " ").trim() : "");
+  const zug = (marke, akte, wurzel, schritte) => [text(marke), akte ? "laut Akte" : "", akte && $(".zuletzt", wurzel) ? "zuletzt" : "",
+    $$("[data-naechster]", wurzel).map(x => x.dataset.naechster + ":" + text(x)).join(),
+    schritte.map(li => (li.classList[0] || "") + (li.hasAttribute("aria-current") ? "*" : "")).join(),
+    $$(".lage-hinweis", wurzel).map(text).join("|")].join("\n");
+  const akteBand = Boolean($("summary > .klein", band)), akteBlock = Boolean($(".lage-wort > .klein", block));
+  if (zug($("summary > .marke", band), akteBand, band, $$("ol.schritte > li", band)) !== zug($(".lage-wort > .marke", block), akteBlock, block, $$("ol.fortschritt > li", block))) {
+    laden();
+    return;
+  }
+  const satz = $(".lage-satz", band), aussage = $(".lage-aussage", block);
+  if (satz && aussage && aussage.textContent !== satz.textContent) aussage.textContent = satz.textContent;
+  const woran = $$("ol.schritte > li .woran", band);
+  $$("ol.fortschritt > li .woran", block).forEach((w, i) => { if (woran[i] && w.textContent !== woran[i].textContent) w.textContent = woran[i].textContent; });
+  const zeitBand = $(".zuletzt", band), zeitBlock = $(".zuletzt", block);
+  if (zeitBand && zeitBlock && text(zeitBand) !== text(zeitBlock)) {
+    zeitBlock.replaceChildren(...Array.from(zeitBand.cloneNode(true).childNodes));
+    $$("time[title]", zeitBlock).forEach(t => { t.dataset.schild = t.title; t.removeAttribute("title"); });     // wie in einrichten: Schild statt title
+  }
+}
+
+function kopfTakt() {
+  // Das Fallband wird geholt bei jedem Wechsel der Ansicht, nach jeder Handlung, bei neuen Einträgen der Arbeitsspur und bei geändertem Stand von Chat
+  // und Rückfragen. Dazu alle 15 Sekunden, solange ein Fall offen und das Fenster zu sehen ist: So zeigt es auch, was anderswo geschah
+  clearTimeout(zustand.kopf.timer);
+  if (!zustand.fall || zustand.aus || document.hidden) return;
+  zustand.kopf.timer = setTimeout(() => { if (zustand.fall) kopfLaden(zustand.fall).catch(kopfTakt); }, 15000);
+}
+
+function bandKnopf() {
+  // Ein gefüllter Knopf je Bildschirm, oder keiner: Zeigt die Ansicht schon das Ziel des Knopfs im Fallband, fällt er weg, ebenso, wenn sie
+  // denselben Knopf selbst trägt (Block «Lage» der Fallübersicht). Hat die Ansicht einen anderen gefüllten Knopf, tritt der im Band auf den zweiten Rang zurück.
+  // Der Satz des Bands steht in der Fallübersicht ausgeschrieben im Block «Lage»: Dort fällt er im Band weg, die Zustandsmarke bleibt
+  const satz = $("#kopf .lage-satz");
+  if (satz) satz.hidden = Boolean($("#mitte section.lage"));
+  const knopf = $("#kopf [data-naechster]");
+  if (!knopf) return;
+  knopf.hidden = zustand.ansicht === knopf.dataset.naechster || $$("#mitte [data-naechster]").some(k => k.dataset.naechster === knopf.dataset.naechster);
+  knopf.classList.toggle("haupt", !$("#mitte .haupt"));
+}
+
+function bandHoehe() {
+  // Das Band «lokal, Klartext» bleibt beim Rollen oben stehen. Was sonst oben klebt (Leiste der Auswahl, rechte Spalte), rückt um seine Höhe darunter
+  const band = $("#mitte .klartext-band");
+  $("#mitte").style.setProperty("--band-h", band ? band.offsetHeight + "px" : "0px");
 }
 
 /* ---------- Tabellen: sortieren, filtern, CSV ---------- */
@@ -1098,6 +1700,25 @@ function csvSicher(text) {      // eine Zelle, die mit = + - @ beginnt, hält ei
   return /[";\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 
+const NACHWEIS = ["Abfragezeit", "Stelle in der Rohdatei", "Werkzeug", "Datei"];        // Spalten, die belegen, woher ein Wert stammt
+
+function nurZahl(zelle) {
+  // Eine Zahl (auch 1'234 oder 12,5) oder eine Grösse, deren genauer Wert im Merkmal steht («340 KB»)
+  const roh = zelle.querySelector("[data-roh]");
+  return roh && zelle.children.length === 1 ? !Number.isNaN(Number(roh.dataset.roh)) && roh.dataset.roh !== "" : /^-?\d[\d'’ ]*([.,]\d+)?$/.test(zelle.textContent.trim());
+}
+
+function kuerzen(wert) {
+  // Ein langer Wert in einer Tabelle steht auf einer Zeile und ist in der Mitte gekürzt: 22 Zeichen, «…», 12 Zeichen. Im Dokument bleibt er ganz:
+  // Die Mitte ist nur verborgen. Filter, Sortieren, CSV und Kopieren arbeiten mit dem vollen Wert, und das Schild zeigt ihn beim Zeiger und beim Fokus
+  const text = wert.textContent;
+  if (wert.childElementCount || text.length <= 36) return;
+  wert.replaceChildren(text.slice(0, 22), el("span", { klasse: "kurz-mitte", text: text.slice(22, -12) }), text.slice(-12));
+  wert.classList.add("kurz");
+  wert.dataset.schild = text;
+  wert.tabIndex = 0;
+}
+
 function tabelleEinrichten(tabelle) {
   if (tabelle.dataset.fertig || tabelle.closest("[data-ohne-leiste]")) return;      // eine Tafel, die sich laufend erneuert, bekommt keine Leiste
   if (!tabelle.tHead) {     // Tabellen des Rapports haben ihre Kopfzeile als erste Zeile: Sie wird zum Tabellenkopf
@@ -1108,11 +1729,44 @@ function tabelleEinrichten(tabelle) {
   const koerper = tabelle.tBodies[0];
   if (!koerper) return;
   tabelle.dataset.fertig = "1";
+  // Jede Tabelle steht in einer Hülle, die seitlich rollen kann, wenn die Tabelle breiter ist als die Mitte (tabellenBreite). Die meisten Tabellen
+  // des Rapports bringen keine mit
+  if (!tabelle.closest(".tabelle-breit")) { const huelle = el("div", { klasse: "tabelle-breit" }); tabelle.before(huelle); huelle.append(tabelle); }
   const zeilen = () => Array.from(koerper.rows);
+  // Spalten einordnen: Der Nachweis (wann gefragt, wo in der Rohdatei, welches Werkzeug, welche Datei) steht leiser da, aber immer sichtbar.
+  // Eine Spalte, deren Zellen nur Zahlen oder Grössen sind, steht rechtsbündig
+  Array.from(tabelle.tHead.rows[0].cells).forEach((th, spalte) => {
+    const zellen = zeilen().map(z => z.cells[spalte]).filter(Boolean);
+    const klasse = NACHWEIS.includes(th.textContent.trim()) ? "nachweis" : zellen.length && zellen.every(nurZahl) ? "zahl" : "";
+    if (klasse) for (const zelle of [th, ...zellen]) zelle.classList.add(klasse);
+  });
+  // Kennungen brechen nie um (Stilregel zu .kennung): ein Wert in Festbreite, ein Wert aus einer Quelle, der nur aus einem Wort besteht (Adresse,
+  // Prüfsumme, Transaktion), und jede Zelle, deren Text kein Leerzeichen hat (Beleg, Port, Block). Was länger ist als 36 Zeichen, wird in der Mitte gekürzt
+  for (const wert of $$("td .mono, td .w", tabelle)) {
+    if (!wert.classList.contains("mono") && /\s/.test(wert.textContent.trim())) continue;
+    wert.classList.add("kennung");
+    kuerzen(wert);
+  }
+  for (const td of $$("td", tabelle)) {
+    const text = td.textContent.trim();
+    if (!text || /\s/.test(text) || $("div, p, br, ul, ol", td)) continue;       // zwei Angaben untereinander sind keine Kennung
+    td.classList.add("kennung");
+    if (!td.childElementCount) kuerzen(td);
+  }
+  for (const z of zeilen()) {
+    // Führt die erste Zelle mit genau einem Verweis in die Oberfläche, ist die ganze Zeile sein Ziel für die Maus. Für die Tastatur bleibt es der Verweis
+    const verweise = z.cells[0] ? $$("a", z.cells[0]) : [];
+    if (verweise.length !== 1 || !(verweise[0].getAttribute("href") || "").startsWith("#/")) continue;
+    z.classList.add("zeile-ziel");
+    z.addEventListener("click", (e) => {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.target.closest("a, button, input, select, textarea, label, summary, .hilfe") || String(getSelection())) return;
+      location.hash = verweise[0].getAttribute("href");
+    });
+  }
   const leiste = el("div", { klasse: "tabellenleiste nicht-drucken" });
   const zahl = el("span", { klasse: "klein" });
   const feld = el("input", { type: "search", placeholder: "Tabelle filtern", "aria-label": "Tabelle filtern: " + (tabelle.dataset.name || "") });
-  const csv = el("button", { type: "button", text: "CSV" });
+  const csv = el("button", { type: "button", klasse: "leise", text: "CSV" });
   const zaehlen = () => { const sichtbar = zeilen().filter(z => !z.hidden).length; zahl.textContent = `${sichtbar} von ${zeilen().length} Zeilen`; };
   feld.addEventListener("input", () => {
     const q = feld.value.trim().toLocaleLowerCase("de-CH");
@@ -1129,8 +1783,14 @@ function tabelleEinrichten(tabelle) {
   // Auf einem Bildschirm mit echten Angaben (Band «lokal, Klartext») bekommt keine Tabelle den Knopf «CSV»: Die Datei läge im Ordner für
   // Downloads, ausserhalb der geschützten Ablage. Bis zum 23.11.2026 liess sich so die Tabelle «Angaben und Platzhalter» speichern
   const klartext = Boolean(tabelle.closest("#mitte") && $("#mitte .klartext-band"));
-  leiste.append(feld, ...(klartext ? [] : [csv]), zahl);
-  (tabelle.closest(".tabelle-breit") || tabelle).before(leiste);
+  // Dazu die zweite Sicherung: Der Server kennzeichnet die zwei Tabellen mit echten Angaben selbst (data-ohne-csv), unabhängig vom Band
+  const ohneCsv = tabelle.hasAttribute("data-ohne-csv");
+  if (ohneCsv) leiste.append(feld, zahl);
+  else leiste.append(feld, ...(klartext ? [] : [csv]), zahl);
+  // Die Leiste mit Filter und Zähler steht erst ab neun Zeilen über der Tabelle. Darunter bleibt ein leises «CSV» am Fuss. Sortieren geht immer
+  const huelle = tabelle.closest(".tabelle-breit") || tabelle;
+  if (zeilen().length >= 9) huelle.before(leiste);
+  else if (!ohneCsv && !klartext) huelle.after(el("p", { klasse: "tabellenfuss nicht-drucken" }, csv));
   Array.from(tabelle.tHead.rows[0].cells).forEach((th, spalte) => {
     if (th.querySelector("input")) return;        // die Spalte mit den Haken zum Auswählen sortiert nicht
     const knopf = el("button", { type: "button", klasse: "sortieren", title: "Nach dieser Spalte sortieren" });
@@ -1151,30 +1811,86 @@ function tabelleEinrichten(tabelle) {
   zaehlen();
 }
 
+function tabellenBreite(wurzel = $("#mitte")) {
+  // Eine Tabelle, die trotz gekürzter Werte breiter ist als die Mitte, rollt für sich seitlich (erste Spalte bleibt stehen): Sonst rollte die ganze Ansicht
+  // quer, oder die Kennungen brächen um. Gemessen nach dem Einsetzen, bei geänderter Fenstergrösse und wenn das Fach auf- oder zugeht
+  const huellen = $$(".tabelle-breit", wurzel).filter(h => !h.closest("[hidden]"));
+  huellen.forEach(h => h.classList.remove("rollt"));
+  const breit = huellen.filter(h => { const t = $("table", h); return t && t.offsetWidth > h.clientWidth + 1; });
+  breit.forEach(h => h.classList.add("rollt"));
+  // Wie breit die stehende erste Spalte ist: So weit hält die Hülle links frei, wenn der Browser ein Ziel hineinrollt (Stilregel .tabelle-breit.rollt)
+  for (const h of breit) { const erste = ($("table", h).rows[0] || { cells: [] }).cells[0]; h.style.setProperty("--erste-spalte", (erste ? erste.offsetWidth : 0) + "px"); }
+}
+
+function fokusFrei(e) {
+  // Ein Ziel mit Fokus in der Mitte liegt nie unter etwas, das klebt: unter der stehenden ersten Spalte einer Tabelle, die seitlich rollt, oder (rückwärts
+  // mit Umschalt+Tab) unter einem Tabellenkopf oder einer Filterleiste, die oben klebt. Der Browser rollt ein Ziel nur, wenn es aus der rollenden Fläche
+  // ragt, nicht wenn etwas Klebendes darüber liegt. Dann rollt die Hülle zurück, bis das Ziel rechts neben der Spalte steht, oder die Mitte, bis es unter
+  // dem Kopf steht, je mit 8 px für den Rahmen. Geprüft gleich beim Fokus und nochmals vor dem nächsten Bild, nachdem der Browser selbst gerollt hat.
+  // Bis zum 30.11.2026 lagen die Spalte über Zellen der Abdeckung und über Werten im Datenblatt, die Köpfe über Belegen, die den Fokus hatten
+  const ziel = e.target instanceof Element ? e.target : null, mitte = $("#mitte");
+  if (!ziel || ziel === mitte || !mitte.contains(ziel)) return;
+  const freilegen = () => {
+    if (document.activeElement !== ziel) return;
+    // seitlich: Das Ziel steht rechts neben der ersten Spalte, auch wenn es zuvor ganz links ausserhalb der Hülle lag
+    const huelle = ziel.closest(".tabelle-breit.rollt"), zelle = ziel.closest("td, th"), erste = zelle && zelle.parentElement.cells[0];
+    if (huelle && zelle && zelle !== erste && getComputedStyle(erste).position === "sticky") {
+      const fehlt = erste.getBoundingClientRect().right + 8 - ziel.getBoundingClientRect().left;
+      if (fehlt > 0) huelle.scrollLeft -= fehlt;
+    }
+    // oben: Was an der linken oberen Ecke des Ziels liegt (im sichtbaren Teil der Mitte gesucht), darf nicht kleben
+    const r = ziel.getBoundingClientRect(), m = mitte.getBoundingClientRect();
+    const oben = document.elementFromPoint(Math.min(Math.max(r.left, m.left) + 8, r.right - 1), r.top + Math.min(r.height / 2, 8));
+    if (!oben || ziel.contains(oben) || oben.contains(ziel)) return;
+    let kleber = oben;
+    while (kleber && kleber !== mitte && getComputedStyle(kleber).position !== "sticky") kleber = kleber.parentElement;
+    if (!kleber || kleber === mitte || !mitte.contains(kleber) || kleber === erste) return;
+    const k = kleber.getBoundingClientRect();
+    if (k.bottom > r.top) mitte.scrollTop -= k.bottom + 8 - r.top;
+  };
+  freilegen();
+  requestAnimationFrame(freilegen);
+}
+
 /* ---------- Was jede Ansicht bekommt ---------- */
 
 function einrichten(wurzel, a) {
   $$("table", wurzel).forEach(tabelleEinrichten);       // jede Tabelle: sortieren, filtern, CSV
-  $$(".hilfe", wurzel).forEach(h => h.addEventListener("click", () => { h.classList.toggle("offen"); h.dataset.text = h.getAttribute("title"); }));
+  for (const h of $$(".hilfe", wurzel)) {       // das Hilfezeichen «?»: mit der Maus und mit Eingabe oder Leertaste
+    const zeigen = () => { h.classList.toggle("offen"); h.dataset.text = h.getAttribute("title"); };
+    h.addEventListener("click", zeigen);
+    h.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); zeigen(); } });
+  }
   const form = $(".suchform", wurzel);
   if (form) form.addEventListener("submit", (e) => { e.preventDefault(); location.hash = weg("fall", a.fall, "suche", $("#suchfeld").value.trim()); });
-  $$("[data-stelle]", wurzel).forEach(w => { if (!w.title) w.title = "Stelle in der Rohdatei: " + (w.dataset.stelle || "(die ganze Antwort)"); });
+  // Ein Knopf, der an eine Stelle derselben Ansicht führt (Kachel «Quellen genutzt», «Offene Punkte»): Er rollt hin, setzt den Fokus dorthin
+  // und lässt die Adresse, wie sie ist. Im Hash stehen die Ansichten
+  for (const k of $$("button[data-sprung]", wurzel)) {
+    k.addEventListener("click", () => {
+      const ziel = $$("[data-sprungziel]", wurzel).find(z => z.dataset.sprungziel === k.dataset.sprung);
+      if (!ziel) return;
+      ziel.tabIndex = -1;
+      ziel.scrollIntoView({ block: "start" });
+      ziel.focus({ preventScroll: true });
+    });
+  }
+  // Wo ein Wert in der Rohdatei steht und was eine Zeit im Original war, zeigt das Schild beim Zeiger
+  $$("[data-stelle]", wurzel).forEach(w => { if (!w.dataset.schild) w.dataset.schild = "Stelle in der Rohdatei: " + (w.dataset.stelle || "(die ganze Antwort)"); });
+  $$("time[title]", wurzel).forEach(t => { t.dataset.schild = t.title; t.removeAttribute("title"); });
   const rapport = $(".rapport", wurzel);
   if (rapport) rapportEinrichten(rapport, a);
 }
 
-/* ---------- Arbeitsspur ---------- */
+/* ---------- Arbeitsspur: das Abfrageprotokoll, laufend nachgeführt. Sie steht im Fach, hinter dem Knopf «Arbeitsspur» der Kopfzeile ---------- */
 
 const SPUR_FILTER = [["abfrage", "Abfragen"], ["kein_treffer", "kein Treffer"], ["fehlschlag", "Fehlschläge"], ["auswertung", "Auswertungen"], ["freigabe", "Freigaben"]];
 
 function spurNeu(fall) {
   clearTimeout(zustand.spurTimer);
-  zustand.spurStand = 0; zustand.spurFall = fall;
+  zustand.spurStand = 0; zustand.spurFall = fall; zustand.spurAnzahl = null; zustand.fachNeu = 0;
   const spur = $("#spur");
   spur.replaceChildren();
-  $("#rand").hidden = !fall;        // der rechte Rand gehört zum Fall: Arbeitsspur und, wenn bedienbar, der Chat
   if (!fall) return;
-  spur.append(el("h2", { text: "Arbeitsspur" }));
   const filter = el("div", { klasse: "spurfilter", role: "group", "aria-label": "Arbeitsspur filtern" });
   for (const [name, text] of SPUR_FILTER) {
     const knopf = el("button", { type: "button", "aria-pressed": "false", text });
@@ -1195,37 +1911,88 @@ function spurFiltern() {
   for (const li of $$("#spurliste li")) li.hidden = f.size > 0 && !Array.from(f).some(name => li.dataset.klassen.split(" ").includes(name));
 }
 
+async function belegeNachfuehren() {
+  // «Belege» zeigt jeden Eintrag des Protokolls. Kommen während einer Ermittlung neue dazu, holt das Skript die Ansicht an derselben Adresse neu: Zahl,
+  // Kette und Tabelle stimmen dann wieder mit der Leiste überein. Was jemand in der Tabelle eingestellt hat (Filter, Sortierung, Fokus im Filterfeld)
+  // und wie weit er gerollt hat, gilt danach wie vorher. Bis zum 30.11.2026 blieb die Ansicht auf dem Stand beim Öffnen
+  const mitte = $("#mitte"), hash = location.hash;
+  const alt = $('table[data-name="Belege"]', mitte), feld = $(".tabellenleiste input", mitte);
+  const fokus = Boolean(feld) && document.activeElement === feld;
+  const koepfe = alt && alt.tHead ? Array.from(alt.tHead.rows[0].cells) : [];
+  const spalte = koepfe.findIndex(th => th.hasAttribute("aria-sort"));
+  const richtung = spalte >= 0 ? koepfe[spalte].getAttribute("aria-sort") : "";
+  const roll = mitte.scrollTop;
+  await laden();
+  if (location.hash !== hash || zustand.ansicht !== "belege") return;       // inzwischen eine andere Ansicht
+  const filter = feld ? feld.value : "";        // das alte Feld behält, was bis zum Ersetzen getippt wurde
+  const neu = $('table[data-name="Belege"]', mitte), neuesFeld = $(".tabellenleiste input", mitte);
+  if (neu && spalte >= 0 && neu.tHead && neu.tHead.rows[0].cells[spalte]) {
+    const knopf = $(".sortieren", neu.tHead.rows[0].cells[spalte]);      // ein Klick sortiert aufsteigend, der zweite absteigend
+    if (knopf) { knopf.click(); if (richtung === "descending") knopf.click(); }
+  }
+  if (neuesFeld && filter) { neuesFeld.value = filter; neuesFeld.dispatchEvent(new Event("input")); }
+  if (neuesFeld && fokus) neuesFeld.focus({ preventScroll: true });
+  mitte.scrollTop = roll;
+}
+
+function spurPause() {
+  // Alle drei Sekunden, wo jemand der Ermittlung zusieht: das Fach offen auf «Arbeitsspur», die Ansicht «Ermittlung» oder «Belege», oder die Lage «läuft».
+  // Sonst alle zehn: Die Zahl am Knopf und das Fallband bleiben auch dann auf dem Stand
+  const lage = zustand.kopf.lage;
+  return fachOffen() === "spur" || ["ermittlung", "belege"].includes(zustand.ansicht) || (lage && lage.stufe === "laeuft") ? 3000 : 10000;
+}
+
 async function spurHolen() {
   const fall = zustand.spurFall;
+  clearTimeout(zustand.spurTimer);
   if (!fall || zustand.aus) return;
+  if (document.hidden || zustand.spurHolt) return;       // im Hintergrund ruht der Abruf (sichtbarkeitGeaendert nimmt ihn wieder auf), und nie laufen zwei zugleich
+  zustand.spurHolt = true;
   try {
+    const erster = zustand.spurStand === 0;
     const daten = await holen(`/api/fall/${encodeURIComponent(fall)}/spur?ab=${zustand.spurStand}`);
-    if (fall !== zustand.spurFall) return;
     const liste = $("#spurliste");
-    for (const e of daten.eintraege) {
-      const klassen = [e.klasse].concat(e.freigabe || e.ergebnis === "abgelehnt" ? ["freigabe"] : []);
-      const zeit = e.zeit_anzeige || "";       // Zeitzone des Arbeitsplatzes, vom Server gerechnet
-      const art = e.art_wort || "passiv";      // das Wort kommt vom Server (tools/ui/daten.py), wie Zeichen und Farbe des Ergebnisses
-      const kopf = el("div", { klasse: "spurkopf" }, el("a", { href: weg("fall", fall, "beleg", e.id), text: e.id }), el("time", { text: zeit, title: (e.zeit || "") + " (UTC)" }),
-        el("span", { klasse: "marke", text: art }));
-      const text = el("div", { klasse: "spurtext" });
-      text.append(el("span", { klasse: "z-" + (e.farbe || "kritisch"), text: (e.zeichen || "?") + " " }),
-        el("b", { text: e.quelle || "" }), document.createTextNode(" · "), el("span", { klasse: "mono", text: e.ziel || "" }));
-      const li = el("li", { "data-klassen": klassen.join(" ") }, kopf, text);
-      if (e.aus_cache) li.append(el("div", { klasse: "klein", text: `aus dem Fall-Cache (${e.aus_cache})` }));
-      if (e.fehler) li.append(el("div", { klasse: "klein", text: e.fehler }));
-      liste.prepend(li);
+    if (fall === zustand.spurFall && liste) {
+      for (const e of daten.eintraege) {
+        const klassen = [e.klasse].concat(e.freigabe || e.ergebnis === "abgelehnt" ? ["freigabe"] : []);
+        const zeit = e.zeit_anzeige || "";       // Zeitzone des Arbeitsplatzes, vom Server gerechnet
+        const art = e.art_wort || "passiv";      // das Wort kommt vom Server (tools/ui/daten.py), wie Zeichen und Farbe des Ergebnisses
+        // Zwei Zeilen je Eintrag: oben Zeichen, Quelle und das Ziel auf einer Zeile (ganz im Schild), unten leise Beleg, Zeit und die Art, wenn sie nicht «passiv» ist
+        const oben = el("div", { klasse: "spurtext" }, el("span", { klasse: "z-" + (e.farbe || "kritisch"), text: (e.zeichen || "?") + " " }),
+          el("b", { text: e.quelle || "" }), el("span", { klasse: "mono spurziel", text: e.ziel || "", "data-schild": e.ziel || "" }));
+        const unten = el("div", { klasse: "spurkopf" }, el("a", { href: weg("fall", fall, "beleg", e.id), text: e.id }),
+          el("time", { text: zeit, "data-schild": (e.zeit || "") + " (UTC)" }));
+        if (art !== "passiv") unten.append(el("span", { klasse: "marke", text: art }));
+        const li = el("li", { "data-klassen": klassen.join(" ") }, oben, unten);
+        if (e.aus_cache) li.append(el("div", { klasse: "klein", text: `aus dem Fall-Cache (${e.aus_cache})` }));
+        if (e.fehler) li.append(el("div", { klasse: "klein", text: e.fehler }));
+        liste.prepend(li);
+      }
+      zustand.spurAnzahl = daten.anzahl;
+      if (daten.eintraege.length) {
+        zustand.spurStand = daten.anzahl;
+        spurFiltern();
+        // Das Fach öffnet sich nie von selbst: Was dazukam, während es zu war, steht als Zahl am Knopf
+        if (!erster && fachOffen() !== "spur") zustand.fachNeu += daten.eintraege.length;
+        // Steht die Ansicht «Belege» offen, kommt sie mit den neuen Einträgen neu (und mit ihr das Fallband). Sonst nur das Fallband
+        if (zustand.fall === fall && !erster) (zustand.ansicht === "belege" ? belegeNachfuehren() : kopfLaden(fall)).catch(() => {});
+      }
+      fachKnoepfe();
+      const fuss = $("#spurfuss");
+      fuss.replaceChildren(el("span", { text: `${daten.anzahl} Einträge · ` }),
+        el("span", { klasse: daten.kette_ok ? "z-gut" : "z-kritisch", text: daten.kette_ok ? "✓ Kette unversehrt" : "✕ Kette gebrochen: " + (daten.kette_fehler[0] || "") }));
+      for (const f of daten.freigaben) fuss.append(el("div", { text: `Freigabe «${f.anzeige || f.name}»: erteilt durch ${f.durch}` }));
+      // Der Weg zur ganzen Liste: die Ansicht «Belege», mit allem, was die Arbeitsspur zeigt, auch ohne Rohdatei
+      fuss.append(el("div", {}, el("a", { href: weg("fall", fall, "belege"), text: "Alle Belege" })));
     }
-    if (daten.eintraege.length) { zustand.spurStand = daten.anzahl; spurFiltern(); if (zustand.fall === fall) kopfLaden(fall).catch(() => {}); }
-    const fuss = $("#spurfuss");
-    fuss.replaceChildren(el("span", { text: `${daten.anzahl} Einträge · ` }),
-      el("span", { klasse: daten.kette_ok ? "z-gut" : "z-kritisch", text: daten.kette_ok ? "✓ Kette unversehrt" : "✕ Kette gebrochen: " + (daten.kette_fehler[0] || "") }));
-    for (const f of daten.freigaben) fuss.append(el("div", { text: `Freigabe ${f.name}: erteilt durch ${f.durch}` }));
   } catch (e) {
     const fuss = $("#spurfuss");
     if (fuss) fuss.textContent = "Die Arbeitsspur ist nicht erreichbar. Läuft die Oberfläche noch? " + e.message;
   }
-  zustand.spurTimer = setTimeout(spurHolen, 3000);
+  zustand.spurHolt = false;
+  if (fall !== zustand.spurFall) return spurHolen();        // inzwischen ist ein anderer Fall offen: gleich für ihn holen
+  clearTimeout(zustand.spurTimer);
+  zustand.spurTimer = setTimeout(spurHolen, spurPause());
 }
 
 /* ---------- Rapport: filtern, aufklappen, Graf, Zeitachse, Geldfluss ---------- */
@@ -1392,13 +2159,24 @@ function zeitachseEinrichten(liste, ereignisse) {
 /* ---------- Start ---------- */
 
 try { const farbe = localStorage.getItem("farbe"); if (farbe) document.documentElement.dataset.farbe = farbe; } catch (e) { /* ohne Speicher gilt die Vorgabe des Systems */ }
-addEventListener("beforeprint", () => $$("details").forEach(d => { d.dataset.war = d.open ? "1" : ""; d.open = true; }));
-addEventListener("afterprint", () => $$("details").forEach(d => { d.open = d.dataset.war === "1"; }));
-addEventListener("resize", chatHoehe);
+// Vor dem Druck geht alles Eingeklappte auf, damit nichts fehlt. Ausser dem Feld des Fallbands: Das Band druckt als eine Zeile (wer es aufklappt, druckt es mit)
+addEventListener("beforeprint", () => $$("details:not(.fallstand)").forEach(d => { d.dataset.war = d.open ? "1" : ""; d.open = true; }));
+addEventListener("afterprint", () => $$("details:not(.fallstand)").forEach(d => { d.open = d.dataset.war === "1"; }));
+addEventListener("resize", () => { chatHoehe(); bandHoehe(); tabellenBreite(); });
 // Was im Skript dieses Fensters schiefgeht, steht sonst nur in der Konsole des Browsers: Es geht ins Fehlerprotokoll
 addEventListener("error", (e) => fehlerMelden(e.message || "Fehler im Skript der Oberfläche", (e.filename ? `${e.filename}:${e.lineno}:${e.colno}\n` : "") + ((e.error && e.error.stack) || "")));
 addEventListener("unhandledrejection", (e) => { const g = e.reason; fehlerMelden("Unbehandelter Fehler: " + ((g && g.message) || String(g)), (g && g.stack) || ""); });
 // Der Sprungverweis «Zum Inhalt» setzt den Fokus und lässt die Adresse, wie sie ist: Im Hash stehen die Ansichten. Bis zum 23.11.2026
-// änderte er ihn auf «#mitte», und die Oberfläche zeigte statt der offenen Ansicht die Liste der Fälle
+// änderte er ihn auf «#mitte», und die Oberfläche zeigte statt der offenen Ansicht die Liste der Fälle.
+// Das Merkmal data-sprung lässt die Mitte ihren Fokusrahmen zeigen: nur nach dem Sprung, nicht nach jedem Wechsel der Ansicht. Es steht,
+// bevor der Fokus kommt (die erste Zeile läuft vor der zweiten), und geht, sobald der Fokus die Mitte verlässt
+$(".sprung").addEventListener("click", () => { $("#mitte").dataset.sprung = "1"; });
 $(".sprung").addEventListener("click", (e) => { e.preventDefault(); $("#mitte").focus(); });
+$("#mitte").addEventListener("blur", (e) => e.target.removeAttribute("data-sprung"));
+addEventListener("keydown", tasteEsc);
+document.addEventListener("keydown", rueckfrageFokus);
+document.addEventListener("visibilitychange", sichtbarkeitGeaendert);
+document.addEventListener("focusin", fokusFrei);
+fachEinrichten();
+schildEinrichten();
 anmelden().then(() => { addEventListener("hashchange", laden); laden(); rueckfragenHolen(); });

@@ -3497,14 +3497,33 @@ def _():
             zeilen = dienste.oberflaeche_beenden(20)
             assert kind.wait(10) == 0 and zeilen == [(plattform.GUT, "Oberfläche", f"auf Port {port} beendet. Lief eine Ermittlung, ist sie angehalten")], zeilen
             assert not merker.exists() and not bitte.exists(), "nach dem Ende liegt weder Merker noch Bitte mehr da"
+            assert not list(bitte.parent.glob("*.neu")), "die Bitte entsteht über eine Zwischendatei, und die bleibt nicht liegen"
         finally:
             if kind.poll() is None:
                 kind.kill()
                 kind.wait()
+        # Unter Windows kann das Löschen der Bitte kurz scheitern (ein anderer Prozess hält die Datei offen). Die Oberfläche versucht es
+        # weiter, bis die Bitte weg ist: Erst daran sieht «aus», dass sie angenommen ist. Bis zum 30.11.2026 blieb sie nach einem Fehlschlag liegen
+        bitte.write_text("", encoding="utf-8")
+        echt_unlink, besetzt = Path.unlink, []
+
+        def unlink_besetzt(selbst, *mehr, **angaben):
+            if selbst == bitte and len(besetzt) < 3:
+                besetzt.append(selbst)
+                raise PermissionError(13, "Die Datei wird von einem anderen Prozess verwendet")
+            return echt_unlink(selbst, *mehr, **angaben)
+        Path.unlink = unlink_besetzt
+        try:
+            assert dienste.oberflaeche_soll_enden(port) and not bitte.exists() and len(besetzt) == 3, besetzt
+        finally:
+            Path.unlink = echt_unlink
         # Eine Oberfläche, die die Bitte annimmt und dann aufräumt (Ermittlungen anhalten braucht Zeit), antwortet eine Weile nicht.
-        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet
+        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet. Der Kindprozess nimmt die Bitte an wie die Oberfläche: Er löscht sie und
+        # versucht es weiter, solange die Datei besetzt ist
         raeumt = ("import pathlib, sys, time\nbitte = pathlib.Path(sys.argv[1])\npathlib.Path(sys.argv[2]).write_text('')\n"
-                  "while not bitte.exists():\n    time.sleep(0.05)\nbitte.unlink()\ntime.sleep(3)\n")
+                  "while not bitte.exists():\n    time.sleep(0.05)\n"
+                  "for _ in range(40):\n    try:\n        bitte.unlink()\n        break\n    except FileNotFoundError:\n        break\n"
+                  "    except OSError:\n        time.sleep(0.05)\ntime.sleep(3)\n")
         bereit = merker.with_name("bereit")
         kind = subprocess.Popen([sys.executable, "-c", raeumt, str(bitte), str(bereit)])
         try:
@@ -4549,7 +4568,7 @@ def _():
     assert "kern.ohne_fall_cache = True" in pruefen.LIVE_SKRIPT and kern.ohne_fall_cache is False
     # ---- Knappes Kontingent: Die Testabfrage läuft nur auf ausdrücklichen Wunsch
     knappe = [q for q in verzeichnis.QUELLEN if q.test_knapp]
-    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufen im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
+    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufe im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
     bereit = [q for q in verzeichnis.QUELLEN if q.name in ("Chainabuse", "AbuseIPDB", "VirusTotal")]
     plan, ausgelassen = pruefen.live_plan(bereit)
     assert [e["quelle"] for e in plan] == ["VirusTotal", "AbuseIPDB"] and [q.name for q in ausgelassen] == ["Chainabuse"], plan
@@ -4576,7 +4595,7 @@ def _():
         pruefen.live(bereit, {})
         assert len(plaene) == 1 and [e["quelle"] for e in plaene[0]] == ["VirusTotal", "AbuseIPDB"], f"ohne «--mit-knappen» liefe die Testabfrage bei Chainabuse mit: {plaene}"
         (_abschnitt, art, was, wie), = pruefen.gemeldet
-        assert (art, was) == ("aus", "Chainabuse") and "kostet einen von 10 Aufrufen im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
+        assert (art, was) == ("aus", "Chainabuse") and "kostet einen der laut Anbieter 10 Aufrufe im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
         sys.argv = ["pruefen.py", "--live", "--mit-knappen"]
         del pruefen.gemeldet[:]
         pruefen.live(bereit, {})
@@ -4590,7 +4609,7 @@ def _():
 
     def knoepfe(name: str) -> str:
         return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
-    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen von 10 Aufrufen im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen der laut Anbieter 10 Aufrufe im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
     assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
@@ -4684,6 +4703,13 @@ def _():
     # Was nicht belegt ist, heisst so. Kein Feld bleibt leer, und kein Feld rät
     iknaio = next(q for q in verzeichnis.QUELLEN if q.name == "Iknaio GraphSense").grenzen
     assert iknaio.kontingent == "Nicht dokumentiert." and "Nicht geprüft: jede Abfrage mit Schlüssel" in iknaio.beleg, iknaio
+    # Zweitprüfung vom 30.11.2026: Was dort widerlegt war, steht berichtigt da und kommt nicht zurück
+    g = {q.name: q.grenzen for q in mit}
+    assert "00:00 UTC" in g["ipapi.is"].kontingent and "llms.txt" in g["ipapi.is"].beleg, g["ipapi.is"].kontingent
+    assert "urlquery.net/terms-and-conditions" in g["urlquery"].beleg and "urlquery.net/terms:" not in g["urlquery"].beleg, g["urlquery"].beleg
+    assert "Kennung (UUID)" in g["urlscan.io"].bedingungen and "nur das eigene Konto" not in g["urlscan.io"].bedingungen, g["urlscan.io"].bedingungen
+    assert "ratelimit-limit" in g["Chainabuse"].stand and "keine Kopfzeilen" not in g["Chainabuse"].stand and "nicht abgefragt" not in g["Chainabuse"].beleg, g["Chainabuse"]
+    assert all(w in g["TRON (TronGrid)"].kosten for w in ("krypto_transaktionen", "krypto_zuordnung", "je Token", "bis 8")), g["TRON (TronGrid)"].kosten
     for q in mit:
         for feld in dataclasses.fields(q.grenzen):
             wert = getattr(q.grenzen, feld.name)
@@ -4780,7 +4806,10 @@ def _():
         "api.urlquery.net": zaehler,
         "urlscan.io": {"x-rate-limit-limit": "120", "x-rate-limit-remaining": "119", "x-rate-limit-window": "minute"},
         "api-pro.ransomware.live": {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "59", "retry-after": "60"},
-        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid}
+        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid,
+        # Chainabuse: so gesehen an einer Antwort mit HTTP 200 am 30.11.2026 (Wert von ratelimit-reset gekürzt)
+        "api.chainabuse.com": {"ratelimit-limit": "750", "ratelimit-remaining": "500", "ratelimit-reset": "Wed Dec 16 2026 10:11:15 GMT+0000",
+                               "retry-after": "1389741"}}
 
     def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
         kopf = dict(kopf_je_host.get(anfrage.url.host) or {})
@@ -4813,6 +4842,10 @@ def _():
                               [(szene.telegram_kanalinfo, {"kanal": "musterkanal"}, "x-ratelimit-requests-remaining"),
                                (szene.telegram_entitaet, {"name": "musterkonto"}, "x-ratelimit-requests-remaining"),
                                (szene.telegram_suche, {"suchtext": "musterlocker"}, "x-ratelimit-requests-remaining")], {}),
+        # Kein eigenes Werkzeug: gefragt wird über krypto_zuordnung mit meldungen
+        "Chainabuse": ("CHAINABUSE_API_KEY", ("Chainabuse",),
+                       [(krypto.krypto_zuordnung, {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["chainabuse"], "meldungen": True},
+                         "ratelimit-remaining")], {}),
     }
     je_quelle = {q.name: q for q in verzeichnis.QUELLEN}
     alt_transport = kern.transport
@@ -9211,7 +9244,8 @@ def ui_vorbereiten() -> dict:
 
 def ui_ansichten(fall: "ui_daten.Fall") -> list[tuple[str, str]]:
     """Jede Ansicht eines Falls mit jedem Argument: alle Indikatoren, alle Belege, alle Rohdateien."""
-    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"), ("suche", BOESE)]
+    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("belege", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"),
+            ("suche", BOESE)]
     wege += [("indikator", i["id"]) for i in fall.indikatoren()]
     wege += [(a, e["id"]) for e in fall.eintraege() for a in ("beleg", "roh")]
     wege += [("dokument", d["name"]) for d in fall.dokumente() if d["html"]]
@@ -9504,7 +9538,9 @@ def _():
     assert eingesetzt and eingesetzt <= {"daten.html", "d.html", "d.feld", 'd.tafel || ""', 'd.pflicht || ""'}, f"eingesetzt wird nur HTML aus Antworten des eigenen Servers: {eingesetzt}"
     assert skript.count("einsetzen(") == 7, "jede Stelle, die HTML einsetzt, ist oben geprüft"
     assert not re.search(r"insertAdjacentHTML|document\.write|\beval\(|new Function|outerHTML\s*=|srcdoc", skript)
-    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + lesen(PROJEKT / "tools" / "ui" / "app.css") + seite_) if not a.startswith("http://www.w3.org/")]
+    # Beide Stildateien der Oberfläche: Bis zum 28.11.2026 fehlte hier die der Bedienung. Aufgehalten hätte die Content-Security-Policy eine fremde Adresse dort trotzdem
+    stile_ = lesen(PROJEKT / "tools" / "ui" / "app.css") + lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + stile_ + seite_) if not a.startswith("http://www.w3.org/")]
     assert not fremd_, f"Die Oberfläche nennt fremde Adressen: {fremd_[:3]}"
     assert re.findall(r"<script[^>]*>", seite_) == ['<script src="/app.js">'] and "csvSicher" in skript and "[=+\\-@" in skript
 
@@ -9544,12 +9580,17 @@ def _():
             and "img-src 'self'" in csp and "form-action 'none'" in csp and "http" not in csp, csp
         liste = json.loads(holen("/api/faelle")[2])
         assert {f["id"] for f in liste["faelle"]} >= {OBERFL, MUSTER, FALL} and not verstoesse(liste["html"], "x")
+        # dazu je Fall Stand und Stufe der Lage und einmal die Zahl der bereiten Quellen (für die Leiste). Die übrigen Schlüssel bleiben
+        muster_ = next(f for f in liste["faelle"] if f["id"] == MUSTER)
+        assert (muster_["stand"], muster_["stufe"]) == ("✓ abgeschlossen", "gut") and all({"stand", "stufe", "titel", "eroeffnet"} <= set(f) for f in liste["faelle"]), muster_
+        assert liste["quellen"] == {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())} and set(liste) == {"titel", "html", "faelle", "quellen"}
         for fall in (u["fall"], u["muster"]):
             q = urllib_quote(fall.id)
-            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):
+            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "freigaben", "zurueck", "akten",
+                         "ergebnisse"):
                 status, kopf, inhalt = holen(f"/api/fall/{q}/{name}")
                 assert status == 200 and json.loads(inhalt), f"{fall.id} {name}: {status}"
-                if name in ("ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
+                if name in ("ermittlung", "bedienen", "freigaben", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
                     assert not verstoesse(json.loads(inhalt)["html"], fall.id) and not {"form", "input", "textarea"} & Seite(json.loads(inhalt)["html"]).namen(), name
                 gezaehlt += 1
             for teile in ("unterlagen", "unterlagen,sitzung", "unterlagen,sitzung,akte"):       # das Archiv entsteht im Speicher: Auch es schreibt nichts
@@ -9657,11 +9698,14 @@ def _():
     neu = {s["name"]: s for s in ui_daten.Fall("LEER-0001").schritte()}
     assert neu["Fall angelegt"]["erledigt"] and neu["Fall angelegt"]["aktuell"], neu["Fall angelegt"]
     assert not any(s["erledigt"] for name, s in neu.items() if name != "Fall angelegt"), [name for name, s in neu.items() if s["erledigt"]]
-    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
+    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "belege", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
         assert ui_server.ANSICHTEN[ansicht_][1](ui_daten.Fall("LEER-0001"), ""), ansicht_
     plattform.baum_loeschen(leer)
     kopf = Seite(ui_seiten.kopf(muster)).text
-    assert MUSTER in kopf and all(s in kopf for s in ui_daten.SCHRITTE) and all(f["name"] in kopf for f in muster.freigaben()), "Kopf: Fall-ID, Freigaben und Schritte"
+    # Die Freigaben stehen im Kopf, wie ein Mensch sie nennt (Aktive Massnahmen, Dark Web, Kontoabfragen). Bis zum 28.11.2026 standen dort die Schlüssel aus fall.json
+    assert set(ui_seiten.FREIGABE_NAME) == {f["name"] for f in muster.freigaben()}, "jede Freigabe hat einen Namen für die Anzeige"
+    assert MUSTER in kopf and all(s in kopf for s in ui_daten.SCHRITTE) and all(ui_seiten.FREIGABE_NAME[f["name"]] in kopf for f in muster.freigaben()), \
+        "Kopf: Fall-ID, Freigaben und Schritte"
     # Passt das gespeicherte Dokument noch zu den Daten?
     assert all(d["aktuell"] for d in muster.dokumente() if d["html"]) and [d["name"] for d in muster.dokumente()] == ["Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"]
     letzter = kette_pruefen(MUSTER)["letzter_hash"]
@@ -9691,6 +9735,379 @@ def _():
         assert "älter als die Daten" in ui_seiten.dokumente_seite(ui_daten.Fall("KOPIE-2026-001")) and "älter als die Daten" in ui_seiten.uebersicht(ui_daten.Fall("KOPIE-2026-001"))
     finally:
         plattform.baum_loeschen(kopie)
+
+
+@test("Oberfläche, Lage: Eine Regel sagt, wie der Fall steht und was als Nächstes dran ist. Zwölf Zeilen, die erste zutreffende gilt, "
+      "bedienbar und im Modus «nur lesen». Der Knopf führt in eine Ansicht, die es gibt, und das Fallband zeigt nichts Ausführbares")
+def _():
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    angelegt: list[Path] = []
+
+    def akte(kennung: str, dokument: str = "", geprueft: bool = True) -> Path:
+        """Eine künstliche Fallakte: leer, oder mit einem Dokument im Eingang (durch die PII-Prüfung gegangen oder von Hand kopiert)."""
+        pfad = PROJEKT / "faelle" / kennung
+        angelegt.append(pfad)
+        for ordner in fallwerkzeug.UNTERORDNER:
+            (pfad / ordner).mkdir(parents=True)
+        fallwerkzeug.schreiben(pfad / "fall.json", {"fall_id": kennung, "titel": "Lage " + kennung, "freigaben": {}})
+        if dokument:
+            plattform.text_schreiben(pfad / "eingang" / dokument, "Rapport: [PERSON_01] meldet einen Vorfall.\n")
+        if dokument and geprueft:
+            summe = hashlib.sha256((pfad / "eingang" / dokument).read_bytes()).hexdigest()
+            plattform.text_schreiben(pfad / "eingang" / ".freigabe.json", json.dumps({"dateien": {dokument: {"sha256": summe, "ergebnis": "sauber"}}}))
+        return pfad
+
+    def abfrage(kennung: str) -> Path:
+        """Ein Protokolleintrag mit Rohdatei, geschrieben vom Gateway selbst: Die Kette stimmt. Zurück kommt die Rohdatei."""
+        e = ui_eintrag(kern.fall_laden(kennung), "shodan_internetdb", "Shodan InternetDB", "203.0.113.7", {"ip": "203.0.113.7", "ports": [443]})
+        return PROJEKT / "faelle" / kennung / e["antwort"]["rohdaten"]
+
+    def veraendern(roh: Path) -> None:
+        os.chmod(roh, 0o644)
+        plattform.text_schreiben(roh, lesen(roh) + " ")
+
+    sitzung = {name: {"status": name, "lage": satz, "unterlagen": "", "verlauf": []} for name, satz in (
+        ("wartet", "Die Ermittlung wartet auf dich: Sie hat eine Frage."), ("fehler", "Die Ermittlung ist abgebrochen. Der Grund steht im Verlauf."),
+        ("laeuft", "Die Ermittlung läuft. 12 Schritte bisher."), ("angehalten", "Die Ermittlung ist angehalten. «Fortsetzen» nimmt sie wieder auf, eine Nachricht auch."))}
+    belege = ui_seiten.ZIEL_BELEGE
+    try:
+        # ---- Je Regel eine Fallakte, die genau sie auslöst. Die Regeln zur Sitzung (2, 4, 5, 6) brauchen keine echte Sitzung: nur ihr Wörterbuch
+        akte("LAGE-0001", "rapport-01.txt")                     # 1: eine Rohdatei wurde nach der Abfrage verändert
+        veraendern(abfrage("LAGE-0001"))
+        akte("LAGE-0003", "von hand.txt", geprueft=False)       # 3: ein Dokument, das nicht durch die PII-Prüfung ging
+        klartext = akte("LAGE-0007", "rapport-01.txt")          # 7: Die Ermittlung meldet eine geschützte Angabe im Klartext
+        plattform.text_schreiben(klartext / "arbeitsstand" / "klartext.json", json.dumps({"stellen": [{"dokument": "rapport-01.txt", "zeile": 5, "was": "Telefonnummer"}]}))
+        akte("LAGE-0008")                                       # 8: leere Akte
+        akte("LAGE-0009", "rapport-01.txt")                     # 9: Akten liegen bereit, ermittelt wurde noch nicht
+        akte("LAGE-0010", "rapport-01.txt")                     # 10: Einträge im Protokoll, noch kein Abschlussrapport
+        abfrage("LAGE-0010")
+        veraltet = akte("LAGE-0011", "rapport-01.txt")          # 11: Der Abschlussrapport nennt einen Kettenwert, der nicht mehr der letzte ist
+        abfrage("LAGE-0011")
+        plattform.text_schreiben(veraltet / "rapport" / "Abschlussrapport.html", "<p>Letzter Kettenwert: <span class='mono'>" + "0" * 64 + "</span></p>")
+        assert ui_daten.Fall("LAGE-0011").kette()["ok"] and ui_daten.Fall("LAGE-0011").dokumente()[0]["aktuell"] is False, ui_daten.Fall("LAGE-0011").dokumente()[0]
+        assert not ui_daten.Fall("LAGE-0001").kette()["ok"] and ui_daten.Fall("LAGE-0010").kette()["ok"], "die künstlichen Fallakten stehen nicht so da wie gedacht"
+        # Fall, Sitzung, erwartet bedienbar, erwartet im Modus «nur lesen»: je (Regel, Wort, Knopf, Ziel)
+        zwoelf = (12, "abgeschlossen", "Rapport lesen", "rapport")
+        faelle_ = [
+            ("LAGE-0001", None, (1, "Kette gebrochen", "Belege ansehen", belege), (1, "Kette gebrochen", "Belege ansehen", belege)),
+            (MUSTER, sitzung["wartet"], (2, "wartet auf dich", "Rückfrage beantworten", "ermittlung"), zwoelf),
+            ("LAGE-0003", None, (3, "Akten ungeprüft", "Ansehen und bereinigen", "akten"), (3, "Akten ungeprüft", "Akten ansehen", "akten")),
+            (MUSTER, sitzung["fehler"], (4, "abgebrochen", "Zur Ermittlung", "ermittlung"), zwoelf),
+            (MUSTER, sitzung["laeuft"], (5, "läuft", "Zusehen", "ermittlung"), zwoelf),
+            (MUSTER, {"status": "beendet", "unterlagen": "laeuft", "lage": "Der Auftrag ist zu Ende. Die Unterlagen werden erzeugt."}, (5, "läuft", "Zusehen", "ermittlung"), zwoelf),
+            (MUSTER, sitzung["angehalten"], (6, "angehalten", "Zur Ermittlung", "ermittlung"), zwoelf),
+            ("LAGE-0007", None, (7, "Angaben im Klartext", "Zu den Akten", "akten"), (7, "Angaben im Klartext", "Akten ansehen", "akten")),
+            ("LAGE-0008", None, (8, "ohne Akten", "Akten aufnehmen", "akten"), (8, "ohne Akten", "Akten ansehen", "akten")),
+            ("LAGE-0009", None, (9, "nicht begonnen", "Zur Ermittlung", "ermittlung"), (9, "nicht begonnen", "", "")),
+            ("LAGE-0010", None, (10, "nicht abgeschlossen", "Zur Ermittlung", "ermittlung"), (10, "nicht abgeschlossen", "Belege ansehen", belege)),
+            ("LAGE-0011", None, (11, "Unterlagen veraltet", "Zu den Ergebnissen", "ergebnisse"), (11, "Unterlagen veraltet", "Ergebnisse ansehen", "ergebnisse")),
+            (MUSTER, None, zwoelf, zwoelf),
+            (MUSTER, {"status": "beendet", "unterlagen": "bereit", "lage": "Die Ermittlung ist abgeschlossen. Die Unterlagen liegen unter «Ergebnisse»."}, zwoelf, zwoelf)]
+        gesehen = set()
+        ansichten = set(ui_server.ANSICHTEN) | {"akten", "ermittlung", "bedienen", "freigaben"}       # was der Server unter /api/fall/<Fall-ID>/… als Ansicht baut
+        schluessel = {"regel", "stufe", "zeichen", "wort", "satz", "unterzeile", "knopf", "ziel", "zweit", "zweit_ziel", "laut_akte", "hinweise"}
+        for kennung, s, erwartet_b, erwartet_l in faelle_:
+            for bedienbar, erwartet in ((True, erwartet_b), (False, erwartet_l)):
+                fall = ui_daten.Fall(kennung)
+                lage = ui_seiten.lage(fall, s if bedienbar else None, bedienbar)
+                ist = (lage["regel"], lage["wort"], lage["knopf"], lage["ziel"])
+                assert ist == erwartet and set(lage) == schluessel, f"{kennung}, Sitzung {s and s['status']}, bedienbar {bedienbar}: {ist} statt {erwartet}"
+                assert lage["laut_akte"] is (s is None or not bedienbar) and lage["stufe"] in ui_seiten.LAGE_MARKE and lage["satz"], lage
+                assert not lage["ziel"] or lage["ziel"] in ansichten, f"Der Knopf führt in eine Ansicht, die es nicht gibt: {lage['ziel']}"
+                assert not lage["zweit_ziel"] or lage["zweit_ziel"] in ansichten or lage["zweit_ziel"] in ("#/fehler", "sprung:offene-punkte"), lage["zweit_ziel"]
+                # Im Modus «nur lesen» gibt es keine Sitzung. Bekäme die Regel trotzdem eine gereicht, greifen ihre Zeilen 2, 4, 5 und 6 nicht
+                assert bedienbar or ui_seiten.lage(fall, s, False)["regel"] == erwartet[0], "ohne Bedienung greifen die Regeln zur Sitzung nicht"
+                html_ = ui_seiten.kopf(fall, lage)
+                seite = Seite(html_)
+                assert not verstoesse(html_, kennung), (kennung, verstoesse(html_, kennung)[:3])
+                assert kennung in seite.text and lage["wort"] in seite.text and lage["satz"] in seite.text and ("laut Akte" in seite.text) is lage["laut_akte"], seite.text[:300]
+                knoepfe = [a for t, a in seite.elemente if t == "a" and "haupt" in a.get("class", "").split()]
+                # Genau ein gefüllter Knopf, oder keiner. Er ist ein Verweis: Er führt hin und löst nichts aus
+                assert [(a["href"], a.get("data-naechster")) for a in knoepfe] == ([(f"#/fall/{kennung}/{lage['ziel']}", lage["ziel"])] if lage["knopf"] else []), knoepfe
+                assert not {"form", "input", "button"} & seite.namen(), "Das Fallband enthält kein Formular"
+                gesehen.add((lage["regel"], bedienbar))
+        assert {r for r, b in gesehen if b} == set(range(1, 13)) and {r for r, b in gesehen if not b} == {1, 3, 7, 8, 9, 10, 11, 12}, sorted(gesehen)
+        # ---- Wortlaute, an denen andere Stellen hängen, und was der Knopf nie heisst
+        neun = ui_seiten.lage(ui_daten.Fall("LAGE-0009"), None, False)
+        assert neun["satz"].endswith("Ermittelt wird in der bedienbaren Oberfläche.") and not neun["unterzeile"], neun
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0009"), None, True)["unterzeile"] == "Dort startest du sie. Freigaben und Pflichtquellen sind freiwillig."
+        drei = ui_seiten.lage(ui_daten.Fall("LAGE-0003"), None, True)
+        assert drei["satz"].startswith("Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist") and "von hand" not in ui_seiten.kopf(ui_daten.Fall("LAGE-0003"), drei), \
+            "Die Oberfläche nennt die Zahl der ungeprüften Dokumente, nicht ihre Namen"
+        assert "PII-Prüfung" not in ui_seiten.kopf(muster), "ohne ungeprüftes Dokument steht der Satz nicht im Kopf"
+        for kennung, s, _b, _l in faelle_:
+            for bedienbar in (True, False):
+                knopf = ui_seiten.lage(ui_daten.Fall(kennung), s, bedienbar)["knopf"]
+                assert not re.search(r"starten|erzeugen|löschen|entziehen", knopf), f"Der Knopf führt hin, er löst nichts aus: {knopf}"
+        # ---- Die erste zutreffende Regel gilt. Was sonst Aufmerksamkeit braucht, steht als Hinweis da und im aufgeklappten Feld des Kopfs
+        beides = ui_seiten.lage(ui_daten.Fall("LAGE-0003"), sitzung["wartet"], True)
+        assert beides["regel"] == 2 and beides["hinweise"] == [drei["satz"]] and drei["satz"] in Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0003"), beides)).text, beides
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0001"), sitzung["wartet"], True)["regel"] == 1, "eine gebrochene Kette geht allem vor"
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0011"), sitzung["laeuft"], True)["hinweise"] == ["Die Unterlagen sind älter als die Daten."]
+        # ---- Rückfragen, die ohne Antwort verfallen sind: gezählt im Verlauf der Sitzung, mit der Frist, die der Server reicht
+        verlauf = [{"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "12:03:10"}, {"art": "rueckfrage", "entscheid": "erlaubt", "zeit": "12:09:00"},
+                   {"art": "schritt", "zeit": "12:10:00"}, {"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "12:14:55"}]
+        verfallen = ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf}, True, frist_min=45)["hinweise"]
+        assert verfallen == ["2 Rückfragen blieben ohne Antwort, die letzte von 12:14. Eine Rückfrage verfällt nach 45 Minuten."], verfallen
+        assert ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf[:1]}, True)["hinweise"] == ["1 Rückfrage blieb ohne Antwort, um 12:03. Eine Rückfrage verfällt nach 30 Minuten."]
+        assert ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf[1:3]}, True)["hinweise"] == []
+        # ---- Der Kopf im Einzelnen: Hervorgehoben ist der nächste offene Schritt, nicht der letzte erledigte. Keine Dateinamen als Erkennung
+        leer = Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0008")))
+        schritte = [a for t, a in leer.elemente if t == "li" and (a.get("class") or "-").split()[0] in ("erledigt", "offen", "uebersprungen")]
+        assert [a["class"] for a in schritte] == ["erledigt", "offen naechster", "offen", "offen", "offen", "offen"] and [a.get("aria-current") for a in schritte][1] == "step", schritte
+        assert "Fallakte angelegt" in leer.text and "fall.json" not in leer.text and "1 von 6 Schritten" in leer.text and "Freigaben: keine erteilt" in leer.text, leer.text[:400]
+        voll = Seite(ui_seiten.kopf(muster))
+        assert "5 von 6 Schritten" in voll.text and "MUSTER: erfundener Fall" in voll.text and not [a for t, a in voll.elemente if a.get("aria-current")], \
+            "Im Musterfall ist der letzte Schritt erledigt: Keiner ist der nächste"
+        assert f"{len(muster.eintraege())} Einträge" in voll.text and "✓ unversehrt" in voll.text and "✕ gebrochen" in Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0001"))).text
+        # Erteilte Freigaben stehen in der Zeile beim Namen, mit «durch wen». Dark Web ohne Untersuchungsbereich sucht nicht: Das steht eigens da
+        frei = akte("LAGE-0020")
+        fallwerkzeug.schreiben(frei / "fall.json", {"fall_id": "LAGE-0020", "titel": "Freigaben", "freigaben": {
+            "aktiv": {"erteilt": True, "durch": "MUS", "am": "2026-11-20T09:00:00Z", "vermerk": "Auftrag vom 20.11.2026"},
+            "darkweb": {"erteilt": True, "durch": "MUS", "am": "2026-11-20T09:05:00Z", "vermerk": "Verfügung"}}})
+        erteilt = ui_daten.Fall("LAGE-0020")
+        assert [f["erteilt"] for f in erteilt.freigaben()] == [True, True, False], erteilt.freigaben()
+        text = Seite(ui_seiten.kopf(erteilt)).text
+        assert "Freigaben: Aktive Massnahmen (durch MUS)" in text and "! Dark Web: Bereich fehlt" in text and "Grundlage: Auftrag vom 20.11.2026" in text and "kein Untersuchungsbereich gewählt" in text, text
+        # ---- Was die Navigation an den Einträgen des Falls zeigt: Zeichen und Wort, und nur, wenn es etwas zu sagen gibt
+        ziele = {"freigaben": ui_seiten.ZIEL_FREIGABEN, "belege": belege}
+        assert ui_seiten.nav_stand(muster) == {"akten": "", "freigaben": "0/3", "ermittlung": None, "ergebnisse": "", "belege": len(muster.eintraege()), "ziele": ziele}
+        assert ui_seiten.nav_stand(muster, sitzung["wartet"], True)["ermittlung"] == {"zeichen": "!", "wort": "wartet auf dich", "stufe": "achtung"}
+        assert ui_seiten.nav_stand(muster, sitzung["wartet"], False)["ermittlung"] is None and ui_seiten.nav_stand(muster, sitzung["laeuft"], True)["ermittlung"]["wort"] == "läuft"
+        assert ui_seiten.nav_stand(ui_daten.Fall("LAGE-0003"))["akten"] == "✕ 1 ungeprüft" and ui_seiten.nav_stand(ui_daten.Fall("LAGE-0011"))["ergebnisse"] == "! veraltet"
+        assert ui_seiten.nav_stand(erteilt)["freigaben"] == "2/3" and set(ziele.values()) <= ansichten, "«Freigaben» und «Belege» führen in Ansichten, die es gibt"
+        assert ui_server.formulare.STATUS_WORT["wartet"] == "wartet auf dich" == ui_seiten.nav_stand(muster, sitzung["wartet"], True)["ermittlung"]["wort"], "ein Wort für einen Zustand"
+        # ---- Was gemerkt wird, und was nicht. Der Eingang: Eine umbenannte Datei hat dieselbe Grösse und Zeit, ist aber nicht mehr die geprüfte
+        neun_ = ui_daten.Fall("LAGE-0009")
+        assert ui_seiten._eingang(neun_) == (["rapport-01.txt"], []) and "eingang" in neun_._merker
+        (neun_.pfad / "eingang" / "rapport-01.txt").rename(neun_.pfad / "eingang" / "umbenannt.txt")
+        assert ui_seiten._eingang(neun_) == ([], ["umbenannt.txt"]) and ui_seiten.lage(neun_)["regel"] == 3, "Der Merker des Eingangs muss den Namen der Dateien kennen"
+        (neun_.pfad / "eingang" / "umbenannt.txt").rename(neun_.pfad / "eingang" / "rapport-01.txt")
+        assert ui_seiten.lage(neun_)["regel"] == 9
+        # Die Kette: Für die Liste der Fälle (leicht) gilt der Stand der letzten Prüfung, solange das Protokoll gleich bleibt. Ohne frühere Prüfung wird geprüft
+        akte("LAGE-0012", "rapport-01.txt")
+        roh = abfrage("LAGE-0012")
+        offen_ = ui_daten.Fall("LAGE-0012")
+        assert ui_seiten.lage(offen_, leicht=True)["regel"] == 10 and "kette" in offen_._merker
+        veraendern(roh)
+        assert ui_seiten._kette_ruhig(offen_)["ok"] is True and ui_seiten.lage(offen_, leicht=True)["regel"] == 10, "leicht prüft die Rohdateien nicht neu"
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0012"), leicht=True)["regel"] == 1, "ohne gemerkten Stand prüft auch die leichte Fassung die Kette"
+        abfrage("LAGE-0012")        # das Protokoll wächst: Der gemerkte Stand gilt nicht mehr, auch die leichte Fassung prüft neu
+        assert ui_seiten.lage(offen_, leicht=True)["regel"] == 1, "nach einem neuen Protokolleintrag gilt der alte Stand der Kette nicht mehr"
+        # Die Dokumente: gemerkt, bis sich eines von ihnen, das Protokoll oder befunde.json ändert
+        elf = ui_daten.Fall("LAGE-0011")
+        assert ui_seiten.lage(elf)["regel"] == 11 and ui_seiten._dokumente(elf) is ui_seiten._dokumente(elf), "ohne Änderung liest die Oberfläche die Dokumente nicht neu"
+        letzter = kette_pruefen("LAGE-0011")["letzter_hash"]
+        plattform.text_schreiben(veraltet / "rapport" / "Abschlussrapport.html", f"<p>Letzter Kettenwert: <span class='mono'>{letzter}</span></p>")
+        assert ui_seiten.lage(elf)["regel"] == 12, "ein neu erzeugtes Dokument gilt sofort"
+        abfrage("LAGE-0011")
+        assert ui_seiten.lage(elf)["regel"] == 11, "ein neuer Protokolleintrag macht das Dokument älter als die Daten"
+        # ---- Die Startseite: «Braucht dich» nach Regel, je Fall Stand und nächster Schritt. Eine Fallakte, die sich nicht lesen lässt, bricht sie nicht
+        kaputt = akte("LAGE-0030")
+        os.chmod(kaputt / "fall.json", 0o644)
+        plattform.text_schreiben(kaputt / "fall.json", "{kaputt")
+        grenze = ui_seiten.FAELLE_GRENZE
+        ui_seiten.FAELLE_GRENZE = 10_000        # im Wegwerf-Projekt liegen viele Fälle ohne Eröffnungsdatum: Sie stünden sonst hinter der Grenze
+        try:
+            stand = ui_seiten.faelle_stand()
+            text = Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
+        assert ui_seiten.stand_text(stand["LAGE-0001"]) == "✕ Kette gebrochen" and ui_seiten.stand_text(stand["LAGE-0003"]) == "! Akten ungeprüft", stand["LAGE-0001"]
+        assert ui_seiten.stand_text(stand["LAGE-0030"]) == "– Fallakte nicht lesbar" and stand["LAGE-0030"]["lage"] is None and ui_seiten.stand_text(stand[MUSTER]) == "✓ abgeschlossen"
+        braucht = text[text.index("Braucht dich ("):text.index("Fälle (")]
+        assert braucht.index("LAGE-0001") < braucht.index("LAGE-0003") < braucht.index("LAGE-0007") and MUSTER not in braucht and "LAGE-0030" not in braucht, braucht[:400]
+        assert "– Fallakte nicht lesbar" in text and "Ansehen und bereinigen" not in text and "Akten ansehen" in braucht, "nur lesen: Der Knopf führt zum Ansehen"
+        ui_seiten.FAELLE_GRENZE = 0         # über der Grenze rechnet die Liste nichts: Der Stand steht beim Öffnen da
+        try:
+            assert all(not e["gerechnet"] and e["lage"] is None for e in ui_seiten.faelle_stand().values()) and "Stand: beim Öffnen" in Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
+        # ---- Der Server reicht Sitzung und Modus durch und gibt dem Skript dieselbe Aussage mit: lage und nav neben html, titel, indikatoren
+        server = ui_server.starten(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+            c.request("GET", f"/api/fall/{MUSTER}/kopf")
+            antwort = json.loads(c.getresponse().read())
+            c.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert set(antwort) == {"html", "titel", "indikatoren", "lage", "nav"} and antwort["html"] == ui_seiten.kopf(muster, ui_seiten.lage(muster)), sorted(antwort)
+        assert antwort["lage"] == {"regel": 12, "stufe": "gut", "zeichen": "✓", "wort": "abgeschlossen", "ziel": "rapport"}, antwort["lage"]
+        # nav: was die Leiste an den Einträgen des Falls zeigt, dazu die Zahl an «Quellen». Ein Fenster, das direkt im Fall öffnet, holt die Liste der Fälle nie
+        assert antwort["nav"] == {**ui_seiten.nav_stand(muster), "quellen": {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())}}, antwort["nav"]
+        quelle = lesen(PROJEKT / "tools" / "ui" / "server.py")
+        assert "seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60)" in quelle and "sitzung_modul.stand(self.bedienung, fall.id)" in quelle, \
+            "Der Zweig kopf reicht Sitzung, Modus und die Frist der Rückfrage durch"
+    finally:
+        for pfad in angelegt:
+            plattform.baum_loeschen(pfad)
+
+
+@test("Lage, Fremdinhalt: Was die Sitzung zur Lage sagt, kann aus einer Quelle stammen. Im Fallband steht es als Text und wird nie ausgeführt")
+def _():
+    u = ui_vorbereiten()
+    # Die Lage der Sitzung nennt den letzten Schritt der Ermittlung (tools/ui/sitzung.py, lage): Ziel und Titel darin kommen von fremden Seiten
+    for status in ("laeuft", "wartet", "fehler", "angehalten"):
+        sitzung = {"status": status, "lage": "Die Ermittlung läuft. Gerade: " + BOESE, "unterlagen": "",
+                   "verlauf": [{"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "<b>12"}]}
+        for fall in (u["fall"], u["muster"]):
+            lage = ui_seiten.lage(fall, sitzung, True)
+            assert BOESE in lage["satz"] and lage["regel"] in (2, 4, 5, 6), lage
+            html_ = ui_seiten.kopf(fall, lage)
+            seite = Seite(html_)
+            assert not verstoesse(html_, fall.id), verstoesse(html_, fall.id)[:3]
+            assert "<script>alert(1)</script>" in seite.text and BOESE in seite.text and "<b>12" in seite.text, f"{status}: Der Satz der Sitzung steht nicht als Text im Kopf"
+            assert not {"script", "img", "b"} & seite.namen() and "<script" not in html_ and "<img" not in html_, sorted(seite.namen())
+    # Auch der Titel des Falls ist frei eingetippt: Er steht im Feld als Text und in einem Merkmal der Zeile (für den Druck), nirgends als Markup
+    seite = Seite(ui_seiten.kopf(u["fall"]))
+    zeile = next(a for t, a in seite.elemente if t == "div" and a.get("class") == "fallzeile")
+    assert zeile["data-titel"] == "Oberfläche " + BOESE and zeile["data-fall"] == OBERFL and "Oberfläche " + BOESE in seite.text and not {"script", "img"} & seite.namen()
+
+
+@test("Oberfläche, Vor dem Start und Belege: «Vor dem Start» nennt Akten, Freigaben, Pflichtquellen, Quellen und Abrechnung je mit Zeichen, Satz und Weg, "
+      "und arbeitet die Ermittlung, bleibt nur die Auswahl. Eine lange Meldung in «Belege» steht ganz im Schild, ein Beleg nennt Ergebnis und Kettenprüfung "
+      "einmal, eine Freigabe ihren Namen einmal. Das Skript hält Start, Knöpfe, Rückfrage-Fenster und das Nachführen der Belege")
+def _():
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+    angelegt: list[Path] = []
+
+    def akte(kennung: str, dokument: str = "", geprueft: bool = True, freigaben: dict | None = None) -> "ui_daten.Fall":
+        """Eine künstliche Fallakte wie im Test «Lage»: leer oder mit einem Dokument im Eingang, dazu die Freigaben in fall.json."""
+        pfad = PROJEKT / "faelle" / kennung
+        angelegt.append(pfad)
+        for ordner in fallwerkzeug.UNTERORDNER:
+            (pfad / ordner).mkdir(parents=True)
+        fallwerkzeug.schreiben(pfad / "fall.json", {"fall_id": kennung, "titel": "Vor dem Start " + kennung, "freigaben": freigaben or {}})
+        if dokument:
+            plattform.text_schreiben(pfad / "eingang" / dokument, "Rapport: [PERSON_01] meldet einen Vorfall.\n")
+        if dokument and geprueft:
+            summe = hashlib.sha256((pfad / "eingang" / dokument).read_bytes()).hexdigest()
+            plattform.text_schreiben(pfad / "eingang" / ".freigabe.json", json.dumps({"dateien": {dokument: {"sha256": summe, "ergebnis": "sauber"}}}))
+        return ui_daten.Fall(kennung)
+
+    def zeilen(html_: str) -> dict[str, tuple[str, str, str]]:
+        """Je Zeile von «Vor dem Start»: Name -> (Zeichen, Satz, Ziel des Wegs). Das Zeichen ist für Vorleseprogramme verborgen, der Satz sagt es in Worten."""
+        aus = {}
+        for li in re.findall(r'<li class="vor-zeile"[^>]*>(.*?)</li>', html_, re.S):
+            name = re.search(r'<b class="vor-name">(.*?)</b>', li)
+            zeichen = re.search(r'<span class="vor-zeichen[^"]*" aria-hidden="true">(.*?)</span>', li)
+            satz = re.search(r'<span class="vor-satz[^"]*">(.*?)</span>', li)
+            weg = re.search(r'<a class="vor-weg" href="([^"]*)">', li)
+            aus[html_unescape(name.group(1)) if name else "Abrechnung"] = (zeichen.group(1) if zeichen else "", html_unescape(re.sub(r"<[^>]+>", "", satz.group(1))) if satz else "",
+                                                                           weg.group(1) if weg else "")
+        return aus
+    try:
+        q = ui_seiten.quellen_zahlen()
+        quellen = f'{q["bereit"]} von {q["alle"]} bereit'
+        am = "2026-11-20T09:00:00Z"
+        faelle_ = {
+            "VOR-0001": (akte("VOR-0001"), ("○", "Im Fall liegt noch kein Dokument.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0002": (akte("VOR-0002", "rapport-01.txt"), ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0003": (akte("VOR-0003", "von hand.txt", geprueft=False), ("✕", "1 Dokument im Fall, davon 1 nicht durch die PII-Prüfung gegangen", "akten"),
+                         ("○", "keine erteilt (freiwillig)")),
+            "VOR-0004": (akte("VOR-0004", "rapport-01.txt", freigaben={"aktiv": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Auftrag"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("✓", "Aktive Massnahmen (durch MUS) erteilt.")),
+            "VOR-0005": (akte("VOR-0005", "rapport-01.txt", freigaben={"darkweb": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Verfügung"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("!", "Dark Web ist erteilt, aber ohne Untersuchungsbereich: So sucht Robin nicht."))}
+        for kennung, (fall, (a_zeichen, a_satz, a_ziel), (f_zeichen, f_satz)) in faelle_.items():
+            html_ = ui_formulare.vor_dem_start(fall, False, "Abrechnung: Probe " + BOESE)
+            z = zeilen(html_)
+            assert list(z) == ["Akten", "Freigaben", "Quellen", "Abrechnung"], (kennung, list(z))
+            assert z["Akten"][0] == a_zeichen and z["Akten"][1].startswith(a_satz) and z["Akten"][2] == f"#/fall/{kennung}/{a_ziel}", (kennung, z["Akten"])
+            assert z["Freigaben"][:2] == (f_zeichen, f_satz) and z["Freigaben"][2] == f"#/fall/{kennung}/{ui_seiten.ZIEL_FREIGABEN}", (kennung, z["Freigaben"])
+            assert z["Quellen"][1].startswith(quellen) and z["Quellen"][2] == "#/quellen" and z["Abrechnung"] == ("", "Abrechnung: Probe " + BOESE, ""), (kennung, z)
+            assert 'id="abrechnung"' in html_ and " data-pflicht " in html_ and "data-arbeitet" not in html_.split(">", 1)[0], kennung
+            assert not verstoesse(html_, kennung) and "<script>" not in html_, verstoesse(html_, kennung)[:3]
+            # Arbeitet die Ermittlung, trägt der Block das Merkmal: Dann bleibt nur die Auswahl der Pflichtquellen stehen (Stilregel), und sie ruht
+            arbeitet = ui_formulare.vor_dem_start(fall, True)
+            assert "data-arbeitet" in arbeitet.split(">", 1)[0] and " data-pflicht " in arbeitet and 'id="abrechnung"' not in arbeitet, kennung
+        stil = lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+        assert "section.vor-start[data-arbeitet]>h2,section.vor-start[data-arbeitet] li.vor-zeile{display:none}" in stil
+        # Die Ansicht «Ermittlung» in der Reihenfolge des Gebrauchs: Stand, Vor dem Start, Chat, wer woran arbeitet, eingeklappt was beim Start geschieht
+        seite_ = ui_formulare.ermittlung_seite(faelle_["VOR-0002"][0], object(), None)
+        stellen = [seite_.index(s) for s in ('id="ermittlung"', "data-vor-start", "data-chat ", 'id="ermittlung-wer"', "Was beim Start geschieht")]
+        assert stellen == sorted(stellen), stellen
+        assert not [a for t, a in Seite(seite_).elemente if "haupt" in a.get("class", "").split()], "den gefüllten Knopf setzt das Skript, der Server keinen"
+        # Belege: Die Meldung steht am Bildschirm auf einer Zeile. Ist sie länger als die Spalte, trägt sie das Schild mit dem ganzen Text und den Fokus
+        fall = u["fall"]
+        belege = Seite(ui_seiten.belege_seite(fall))
+        meldungen = {a.get("data-schild"): a for t, a in belege.elemente if t == "span" and "meldung" in a.get("class", "").split()}
+        lang = next(e for e in fall.eintraege() if e["id"] == u["ids"]["fehler"])["fehler"]
+        assert len(lang) > ui_seiten.MELDUNG_ZEICHEN and lang in meldungen and meldungen[lang].get("tabindex") == "0", sorted(map(str, meldungen))
+        assert None in meldungen and "Freigabe 'aktiv' fehlt" in belege.text, "eine kurze Meldung steht ganz da, ohne Schild"
+        assert "@media screen{table[data-name=\"Belege\"] .meldung{" in lesen(PROJEKT / "tools" / "ui" / "app.css")
+        # Ein Beleg nennt Ergebnis und Kettenprüfung zuoberst, einmal. Die Rohdatei behält beides (dort steht keine Kennzeile)
+        muster = u["muster"]
+        mit_roh = next(e["id"] for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
+        beleg_html, roh_html = ui_seiten.beleg_seite(muster, mit_roh), ui_seiten.roh_seite(muster, mit_roh)
+        assert Seite(beleg_html).text.count("passt zur Kette") == 1 and "<b>Ergebnis</b>" not in beleg_html and "Die Prüfsumme der Rohdatei stimmt" in beleg_html, mit_roh
+        assert "<b>Ergebnis</b>" in roh_html and "✓ passt zur Kette" in roh_html and '<div class="kopf-breit"><b>Ziel</b>' in beleg_html + roh_html
+        # Eine Freigabe nennt ihren Namen einmal: Der Satz des Rapports beginnt bei «Aktive Massnahmen» mit ihm, die Oberfläche lässt ihn dort weg
+        assert ui_seiten.freigabe_was("aktiv") == "Das Ziel wird aufgerufen und kann das bemerken." and ui_seiten.rapport.FREIGABE_TEXT["aktiv"].startswith("Aktive Massnahmen: ")
+        assert ui_seiten.freigabe_was("darkweb") == ui_seiten.rapport.FREIGABE_TEXT["darkweb"], "ein Satz, der nicht mit dem Namen beginnt, bleibt ganz"
+        for html_ in (ui_formulare.bedienen_seite(muster, None, teil="freigaben"), ui_formulare.bedienen_seite(muster, object(), teil="freigaben"), ui_seiten.kopf(muster)):
+            assert "Aktive Massnahmen: " not in html_ and "Das Ziel wird aufgerufen und kann das bemerken." in html_
+        # Das Skript (kein Test führt es aus: hier seine Bruchstücke im Wortlaut). Vor dem ersten Start heisst der grosse Chat «Ermittlung starten», ohne
+        # leeren Verlauf und ohne feste Höhe. Gefüllt ist «Ermittlung starten» oder, bei angehaltener Sitzung, «Fortsetzen», nie im Fach. Unter den
+        # Knöpfen steht, was sie tun. «Vor dem Start» folgt dem Stand des Chats
+        js = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        for stueck in ('const start = gross && d.status === "aus" && !d.sitzung && !d.frueher && !c.knoten.size;',
+                       'if (feld.classList.contains("start") !== start) { feld.classList.toggle("start", start); chatHoehe(); }',
+                       'if (feld.classList.contains("start")) { feld.style.height = ""; return; }',
+                       '$("[data-chat-titel]", feld).textContent = start ? "Ermittlung starten" : "Chat mit der Ermittlung";',
+                       'const k = el("button", { type: "button", klasse: haupt && gross ? "haupt" : "", text });',
+                       'knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true,',
+                       'knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), d.status === "angehalten",',
+                       'was = "Senden wartet auf das Ende des laufenden Auftrags.";', '"Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt."',
+                       'hilfe.textContent = `${was} Strg+Eingabe löst «${erster.textContent}» aus.`;',
+                       'if (vor) vor.toggleAttribute("data-arbeitet", d.status === "laeuft" || d.status === "wartet");',
+                       # Rückfrage-Fenster: Fokus bleibt darin, nimmt ihn nur für eine neue Rückfrage, Esc wirkt wie «Erst nachsehen»
+                       'function frageKennung(html) { const m = /name="frage" value="([^"]*)"/.exec(html || ""); return m ? m[1] : ""; }',
+                       'if (neu !== alt && !ebene.hidden) fenster.focus();', '"data-spaeter": ""', 'const spaeter = $("[data-spaeter]", ebene);',
+                       'document.addEventListener("keydown", rueckfrageFokus);', 'if (e.key !== "Tab" || ebene.hidden || $(".dialog-ebene")) return;',
+                       # Belege: Kommen Einträge dazu, holt die Ansicht sie nach und behält Filter, Sortierung und Rollstand
+                       '(zustand.ansicht === "belege" ? belegeNachfuehren() : kopfLaden(fall))', "async function belegeNachfuehren() {"):
+            assert stueck in js, f"app.js: «{stueck}» fehlt"
+    finally:
+        for pfad in angelegt:
+            plattform.baum_loeschen(pfad)
+
+
+@test("Oberfläche, Verweise: Jeder Verweis in eine Ansicht des Musterfalls führt zu einer Ansicht, die es gibt. Gesammelt aus Fallband, Startseite, "
+      "jeder Ansicht und den Bildschirmen der Bedienung im Modus «nur lesen»")
+def _():
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    server = ui_server.starten(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def holen(weg: str) -> tuple[int, dict]:
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+        try:
+            c.request("GET", weg)
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            c.close()
+    try:
+        html_ = [ui_seiten.kopf(muster), ui_seiten.faelle_seite(), ui_seiten.faelle_seite(True)]
+        html_ += [ui_server.ANSICHTEN[ansicht][1](muster, arg) for ansicht, arg in ui_ansichten(muster)]
+        html_ += [holen(f"/api/fall/{MUSTER}/{name}")[1]["html"] for name in ("uebersicht", "ermittlung", "akten", "bedienen", "freigaben", "zurueck", "ergebnisse")]
+        vorne = f"#/fall/{MUSTER}"
+        ziele = sorted({a["href"] for h in html_ for t, a in Seite(h).elemente if t == "a" and (a.get("href") == vorne or a.get("href", "").startswith(vorne + "/"))})
+        arten = {z[len(vorne):].lstrip("/").split("/")[0] or "uebersicht" for z in ziele}
+        assert len(ziele) > 100 and {"uebersicht", "rapport", "indikatoren", "indikator", "beleg", "roh", "rohdaten", "ergebnisse", "dokument"} <= arten, sorted(arten)
+        for ziel in ziele:
+            status, antwort = holen(f"/api/fall/{MUSTER}/{ziel[len(vorne):].lstrip('/') or 'uebersicht'}")
+            assert status == 200 and antwort.get("html"), f"{ziel}: {status} {str(antwort)[:160]}"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @test("Oberfläche, Kennzahlen zu nicht Ausgeführtem: Die Seite «Ergebnisse» zählt wie das Ermittlungsprotokoll. Was noch laufen kann, steht für sich als "
@@ -9750,6 +10167,19 @@ def _():
     liste = ui_seiten.rohdaten_seite(fall)
     dateien = {e["antwort"]["rohdaten"] for e in fall.eintraege() if (e.get("antwort") or {}).get("rohdaten")}
     assert all(d.split("/", 1)[1] in liste for d in dateien) and len(dateien) > 100
+    # Belege: jeder Eintrag des Protokolls, auch ohne Rohdatei (Fehlschlag, abgelehnt), die neuesten zuerst. Rohdaten ist ihr zweiter Reiter
+    belege_html = ui_seiten.belege_seite(fall)
+    alle = [a["href"].rsplit("/", 1)[1] for t, a in Seite(belege_html).elemente if t == "a" and "/beleg/" in a.get("href", "")]
+    zeiten = {e["id"]: str(e.get("zeit_utc") or "") for e in fall.eintraege()}
+    assert sorted(alle) == sorted(zeiten) and ids["fehler"] in alle and [zeiten[x] for x in alle] == sorted((zeiten[x] for x in alle), reverse=True), alle[:5]
+    assert not verstoesse(belege_html, fall.id) and f'<a href="#/fall/{OBERFL}/belege" aria-current="page">' in belege_html and f'href="#/fall/{OBERFL}/belege"' in liste
+    # Ein Beleg sagt zuoberst, ob seine Rohdatei zur Kette passt, und wohin er gehört: zu welchem Indikator, in welchem Befund er angeführt ist
+    muster = u["muster"]
+    befund = muster.befunde()["befunde"][0]
+    kopf_ = Seite(ui_seiten.beleg_seite(muster, befund["belege"][0])).text
+    assert "✓ passt zur Kette" in kopf_ and "Angeführt in: " in kopf_ and befund["id"] in kopf_.split("Angeführt in: ", 1)[1][:200], kopf_[:400]
+    zu_ = next(i for i in muster.indikatoren() if muster.zu_indikator(i))
+    assert "Gehört zu: " in Seite(ui_seiten.beleg_seite(muster, muster.zu_indikator(zu_)[0]["id"])).text
     # Eine nachträglich veränderte Rohdatei fällt auf: in der Ansicht, in der Übersicht und in der Arbeitsspur
     kopie = PROJEKT / "faelle" / "KOPIE-2026-002"
     shutil.copytree(fall.pfad, kopie)
@@ -9784,6 +10214,28 @@ def _():
     stil = lesen(PROJEKT / "tools" / "ui" / "app.css")
     assert "@media print" in stil and "#nav,#spur" in stil.split("@media print")[1] and "prefers-color-scheme" in stil and "prefers-color-scheme" in lesen(PROJEKT / "tools" / "_html.py"), \
         "Druck und dunkle Darstellung"
+
+
+@test("Oberfläche, Schale: Wo echte Angaben stehen, bietet das Skript kein CSV, kein Fach, keinen Chat und kein Suchfeld an. Ein Fenster ohne Geheimnis "
+      "sperrt seine Formulare, statt sie erst beim Absenden scheitern zu lassen")
+def _():
+    from tools.ui import formulare as ui_formulare
+    js, formulare_quelle = lesen(PROJEKT / "tools" / "ui" / "app.js"), lesen(PROJEKT / "tools" / "ui" / "formulare.py")
+    # Kein CSV aus Klartext: Der Server kennzeichnet die zwei Tabellen mit echten Angaben (Akten-Eingang, Angaben und Platzhalter), das Skript baut dort
+    # keinen Knopf «CSV». Die Datei läge sonst im Ordner für Downloads, ausserhalb der geschützten Ablage
+    assert ui_formulare.ohne_csv(ui_seiten.tabelle(["A"], [["1"]], "Probe")).count("<table data-ohne-csv ") == 1
+    assert formulare_quelle.count("ohne_csv(tabelle(") == 2, "genau die zwei Tabellen mit echten Angaben"
+    assert 'ohne_csv(tabelle([ALLE, "Datei"' in formulare_quelle and 'ohne_csv(tabelle(["Platzhalter", "Klartext"' in formulare_quelle
+    assert 'const ohneCsv = tabelle.hasAttribute("data-ohne-csv");' in js
+    # Die eine Zeile, die Fach, Chat und Suche auf Klartext-Bildschirmen sperrt. Das Suchfeld (leisteBauen) und das Fach samt Chat (fachOffen) fragen sie
+    assert 'const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");' in js and 'zustand.klartext = Boolean($(".klartext-band", mitte));' in js
+    assert "fall = fachFall();" in js and 'if (!fachFall()) return "";' in js
+    # Ein Fenster ohne das Geheimnis kann nichts ändern: Seine Formulare sind gesperrt (inert)
+    assert 'if (zustand.bedienung && !zustand.geheimnis) for (const form of $$("form.aktion", wurzel)) form.setAttribute("inert", "");' in js
+    # Das Gerüst: Kopfzeile und Ansage dazu, die Mitte ist der Hauptbereich und sagt nicht mehr bei jedem Wechsel die ganze Ansicht an
+    assert '<div id="leiste"></div>' in ui_server.SEITE and '<div id="ansage" class="nur-text" role="status"></div>' in ui_server.SEITE
+    mitte = re.search(r'<div id="mitte"[^>]*>', ui_server.SEITE).group(0)
+    assert 'role="main"' in mitte and 'tabindex="-1"' in mitte and "aria-live" not in mitte, mitte
 
 
 @test("Oberfläche startet mit einem Befehl und prüft sich selbst: Seiten antworten, ein fremder Host-Kopf wird abgewiesen")
@@ -9872,7 +10324,7 @@ def _():
     from tools.ui import bedienung as grenzen, sitzung as fristen
     assert f"{grenzen.DATEI_GROESSE // (1024 * 1024)} MB je Datei, {grenzen.KORB_GROESSE // (1024 * 1024)} MB und {grenzen.KORB_EINTRAEGE} Dateien je Eingang" in doku
     assert all(endung in doku for endung in gewandelt if endung != ".pdf") and "PDF" in doku and f"innert {fristen.WARTEZEIT // 60} Minuten" in doku
-    assert "Stand: 19.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
+    assert "Stand: 30.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
     assert "«So geht es»" in doku and "fragt der Start einmal danach" in doku, "die Doku nennt den Einstieg auf der ersten Seite und die Frage beim Start"
     assert "\nABRECHNUNG\n" not in doku + readme, "Platzhalter in der Dokumentation"
     # Das README nennt die Zahl der ändernden Aktionen so, wie der Code sie hat
@@ -10799,7 +11251,17 @@ def _():
     assert eintrag["erteilt"] is True and eintrag["durch"] == "MUS, Sachbearbeiter" and eintrag["weg"] == "Oberfläche" and eintrag["am"], eintrag
     assert freigabe_erteilt(json.loads(lesen(pfad / "fall.json")), "aktiv") and not freigabe_erteilt(json.loads(lesen(pfad / "fall.json")), "darkweb")
     kopf = Seite(json.loads(ui_anfrage(port, f"/api/fall/{fall}/kopf")[2])["html"]).text
-    assert "aktiv: erteilt durch MUS, Sachbearbeiter" in kopf
+    # Der Kopf nennt die Freigabe, wie ein Mensch sie nennt, mit «durch wen» in der Zeile und der Grundlage im aufgeklappten Feld.
+    # Bis zum 28.11.2026 stand dort der Schlüssel aus fall.json («aktiv: erteilt durch …»)
+    assert "Freigaben: Aktive Massnahmen (durch MUS, Sachbearbeiter)" in kopf and "durch MUS, Sachbearbeiter am " in kopf, kopf[:600]
+    assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in kopf and "aktiv: erteilt" not in kopf, kopf[:900]
+    # Die Ansicht «Freigaben»: je Freigabe eine Karte, ohne gefüllten Knopf. «Freigabe entziehen» fragt vorher nach, rot: Es löscht in der Fallakte,
+    # wer erteilt hat und auf welcher Grundlage
+    frei_html = json.loads(ui_anfrage(port, f"/api/fall/{fall}/freigaben")[2])["html"]
+    frei = Seite(frei_html)
+    entziehen = [a for t, a in frei.elemente if t == "form" and a.get("data-aktion") == "freigabe" and "entziehen" in a.get("class", "").split()]
+    assert len(entziehen) == 1 and "data-gefahr" in entziehen[0] and entziehen[0]["data-frage"].startswith(f"Freigabe «Aktive Massnahmen» für Fall {fall} entziehen?"), entziehen
+    assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in frei.text and not verstoesse(frei_html, fall) and not any("haupt" in a.get("class", "").split() for t, a in frei.elemente)
     assert aktion("freigabe", {"fall": fall, "art": "aktiv", "entziehen": "1"})[0] == 200 and not json.loads(lesen(pfad / "fall.json"))["freigaben"]["aktiv"]["erteilt"]
     # Der Weg am Terminal bleibt, wie er war: ohne Terminal keine Freigabe, kein Entfernen und kein Löschen, und fall.json trägt dort keinen Vermerk «Oberfläche»
     for befehl, angaben in ((fallwerkzeug.cmd_freigabe, argparse.Namespace(fall=fall, art="darkweb", durch="x", vermerk="y", entziehen=False, bereich="threat_intel")),
@@ -10921,6 +11383,10 @@ def _():
     assert "urlquery: URL in der Sandbox aufrufen lassen" in seite.text and "Der Betreiber der Zielseite sieht einen Besuch" in seite.text and "Zweck laut Ermittlung" in seite.text
     assert "nicht mehr fragen" not in seite.text and s["lage"].startswith("Die Ermittlung wartet auf dich") and s["frage"]["art"] == "zustimmung" and s["frage"]["worte"]["art"] == "aktiv"
     assert "kundenportal.example/login" in seite.text and fall in seite.text and not verstoesse(offen["html"], fall) and "a" not in seite.namen(), "Adressen aus dem Fall sind nie anklickbar"
+    # Wie lange die Ermittlung wartet, und bei einer aktiven Massnahme, ob der Fall die Freigabe dafür hat (Stand aus fall.json)
+    aktiv = ui_daten.Fall(fall).freigaben()[0]
+    assert f"Die Ermittlung wartet höchstens {ui_sitzung.WARTEZEIT // 60} Minuten auf die Antwort." in seite.text and ("Freigabe «Aktive Massnahmen» für diesen Fall: " + (
+        f"erteilt durch {aktiv['durch']}." if aktiv["erteilt"] else "nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.")) in seite.text, seite.text[:900]
     frage = s["frage"]["id"]
     assert frage == next(a["value"] for t, a in seite.elemente if t == "input" and a.get("name") == "frage")
     # Beantworten kann nur, wer das Geheimnis hat. Die Karte der Sitzung taugt nur zum Fragen
@@ -12425,6 +12891,50 @@ def _():
     assert any("Verlauf aus dem Chat" in h for h in hinweise)
     for f, abdruck in vorher.items():
         assert akte_abdruck(PROJEKT / "faelle" / f) == abdruck, f"{f}: Das Archiv hat die Fallakte verändert"
+
+
+@test("Oberfläche, ein gefüllter Knopf: In jedem HTML des Servers steht die Klasse «haupt» höchstens einmal, bedienbar und im Modus «nur lesen». "
+      "Er ist der nächste Schritt: auf der Startseite «Neuer Fall», solange nichts wartet, auf «Ergebnisse» das Erzeugen, wenn Unterlagen fehlen")
+def _():
+    u = bedien_vorbereiten()
+    port, korbseite = u["port"], u["korbseite"]
+
+    def gefuellt(html_: str) -> list[str]:
+        return [f'<{t} class="{a.get("class", "")}">' for t, a in Seite(html_).elemente if "haupt" in a.get("class", "").split()]
+
+    def ansicht(weg: str) -> str:
+        status, _kopf, inhalt = ui_anfrage(port, weg)
+        assert status == 200, f"{weg}: {status}"
+        return json.loads(inhalt)["html"]
+    gesehen = 0
+    for fall_id in (MUSTER, OBERFL, "BEDIEN-0001", "BEDIEN-0003"):
+        fall = ui_daten.Fall(fall_id)
+        je_art = {}     # jede Ansicht aus ANSICHTEN einmal, mit ihrem ersten Argument
+        for name, arg in ui_ansichten(fall):
+            je_art.setdefault(name, arg)
+        wege = [f"/api/fall/{fall_id}/{name}" + (f"/{urllib_quote(arg, safe='')}" if arg else "") for name, arg in je_art.items()]
+        wege += [f"/api/fall/{fall_id}/{name}" for name in ("kopf", "uebersicht", "ermittlung", "akten", "ergebnisse", "bedienen", "freigaben", "zurueck")]
+        bedienbar_ = [(weg, ansicht(weg)) for weg in wege] + [(f"Akten-Eingang {fall_id}", korbseite(fall_id)[1])]
+        lesend = [(f"{name} nur lesen", ui_server.ANSICHTEN[name][1](fall, arg)) for name, arg in je_art.items()]
+        lesend += [("Kopf nur lesen", ui_seiten.kopf(fall)), ("Fallübersicht nur lesen", ui_seiten.uebersicht(fall)), ("Ergebnisse nur lesen", ui_seiten.ergebnisse_seite(fall, False))]
+        for wo, html_ in bedienbar_ + lesend:
+            assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+            gesehen += 1
+    for wo, html_ in (("Fälle", ansicht("/api/faelle")), ("Fälle nur lesen", ui_seiten.faelle_seite(False)), ("Neuer Fall", korbseite("")[1])):
+        assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+        gesehen += 1
+    assert gesehen > 80, gesehen
+    # Startseite: «Neuer Fall» ist gefüllt, solange nichts auf den Sachbearbeiter wartet. Sonst ist es der Knopf der ersten Zeile von «Braucht dich»
+    wartet = {"regel": 3, "stufe": "achtung", "zeichen": "!", "wort": "Akten ungeprüft", "satz": "Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist.",
+              "unterzeile": "", "knopf": "Ansehen und bereinigen", "ziel": "akten", "zweit": "", "zweit_ziel": "", "laut_akte": False, "hinweise": []}
+    for lagen, erwartet in (({}, "#/neu"), ({MUSTER: {"lage": wartet, "zuletzt": "", "verfallen": "", "status": "", "lesbar": True, "gerechnet": True}},
+                                            f"#/fall/{MUSTER}/akten")):
+        s = Seite(ui_seiten.faelle_seite(True, lagen))
+        assert [a.get("href") for t, a in s.elemente if "haupt" in a.get("class", "").split()] == [erwartet], (erwartet, s.text[:300])
+    # Ergebnisse: Fehlen die Unterlagen, ist «Alle Unterlagen neu erzeugen» der eine gefüllte Knopf. Kein Archiv ist gefüllt, im Musterfall gar nichts
+    ohne = Seite(ansicht("/api/fall/BEDIEN-0001/ergebnisse"))
+    assert "noch nicht erzeugt" in ohne.text and [t for t, a in ohne.elemente if "haupt" in a.get("class", "").split()] == ["button"], ohne.text[:300]
+    assert not gefuellt(ansicht(f"/api/fall/{MUSTER}/ergebnisse")) and not gefuellt(ui_seiten.ergebnisse_seite(ui_daten.Fall("BEDIEN-0001"), False)), "nur lesen: nichts zu erzeugen"
 
 
 @test("Formate: Aus Word, OpenDocument, Excel, PowerPoint, RTF und E-Mail entsteht eine Textfassung im Speicher. Was sich nicht lesen lässt, sagt warum")
@@ -15178,6 +15688,713 @@ def _():
     assert len(aufrufe) == 2
     u["server"].shutdown()
     u["server"].server_close()
+
+
+# --------------------------------------------------------------------------- Fall-DB: Bezüge zwischen Fällen, Suchindex, MISP-Format
+
+@contextlib.contextmanager
+def eigene_falldb(name: str):
+    """Eine eigene Fall-DB für einen Test (OSINT_DB): Er sieht nur die Fälle, die er selbst aufnimmt, nicht die der anderen Tests."""
+    alt = os.environ.get("OSINT_DB")
+    ordner = PROJEKT / f"falldb-{name}"
+    shutil.rmtree(ordner, ignore_errors=True)
+    os.environ["OSINT_DB"] = str(ordner)
+    try:
+        yield ordner
+    finally:
+        if alt is None:
+            os.environ.pop("OSINT_DB", None)
+        else:
+            os.environ["OSINT_DB"] = alt
+
+
+def db_fall(fall_id: str, indikatoren: list[dict], *, befunde: dict | None = None, titel: str = "", **mehr) -> Path:
+    """Eine Wegwerf-Fallakte mit der Liste der Extraktion (und auf Wunsch befunde.json). Alle Werte sind erfunden oder öffentliche Beispiele."""
+    p = PROJEKT / "faelle" / fall_id
+    if p.exists():
+        plattform.baum_loeschen(p)
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (p / ordner).mkdir(parents=True)
+    fallwerkzeug.schreiben(p / "fall.json", {"fall_id": fall_id, "titel": titel or f"Wegwerf-Fall {fall_id}", "eroeffnet": "2026-11-01T09:00:00+01:00",
+                                             "freigaben": {}, **mehr})
+    fallwerkzeug.schreiben(p / "arbeitsstand" / "indikatoren.json", {"fall_id": fall_id, "indikatoren": indikatoren})
+    if befunde is not None:
+        fallwerkzeug.schreiben(p / "befunde.json", befunde)
+    return p
+
+
+def ip_auswertung(fall_id: str, ip: str, as_nr: str, ergebnis: str = "ok") -> str:
+    """Eine Auswertung von ip_einordnung in der Fallakte, wie das Gateway sie schreibt: Von dort kommt das AS einer IP."""
+    inhalt = json.dumps({"werkzeug": "ip_einordnung", "parameter": {"ip": ip}, "grundlage": [],
+                         "befund": {"netz": {"as": as_nr, "praefix": ip.rsplit(".", 1)[0] + ".0/24"}}}, ensure_ascii=False).encode()
+    e = kern.protokollieren(kern.fall_laden(fall_id), {
+        "werkzeug": "ip_einordnung", "quelle": "Gateway", "art": "auswertung", "freigabe": None, "ziel": ip, "ziel_typ": "ip", "zweck": ZWECK,
+        "anfrage": None, "grundlage": [], "quellen": ["RIPEstat"], "antwort": {"status": None, "bytes": len(inhalt), "sha256": hashlib.sha256(inhalt).hexdigest(),
+                                                                                 "rohdaten": None, "dauer_ms": 0, "aus_cache": None},
+        "ergebnis": ergebnis, "fehler": None if ergebnis == "ok" else "Störung", "schluessel": None}, inhalt, "json")
+    return e["id"]
+
+
+@test("Fall-DB, Normalisierung: IP kanonisch, Domain klein ohne Schlusspunkt (IDNA), URL mit kleinem Schema und Rechner ohne Fragment, Hash und E-Mail "
+      "klein, Wallet je Kette, Onion klein, Konto mit Plattform. Ein Platzhalter ergibt nie einen Wert")
+def _():
+    from gateway import falldb
+    n = falldb.normalisieren
+    faelle_ = [("ip", " 203.0.113.7 ", "203.0.113.7"), ("ip", "203[.]0[.]113[.]7", "203.0.113.7"), ("ip", "::ffff:203.0.113.7", "203.0.113.7"),
+               ("ip", "2001:DB8:0:0::0001", "2001:db8::1"), ("ip", "203.0.113.999", None), ("ip", "203.0.113.7:443", None),
+               ("domain", "Kundenportal-Sicher.EXAMPLE.", "kundenportal-sicher.example"), ("domain", "example[.]com", "example.com"),
+               ("domain", "Bücher.Example", "xn--bcher-kva.example"), ("domain", "https://Example.com/pfad", "example.com"),
+               ("url", "HTTPS://Example.COM/Login?Konto=A#oben", "https://example.com/Login?Konto=A"), ("url", "hxxps://example[.]com", "https://example.com/"),
+               ("url", "https://example.com:443/a", "https://example.com/a"), ("url", "http://example.com:8080/a", "http://example.com:8080/a"),
+               ("url", "https://example.com/a b", None),
+               ("hash", "D55BE28CCDC9C4A065FBBE7EE97D07E964FAF02268AFA64C47A046D95E3719F4", "d55be28ccdc9c4a065fbbe7ee97d07e964faf02268afa64c47a046d95e3719f4"),
+               ("email", "Rechnung[@]Kundenportal-Sicher.Example", "rechnung@kundenportal-sicher.example"), ("email", "keine-adresse", None),
+               ("onion", "http://ABCDEFGHIJKLMNOP.onion/pfad", "abcdefghijklmnop.onion"), ("onion", "abcdefghijklmnop", "abcdefghijklmnop.onion"),
+               ("wallet", "0x52908400098527886E0F7030069857D2E4169EE7", "0x52908400098527886e0f7030069857d2e4169ee7"),
+               ("wallet", "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+               ("wallet", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"),
+               ("wallet", "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh", "TJmmqjb1DK9TTZbQXzRQ2AuA94z4gKAPFh"),
+               ("transaktion", "F4184FC596403B9D638783CF57ADFE4C75C605F6356FBC91338530E9831E9E16", "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16"),
+               ("gruppe", "  Muster   Locker ", "muster locker"),
+               ("konto", "https://t.me/Muster_Support", "telegram:muster_support"), ("konto", "@user@Mastodon.Example", "mastodon:user@mastodon.example"),
+               ("konto", "telegram:Muster_Support", "telegram:muster_support")]
+    for typ, wert, erwartet in faelle_:
+        assert n(typ, wert) == erwartet, f"{typ} {wert!r}: {n(typ, wert)!r} statt {erwartet!r}"
+    # Die Plattform eines Kontos steht im Fall oft nur in der Anmerkung. Ohne sie bleibt sie «unbekannt», und das ist ein anderer Wert
+    assert n("konto", "@Muster_Support", {"anmerkung": "Telegram-Kanal"}) == "telegram:muster_support" and n("konto", "@Muster_Support") == "unbekannt:muster_support"
+    # Ein Platzhalter ergibt in keinem Typ einen Wert: Er wird nie aufgenommen und nie verglichen
+    for typ, wert in (("domain", "[ORG_01].example"), ("email", "[EMAIL_01]"), ("konto", "PERSON_03"), ("url", "https://example.com/[PERSON_01]"),
+                      ("gruppe", "[org_02] Leaks"), ("ip", "[IP_01]")):
+        assert falldb.platzhalter(wert) and n(typ, wert) is None, (typ, wert)
+    # Ein Gruppenname mit Unterstrich und Nummer ist kein Platzhalter, solange er nicht ganz in Grossbuchstaben steht. «LOCKBIT_30» hat
+    # die Form eines Platzhalters (HEIMATORT_01) und gilt seit dem 30.11.2026 als einer: lieber ein Treffer weniger als ein Vergleich
+    # von Platzhaltern (Selbsttest «Platzhalter in jeder Form»)
+    for wert in ("LockBit_30", "lockbit_30"):
+        assert not falldb.platzhalter(wert) and n("gruppe", wert) == "lockbit_30", f"{wert}: ein Gruppenname mit Unterstrich ist kein Platzhalter"
+    # Netz für schwache Bezüge: IPv4 /24, IPv6 /64, keins für interne Bereiche
+    assert falldb.netz("203.0.113.7") == "203.0.113.0/24" and falldb.netz("2001:db8:1:2::5") == "2001:db8:1:2::/64"
+    assert falldb.netz("10.1.2.3") is None and falldb.netz("192.168.1.1") is None and falldb.netz("100.64.0.1") is None
+
+
+@test("Fall-DB, Platzhalter: Werte mit Platzhalter und die Seite der Geschädigten kommen nie hinein, werden nie gesucht und nie verglichen. "
+      "Im Titel eines anderen Falls steht «[Platzhalter]»")
+def _():
+    from gateway import falldb
+    with eigene_falldb("platzhalter") as ordner:
+        db_fall("DBP-A-0001", [{"id": "I-01", "typ": "domain", "wert": "[ORG_01].example"}, {"id": "I-02", "typ": "email", "wert": "[EMAIL_01]"},
+                               {"id": "I-03", "typ": "konto", "wert": "PERSON_03", "anmerkung": "Telegram"},
+                               {"id": "I-04", "typ": "domain", "wert": "portal.geschaedigte.example", "rolle": "Geschädigtenseite, nicht abfragen", "abfragen": False},
+                               {"id": "I-05", "typ": "wallet", "wert": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "rolle": "Konto der Geschädigten", "abfragen": False},
+                               {"id": "I-06", "typ": "ip", "wert": "203.0.113.70", "rolle": "Server"}], titel="Erpressung der [ORG_01] durch [PERSON_02]")
+        r = falldb.aufnehmen("DBP-A-0001")
+        assert r["indikatoren"] == 1 and r["ausgelassen"] == {"geschaedigtenseite": 2, "platzhalter": 3}, r
+        roh = lesen(ordner / "faelle" / "DBP-A-0001.json")
+        for wert in ("[ORG_01].example", "[EMAIL_01]", "PERSON_03", "geschaedigte.example", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"):
+            assert wert not in roh, f"{wert} steht in der Fall-DB"
+        # Ein zweiter Fall mit denselben Platzhaltern: Kein Bezug, denn [ORG_01] ist dort jemand anderes
+        db_fall("DBP-B-0002", [{"id": "I-01", "typ": "domain", "wert": "[ORG_01].example"}, {"id": "I-02", "typ": "email", "wert": "[EMAIL_01]"},
+                               {"id": "I-03", "typ": "ip", "wert": "203.0.113.70"}])
+        b = falldb.bezuege_fall("DBP-B-0002")
+        assert [(x["hier"]["wert"], x["staerke"]) for x in b["bezuege"]] == [("203.0.113.70", "stark")] and b["ausgelassen"] == {"platzhalter": 2}, b
+        assert b["bezuege"][0]["dort"]["titel"] == "Erpressung der [Platzhalter] durch [Platzhalter]", b["bezuege"][0]["dort"]
+        for wert in ("[ORG_01]", "[org_01].example", "PERSON_03", "EMAIL_01"):
+            try:
+                falldb.suchen(wert)
+            except falldb.Fehler as e:
+                assert "Platzhalter" in str(e)
+            else:
+                raise AssertionError(f"{wert}: ein Platzhalter wurde gesucht")
+        # Auch ein Eintrag, der nicht aus einer Fallakte kommt, hält sich an die Regel
+        eintrag = falldb.eintrag_lesen("DBP-A-0001")
+        eintrag["indikatoren"].append({"id": "I-09", "typ": "domain", "wert": "[ORG_01].example", "normal": "[org_01].example", "bewertung": "unbekannt"})
+        try:
+            falldb.eintrag_schreiben(eintrag)
+        except falldb.Fehler as e:
+            assert "Platzhalter" in str(e)
+        else:
+            raise AssertionError("ein Eintrag mit Platzhalter wurde geschrieben")
+        assert "[ORG_01].example" not in lesen(ordner / "faelle" / "DBP-A-0001.json")
+
+
+@test("Fall-DB, Bezüge: gleicher Wert in zwei Fällen ist stark, der Rechner einer URL als Domain des anderen Falls abgeleitet, dasselbe Netz oder AS "
+      "nur ein schwacher Hinweis. Das AS zählt nur, wenn es aus einer Auswertung im Fall belegt ist")
+def _():
+    from gateway import falldb
+    with eigene_falldb("bezuege"):
+        db_fall("DBB-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "bewertung": "boesartig"},
+                               {"id": "I-02", "typ": "url", "wert": "https://rechnung-portal.example/zahlung"},
+                               {"id": "I-03", "typ": "domain", "wert": "Kundenportal-Sicher.example."},
+                               {"id": "I-04", "typ": "ip", "wert": "198.51.100.77"},
+                               {"id": "I-05", "typ": "wallet", "wert": "0x52908400098527886E0F7030069857D2E4169EE7"}],
+                befunde={"indikatoren": [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "bewertung": "boesartig", "belege": ["P-0001"]}]})
+        ip_auswertung("DBB-A-0001", "203.0.113.45", "AS64500")
+        ip_auswertung("DBB-A-0001", "198.51.100.77", "AS64999", ergebnis="fehler")       # gescheitert: belegt kein AS
+        falldb.aufnehmen("DBB-A-0001")
+        a = falldb.eintrag_lesen("DBB-A-0001")
+        je = {i["id"]: i for i in a["indikatoren"]}
+        assert je["I-01"]["as"] == "AS64500" and je["I-01"]["as_beleg"] and "as" not in je["I-04"], "das AS nur aus einer gelungenen Auswertung"
+        assert je["I-01"]["bewertung"] == "boesartig" and je["I-01"]["belege"] == ["P-0001"] and je["I-03"]["normal"] == "kundenportal-sicher.example"
+        db_fall("DBB-B-0002", [{"id": "I-01", "typ": "url", "wert": "HTTPS://KUNDENPORTAL-SICHER.example/login#x"},
+                               {"id": "I-02", "typ": "domain", "wert": "rechnung-portal.example"},
+                               {"id": "I-03", "typ": "ip", "wert": "203.0.113.45"},
+                               {"id": "I-04", "typ": "ip", "wert": "203.0.113.9"},
+                               {"id": "I-05", "typ": "ip", "wert": "192.0.2.10"},
+                               {"id": "I-06", "typ": "wallet", "wert": "0x52908400098527886e0f7030069857d2e4169ee7"}])
+        r = falldb.bezuege_fall("DBB-B-0002")
+        gesehen = {(x["hier"]["id"], x["dort"]["wert"]): (x["staerke"], x["art"]) for x in r["bezuege"]}
+        assert gesehen[("I-03", "203.0.113.45")] == ("stark", "gleicher Wert"), gesehen
+        assert gesehen[("I-06", "0x52908400098527886E0F7030069857D2E4169EE7")][0] == "stark", "dieselbe Wallet in anderer Schreibweise"
+        assert gesehen[("I-01", "Kundenportal-Sicher.example.")] == ("abgeleitet", "Rechner der URL ist die Domain des anderen Falls"), gesehen
+        assert gesehen[("I-02", "https://rechnung-portal.example/zahlung")] == ("abgeleitet", "Domain ist der Rechner einer URL des anderen Falls"), gesehen
+        assert gesehen[("I-04", "203.0.113.45")] == ("schwach", "gleiches Netz 203.0.113.0/24"), "ohne eigenes belegtes AS nur das Netz"
+        assert ("I-05", "203.0.113.45") not in gesehen and len(r["bezuege"]) == 5 and r["zahlen"] == {"stark": 2, "abgeleitet": 2, "schwach": 1}, gesehen
+        assert [x["staerke"] for x in r["bezuege"]] == sorted((x["staerke"] for x in r["bezuege"]), key=falldb.STAERKEN.index), "stark zuerst"
+        # Das AS zählt erst, wenn es auch im laufenden Fall aus einer Auswertung belegt ist: dann auch ausserhalb des Netzes
+        assert not any(x["hier"]["id"] == "I-05" for x in r["bezuege"])
+        ip_auswertung("DBB-B-0002", "192.0.2.10", "AS64500")
+        r = falldb.bezuege_fall("DBB-B-0002")
+        gesehen = {(x["hier"]["id"], x["dort"]["wert"]): (x["staerke"], x["art"]) for x in r["bezuege"]}
+        assert gesehen[("I-05", "203.0.113.45")] == ("schwach", "gleiches AS (AS64500)"), gesehen
+        # Ein Bezug nennt vom anderen Fall nur Fall, Titel, Datum der Aufnahme, Typ, Wert und Bewertung
+        assert all(set(x["dort"]) <= {"fall", "titel", "aufgenommen", "typ", "wert", "bewertung", "rapport"} for x in r["bezuege"]), r["bezuege"][0]
+        # Der eigene Fall in der Fall-DB ist kein Bezug
+        falldb.aufnehmen("DBB-B-0002")
+        assert not any(x["dort"]["fall"] == "DBB-B-0002" for x in falldb.bezuege_fall("DBB-B-0002")["bezuege"])
+
+
+@test("Fall-DB, Gateway: fall_bezuege und fall_suche fragen nichts nach aussen, sind Auswertungen mit Beleg im Protokoll (Quelle «Fall-DB»), die Rohdatei "
+      "hält die Treffer, die Kette bleibt gültig. Ohne Zweck, ohne Indikatoren oder mit Platzhalter entsteht kein Eintrag. fall_status nennt den Stand")
+def _():
+    from gateway import falldb, quellen_falldb, server as gateway_server
+    with eigene_falldb("gateway"):
+        db_fall("DBG-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "rolle": "Server, gemietet bei [ORG_01]"},
+                               {"id": "I-02", "typ": "url", "wert": "https://rechnung-portal.example/zahlung"}], titel="Früherer Fall zu [ORG_01]")
+        falldb.aufnehmen("DBG-A-0001")
+        pfad_b = db_fall("DBG-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45"}, {"id": "I-02", "typ": "url", "wert": "https://example.org/"}])
+        vorher_transport, aufrufe = kern.transport, []
+        kern.transport = httpx.MockTransport(lambda anfrage: aufrufe.append(anfrage) or httpx.Response(500))
+        try:
+            stand = asyncio.run(gateway_server.fall_status("DBG-B-0002"))["fall_db"]
+            assert stand["bereit"] and stand["andere_faelle"] == 1 and stand["zuletzt_aufgenommen"], stand
+            r = asyncio.run(quellen_falldb.fall_bezuege("DBG-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+            s = asyncio.run(quellen_falldb.fall_suche("DBG-B-0002", zweck="Pivot I-02 aus der Extraktion in früheren Fällen suchen", wert="rechnung-portal.example"))
+            leer = asyncio.run(quellen_falldb.fall_suche("DBG-B-0002", zweck="Wert aus der Extraktion in früheren Fällen suchen", wert="198.51.100.200"))
+            eintraege = jsonl_lesen(pfad_b / "protokoll" / "abfragen.jsonl")
+            # Abgewiesen, ohne Eintrag: Zweck zu knapp, Platzhalter, ein Fall ohne Indikatoren
+            db_fall("DBG-C-0003", [])
+            for fn, fall, mehr in ((quellen_falldb.fall_bezuege, "DBG-B-0002", {"zweck": "x"}),
+                                   (quellen_falldb.fall_suche, "DBG-B-0002", {"zweck": ZWECK, "wert": "[ORG_01]"}),
+                                   (quellen_falldb.fall_bezuege, "DBG-C-0003", {"zweck": ZWECK})):
+                abgewiesen = asyncio.run(fn(fall, **mehr))
+                assert abgewiesen["ergebnis"] == "nicht_ausgefuehrt" and "protokoll_id" not in abgewiesen, abgewiesen
+        finally:
+            kern.transport = vorher_transport
+        assert not aufrufe, "die Fall-DB fragt nichts nach aussen"
+        assert jsonl_lesen(pfad_b / "protokoll" / "abfragen.jsonl") == eintraege and not (PROJEKT / "faelle" / "DBG-C-0003" / "protokoll" / "abfragen.jsonl").exists()
+        assert [e["werkzeug"] for e in eintraege] == ["fall_bezuege", "fall_suche", "fall_suche"] and all(
+            e["art"] == "auswertung" and e["quellen"] == [falldb.QUELLE] and e["antwort"]["rohdaten"] for e in eintraege), eintraege
+        assert [e["ergebnis"] for e in eintraege] == ["ok", "ok", "kein_treffer"] and kette_pruefen("DBG-B-0002")["ok"]
+        assert r["protokoll_id"] == eintraege[0]["id"] and r["befund"]["zahlen"]["stark"] == 1 and r["befund"]["fall_db"]["andere_faelle"] == 1, r
+        roh = json.loads(lesen(pfad_b / eintraege[0]["antwort"]["rohdaten"]))
+        assert roh["details"]["bezuege"] == r["befund"]["bezuege"] and [v["id"] for v in roh["details"]["verglichen"]] == ["I-01", "I-02"], roh
+        assert s["befund"]["bezuege"][0]["staerke"] == "abgeleitet" and s["befund"]["gesucht"] == [{"typ": "domain", "wert": "rechnung-portal.example"}], s
+        # Vom anderen Fall steht nur da, was ein Bezug braucht: keine Rolle, keine Belege. Ein Platzhalter im Titel ist verdeckt
+        alles = json.dumps([r, s, roh], ensure_ascii=False)
+        assert "gemietet" not in alles and "[ORG_01]" not in alles and "Früherer Fall zu [Platzhalter]" in alles, alles[:400]
+        assert "nicht, dass dieselbe Person" in r["hinweis"] and "Hinweise, nie Feststellungen" in r["hinweis"]
+    # Ohne andere Fälle: «kein Treffer», das gehört in den Rapport
+    with eigene_falldb("gateway-leer"):
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBG-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+        assert r["ergebnis"] == "kein_treffer" and r["befund"]["fall_db"]["andere_faelle"] == 0, r
+        assert asyncio.run(gateway_server.fall_status("DBG-B-0002"))["fall_db"]["andere_faelle"] == 0
+
+
+@test("Fall-DB, Index: Der Neuaufbau aus den JSON-Dateien ergibt denselben Index wie die laufende Aufnahme. Ein fehlender oder veralteter Index wird "
+      "neu gebaut. Ohne FTS5 findet die Suche dasselbe")
+def _():
+    from gateway import falldb
+    with eigene_falldb("index") as ordner:
+        for k in range(1, 6):
+            db_fall(f"DBI-{k:04d}", [{"id": "I-01", "typ": "ip", "wert": f"203.0.113.{k}"}, {"id": "I-02", "typ": "domain", "wert": f"portal-{k}.example"},
+                                     {"id": "I-03", "typ": "url", "wert": f"https://portal-{(k % 5) + 1}.example/anmeldung"},
+                                     {"id": "I-04", "typ": "gruppe", "wert": "MusterLocker" if k % 2 else "Beispiel Crew"}])
+            falldb.aufnehmen(f"DBI-{k:04d}")
+        falldb.aufnehmen("DBI-0002")             # ein zweites Mal: auf den Stand gebracht, nicht doppelt
+        db_fall("DBI-0003", [{"id": "I-01", "typ": "ip", "wert": "198.51.100.3"}])
+        falldb.aufnehmen("DBI-0003")             # geändert: die alten Zeilen sind weg
+        falldb.entfernen("DBI-0005")
+        laufend = falldb.abbild()
+        assert len(laufend["faelle"]) == 4 and not any("203.0.113.3" in str(z) for z in laufend["indikatoren"])
+        assert (laufend["volltext"] is not None) is falldb.volltext_moeglich(), "mit FTS5 gehört der Volltext in den Index"
+        falldb.neu_aufbauen()
+        assert falldb.abbild() == laufend, "Neuaufbau und laufende Aufnahme ergeben verschiedene Indizes"
+        (ordner / "index.sqlite").unlink()
+        assert falldb.stand()["faelle"] == 4 and falldb.abbild() == laufend, "ein fehlender Index wird aus den JSON-Dateien gebaut"
+        # Von Hand an einer JSON-Datei geändert: Der nächste Zugriff baut neu
+        datei = ordner / "faelle" / "DBI-0001.json"
+        e = json.loads(lesen(datei))
+        e["titel"] = "Neuer Titel"
+        datei.write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        assert falldb.suchen("203.0.113.1")["treffer"][0]["dort"]["titel"] == "Neuer Titel", "ein veralteter Index wurde nicht neu gebaut"
+        # Eine kaputte JSON-Datei hält den Index nicht auf: Sie fehlt dort und wird genannt
+        (ordner / "faelle" / "DBI-0099.json").write_text("{kaputt", encoding="utf-8")
+        assert falldb.stand()["unlesbar"] == ["DBI-0099"] and falldb.stand()["faelle"] == 4
+        (ordner / "faelle" / "DBI-0099.json").unlink()
+        suchtexte = ["portal-2", "MUSTER", "203.0.113", "anmeldung", "portal-4.example", "xyz", "beispiel c"]
+        mit = [falldb.suchen(t) for t in suchtexte]
+        assert any(r["volltext"] for r in mit), "die Volltextsuche findet nichts"
+        os.environ["OSINT_DB_OHNE_FTS"] = "1"
+        try:
+            assert not falldb.volltext_moeglich() and falldb.stand()["volltext"] is False
+            ohne = [falldb.suchen(t) for t in suchtexte]
+        finally:
+            del os.environ["OSINT_DB_OHNE_FTS"]
+        assert ohne == mit, "ohne FTS5 findet die Suche anderes"
+        assert falldb.stand()["volltext"] is falldb.volltext_moeglich()
+
+
+@test("Fall-DB, Löschen: Ein gelöschter Fall verschwindet aus der Fall-DB samt seinem MISP-Export unter db/misp/, das Entfernen verlangt ein "
+      "Terminal, «Alles löschen» sichert und löscht db/")
+def _():
+    from gateway import falldb
+    from tools import loeschen
+    with eigene_falldb("loeschen") as ordner:
+        db_fall("DBL-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.88"}])
+        db_fall("DBL-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.88"}])
+        falldb.aufnehmen("DBL-A-0001")
+        assert [x["dort"]["fall"] for x in falldb.bezuege_fall("DBL-B-0002")["bezuege"]] == ["DBL-A-0001"]
+        # Ein MISP-Export am Vorgabeort (db/misp/) gehört zur Fall-DB und geht mit dem Fall. Bis zum 30.11.2026 blieb er liegen
+        def misp_am_vorgabeort(fall: str) -> Path:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", fall], capture_output=True, text=True, encoding="utf-8",
+                               stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+            export = ordner / "misp" / f"{fall}.json"
+            assert r.returncode == 0 and export.is_file() and "203.0.113.88" in lesen(export), (r.returncode, r.stdout, r.stderr)
+            return export
+        export = misp_am_vorgabeort("DBL-A-0001")
+        fallwerkzeug.loeschen("DBL-A-0001", durch="Selbsttest")
+        assert "DBL-A-0001" not in falldb.faelle() and not falldb.bezuege_fall("DBL-B-0002")["bezuege"], "ein gelöschter Fall wird noch gefunden"
+        assert not falldb.suchen("203.0.113.88")["treffer"]
+        assert not export.exists(), "der MISP-Export eines gelöschten Falls liegt noch in der Fall-DB"
+        assert not [p for p in ordner.rglob("*") if p.is_file() and "DBL-A-0001" in p.name], sorted(map(str, ordner.rglob("*")))
+        # tools/db.py entfernen: nur am Terminal, ohne Terminal bleibt alles
+        falldb.aufnehmen("DBL-B-0002")
+        export = misp_am_vorgabeort("DBL-B-0002")
+        anderswo = PROJEKT / "misp-selbst-gewaehlt.json"
+        anderswo.write_text("{}", encoding="utf-8")
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "entfernen", "DBL-B-0002"], capture_output=True, text=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        assert r.returncode != 0 and "Terminal" in r.stderr and "DBL-B-0002" in falldb.faelle() and export.is_file(), (r.returncode, r.stdout, r.stderr)
+        assert falldb.entfernen("DBL-B-0002") and "DBL-B-0002" not in falldb.faelle() and not falldb.entfernen("DBL-B-0002")
+        assert not export.exists() and anderswo.is_file(), "entfernen: der Export unter db/misp/ geht mit, ein selbst gewählter Ort bleibt"
+        anderswo.unlink()
+    # «Alles löschen»: db/ gehört in die Sicherung und wird danach gelöscht wie Fallakten und Sitzungsprotokolle
+    assert "db" in loeschen.SICHERN_AUCH
+    probe = PROJEKT / "db" / "faelle" / "SICHERUNGSPROBE.json"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    probe.write_text("{}", encoding="utf-8")
+    try:
+        assert probe in loeschen.zu_sichern(PROJEKT), "die Fall-DB fehlt in der Sicherung"
+        assert "db/" in loeschen.LIESMICH and "tools/db.py neu-aufbauen" in loeschen.LIESMICH
+    finally:
+        probe.unlink()
+
+
+@test("Fall-DB, Rapport: Abschnitt «Bezüge zu anderen Fällen» aus der jüngsten Auswertung, ohne Treffer «Keine» mit dem Stand. Ein Befund mit Bezug "
+      "braucht den Beleg dieser Auswertung, ein schwacher Bezug ist keine Feststellung. Nach dem Rapport ist der Fall in der Fall-DB, der Musterfall nie")
+def _():
+    from gateway import falldb, quellen_falldb
+    with eigene_falldb("rapport"):
+        db_fall("DBR-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120"}, {"id": "I-02", "typ": "ip", "wert": "198.51.100.120"}],
+                titel="Früherer Fall")
+        falldb.aufnehmen("DBR-A-0001", zeit="2026-10-05T10:00:00+02:00")
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}},
+                       {"id": "I-02", "typ": "ip", "wert": "198.51.100.5", "herkunft": "Rapport Ziff. 2", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        pfad_b = db_fall("DBR-B-0002", [{k: v for k, v in i.items() if k in ("id", "typ", "wert", "herkunft")} for i in indikatoren])
+        zweck = "Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"
+
+        def befunde_mit(*befunde: dict) -> dict:
+            return {"fall_id": "DBR-B-0002", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "befunde": list(befunde),
+                    "luecken": ["keine"]}
+
+        def befund(text: str, art: str = "feststellung", belege: list | None = None) -> dict:
+            return {"id": "B-01", "titel": "Bezug", "art": art, "sicherheit": "mittel", "text": text, "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht.",
+                    "indikatoren": ["I-01"], "belege": belege or [], "gegenpruefung": "bestaetigt"}
+
+        def pruefen(b: dict) -> tuple[list[str], list[str]]:
+            return rapport.pruefen(b, {e["id"]: e for e in belege_lesen("DBR-B-0002")}, False, pfad_b)
+        # Ohne Abgleich: Der Abschnitt sagt es, und ein Befund, der einen Bezug nennt, ist ein Mangel
+        html = rapport.bauen("DBR-B-0002", json.loads(lesen(pfad_b / "fall.json")), befunde_mit(), belege_lesen("DBR-B-0002"), kette_pruefen("DBR-B-0002"), [], [], False)
+        assert "<h3>Bezüge zu anderen Fällen</h3>" in html and "Nicht abgeglichen" in html, "der Abschnitt fehlt oder verschweigt den fehlenden Abgleich"
+        maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.")))
+        assert any("DBR-A-0001" in m and "fall_bezuege" in m for m in maengel), maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam schon in einem früheren Fall vor.")))
+        assert any("Bezug zu einem anderen Fall" in m for m in maengel), maengel
+        # Mit Abgleich: stark zu I-01, schwach (Netz) zu I-02
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBR-B-0002", zweck=zweck))
+        pid = r["protokoll_id"]
+        assert r["befund"]["zahlen"] == {"stark": 1, "abgeleitet": 0, "schwach": 1}, r["befund"]
+        maengel, hinweise = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.", belege=[pid])))
+        assert not [m for m in maengel if "Bezug" in m or "DBR-A" in m], maengel
+        assert not any("tauchen im Rapport nicht auf" in h and pid in h for h in hinweise), "der Abgleich steht im Abschnitt und gilt als verwendet"
+        # Nur ein schwacher Bezug zu einem Fall: keine Feststellung, als Hypothese zulässig
+        db_fall("DBR-C-0003", [{"id": "I-01", "typ": "ip", "wert": "198.51.100.200"}], titel="Nur im selben Netz")
+        falldb.aufnehmen("DBR-C-0003")
+        r2 = asyncio.run(quellen_falldb.fall_bezuege("DBR-B-0002", zweck=zweck))
+        maengel, _ = pruefen(befunde_mit(befund("Die Anmelde-IP liegt im selben Netz wie eine IP aus Fall DBR-C-0003.", belege=[r2["protokoll_id"]])))
+        assert any("nur schwache Bezüge" in m for m in maengel), maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die Anmelde-IP liegt im selben Netz wie eine IP aus Fall DBR-C-0003.", art="hypothese", belege=[r2["protokoll_id"]])))
+        assert not [m for m in maengel if "schwach" in m or "DBR-C" in m], maengel
+        maengel, _ = pruefen(befunde_mit(befund("Die IP kam auch im Fall DBR-C-0003 vor.", belege=[pid])))     # der ältere Abgleich kannte DBR-C noch nicht
+        assert any("zeigt aber keinen Bezug" in m for m in maengel), maengel
+        # Der Abschnitt nimmt die jüngste Auswertung und nennt die frühere
+        b = befunde_mit(befund("Die IP-Adresse kam auch im Fall DBR-A-0001 vor.", belege=[r2["protokoll_id"]]))
+        html = rapport.bauen("DBR-B-0002", json.loads(lesen(pfad_b / "fall.json")), b, belege_lesen("DBR-B-0002"), kette_pruefen("DBR-B-0002"), [], [], False)
+        abschnitt = html[html.index("<h3>Bezüge zu anderen Fällen</h3>"):html.index("<h2>8 Zeitachse")]
+        assert "DBR-C-0003" in abschnitt and "Nur im selben Netz" in abschnitt and "Hinweis (schwach)" in abschnitt and "stark" in abschnitt, abschnitt[:600]
+        assert f'href="Ermittlungsprotokoll.html#{r2["protokoll_id"]}"' in abschnitt and "Frühere Abgleiche" in abschnitt and pid in abschnitt
+        assert "dieselbe Person" in abschnitt and "verglichen mit 2 anderen Fällen" in abschnitt, abschnitt[-800:]
+        # Kam nach dem Abgleich ein Indikator dazu, sagt es ein Hinweis
+        b["indikatoren"] = indikatoren + [{"id": "I-03", "typ": "domain", "wert": "neu-nach-dem-abgleich.example", "herkunft": "Pivot", "bewertung": "unbekannt", "belege": []}]
+        assert any("ist älter als die Indikatorliste" in h and "I-03" in h for h in pruefen(b)[1])
+        # Ohne Treffer: «Keine.» mit dem Stand der Fall-DB
+        db_fall("DBR-D-0004", [{"id": "I-01", "typ": "domain", "wert": "einzelfall.example"}])
+        r3 = asyncio.run(quellen_falldb.fall_bezuege("DBR-D-0004", zweck=zweck))
+        assert r3["ergebnis"] == "kein_treffer"
+        html = rapport.bauen("DBR-D-0004", json.loads(lesen(PROJEKT / "faelle" / "DBR-D-0004" / "fall.json")), {"indikatoren": [], "befunde": []},
+                             belege_lesen("DBR-D-0004"), kette_pruefen("DBR-D-0004"), [], [], False)
+        assert "<b>Keine.</b>" in html and "verglichen mit 2 anderen Fällen" in html, "ohne Treffer steht «Keine» mit dem Stand"
+        # Nach dem Erzeugen ist der Fall in der Fall-DB. Der Musterfall nie
+        fallwerkzeug.schreiben(pfad_b / "befunde.json", b)
+        with contextlib.redirect_stdout(io.StringIO()) as ausgabe:
+            code = rapport.main(["DBR-B-0002", "--entwurf"])
+        assert code == 0 and "DBR-B-0002" in falldb.faelle() and "Fall-DB:" in ausgabe.getvalue(), ausgabe.getvalue()[-500:]
+        assert falldb.eintrag_lesen("DBR-B-0002")["rapport"] in ("geprueft", "entwurf")
+        db_fall("DBR-M-0005", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.120"}], muster=True)
+        try:
+            falldb.aufnehmen("DBR-M-0005")
+        except falldb.Fehler as e:
+            assert "Musterfall" in str(e)
+        else:
+            raise AssertionError("ein Musterfall kam in die Fall-DB")
+        assert "DBR-M-0005" not in falldb.faelle()
+
+
+@test("Fall-DB, MISP-Format: Ein Ereignis nach dem MISP core format mit allen Pflichtfeldern, passendem Typ je Indikator, to_ids nur bei «bösartig», "
+      "Verteilung nur eigene Organisation, TLP als Tag (Vorgabe amber), Kommentar mit Fall und Beleg")
+def _():
+    import uuid
+    from gateway import falldb
+    with eigene_falldb("misp") as ordner:
+        db_fall("DBM-A-0001", [], titel="Phishing gegen [ORG_01]")
+        fallwerkzeug.schreiben(PROJEKT / "faelle" / "DBM-A-0001" / "befunde.json", {"indikatoren": [
+            {"id": "I-01", "typ": "ip", "wert": "203.0.113.7", "rolle": "Server der Täter", "bewertung": "boesartig", "belege": ["P-0001", "P-0003"]},
+            {"id": "I-02", "typ": "ip", "wert": "198.51.100.23", "rolle": "Anmeldung mit erbeuteten Zugangsdaten", "bewertung": "verdaechtig", "belege": ["P-0004"]},
+            {"id": "I-03", "typ": "domain", "wert": "Kundenportal-Sicher.EXAMPLE.", "bewertung": "boesartig", "belege": ["P-0005"]},
+            {"id": "I-04", "typ": "url", "wert": "https://kundenportal-sicher.example/login", "bewertung": "unbekannt"},
+            {"id": "I-05", "typ": "hash", "wert": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "bewertung": "boesartig", "belege": ["P-0006"]},
+            {"id": "I-06", "typ": "email", "wert": "rechnung@kundenportal-sicher.example", "bewertung": "verdaechtig"},
+            {"id": "I-07", "typ": "onion", "wert": "abcdefghijklmnop.onion", "bewertung": "verdaechtig"},
+            {"id": "I-08", "typ": "wallet", "wert": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bewertung": "boesartig"},
+            {"id": "I-09", "typ": "wallet", "wert": "0x52908400098527886E0F7030069857D2E4169EE7", "bewertung": "boesartig"},
+            {"id": "I-10", "typ": "transaktion", "wert": "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16", "bewertung": "unauffaellig"},
+            {"id": "I-11", "typ": "gruppe", "wert": "MusterLocker", "bewertung": "boesartig"},
+            {"id": "I-12", "typ": "konto", "wert": "https://github.com/beispiel", "bewertung": "verdaechtig"},
+            {"id": "I-13", "typ": "domain", "wert": "[ORG_01].example", "bewertung": "boesartig"}]})
+        falldb.aufnehmen("DBM-A-0001")
+        e = falldb.misp_ereignis("DBM-A-0001")["Event"]
+        # Pflicht ist, was die RFC mit MUST oder SHALL verlangt (RFC 2119: beides dasselbe). Gelesen am 30.11.2026 in raw.md der MISP-RFC
+        assert {"uuid", "published", "info", "date", "timestamp", "publish_timestamp", "org_id", "orgc_id", "distribution",
+                "id", "threat_level_id", "analysis", "attribute_count"} <= set(falldb.MISP_PFLICHT_EREIGNIS), "SHALL-Felder des Ereignisses fehlen"
+        assert {"uuid", "type", "category", "value", "to_ids", "distribution", "timestamp", "deleted", "event_id", "id"} <= set(falldb.MISP_PFLICHT_ATTRIBUT)
+        assert set(falldb.MISP_PFLICHT_TAG) == {"name", "colour", "id", "exportable"} and set(falldb.MISP_PFLICHT_ORGC) == {"uuid", "name", "id"}
+        for feld in falldb.MISP_PFLICHT_EREIGNIS:
+            assert feld in e, f"Pflichtfeld {feld} fehlt im Ereignis"
+        assert all(feld in e["Orgc"] for feld in falldb.MISP_PFLICHT_ORGC) and str(uuid.UUID(e["uuid"])) == e["uuid"]
+        assert all(feld in t for t in e["Tag"] for feld in falldb.MISP_PFLICHT_TAG), e["Tag"]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d", e["date"]) and e["timestamp"].isdigit() and e["published"] is False and e["publish_timestamp"] == "0"
+        assert e["distribution"] == "0" and e["Tag"] == [{"id": "0", "name": "tlp:amber", "colour": "#ffc000", "exportable": True}], (e["distribution"], e["Tag"])
+        assert all(isinstance(e[f], str) for f in ("id", "threat_level_id", "analysis", "attribute_count", "timestamp", "org_id", "orgc_id")), \
+            "die RFC verlangt diese Felder als JSON-Zeichenkette"
+        assert e["info"] == "DBM-A-0001: Phishing gegen [Platzhalter]" and "[ORG_01]" not in json.dumps(e), "kein Platzhalter im Export"
+        je = {a["comment"].split(", ")[1]: a for a in e["Attribute"]}
+        assert set(je) == {f"I-{k:02d}" for k in range(1, 13)} and e["attribute_count"] == "12", sorted(je)
+        for a in e["Attribute"]:
+            for feld in falldb.MISP_PFLICHT_ATTRIBUT:
+                assert feld in a, f"Pflichtfeld {feld} fehlt im Attribut {a.get('comment')}"
+            assert a["distribution"] == "0" and isinstance(a["to_ids"], bool) and a["deleted"] is False and a["comment"].startswith("Fall DBM-A-0001, I-")
+        typen = {i: (a["type"], a["category"]) for i, a in je.items()}
+        assert typen == {"I-01": ("ip-dst", "Network activity"), "I-02": ("ip-src", "Network activity"), "I-03": ("domain", "Network activity"),
+                         "I-04": ("url", "Network activity"), "I-05": ("sha256", "Payload delivery"), "I-06": ("email-src", "Payload delivery"),
+                         "I-07": ("onion-address", "Network activity"), "I-08": ("btc", "Financial fraud"), "I-09": ("text", "Financial fraud"),
+                         "I-10": ("text", "Financial fraud"), "I-11": ("threat-actor", "Attribution"), "I-12": ("github-username", "Social network")}, typen
+        assert {i for i, a in je.items() if a["to_ids"]} == {"I-01", "I-03", "I-05", "I-08"}, "to_ids nur bei «bösartig», und nur wo ein Typ für Erkennung taugt"
+        assert "Belege: P-0001 P-0003" in je["I-01"]["comment"] and "ohne Beleg" in je["I-04"]["comment"] and "Ethereum" in je["I-09"]["comment"]
+        # Typen mit fester Form bekommen den normalisierten Wert, ein Konto mit eigenem Typ nur den Namen. Wie es im Fall stand, sagt der Kommentar
+        assert je["I-03"]["value"] == "kundenportal-sicher.example" and "im Fall geschrieben: Kundenportal-Sicher.EXAMPLE." in je["I-03"]["comment"], je["I-03"]
+        assert je["I-12"]["value"] == "beispiel" and je["I-09"]["value"] == "0x52908400098527886E0F7030069857D2E4169EE7" and je["I-01"]["value"] == "203.0.113.7"
+        # Dieselbe UUID bei jedem Export: Eine MISP-Instanz aktualisiert das Ereignis, statt ein zweites anzulegen
+        zweites = falldb.misp_ereignis("DBM-A-0001", tlp="red")["Event"]
+        assert zweites["uuid"] == e["uuid"] and [a["uuid"] for a in zweites["Attribute"]] == [a["uuid"] for a in e["Attribute"]] and zweites["Tag"][0]["name"] == "tlp:red"
+        for falsch in ("gelb", "tlp:orange"):
+            try:
+                falldb.misp_ereignis("DBM-A-0001", tlp=falsch)
+            except falldb.Fehler:
+                pass
+            else:
+                raise AssertionError(f"TLP {falsch} angenommen")
+        # Über das Werkzeug: Die Datei liegt, wo verlangt
+        ziel = PROJEKT / "misp-probe.json"
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", "DBM-A-0001", "--nach", str(ziel), "--tlp", "green"],
+                           capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        try:
+            assert r.returncode == 0 and json.loads(lesen(ziel))["Event"]["Tag"][0]["name"] == "tlp:green", (r.returncode, r.stdout, r.stderr)
+        finally:
+            ziel.unlink(missing_ok=True)
+        try:
+            falldb.misp_ereignis("GIBT-ES-NICHT-9")
+        except falldb.Fehler as fehler:
+            assert "nicht in der Fall-DB" in str(fehler)
+        else:
+            raise AssertionError("ein Fall ohne Eintrag wurde exportiert")
+
+
+@test("Fall-DB, Konten aus Adressen: Kanal, Einladung, Gruppe, Beitrag oder Video ergeben nie den Namen eines anderen Kontos, verschiedene "
+      "Kanäle sind verschiedene Werte. Die Plattform aus freiem Text nur, wo sie eindeutig ist")
+def _():
+    from gateway import falldb
+    n = falldb.normalisieren
+    # Bis zum 30.11.2026 galt der erste Teil des Pfads als Name: t.me/s/kanal_eins und t.me/s/kanal_zwei waren beide «telegram:s»
+    for wert, soll in (("https://t.me/s/Kanal_Eins", "telegram:kanal_eins"), ("https://t.me/kanal_eins/12", "telegram:kanal_eins"),
+                       ("https://t.me/joinchat/AAAAAEaaaa", "telegram:+AAAAAEaaaa"), ("https://t.me/+AAAAAEaaaa", "telegram:+AAAAAEaaaa"),
+                       ("https://t.me/c/1234567890/55", "telegram:c/1234567890"), ("https://t.me/share/url?url=x", None),
+                       ("https://www.youtube.com/channel/UC1111111111", "youtube:channel/UC1111111111"), ("https://youtube.com/@Muster", "youtube:muster"),
+                       ("https://www.youtube.com/c/Muster", "youtube:c/muster"), ("https://www.youtube.com/watch?v=abc", None),
+                       ("https://www.facebook.com/profile.php?id=1000001", "facebook:1000001"), ("https://www.facebook.com/1000001", "facebook:1000001"),
+                       ("https://www.facebook.com/groups/Gruppe-Eins", "facebook:groups/gruppe-eins"), ("https://www.facebook.com/watch?v=1", None),
+                       ("https://www.instagram.com/p/POST1/", None), ("https://www.instagram.com/stories/muster/123", "instagram:muster"),
+                       ("https://x.com/i/status/1", None), ("https://x.com/Muster/status/1", "x:muster"), ("https://mobile.twitter.com/muster", "x:muster"),
+                       ("https://www.reddit.com/user/muster/comments/abc/titel", "reddit:muster"), ("https://www.reddit.com/r/beispiel", "reddit:r/beispiel"),
+                       ("https://www.tiktok.com/@muster/video/1", "tiktok:muster"), ("https://www.tiktok.com/discover", None),
+                       ("https://discord.gg/AbCdEf", "discord:+AbCdEf"), ("https://github.com/orgs/beispiel", "github:beispiel"),
+                       ("https://github.com/settings/profile", None), ("telegram:+AbC", "telegram:+AbC"), ("telegram:Muster", "telegram:muster")):
+        assert n("konto", wert) == soll, f"{wert}: {n('konto', wert)!r} statt {soll!r}"
+    for a, b in (("https://t.me/s/kanal_eins", "https://t.me/s/kanal_zwei"), ("https://t.me/joinchat/AAAAAEaaaa", "https://t.me/joinchat/BBBBBbbbbb"),
+                 ("https://t.me/joinchat/AAAAAEaaaa", "https://t.me/joinchat/aaaaaeAAAA"), ("https://t.me/c/1111111111/1", "https://t.me/c/2222222222/1"),
+                 ("https://www.youtube.com/channel/UC1111111111", "https://www.youtube.com/channel/UC2222222222"),
+                 ("https://www.facebook.com/profile.php?id=1000001", "https://www.facebook.com/profile.php?id=1000002"),
+                 ("https://www.facebook.com/groups/gruppe-eins", "https://www.facebook.com/groups/gruppe-zwei"),
+                 ("https://www.reddit.com/user/muster/comments/a/x", "https://www.reddit.com/user/beispiel/comments/a/x")):
+        assert n("konto", a) != n("konto", b), f"{a} und {b} ergeben denselben Wert {n('konto', a)!r}"
+    # Die Plattform aus freiem Text: «Session», «Signal» und «Tox» sind auch gewöhnliche Wörter und zählen nur am Anfang oder im Feld «plattform»
+    for anmerkung, soll in (("Absender, auch in der Session vom 3.10. aktiv", "unbekannt"), ("Kanal; Signal an die Geschädigte", "unbekannt"),
+                            ("Signal-Konto", "signal"), ("Kontakt per Telegram, früher Signal", "telegram"), ("Telegram-Kanal", "telegram")):
+        assert n("konto", "@muster_handle", {"anmerkung": anmerkung}) == f"{soll}:muster_handle", (anmerkung, n("konto", "@muster_handle", {"anmerkung": anmerkung}))
+    assert n("konto", "@muster_handle", {"plattform": "Session"}) == "session:muster_handle"
+    # Zwei Wegwerf-Fälle: verschiedene Kanäle und Einladungen sind kein Bezug, derselbe Kanal in zwei Schreibweisen ist einer
+    with eigene_falldb("konten"):
+        db_fall("DBK-A-0001", [{"id": "I-01", "typ": "konto", "wert": "https://t.me/s/kanal_eins"},
+                               {"id": "I-02", "typ": "konto", "wert": "https://t.me/joinchat/AAAAAEaaaa"},
+                               {"id": "I-03", "typ": "konto", "wert": "https://x.com/i/status/1"}])
+        r = falldb.aufnehmen("DBK-A-0001")
+        assert r["indikatoren"] == 2 and r["ausgelassen"] == {"unlesbar": 1}, r
+        db_fall("DBK-B-0002", [{"id": "I-01", "typ": "konto", "wert": "https://t.me/s/kanal_zwei"},
+                               {"id": "I-02", "typ": "konto", "wert": "https://t.me/joinchat/BBBBBbbbbb"},
+                               {"id": "I-03", "typ": "konto", "wert": "https://x.com/i/status/2"},
+                               {"id": "I-04", "typ": "konto", "wert": "t.me/Kanal_Eins"}, {"id": "I-05", "typ": "konto", "wert": "https://t.me/+AAAAAEaaaa"}])
+        b = falldb.bezuege_fall("DBK-B-0002")["bezuege"]
+        assert sorted((x["hier"]["id"], x["staerke"]) for x in b) == [("I-04", "stark"), ("I-05", "stark")], b
+
+
+@test("Fall-DB, Platzhalter in jeder Form: ohne Klammern mit jedem Typ (HEIMATORT_01, @NAME_03), mit Bindestrich, in Prozent-Schreibweise. "
+      "Nie aufgenommen, gesucht oder verglichen, im Titel eines anderen Falls verdeckt")
+def _():
+    from gateway import falldb
+    # Bis zum 30.11.2026 erkannte die Fall-DB ohne Klammern nur die zwölf Typen dieses Arbeitsplatzes, und keine Prozent-Schreibweise
+    for wert in ("HEIMATORT_01", "HEIMATORT_01 Crew", "@NAME_03", "FIRMA_02@evil.example", "https://evil.example/TELEFON_01", "LOCKBIT_30",
+                 "https://evil.example/login?user=%5BPERSON_01%5D", "https://evil.example/%255BPERSON_01%255D", "https://evil.example/?u=[PERSON-01]", "[ORG 2]"):
+        assert falldb.platzhalter(wert), f"{wert}: Platzhalter nicht erkannt"
+        assert all(falldb.normalisieren(typ, wert) is None for typ in falldb.TYPEN), wert
+        try:
+            falldb.suchen(wert)
+        except falldb.Fehler as e:
+            assert "Platzhalter" in str(e)
+        else:
+            raise AssertionError(f"{wert}: ein Platzhalter wurde gesucht")
+    # Kein Platzhalter: gemischte oder kleine Schreibweise, ein Hash in Grossbuchstaben, ein Pfad ohne Nummer, eine IPv6-Adresse in Klammern
+    for wert in ("LockBit_30", "person_01@evil.example", "D55BE28CCDC9C4A065FBBE7EE97D07E964FAF02268AFA64C47A046D95E3719F4", "MusterLocker",
+                 "https://example.com/DOWNLOAD_V2", "https://[2001:db8::1]/x"):
+        assert not falldb.platzhalter(wert), f"{wert}: als Platzhalter erkannt"
+    assert falldb.verdeckt("Fall gegen [ORG_01] in HEIMATORT_01, Kunde %5BPERSON_02%5D, [PERSON-03]") == \
+        "Fall gegen [Platzhalter] in [Platzhalter], Kunde [Platzhalter], [Platzhalter]"
+    with eigene_falldb("platzhalter-formen") as ordner:
+        werte = [{"id": "I-01", "typ": "konto", "wert": "HEIMATORT_01", "anmerkung": "Telegram"}, {"id": "I-02", "typ": "konto", "wert": "@NAME_03"},
+                 {"id": "I-03", "typ": "email", "wert": "FIRMA_02@evil.example"},
+                 {"id": "I-04", "typ": "url", "wert": "https://evil.example/login?user=%5BPERSON_01%5D"},
+                 {"id": "I-05", "typ": "gruppe", "wert": "HEIMATORT_01 Crew"}, {"id": "I-06", "typ": "ip", "wert": "203.0.113.71"}]
+        db_fall("DBF-A-0001", werte, titel="Erpressung in HEIMATORT_01")
+        r = falldb.aufnehmen("DBF-A-0001")
+        assert r["indikatoren"] == 1 and r["ausgelassen"] == {"platzhalter": 5}, r
+        inhalt = json.dumps(json.loads(lesen(ordner / "faelle" / "DBF-A-0001.json"))["indikatoren"], ensure_ascii=False).casefold()
+        for teil in ("heimatort_01", "name_03", "firma_02", "person_01"):
+            assert teil not in inhalt, f"{teil} steht in der Fall-DB"
+        # Ein zweiter Fall mit denselben Platzhaltern: Kein Bezug, denn HEIMATORT_01 ist dort ein anderer Ort
+        db_fall("DBF-B-0002", werte)
+        b = falldb.bezuege_fall("DBF-B-0002")
+        assert [(x["hier"]["id"], x["staerke"]) for x in b["bezuege"]] == [("I-06", "stark")] and b["ausgelassen"] == {"platzhalter": 5}, b
+        assert b["bezuege"][0]["dort"]["titel"] == "Erpressung in [Platzhalter]", b["bezuege"][0]["dort"]
+
+
+@test("Fall-DB, interne Adressen und Konten ohne Plattform: 192.168.1.1 oder 127.0.0.1 in zwei Fällen sind kein Bezug, ein Kontoname ohne "
+      "Plattform («admin») nur ein schwacher Hinweis")
+def _():
+    from gateway import falldb
+    with eigene_falldb("intern") as ordner:
+        # Bis zum 30.11.2026 ergaben 192.168.1.1, 127.0.0.1 und «admin» in zwei Fällen einen starken Bezug
+        gemeinsam = [{"id": "I-01", "typ": "ip", "wert": "192.168.1.1"}, {"id": "I-02", "typ": "ip", "wert": "127.0.0.1"},
+                     {"id": "I-03", "typ": "url", "wert": "http://10.0.0.1/admin"}, {"id": "I-04", "typ": "ip", "wert": "fe80::1"},
+                     {"id": "I-07", "typ": "ip", "wert": "224.0.0.251"}, {"id": "I-08", "typ": "ip", "wert": "240.0.0.1"}]
+        db_fall("DBN-A-0001", gemeinsam + [{"id": "I-05", "typ": "konto", "wert": "admin"},
+                                           {"id": "I-06", "typ": "konto", "wert": "@muster_kanal", "anmerkung": "Telegram"}])
+        r = falldb.aufnehmen("DBN-A-0001")
+        assert r["indikatoren"] == 2 and r["ausgelassen"] == {"intern": 6}, r
+        assert "192.168.1.1" not in lesen(ordner / "faelle" / "DBN-A-0001.json")
+        db_fall("DBN-B-0002", gemeinsam + [{"id": "I-05", "typ": "konto", "wert": "Admin"}, {"id": "I-06", "typ": "konto", "wert": "t.me/Muster_Kanal"}])
+        b = falldb.bezuege_fall("DBN-B-0002")
+        gesehen = {x["hier"]["id"]: (x["staerke"], x["art"]) for x in b["bezuege"]}
+        assert gesehen == {"I-05": ("schwach", "gleicher Kontoname, Plattform unbekannt"), "I-06": ("stark", "gleicher Wert")}, gesehen
+        assert b["zahlen"] == {"stark": 1, "abgeleitet": 0, "schwach": 1} and b["ausgelassen"] == {"intern": 6}, b
+        # Die Bereiche für Dokumentation sind keine internen Adressen: Sie sind die öffentlich bekannten Beispielwerte
+        assert all(falldb.ausschluss({"typ": "ip", "wert": w}) is None for w in ("192.0.2.10", "198.51.100.23", "203.0.113.7", "2001:db8::1"))
+        for wert in ("192.168.1.1", "127.0.0.1"):
+            try:
+                falldb.suchen(wert)
+            except falldb.Fehler as e:
+                assert "interne" in str(e)
+            else:
+                raise AssertionError(f"{wert}: eine interne Adresse wurde gesucht")
+        # Auch ein Eintrag, der nicht aus einer Fallakte kommt, bringt keine interne Adresse hinein
+        eintrag = falldb.eintrag_lesen("DBN-A-0001")
+        eintrag["indikatoren"].append({"id": "I-09", "typ": "ip", "wert": "192.168.1.1", "normal": "192.168.1.1", "bewertung": "unbekannt"})
+        try:
+            falldb.eintrag_schreiben(eintrag)
+        except falldb.Fehler as e:
+            assert "interne" in str(e)
+        else:
+            raise AssertionError("ein Eintrag mit interner Adresse wurde geschrieben")
+
+
+@test("Fall-DB, weitere Zusagen der Doku: eine Onion-Adresse als Domain des anderen Falls, eine URL auf einer IP-Adresse, die Rolle mit Platzhalter "
+      "in der Suche verdeckt, die Geschädigtenseite schon über die Rolle. fall_status meldet einen unlesbaren Index als «bereit: false»")
+def _():
+    from gateway import falldb, quellen_falldb, server as gateway_server
+    onion = "abcdefghijklmnop.onion"
+    with eigene_falldb("zusagen") as ordner:
+        db_fall("DBZ-A-0001", [{"id": "I-01", "typ": "domain", "wert": onion}, {"id": "I-02", "typ": "ip", "wert": "203.0.113.150"},
+                               {"id": "I-03", "typ": "url", "wert": "https://198.51.100.150/gate.php"},
+                               {"id": "I-04", "typ": "domain", "wert": "kundenportal-sicher.example", "rolle": "Phishing-Domain gegen [ORG_01]"},
+                               {"id": "I-05", "typ": "konto", "wert": "@geschaedigte_firma", "rolle": "Geschädigtenseite, nicht abfragen"}])
+        r = falldb.aufnehmen("DBZ-A-0001")
+        assert r["indikatoren"] == 4 and r["ausgelassen"] == {"geschaedigtenseite": 1}, ("die Geschädigtenseite gilt schon über die Rolle", r)
+        assert "geschaedigte_firma" not in lesen(ordner / "faelle" / "DBZ-A-0001.json")
+        db_fall("DBZ-B-0002", [{"id": "I-01", "typ": "onion", "wert": f"http://{onion.upper()}/"},
+                               {"id": "I-02", "typ": "url", "wert": "http://203.0.113.150/login"}, {"id": "I-03", "typ": "ip", "wert": "198.51.100.150"}])
+        gesehen = {x["hier"]["id"]: (x["staerke"], x["art"], x["dort"]["wert"]) for x in falldb.bezuege_fall("DBZ-B-0002")["bezuege"]}
+        assert gesehen == {"I-01": ("stark", "gleicher Wert", onion),
+                           "I-02": ("abgeleitet", "Rechner der URL ist die IP-Adresse des anderen Falls", "203.0.113.150"),
+                           "I-03": ("abgeleitet", "IP-Adresse ist der Rechner einer URL des anderen Falls", "https://198.51.100.150/gate.php")}, gesehen
+        # Die Suche (tools/db.py suchen, später die Oberfläche) zeigt die Rolle eines Treffers, mit verdeckten Platzhaltern
+        s = falldb.suchen("portal-sicher")
+        assert [t["dort"]["rolle"] for t in s["treffer"] if t["staerke"] == "volltext"] == ["Phishing-Domain gegen [Platzhalter]"], s
+        assert "[ORG_01]" not in json.dumps(s, ensure_ascii=False), s
+        # Ein Index, der sich weder lesen noch neu bauen lässt: fall_status sagt es mit Grund, fall_bezuege meldet es, nichts bricht ab
+        (ordner / "index.sqlite").unlink()
+        (ordner / "index.sqlite").mkdir()
+        stand = falldb.stand()
+        assert stand["bereit"] is False and "neu-aufbauen" in stand["grund"], stand
+        assert asyncio.run(gateway_server.fall_status("DBZ-B-0002"))["fall_db"] == {"bereit": False, "grund": stand["grund"]}
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBZ-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "Index der Fall-DB" in r["fehler"] and "protokoll_id" not in r, r
+        # Eine beschädigte Datei dagegen baut der nächste Zugriff aus den JSON-Dateien neu auf
+        (ordner / "index.sqlite").rmdir()
+        (ordner / "index.sqlite").write_bytes(b"kein SQLite")
+        assert falldb.stand()["bereit"] is True and falldb.stand()["faelle"] == 1
+
+
+@test("Fall-DB, Prüfregel im Rapport: Ein Bezug in der Mehrzahl, in der Falldatenbank oder in einem Verfahren dieses Arbeitsplatzes braucht den "
+      "Beleg des Abgleichs. Ein anderes Verfahren oder eine unbekannte Fall-ID ohne Beleg gibt einen Hinweis, ebenso ein schwacher Bezug in einer "
+      "Feststellung neben starken")
+def _():
+    from gateway import falldb, quellen_falldb
+    with eigene_falldb("pruefregel"):
+        db_fall("DBQ-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130"}, {"id": "I-02", "typ": "ip", "wert": "198.51.100.130"}])
+        falldb.aufnehmen("DBQ-A-0001")
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}},
+                       {"id": "I-02", "typ": "ip", "wert": "198.51.100.131", "herkunft": "Rapport Ziff. 2", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        pfad = db_fall("DBQ-B-0002", [{k: v for k, v in i.items() if k in ("id", "typ", "wert", "herkunft")} for i in indikatoren])
+        pid = asyncio.run(quellen_falldb.fall_bezuege("DBQ-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))["protokoll_id"]
+
+        def pruefen(text: str, art: str = "feststellung", belege: list | None = None) -> tuple[list[str], list[str]]:
+            """Mängel und Hinweise der Prüfregel zu einem Befund B-01 mit diesem Text (andere Regeln, etwa «Feststellung ohne Beleg», bleiben aussen vor)."""
+            b = {"fall_id": "DBQ-B-0002", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "luecken": ["keine"],
+                 "befunde": [{"id": "B-01", "titel": "Bezug", "art": art, "sicherheit": "mittel", "text": text, "indikatoren": ["I-01"],
+                              "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht.", "belege": belege or [], "gegenpruefung": "bestaetigt"}]}
+            maengel, hinweise = rapport.pruefen(b, {e["id"]: e for e in belege_lesen("DBQ-B-0002")}, False, pfad)
+            return [m for m in maengel if "B-01" in m and "Fall" in m], [h for h in hinweise if "B-01" in h]
+        # Sicher ein Bezug zu einem Fall dieses Arbeitsplatzes: ohne Beleg ein Mangel, mit dem Beleg des Abgleichs keiner
+        for text in ("Die IP-Adresse kam schon in zwei früheren Fällen vor.", "Die IP-Adresse ist aus früheren Fällen bekannt.",
+                     "Die IP-Adresse ist in der Falldatenbank bereits erfasst.", "Die IP-Adresse steht schon in der Fall-Datenbank.",
+                     "Dieselbe Adresse wurde bereits in einem anderen Verfahren dieses Arbeitsplatzes festgestellt.",
+                     "Die IP-Adresse kam schon in einem früheren Fall vor.", "Die IP-Adresse kam auch im Fall DBQ-A-0001 vor."):
+            maengel, _ = pruefen(text)
+            assert any("Bezug zu einem anderen Fall" in m for m in maengel), (text, maengel)
+            assert pruefen(text, belege=[pid]) == ([], []), (text, pruefen(text, belege=[pid]))
+        # Vielleicht ein Bezug, vielleicht aus dem Eingangsdokument oder allgemein gemeint: ohne Beleg ein Hinweis, kein Mangel
+        for text in ("Dieselbe Domain wurde bereits in einem anderen Verfahren festgestellt.", "Die Wallet taucht auch in einer älteren Ermittlung auf.",
+                     "Die Wallet ist im Zusammenhang mit Fall 2025-0042 genannt.", "In anderen Fällen nutzen Täter solche Dienste ebenso."):
+            maengel, hinweise = pruefen(text)
+            assert not maengel and any("anderen Verfahren oder Fall" in h for h in hinweise), (text, maengel, hinweise)
+        assert any("2025-0042" in h for h in pruefen("Die Wallet ist im Zusammenhang mit Fall 2025-0042 genannt.")[1])
+        # Mit dem Beleg des Abgleichs, aber einer Fall-ID, die er nicht zeigt und die Fall-DB nicht kennt: Hinweis
+        for text in ("Die Wallet taucht auch in einer älteren Ermittlung auf (Fall 2025-0042).", "Die IP-Adresse kam auch im Fall 2025-0042 vor."):
+            maengel, hinweise = pruefen(text, belege=[pid])
+            assert not maengel and any("2025-0042" in h and "weder die Fall-DB" in h for h in hinweise), (text, maengel, hinweise)
+        # Kein Bezug: «Falls», der eigene Fall, ein Satz ohne anderen Fall
+        for text in ("Falls 100 Franken bezahlt wurden, ist das belegt.", "Im Fall DBQ-B-0002 liegt die Adresse beim Hosting-Anbieter.",
+                     "Die Adresse liegt bei einem Hosting-Anbieter."):
+            assert pruefen(text) == ([], []), (text, pruefen(text))
+        # Ein schwacher Bezug in einer Feststellung neben einem starken: Hinweis, ihn als Hypothese zu führen
+        text = "Die IP-Adresse kam auch im Fall DBQ-A-0001 vor. Eine zweite Adresse liegt im selben Netz wie eine Adresse jenes Falls."
+        maengel, hinweise = pruefen(text, belege=[pid])
+        assert not maengel and any("schwachen Bezug" in h and "hypothese" in h for h in hinweise), (maengel, hinweise)
+        assert pruefen(text, art="hypothese", belege=[pid]) == ([], [])
+
+
+@test("Fall-DB, Berechtigungen und Doku: Agenten können db/ weder lesen noch schreiben, tools/db.py ist ihnen verboten, fall_bezuege und fall_suche sind "
+      "erlaubt. db/ steht nicht im Repository. Ermittlung, Standard, Analysten und Doku kennen den Abgleich")
+def _():
+    regeln = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["permissions"]
+    for regel in ("Read(./db/**)", "Edit(./db/**)", "Bash(python3 tools/db.py *)", "Bash(python tools/db.py *)"):
+        assert regel in regeln["deny"], f"in .claude/settings.json fehlt das Verbot {regel}"
+    assert not any("db.py" in r or "./db/" in r for r in regeln["allow"] + regeln["ask"]), "eine Erlaubnis öffnet die Fall-DB"
+    assert {"mcp__osint__fall_bezuege", "mcp__osint__fall_suche"} <= set(regeln["allow"])
+    assert "/db/" in lesen(REPO / ".gitignore").splitlines(), "die Fall-DB gehört nicht ins Repository"
+    for agent in ("infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "socmint-analyst", "blockchain-analyst"):
+        k = kopf(PROJEKT / ".claude" / "agents" / f"{agent}.md")
+        assert "mcp__osint__fall_suche" in k and "mcp__osint__fall_bezuege" not in k, f"{agent}: sucht einzelne Werte, den Abgleich macht die Ermittlung"
+    ermittlung = lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md")
+    assert ermittlung.count("fall_bezuege") >= 2 and "Phase 1" in ermittlung, "die Ermittlung gleicht nach der Extraktion und vor dem Rapport ab"
+    standard = lesen(PROJEKT / ".claude" / "skills" / "ermittlungsstandard" / "SKILL.md")
+    assert "Bezüge zu anderen Fällen" in standard and "dieselbe Person" in standard
+    assert "Bezüge zu anderen Fällen" in lesen(PROJEKT / ".claude" / "skills" / "abschlussrapport" / "SKILL.md")
+    for datei in ("README.md", "CLAUDE.md", "docs/FALL_DB.md"):
+        text = lesen(REPO / datei)
+        # CLAUDE.md nennt die Regel selbst: «(ss, kein ß)». Sonst steht nirgends ein ß
+        assert "tools/db.py" in text and "fall_bezuege" in text and "ß" not in text.replace("kein ß", ""), \
+            f"{datei} beschreibt die Fall-DB nicht (oder nicht in Schweizer Schreibweise)"
 
 
 # --------------------------------------------------------------------------- Ausgabe

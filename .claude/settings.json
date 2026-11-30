@@ -10,6 +10,8 @@
   "permissions": {
     "allow": [
       "mcp__osint__fall_status",
+      "mcp__osint__fall_bezuege",
+      "mcp__osint__fall_suche",
       "mcp__osint__shodan_*",
       "mcp__osint__spur_*",
       "mcp__osint__abuseipdb_*",
@@ -80,6 +82,10 @@
       "Edit(./faelle/*/protokoll/**)",
       "Edit(./faelle/*/rohdaten/**)",
       "Edit(./faelle/*/eingang/**)",
+      "Read(./db/**)",
+      "Edit(./db/**)",
+      "Bash(python3 tools/db.py *)",
+      "Bash(python tools/db.py *)",
       "Bash(python3 tools/fall.py freigabe *)",
       "Bash(python tools/fall.py freigabe *)",
       "Bash(python3 tools/fall.py quellen *)",

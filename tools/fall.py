@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import pflichtquellen, plattform, robin  # noqa: E402
+from gateway import falldb, pflichtquellen, plattform, robin  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -188,7 +188,8 @@ def loeschbar(fall_id: str) -> str:
 
 
 def loeschen(fall_id: str, *, durch: str, weg: str = "Terminal") -> None:
-    """Löscht einen Fall, in dem noch nichts abgefragt wurde: aus Versehen angelegt, falsche Fall-ID."""
+    """Löscht einen Fall, in dem noch nichts abgefragt wurde: aus Versehen angelegt, falsche Fall-ID. Steht er in der Fall-DB, kommt
+    er dort auch heraus."""
     if weg not in WEGE:
         raise Fehler(f"Unbekannter Weg '{weg}'.")
     if not " ".join((durch or "").split()):
@@ -197,6 +198,8 @@ def loeschen(fall_id: str, *, durch: str, weg: str = "Terminal") -> None:
     if grund:
         raise Fehler(grund)
     plattform.baum_loeschen(fall_pfad(fall_id))
+    # Steht der Fall in der Fall-DB (mit tools/db.py aufgenommen), kommt er dort heraus: Kein anderer Fall soll einen Bezug zu einem Fall finden, den es nicht mehr gibt
+    falldb.entfernen(fall_id)
 
 
 def cmd_neu(a: argparse.Namespace) -> int:
