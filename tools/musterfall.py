@@ -20,6 +20,7 @@ import random
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -429,6 +430,53 @@ def hook(ereignis: dict, zeit: str) -> None:
         raise RuntimeError(f"Sitzungs-Hook fehlgeschlagen: {r.stderr}")
 
 
+# Modelle und Effort im Musterfall: Die Führung und die Analysten arbeiten auf Mythos 5.2, die Gegenprüfung auf Opus 5.5, der Rapport
+# auf Fable 5.2 (Zuteilung in .claude/modelle.json). Der erste Lauf des blockchain-analyst bricht am Nutzungslimit von Mythos ab, die
+# Führung startet ihn auf Fable 5.2 neu. So zeigt das Ermittlungsprotokoll (Abschnitt 6) auch einen Rückfall. Alle Angaben sind erfunden.
+MYTHOS, FABLE, OPUS = "claude-mythos-5-2", "claude-fable-5-2", "claude-opus-5-5"
+LIMIT = "You've hit your session limit · resets 1pm (Europe/Zurich). Switch to another model to continue."
+HAUPT: dict = {}                # was Claude Code bei jedem Schritt der Hauptsitzung meldet: ihr Verlauf und ihr Effort (gesetzt in main)
+AUFTRAEGE: dict[int, dict] = {}
+VERLAEUFE: list[Path] = []      # der Ordner der erfundenen Verläufe, am Ende gelöscht
+
+
+def verlauf(name: str, modell: str, effort: str, abbruch: str | None = None) -> str:
+    """Ein erfundener Verlauf eines Agenten in der Form, die Claude Code 2.1.332 schreibt (gesehen am 30.11.2026): je Antwort das
+    Modell, das geantwortet hat, das verlangte Modell und der Effort. ``abbruch``: Der Verlauf endet mit der Meldung eines erschöpften
+    Kontingents, so wie Claude Code sie als Fehlerzeile ablegt."""
+    if not VERLAEUFE:
+        VERLAEUFE.append(Path(tempfile.mkdtemp(prefix="osint-muster-verlauf-")))
+    zeilen = [{"type": "user", "message": {"role": "user", "content": "Auftrag"}},
+              {"type": "assistant", "requestedModel": modell, "effort": effort, "perTurnEffort": effort,
+               "message": {"role": "assistant", "model": modell, "content": [{"type": "text", "text": "…"}]}}]
+    if abbruch:
+        zeilen.append({"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit", "apiError": "usage_limit_reached",
+                       "apiErrorStatus": 429, "perTurnEffort": effort,
+                       "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": abbruch}]}})
+    datei = VERLAEUFE[0] / f"{name}.jsonl"
+    datei.write_text("\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+    return str(datei)
+
+
+def auftrag(nr: int, zeit: str, agent: str, beschreibung: str, prompt: str, **angaben) -> None:
+    """Die Führung startet einen Subagenten mit dem Agent-Werkzeug, so wie Claude Code es dem Hook meldet."""
+    AUFTRAEGE[nr] = {"subagent_type": agent, "description": beschreibung, "prompt": prompt, **angaben}
+    hook({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": f"toolu_muster_a{nr:02d}", **HAUPT,
+          "tool_input": AUFTRAEGE[nr]}, zeit)
+
+
+def auftrag_ende(nr: int, zeit: str, agent_id: str, modell: str, text: str = "Befundmeldung abgelegt.") -> None:
+    """Die Antwort des Agent-Werkzeugs: Kennung des Subagenten, Modell laut Claude Code, Text der Antwort."""
+    hook({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": f"toolu_muster_a{nr:02d}", **HAUPT,
+          "tool_input": AUFTRAEGE[nr], "duration_ms": 1200,
+          "tool_response": {"status": "completed", "agentId": agent_id, "resolvedModel": modell, "content": [{"type": "text", "text": text}]}}, zeit)
+
+
+def subagent_ende(zeit: str, agent: str, agent_id: str, modell: str, effort: str, abbruch: str | None = None) -> None:
+    hook({"hook_event_name": "SubagentStop", "agent_type": agent, "agent_id": agent_id, "stop_hook_active": False,
+          "agent_transcript_path": verlauf(agent_id, modell, effort, abbruch)}, zeit)
+
+
 async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
     """Führt die Abfragen des Musterfalls aus. Rückgabe: Protokoll-IDs je Schritt und die Ergebnisse der
     Blockchain-Werkzeuge, aus denen die Befunde ihre Zahlen nehmen."""
@@ -439,7 +487,7 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
         zeit = uhr.weiter(sekunden)
         # Wie Claude Code: ein Ereignis vor dem Aufruf (was verlangt wurde), eines danach (was zurückkam), mit derselben Kennung
         aufruf = {"tool_name": f"mcp__osint__{fn.__name__}", "agent_type": agent, "agent_id": f"agent-{agent}", "tool_use_id": f"toolu_muster_{len(ids) + 1:03d}",
-                  "tool_input": {"fall": FALL, **argumente}}
+                  "tool_input": {"fall": FALL, **argumente}, "effort": {"level": "high"}}
         hook({"hook_event_name": "PreToolUse", **aufruf}, zeit)
         ergebnis = await fn(FALL, **argumente)
         ids[name] = ergebnis["protokoll_id"]
@@ -453,7 +501,7 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
         Ermittlungsprotokoll unter «Aufrufe, die nicht ausgeführt wurden»."""
         zeit = uhr.weiter(sekunden)
         aufruf = {"tool_name": f"mcp__osint__{fn.__name__}", "agent_type": agent, "agent_id": f"agent-{agent}", "tool_use_id": f"toolu_muster_v{nr:02d}",
-                  "tool_input": {"fall": FALL, **argumente}}
+                  "tool_input": {"fall": FALL, **argumente}, "effort": {"level": "high"}}
         hook({"hook_event_name": "PreToolUse", **aufruf}, zeit)
         ergebnis = await fn(FALL, **argumente)
         if ergebnis.get("ergebnis") != "nicht_ausgefuehrt" or ergebnis.get("protokoll_id"):
@@ -462,6 +510,23 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
               "tool_response": [{"type": "text", "text": json.dumps(ergebnis, ensure_ascii=False)}]}, zeit)
 
     A, M, D, B = "infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "blockchain-analyst"
+    # Die Führung startet die vier Analysten gleichzeitig, mit dem Effort aus dem Plan. Ohne model gilt der Kopf der Agentendatei: Mythos 5.2.
+    # Diese Schritte brauchen keine Zeit auf der gestellten Uhr (weiter(0)): So bleiben alle Zeiten im Abfrageprotokoll, wie sie waren.
+    for nr, agent in enumerate((A, M, D, B), 1):
+        auftrag(nr, uhr.weiter(0), agent, f"{agent}, Runde 1", f"Fall: {FALL}\nAuftrag: Infrastruktur, Phishing, Erpressung und Lösegeld klären "
+                "(Ausschnitt).\nGrenzen: nur passive Abfragen.", effort="high")
+    # Der erste Lauf des blockchain-analyst endet sofort am Nutzungslimit von Mythos 5.2. Die Führung fragt das nächste Modell der Reihe ab
+    # und startet denselben Auftrag auf Fable 5.2 neu, mit dem Grund in der ersten Zeile.
+    hook({"hook_event_name": "SubagentStart", "agent_type": B, "agent_id": f"agent-{B}-1"}, uhr.weiter(0))
+    subagent_ende(uhr.weiter(0), B, f"agent-{B}-1", MYTHOS, "high", abbruch=LIMIT)
+    auftrag_ende(4, uhr.weiter(0), f"agent-{B}-1", MYTHOS, LIMIT)
+    befehl = {"command": "python3 tools/modelle.py naechstes blockchain-analyst --nach claude-mythos-5-2", "description": "Nächstes Modell der Reihe"}
+    hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_muster_b01", "tool_input": befehl, **HAUPT}, uhr.weiter(0))
+    hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "toolu_muster_b01", "tool_input": befehl, **HAUPT, "duration_ms": 80,
+          "tool_response": {"stdout": '{"aufgabe": "blockchain-analyst", "modell": "claude-fable-5-2", "agent_model": "fable", "agent_effort": "high"}',
+                            "stderr": "", "interrupted": False}}, uhr.weiter(0))
+    auftrag(5, uhr.weiter(0), B, f"{B}, Runde 1, Neustart", f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: {LIMIT}\nFall: {FALL}\n"
+            "Auftrag: Lösegeldzahlung und Geldfluss klären (Ausschnitt).\nGrenzen: nur passive Abfragen.", model="fable", effort="high")
     for agent in (A, M, D, B):
         hook({"hook_event_name": "SubagentStart", "agent_type": agent, "agent_id": f"agent-{agent}"}, uhr.weiter(2))
 
@@ -520,7 +585,9 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
                   zweck="Vorhandenen Scan der Phishing-Seite lesen: Aussehen, Formular und kontaktierte Server, ohne die Seite selbst aufzurufen")
 
     for agent in (A, M, D, B):
-        hook({"hook_event_name": "SubagentStop", "agent_type": agent, "agent_id": f"agent-{agent}"}, uhr.weiter(3))
+        subagent_ende(uhr.weiter(3), agent, f"agent-{agent}", FABLE if agent == B else MYTHOS, "high")
+    for nr, agent in ((1, A), (2, M), (3, D), (5, B)):
+        auftrag_ende(nr, uhr.weiter(0), f"agent-{agent}", FABLE if agent == B else MYTHOS)
     return ids, ergebnisse
 
 
@@ -827,19 +894,34 @@ def main() -> int:
         stand[0] += zufall.uniform(0.09, 0.42)
         return stand[0]
     kern.stoppuhr = stoppuhr
-    hook({"hook_event_name": "UserPromptSubmit", "prompt": f"/ermittlung {FALL}"}, uhr.weiter(5))
-    ids, ergebnisse = asyncio.run(ermitteln(uhr))
+    try:
+        # Die Sitzung startet auf ihrem Modell (Fable 5.2). /ermittlung schaltet die Führung auf Mythos 5.2, Effort high (Kopf des Skills)
+        hook({"hook_event_name": "SessionStart", "source": "startup", "model": FABLE}, uhr.weiter(0))
+        HAUPT.update({"transcript_path": verlauf("hauptsitzung", MYTHOS, "high"), "effort": {"level": "high"}})
+        hook({"hook_event_name": "UserPromptSubmit", "prompt": f"/ermittlung {FALL}"}, uhr.weiter(5))
+        ids, ergebnisse = asyncio.run(ermitteln(uhr))
 
-    # 3. Befunde schreiben, Rapport und Protokoll erzeugen
-    plattform.text_schreiben(pfad / "befunde.json", json.dumps(befunde(ids, ergebnisse, uhr.weiter(240)), ensure_ascii=False, indent=2) + "\n")
-    hook({"hook_event_name": "PostToolUse", "tool_name": "Write", "agent_type": "rapportfuehrer", "agent_id": "agent-rapportfuehrer",
-          "tool_use_id": "toolu_muster_900", "tool_input": {"file_path": f"faelle/{FALL}/befunde.json", "content": "…"},
-          "tool_response": {"type": "create"}, "duration_ms": 12}, uhr.weiter(1))
-    os.environ["OSINT_TESTZEIT"] = uhr.weiter(45)
-    print()
-    code = rapport.main([FALL])
-    code = protokoll.main([FALL]) or code
-    anhang.schreiben(FALL)      # die Datenblätter aller Indikatoren, wie sie auch die Oberfläche zeigt
+        # 3. Befunde schreiben (rapportfuehrer, Fable 5.2), gegenprüfen (gegenpruefer, Opus 5.5), Rapport und Protokoll erzeugen
+        auftrag(6, uhr.weiter(0), "rapportfuehrer", "Befunde schreiben", f"Fall: {FALL}\nBefunde aus dem Arbeitsstand schreiben.", effort="high")
+        hook({"hook_event_name": "SubagentStart", "agent_type": "rapportfuehrer", "agent_id": "agent-rapportfuehrer"}, uhr.weiter(0))
+        plattform.text_schreiben(pfad / "befunde.json", json.dumps(befunde(ids, ergebnisse, uhr.weiter(240)), ensure_ascii=False, indent=2) + "\n")
+        hook({"hook_event_name": "PostToolUse", "tool_name": "Write", "agent_type": "rapportfuehrer", "agent_id": "agent-rapportfuehrer",
+              "tool_use_id": "toolu_muster_900", "tool_input": {"file_path": f"faelle/{FALL}/befunde.json", "content": "…"},
+              "tool_response": {"type": "create"}, "duration_ms": 12, "effort": {"level": "high"}}, uhr.weiter(1))
+        subagent_ende(uhr.weiter(0), "rapportfuehrer", "agent-rapportfuehrer", FABLE, "high")
+        auftrag_ende(6, uhr.weiter(0), "agent-rapportfuehrer", FABLE)
+        auftrag(7, uhr.weiter(0), "gegenpruefer", "Befunde gegenprüfen", FALL, effort="xhigh")
+        hook({"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": "agent-gegenpruefer"}, uhr.weiter(0))
+        subagent_ende(uhr.weiter(0), "gegenpruefer", "agent-gegenpruefer", OPUS, "xhigh")
+        auftrag_ende(7, uhr.weiter(0), "agent-gegenpruefer", OPUS, "Urteile je Befund abgelegt.")
+        os.environ["OSINT_TESTZEIT"] = uhr.weiter(45)
+        print()
+        code = rapport.main([FALL])
+        code = protokoll.main([FALL]) or code
+        anhang.schreiben(FALL)      # die Datenblätter aller Indikatoren, wie sie auch die Oberfläche zeigt
+    finally:
+        for ordner in VERLAEUFE:
+            plattform.baum_loeschen(ordner)
     print(f"Datenblätter:      faelle/{FALL}/rapport/Datenblaetter.html")
     print(f"\nMusterfall fertig: faelle/{FALL}/rapport/Abschlussrapport.html")
     return code
