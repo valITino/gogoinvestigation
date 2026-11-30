@@ -161,8 +161,10 @@ Wie die Angaben zu lesen sind:
 
 - **Woher sie stammen.** Aus den Unterlagen der Anbieter, gelesen an dem Tag, den die Zeile «Beleg» nennt. Recherchiert haben
   Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle. Ein zweiter, getrennter Auftrag hat die Angaben für
-  Shodan, VirusTotal, Spur, AbuseIPDB, proxycheck.io und Tronscan nachgeprüft. Für die übrigen zehn Schlüssel stand diese
-  zweite Prüfung am 29.11.2026 noch aus. «Am echten Dienst gesehen» heisst: Eine Abfrage über das Gateway hat es gezeigt.
+  Shodan, VirusTotal, Spur, AbuseIPDB, proxycheck.io und Tronscan am 28.11.2026 an den Seiten der Anbieter nachgeprüft:
+  von 44 Aussagen 42 bestätigt, eine unklar (wie weit `history=1` bei proxycheck.io zurückreicht), eine Empfehlung
+  verworfen (ein Verweis auf die Seite von Tronscan im Rapport). Für die übrigen zehn Schlüssel stand diese zweite
+  Prüfung am 30.11.2026 noch aus. «Am echten Dienst gesehen» heisst: Eine Abfrage über das Gateway hat es gezeigt.
   Was sich nicht belegen liess, heisst «nicht belegt».
 - **Für wen ein Kontingent gilt.** Je Schlüssel oder je Konto, nie je Arbeitsplatz. Wer einen Schlüssel teilt, teilt sein
   Kontingent. Was aus dem Fall-Cache kommt, kostet nichts.
