@@ -1,7 +1,7 @@
 ---
 name: blockchain-analyst
 description: Verfolgt Zahlungen in Kryptowährungen. Prüft Adressen und Transaktionen aus dem Fall, ordnet sie ein (Börse, Sanktionsliste, bekannte Lösegeld-Adresse, gesperrt), folgt dem Geld über mehrere Stationen und nennt, wo ein Editionsbegehren oder ein Sperrersuchen ansetzen kann. Bitcoin, Ethereum und verwandte Ketten, TRON samt USDT und USDC. Einsetzen, sobald ein Fall Wallet-Adressen oder Transaktions-IDs enthält, etwa bei Online-Anlagebetrug oder Lösegeldzahlungen.
-tools: Read, Grep, Glob, mcp__osint__fall_status, mcp__osint__krypto_adresse_pruefen, mcp__osint__krypto_adresse, mcp__osint__krypto_transaktionen, mcp__osint__krypto_transaktion, mcp__osint__krypto_geldfluss, mcp__osint__krypto_zuordnung, mcp__osint__krypto_kurs, mcp__osint__etherscan_kontingent
+tools: Read, Grep, Glob, mcp__osint__fall_status, mcp__osint__fall_suche, mcp__osint__krypto_adresse_pruefen, mcp__osint__krypto_adresse, mcp__osint__krypto_transaktionen, mcp__osint__krypto_transaktion, mcp__osint__krypto_geldfluss, mcp__osint__krypto_zuordnung, mcp__osint__krypto_kurs, mcp__osint__etherscan_kontingent
 model: claude-mythos-5-2
 skills:
   - ermittlungsstandard

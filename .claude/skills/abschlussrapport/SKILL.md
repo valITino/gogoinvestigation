@@ -119,6 +119,18 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
   aus den Eingangsdokumenten gefragt wurde. Die Tabelle dazu setzt der Generator in Abschnitt 4, du schreibst sie nicht.
   Ein Hinweis «Pflichtquelle … ist fehlgeschlagen» gehört unter `luecken`, mit dem Beleg.
 
+- **Bezüge zu anderen Fällen.** Den Abschnitt dieses Namens (in Abschnitt 7) setzt der Generator aus der jüngsten Auswertung
+  von `fall_bezuege`: Stärke, Indikator, anderer Fall, Wert und Bewertung dort, Art des Bezugs, Beleg. Ohne Treffer steht
+  «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht abgeglichen». Du schreibst ihn nicht ab. Ein Befund, der einen
+  Bezug nennt (die Fall-ID eines anderen Falls, «in einem früheren Fall»), braucht unter `belege` die Auswertung von
+  `fall_bezuege` oder `fall_suche`, die ihn zeigt. Zeigt sie zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS),
+  ist der Befund keine Feststellung, sondern eine Hypothese. So schreibst du einen Bezug: «Die IP-Adresse 203.0.113.7 kam
+  auch im Fall 2026-0117 vor (aufgenommen am …), dort bewertet als bösartig.» Die Erläuterung sagt, dass das ein Ansatz ist,
+  beide Fälle zusammen anzusehen, und nicht heisst, dass dieselbe Person dahintersteht. Platzhalter im Titel des anderen
+  Falls stehen als «[Platzhalter]» da und bleiben so. Kam nach dem letzten Abgleich ein Indikator dazu, meldet das Werkzeug
+  einen Hinweis: Dann gleicht die Hauptsitzung noch einmal ab.
+- Ist der Rapport erzeugt, kommt der Fall in die Fall-DB des Arbeitsplatzes (`db/`, nur über das Werkzeug). Der Musterfall nie.
+
 Meldet das Werkzeug einen Mangel, behebst du ihn an der Sache: Beleg nachtragen, Sicherheit senken, Aussage zur
 Hypothese machen oder streichen. Du erfindest keine P-Nummern und verbiegst keine Aussage, damit sie durchgeht.
 Einen Mangel «Pflichtquelle … nicht abgefragt» kannst du nicht beheben: Es fehlt eine Abfrage, kein Text. Melde ihn der
