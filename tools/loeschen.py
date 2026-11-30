@@ -11,8 +11,9 @@
 «Vollständig deinstallieren» tut alles, was «alles» tut, und dazu:
 
   - Bei Docker: auch die Volumes ohne Namen, die in den Containern von Web-Check und Robin hingen, das Netz, das Docker Compose
-    für diesen Ordner angelegt hat, und übrig gebliebene Container der Prüfung von Robin. Erkannt an Name oder Label, nie über
-    einen Sammelbefehl: Was nicht zum Arbeitsplatz gehört, bleibt.
+    für Web-Check angelegt hat (nur, wenn Web-Check daran hängt und kein fremder Container), und übrig gebliebene Container der
+    Prüfung von Robin. Erkannt an Name, Label und den eigenen Containern, nie über einen Sammelbefehl: Was nicht nachweislich
+    zum Arbeitsplatz gehört, bleibt.
   - Claude Code: die Gesprächsverläufe, die es zu diesem Projektordner führt, sein Eintrag zu diesem Ordner in ~/.claude.json
     und seine Zeilen im Verlauf der Eingaben. Alles davon kommt vorher in ein zweites geprüftes Archiv im Ordner der Sicherung.
   - Was die Einrichtung im System installiert hat, aber nur, was im Verzeichnis der Installationen steht (tools/verzeichnis.py):
@@ -34,7 +35,8 @@ Was «alles» tut, in dieser Reihenfolge:
   4. Gelöscht werden: die Schlüsseldatei, Fallakten und Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes,
      die Container und Abbilder von Web-Check und Robin, und am Schluss der Projektordner selbst, mit Code und Python-Umgebung.
      Gibt es aus einer früheren Einrichtung noch das Docker-Volume, in das Robin eigene Recherchen ablegen konnte, kommt sein
-     Inhalt in den Sicherungsordner, dann wird es entfernt.
+     Inhalt in den Sicherungsordner, dann wird es entfernt. Nach jedem Schritt schreibt das Werkzeug den Bericht fort: Bricht
+     es ab (Strg+C, ein Fehler, ein Absturz), steht dort, was schon entfernt ist, was noch offen ist und wie es weitergeht.
 
 Was bleibt: die Sicherung der Fallakten, die Ablage des Sachbearbeiters (Klartext und Zuordnungstabellen), die
 Gesprächsverläufe, die Claude Code selbst führt, und was die Einrichtung im System installiert hat (Claude Code, Docker,
@@ -48,8 +50,9 @@ die Sicherung nicht mehr braucht, entfernt sie selbst und bewusst.
 
 «alles» und «deinstallieren jetzt» verlangen ein Terminal und laufen nicht aus Claude Code heraus: Das entscheidet ein
 Mensch. Zur Bestätigung tippt er den Namen des Projektordners ein. In der Oberfläche gibt es dasselbe auf der Seite
-«Arbeitsplatz», nur aus dem bedienbaren Fenster. Rückgabewert 0: erledigt. 1: Etwas liess sich nicht löschen. 2: nicht
-ausgeführt (falscher Aufruf, kein Terminal, abgebrochen, Sicherung gescheitert).
+«Arbeitsplatz», nur aus dem bedienbaren Fenster. Rückgabewert 0: erledigt. 1: Etwas liess sich nicht löschen, oder es wurde
+abgebrochen, nachdem schon etwas entfernt war. 2: nicht ausgeführt (falscher Aufruf, kein Terminal, abgebrochen, bevor etwas
+gelöscht war, Sicherung gescheitert).
 
 Den Projektordner selbst entfernt ein kleiner Helfer, sobald dieses Werkzeug beendet ist: Ein Programm kann den Ordner,
 aus dem es läuft, nicht auf jedem System selbst entfernen. Der Helfer prüft vorher noch einmal, dass der Ordner dieses
@@ -433,6 +436,11 @@ def sichern(projekt: Path, ordner: Path, zeit: datetime, weg: str = "Terminal") 
         if isinstance(e, Fehler):
             raise
         raise Fehler(f"Die Sicherung liess sich nicht schreiben ({archiv}): {e}") from e
+    except BaseException:       # abgebrochen (Strg+C): Auch dann bleibt kein halbes Archiv liegen
+        for datei in (archiv, Path(str(archiv) + ".sha256")):
+            with contextlib.suppress(OSError):
+                datei.unlink()
+        raise
     return {"archiv": str(archiv), "sha256": gesamt, "dateien": len(summen), "bytes": sum(n for _, n in summen.values()),
             "faelle": sorted({name.split("/")[1] for name in summen if name.startswith("faelle/") and name.count("/") >= 2})}
 
@@ -790,6 +798,11 @@ def _archiv(archiv: Path, inhalte: list[tuple[str, Path | bytes]], liesmich: str
         if isinstance(e, Fehler):
             raise
         raise Fehler(f"Die Sicherung liess sich nicht schreiben ({archiv}): {e}") from e
+    except BaseException:       # abgebrochen (Strg+C): Auch dann bleibt kein halbes Archiv liegen
+        for datei in (archiv, Path(str(archiv) + ".sha256")):
+            with contextlib.suppress(OSError):
+                datei.unlink()
+        raise
     return summen, gesamt
 
 
@@ -891,26 +904,52 @@ def _docker_liste(docker: dict, *befehl: str) -> list[str] | None:
     return [z.strip() for z in text.splitlines() if z.strip()] if code == 0 else None
 
 
+NETZE_VON = "{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}"       # die Netze, an denen ein Container hängt
+
+
+def _netz_fremde(docker: dict, netz: str, eigene: list[str]) -> list[str] | None:
+    """Welche Container ausser den eigenen an einem Netz hängen, auch angehaltene. None: Docker antwortet nicht."""
+    namen = _docker_liste(docker, "ps", "-a", "--filter", f"network={netz}", "--format", "{{.Names}}")
+    return None if namen is None else sorted(set(namen) - set(eigene))
+
+
 def docker_bestand(projekt: Path, docker: dict | None = None) -> dict:
     """Was der Arbeitsplatz bei Docker über «Alles löschen» hinaus angelegt hat, erkannt an Name oder Label, nie über einen
     Sammelbefehl: übrig gebliebene Container der Prüfung von Robin (Name osint-robin-pruefung-…), die Volumes ohne Namen, die in
-    den eigenen Containern hängen (Docker legt sie für ein Abbild an), Netz und Volumes mit dem Label des Compose-Projekts dieses
-    Ordners. Dazu "fremd": wie viele Container, Abbilder und Volumes es sonst gibt (None: nicht feststellbar). Ändert nichts.
-    Muss vor docker_entfernen() laufen: Danach hängen die Volumes an keinem Container mehr."""
+    den eigenen Containern hängen (Docker legt sie für ein Abbild an), und das Netz, das Docker Compose für Web-Check anlegte.
+    Das Netz gilt nur als eigenes, wenn alles zusammenkommt: Es heisst <Ordnername>_default, trägt das Label des Compose-Projekts,
+    der Container von Web-Check hängt jetzt daran, und kein fremder Container hängt daran. Name und Label allein beweisen nichts:
+    Eine fremde Anwendung in einem Ordner mit demselben Namen bekäme dasselbe. Volumes nur mit diesem Label gehören nie dazu (die
+    docker-compose.yml des Arbeitsplatzes legt keine an). Ein Netz mit Name und Label, aber ohne diesen Nachweis, steht unter
+    "bleibt", mit dem Befehl von Hand. Dazu "fremd": wie viele Container, Abbilder und Volumes es sonst gibt (None: nicht
+    feststellbar). Ändert nichts. Muss vor docker_entfernen() laufen: Danach hängt an Volumes und Netz kein eigener Container mehr."""
     docker = docker if docker is not None else dienste.docker_kurz()
     b: dict = {"laeuft": bool(docker.get("laeuft")), "installiert": bool(docker.get("installiert", True)), "vor": list(docker.get("vor") or []),
-               "pruefung": [], "volumes": [], "netze": [], "compose_volumes": [], "fremd": None}
+               "pruefung": [], "volumes": [], "netze": [], "eigene": [], "bleibt": [], "fremd": None}
     if not b["laeuft"]:
         return b
     name, label = compose_name(projekt), f"label=com.docker.compose.project={compose_name(projekt)}"
     b["pruefung"] = [n for n in _docker_liste(docker, "ps", "-a", "--filter", f"name={ROBIN_PRUEFUNG}", "--format", "{{.Names}}") or [] if n.startswith(ROBIN_PRUEFUNG)]
     robin = _docker_liste(docker, "ps", "-a", "--filter", f"ancestor={dienste.robin_abbild()}", "--format", "{{.Names}}") or []
-    eigene = sorted(set(robin + b["pruefung"] + ([dienste.WEBCHECK] if dienste.webcheck(docker) in ("laeuft", "aus") else [])))
+    webcheck = dienste.webcheck(docker) in ("laeuft", "aus")
+    eigene = sorted(set(robin + b["pruefung"] + ([dienste.WEBCHECK] if webcheck else [])))
+    b["eigene"] = eigene
     if eigene:
         haengt = _docker_liste(docker, "inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}', *eigene) or []
         b["volumes"] = sorted({v for z in haengt for v in z.split() if re.fullmatch(r"[0-9a-f]{64}", v)})
-    b["netze"] = [n for n in _docker_liste(docker, "network", "ls", "--filter", label, "--format", "{{.Name}}") or [] if n == f"{name}_default"]
-    b["compose_volumes"] = _docker_liste(docker, "volume", "ls", "-q", "--filter", label) or []
+    angebunden = {n for z in (_docker_liste(docker, "inspect", "-f", NETZE_VON, dienste.WEBCHECK) or [] if webcheck else []) for n in z.split()}
+    for netz in [n for n in _docker_liste(docker, "network", "ls", "--filter", label, "--format", "{{.Name}}") or [] if n == f"{name}_default"]:
+        fremde = _netz_fremde(docker, netz, eigene) if netz in angebunden else []
+        if netz in angebunden and fremde == []:
+            b["netze"].append(netz)
+        elif netz not in angebunden:
+            b["bleibt"].append((f"Netz {netz} bei Docker", f"Es heisst wie das Netz, das Docker Compose für diesen Ordner anlegt, aber kein Container des Arbeitsplatzes "
+                                                          f"hängt daran: Es kann einer anderen Anwendung in einem Ordner mit demselben Namen gehören. Bleibt. "
+                                                          f"Von Hand, wenn es doch von hier stammt: docker network rm {netz}"))
+        else:
+            b["bleibt"].append((f"Netz {netz} bei Docker", (f"Daran hängen auch Container, die nicht zum Arbeitsplatz gehören ({', '.join(fremde[:3])}). Bleibt. "
+                                                           if fremde else "Docker sagt nicht, welche Container daran hängen. Bleibt. ")
+                                + f"Wenn sie es nicht mehr brauchen, von Hand: docker network rm {netz}"))
     container, abbilder, volumes = (_docker_liste(docker, "ps", "-a", "--format", "{{.Names}}"), _docker_liste(docker, "image", "ls", "-q", "--no-trunc"),
                                     _docker_liste(docker, "volume", "ls", "-q"))
     eigene_abbilder: set[str] = set()
@@ -919,14 +958,15 @@ def docker_bestand(projekt: Path, docker: dict | None = None) -> dict:
             eigene_abbilder |= set(_docker_liste(docker, "image", "inspect", "-f", "{{.Id}}", abbild) or [])
     if container is not None and abbilder is not None and volumes is not None:
         b["fremd"] = (len(set(container) - set(eigene)) + len(set(abbilder) - eigene_abbilder)
-                      + len(set(volumes) - set(b["volumes"]) - set(b["compose_volumes"]) - {dienste.ROBIN_VOLUME}))
+                      + len(set(volumes) - set(b["volumes"]) - {dienste.ROBIN_VOLUME}))
     return b
 
 
 def docker_rest_entfernen(bestand: dict) -> tuple[list[Zeile], bool]:
     """Entfernt, was docker_bestand() vor «Alles löschen» gefunden hat und jenes nicht entfernt: übrig gebliebene Container der
-    Prüfung von Robin, die Volumes ohne Namen aus den eigenen Containern, Netz und Volumes des Compose-Projekts dieses Ordners.
-    Was noch gebraucht wird, lehnt Docker selbst ab: Es bleibt, und die Zeile nennt den Befehl von Hand."""
+    Prüfung von Robin, die Volumes ohne Namen aus den eigenen Containern und das Netz von Docker Compose, an dem Web-Check hing.
+    Das Netz erst, nachdem Docker noch einmal sagt, dass kein fremder Container daran hängt, auch kein angehaltener: Sonst bleibt
+    es und steht unter «bleibt». Was noch gebraucht wird, lehnt Docker selbst ab: Es bleibt, und die Zeile nennt den Befehl von Hand."""
     if not bestand["laeuft"]:
         return [], True         # docker_entfernen() hat schon gesagt, dass Docker nicht erreichbar ist
     docker = {"laeuft": True, "vor": bestand["vor"]}
@@ -934,15 +974,29 @@ def docker_rest_entfernen(bestand: dict) -> tuple[list[Zeile], bool]:
     zeilen: list[Zeile] = []
     gelungen = True
     for was, befehl, namen in (("Container der Prüfung von Robin", ["rm", "-f"], pruefung),
-                               ("Volumes ohne Namen von Web-Check und Robin", ["volume", "rm"], bestand["volumes"] + bestand["compose_volumes"]),
-                               ("Netz von Docker Compose", ["network", "rm"], bestand["netze"])):
+                               ("Volumes ohne Namen von Web-Check und Robin", ["volume", "rm"], bestand["volumes"])):
         if not namen:
             continue
         misslungen = [n for n in namen if einrichten.lauf(bestand["vor"] + ["docker", *befehl, n], 120, "docker.log")[0] != 0]
         zeilen.append((GUT, was, f"entfernt ({len(namen)})") if not misslungen else
                       (FEHLT, was, f"{len(misslungen)} von {len(namen)} liessen sich nicht entfernen (noch in Gebrauch?). Von Hand: docker {' '.join(befehl)} {' '.join(misslungen)}"))
         gelungen = gelungen and not misslungen
-    return zeilen or [(AUS, "Weiteres bei Docker", "keine Volumes ohne Namen und kein Netz von Docker Compose")], gelungen
+    for netz in bestand["netze"]:
+        fremde = _netz_fremde(docker, netz, bestand.get("eigene") or [])
+        if fremde:      # seit dem Plan hängt ein fremder Container daran: Das Netz dient ihm
+            zeilen.append((AUS, "Netz von Docker Compose", f"{netz} bleibt: Daran hängen auch Container, die nicht zum Arbeitsplatz gehören ({', '.join(fremde[:3])})"))
+            bestand.setdefault("bleibt", []).append((f"Netz {netz} bei Docker", f"Daran hängen auch Container, die nicht zum Arbeitsplatz gehören ({', '.join(fremde[:3])}). "
+                                                                               f"Bleibt. Wenn sie es nicht mehr brauchen, von Hand: docker network rm {netz}"))
+        elif fremde is None:
+            zeilen.append((FEHLT, "Netz von Docker Compose", f"{netz}: Docker sagt nicht, welche Container daran hängen. Es bleibt. Von Hand: docker network rm {netz}"))
+            bestand.setdefault("bleibt", []).append((f"Netz {netz} bei Docker", f"Docker sagte nicht, wer es noch braucht. Bleibt. Von Hand: docker network rm {netz}"))
+            gelungen = False
+        elif einrichten.lauf(bestand["vor"] + ["docker", "network", "rm", netz], 120, "docker.log")[0] == 0:
+            zeilen.append((GUT, "Netz von Docker Compose", f"{netz} entfernt"))
+        else:
+            zeilen.append((FEHLT, "Netz von Docker Compose", f"{netz} liess sich nicht entfernen (noch in Gebrauch?). Von Hand: docker network rm {netz}"))
+            gelungen = False
+    return zeilen or [(AUS, "Weiteres bei Docker", "keine Volumes ohne Namen und kein eigenes Netz von Docker Compose")], gelungen
 
 
 def docker_fremd_nachher(docker: dict) -> int | None:
@@ -1288,6 +1342,7 @@ def bleibt_deinstallieren(sicherung: Path | None, ablage: str | os.PathLike | No
     rest.append(("Konto und Einstellungen von Claude Code", f"{', '.join(str(o) for o in orte)}: eure Anmeldung"
                  + (f" und die Verläufe zu {fremd} {'anderem Ordner' if fremd == 1 else 'anderen Ordnern'}" if fremd else "")
                  + f". Sie dienen nicht nur diesem Arbeitsplatz. Von Hand: {von_hand_konto}"))
+    rest += list((d.get("docker") or {}).get("bleibt") or [])
     s = d["system"]
     for p in s["punkte"]:
         if not p["tun"]:
@@ -1300,8 +1355,12 @@ def bleibt_deinstallieren(sicherung: Path | None, ablage: str | os.PathLike | No
                                                        "System installiert hat, bleibt"))
     elif s["andere"]:
         rest.append(("Verzeichnis der Installationen", f"{s['datei']}: bleibt für den weiteren Arbeitsplatz ({', '.join(s['andere'])})"))
-    rest.append(("Python", "bleibt: Die Deinstallation läuft selbst damit, und oft braucht das System es. Was die Startskripte dafür installiert haben, "
-                           "steht nicht im Verzeichnis"))
+    venv = [p["e"]["paket"] for p in s["punkte"] if p["e"].get("wofuer") == "venv"]
+    rest.append(("Python", "bleibt: Die Deinstallation läuft selbst damit, und oft braucht das System es. Was die Startskripte (setup.sh, setup.cmd) "
+                           "für Python installiert haben, steht nicht im Verzeichnis. "
+                           + (f"Die Pakete für venv und pip ({', '.join(venv)}) hat die Einrichtung installiert: Sie werden entfernt, wenn nichts dagegen "
+                              "spricht (siehe «venv und pip»)" if venv else
+                              "Pakete für venv und pip entfernt die Deinstallation nur, wenn sie im Verzeichnis stehen. Hier steht keines darin")))
     entfernt = [p for p in s["punkte"] if p.get("entfernt", p["tun"])]
     verwaltungen = sorted({p["e"]["verwaltung"] for p in entfernt if p["e"]["art"] == "paket"})
     if verwaltungen:
@@ -1324,10 +1383,10 @@ def plan_zeilen_deinstallieren(p: dict) -> list[Zeile]:
     mehr: list[Zeile] = []
     b = d["docker"]
     if b["laeuft"]:
-        teile = [f"{len(b['volumes']) + len(b['compose_volumes'])} Volumes ohne Namen" if b["volumes"] or b["compose_volumes"] else "",
+        teile = [_zahl(len(b["volumes"]), "Volume ohne Namen", "Volumes ohne Namen") if b["volumes"] else "",
                  f"das Netz {', '.join(b['netze'])}" if b["netze"] else "", f"{len(b['pruefung'])} Container der Prüfung von Robin" if b["pruefung"] else ""]
         teile = [t for t in teile if t]
-        mehr.append((GUT, "Weiteres bei Docker", ", ".join(teile) + ": wird entfernt") if teile else (AUS, "Weiteres bei Docker", "keine Volumes ohne Namen, kein Netz von Docker Compose"))
+        mehr.append((GUT, "Weiteres bei Docker", ", ".join(teile) + ": wird entfernt") if teile else (AUS, "Weiteres bei Docker", "keine Volumes ohne Namen, kein eigenes Netz von Docker Compose"))
     c = d["claude"]
     if c["dateien"] or c["eintraege"] or c["verlauf"]:
         mehr.append((GUT, "Gesprächsverläufe von Claude Code", f"{len(c['ordner'])} Ordner mit {_zahl(len(c['dateien']), 'Datei', 'Dateien')} ({groesse(c['bytes'])}), "
@@ -1540,10 +1599,8 @@ def bericht_anlegen(datei: Path, zeit: datetime, projekt: Path, weg: str, titel:
         raise Fehler(f"Der Bericht liess sich nicht anlegen ({datei}): {e}") from e
 
 
-def bericht_schreiben(datei: Path, zeit: datetime, projekt: Path, weg: str, zeilen: list[Zeile], sicherung: dict | None, rest: list[tuple[str, str]],
-                      verlauf: dict | None = None, titel: str = ALLES) -> None:
-    """Der Bericht im Sicherungsordner: was gelöscht wurde, wo die Sicherung liegt, was bleibt. Den letzten Schritt hängt der Helfer an.
-    `verlauf`: die Sicherung dessen, was Claude Code zu diesem Ordner führte (nur beim vollständigen Deinstallieren)."""
+def _berichtsanfang(zeit: datetime, projekt: Path, weg: str, zeilen: list[Zeile], sicherung: dict | None, verlauf: dict | None, titel: str) -> list[str]:
+    """Kopf, Sicherungen und die Zeilen bis hierher: der Anfang des Berichts, ob er fertig ist, unterwegs oder abgebrochen."""
     wort = {GUT: "ERLEDIGT", FEHLT: "NICHT ERLEDIGT"}
     text = _berichtskopf(zeit, projekt, weg, titel)
     if sicherung:
@@ -1556,9 +1613,46 @@ def bericht_schreiben(datei: Path, zeit: datetime, projekt: Path, weg: str, zeil
                  f"  {verlauf['dateien']} Dateien, {groesse(verlauf['bytes'])}", ""]
     elif titel == DEINSTALLIEREN:
         text += ["Sicherung der Gesprächsverläufe von Claude Code: keine. Claude Code führte zu diesem Ordner nichts.", ""]
-    text += [f"{wort.get(zeichen, 'HINWEIS'):<15} {was}: {wie}" for zeichen, was, wie in zeilen]
+    return text + [f"{wort.get(zeichen, 'HINWEIS'):<15} {was}: {wie}" for zeichen, was, wie in zeilen]
+
+
+def bericht_schreiben(datei: Path, zeit: datetime, projekt: Path, weg: str, zeilen: list[Zeile], sicherung: dict | None, rest: list[tuple[str, str]],
+                      verlauf: dict | None = None, titel: str = ALLES) -> None:
+    """Der Bericht im Sicherungsordner: was gelöscht wurde, wo die Sicherung liegt, was bleibt. Den letzten Schritt hängt der Helfer an.
+    `verlauf`: die Sicherung dessen, was Claude Code zu diesem Ordner führte (nur beim vollständigen Deinstallieren)."""
+    text = _berichtsanfang(zeit, projekt, weg, zeilen, sicherung, verlauf, titel)
     text += ["", "Was bleibt:"] + [f"  {was}: {wo}" for was, wo in rest] + ["", "Letzter Schritt (der Projektordner selbst):"]
     plattform.text_schreiben(datei, "\n".join(text) + "\n")      # die Datei gibt es schon (bericht_anlegen): Ihre Rechte bleiben
+
+
+def bericht_zwischenstand(datei: Path, zeit: datetime, projekt: Path, weg: str, zeilen: list[Zeile], sicherung: dict | None, verlauf: dict | None,
+                          titel: str, offen: list[str], von_hand_: list[str], abbruch: str = "") -> None:
+    """Der Bericht, während entfernt wird: was schon geschah (die Zeilen) und was noch offen ist, mit dem Befehl von Hand. Nach jedem
+    Schritt neu geschrieben: Bricht der Vorgang ab, durch Strg+C, einen Fehler oder einen Absturz, sagt der Bericht trotzdem, wie
+    weit es kam. `abbruch`: der Grund, wenn der Vorgang eben abgebrochen ist."""
+    nochmal = f"{SETUP} --deinstallieren" if titel == DEINSTALLIEREN else f"{PY} tools/loeschen.py alles"
+    text = _berichtsanfang(zeit, projekt, weg, zeilen, sicherung, verlauf, titel) + [""]
+    if abbruch:
+        text += [f"ABGEBROCHEN     {abbruch}. Ein Teil ist entfernt (die Zeilen oben), der Rest nicht.", "Noch nicht erledigt: " + "; ".join(offen) + "."]
+    else:
+        text += ["Läuft noch. Noch nicht erledigt: " + "; ".join(offen) + ".",
+                 "Endet der Bericht hier, brach der Vorgang ab: Was oben steht, ist geschehen, der Rest nicht."]
+    text += [f"Den Rest erledigt ein neuer Aufruf am Terminal: {nochmal}. Er sichert, was noch da ist, prüft wieder, was anderem dient, und fragt nach."]
+    if von_hand_:
+        text += ["Von Hand, mit Bedacht:"] + [f"  {z}" for z in von_hand_]
+    plattform.text_schreiben(datei, "\n".join(text) + "\n")
+
+
+def _abbruchgrund(e: BaseException) -> str:
+    if isinstance(e, KeyboardInterrupt):
+        return "Abgebrochen mit Strg+C"
+    return f"Abgebrochen durch einen Fehler ({type(e).__name__}{': ' + str(e)[:200] if str(e) else ''})"
+
+
+def _ordner_von_hand(pfade: list[Path]) -> str:
+    if WINDOWS:
+        return "; ".join(f'Remove-Item -Recurse -Force "{p}"' for p in pfade)
+    return "rm -rf " + " ".join(f"'{p}'" for p in pfade)
 
 
 def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = None, *, weg: str = "Terminal", aus_oberflaeche: bool = False,
@@ -1567,6 +1661,9 @@ def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = No
     prüfen. Container und Abbilder entfernen. Schlüssel, Fallakten und Einstellungen löschen. Den Helfer starten, der den
     Projektordner entfernt.
     Löst Fehler aus, solange noch nichts gelöscht ist (Hindernis, Bericht oder Sicherung gescheitert). Danach berichtet jede Zeile für sich.
+    Nach jedem Schritt wird der Bericht fortgeschrieben. Bricht der Vorgang danach ab (Strg+C, ein unerwarteter Fehler), hält der
+    Bericht fest, was geschah und was noch offen ist, und der Abbruch geht weiter an den Aufrufer, mit dem Ort des Berichts als
+    Merkmal `osint_bericht`. Bricht er während der Sicherung ab, bleibt wie bei einem Fehler nichts davon liegen.
     `aus_oberflaeche`: Die Oberfläche ruft selbst auf. Sie hat ihre Ermittlungen schon angehalten und beendet sich danach.
     Weitere Oberflächen desselben Projekts werden in beiden Fällen beendet, die aufrufende nie. `ablage`: die Ablage der
     aufrufenden Oberfläche, für die Angabe, was bleibt.
@@ -1596,7 +1693,7 @@ def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = No
         gesichert = sichern(projekt, ordner, zeit, weg)
         if claude is not None:
             verlauf = claude_sichern(projekt, claude, ordner, zeit, weg)
-    except Fehler:
+    except BaseException:       # auch bei Strg+C: Gelöscht ist noch nichts, und was eben angelegt wurde, verschwindet wieder
         if gesichert:       # die Fallakten sind gesichert, die Verläufe nicht: Gelöscht wird nichts, und die eben angelegte Kopie verschwindet wieder
             for datei in (Path(gesichert["archiv"]), Path(gesichert["archiv"] + ".sha256")):
                 with contextlib.suppress(OSError):
@@ -1609,46 +1706,102 @@ def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = No
     if deinstallieren:
         zeilen.append((GUT, "Gesprächsverläufe gesichert", f"{verlauf['archiv']} ({verlauf['dateien']} Dateien, {groesse(verlauf['bytes'])}, geprüft)") if verlauf else
                       (AUS, "Gesprächsverläufe gesichert", "nichts zu sichern: Claude Code führte zu diesem Ordner nichts"))
-    # 3. Container und Abbilder, dann die Daten: Schlüssel zuerst. Was zu den eigenen Containern gehört, wird vorher festgestellt
-    vorab = docker_bestand(projekt) if deinstallieren else None
-    entfernt, ok = docker_entfernen(projekt, ordner, zeit)
-    zeilen += entfernt
-    gelungen = gelungen and ok
-    if vorab is not None:
-        mehr, ok = docker_rest_entfernen(vorab)
-        zeilen += mehr
-        gelungen = gelungen and ok
-    geloescht, ok = daten_loeschen(projekt)
-    zeilen += geloescht
-    gelungen = gelungen and ok
+    # Ab hier wird entfernt. Der Bericht hält nach jedem Schritt fest, was geschah und was noch offen ist. Bricht der Vorgang ab
+    # (Strg+C während sudo oder apt, ein Fehler, ein Absturz), sagt er das, statt weiter «Gelöscht ist noch nichts»
+    s_docker, s_rest, s_daten = "Container und Abbilder bei Docker", "Weiteres bei Docker", "Schlüssel, Fallakten und Einstellungen im Projekt"
+    s_claude, s_system, s_vz, s_ordner = ("Gesprächsverläufe von Claude Code zu diesem Ordner", "Was die Einrichtung im System installiert hat",
+                                          "Verzeichnis der Installationen", "Projektordner")
+    offen = [s_docker, *([s_rest] if deinstallieren else []), s_daten, *([s_claude, s_system, s_vz] if deinstallieren else []), s_ordner]
+    abbilder = [a for a in (webcheck_abbild(projekt), dienste.robin_abbild()) if a]
+    unterwegs: dict = {"vorab": None, "system": None}
+
+    def offen_von_hand() -> list[str]:
+        """Für jeden offenen Schritt der Befehl von Hand, soweit er sich ohne weitere Fragen an das System sagen lässt."""
+        hand: list[str] = []
+        try:
+            for schritt in offen:
+                if schritt == s_docker:
+                    hand.append(f"{schritt}: docker rm -f {dienste.WEBCHECK}; docker image rm {' '.join(abbilder)}")
+                elif schritt == s_rest and unterwegs["vorab"] and (unterwegs["vorab"]["volumes"] or unterwegs["vorab"]["netze"]):
+                    b = unterwegs["vorab"]
+                    hand.append(f"{schritt}: " + "; ".join([f"docker volume rm {v}" for v in b["volumes"]] + [f"docker network rm {n}" for n in b["netze"]]))
+                elif schritt == s_claude and claude and claude["ordner"]:
+                    hand.append(f"{schritt} (gesichert in {verlauf['archiv'] if verlauf else ordner}): {_ordner_von_hand(claude['ordner'])}, dazu den Eintrag "
+                                "zu diesem Ordner unter «projects» in ~/.claude.json")
+                elif schritt == s_system:
+                    punkte = (unterwegs["system"] or {}).get("punkte")
+                    if punkte is None:
+                        punkte = [{"titel": eintrag_titel(e), "von_hand": eintrag_von_hand(e)} for e in verzeichnis.lesen()["eintraege"]]
+                    hand += [f"{p['titel']}: {p['von_hand']}" for p in punkte if not p.get("entfernt")]
+                elif schritt == s_vz and Path(verzeichnis.ort()).exists():
+                    hand.append(f"{schritt}, zuletzt: {_ordner_von_hand([verzeichnis.ort()])}")
+                elif schritt == s_ordner:
+                    hand.append(f"{schritt}: " + (f'rmdir /s /q "{projekt}"' if WINDOWS else f"rm -rf '{projekt}'"))
+        except Exception:       # noqa: BLE001  der Bericht zählt mehr als jeder einzelne Befehl
+            pass
+        return hand
+
+    def stand(abbruch: str = "") -> None:
+        with contextlib.suppress(OSError):
+            bericht_zwischenstand(bericht, zeit, projekt, weg, zeilen, gesichert, verlauf, titel, offen, offen_von_hand(), abbruch)
+
+    def weiter() -> None:
+        offen.pop(0)
+        stand()
+
     rest_plan: dict | None = None
-    if deinstallieren:
-        # 4. Claude Code, dann was die Einrichtung im System installiert hat, zuletzt das Verzeichnis dazu
-        mehr, ok = claude_entfernen(projekt, claude, verlauf)
-        zeilen += mehr
-        gelungen = gelungen and ok
-        docker = dienste.docker_kurz()
-        nachher = claude_daten(projekt)
-        system = system_plan(projekt, interaktiv, docker_fremd_nachher(docker), nachher["fremd"])
-        mehr, ok, erledigt = system_entfernen(system, interaktiv)
-        zeilen += mehr
-        gelungen = gelungen and ok
-        merker_aufraeumen()
-        lage, grund = verzeichnis.abschliessen(projekt, erledigt) if system["gibt_es"] else ("fehlt", "")
-        zeilen.append({"entfernt": (GUT, "Verzeichnis der Installationen", f"entfernt ({system['datei']})"),
-                       "aktualisiert": (AUS, "Verzeichnis der Installationen", f"bleibt für den weiteren Arbeitsplatz ({system['datei']})"),
-                       "fehlt": (AUS, "Verzeichnis der Installationen", "gab es nicht"),
-                       "fehler": (FEHLT, "Verzeichnis der Installationen", f"liess sich nicht entfernen ({grund}). Von Hand: {system['datei']}")}[lage])
-        gelungen = gelungen and lage != "fehler"
-        rest_plan = {"claude": nachher, "system": system, "nicht_im_verzeichnis": nicht_im_verzeichnis([p["e"] for p in system["punkte"]])}
-    with contextlib.suppress(OSError):
-        plattform.baum_loeschen(einrichten.LOGS)        # die Protokolle der Einrichtung im temporären Ordner des Systems
-    rest = bleibt(ordner, ablage) if rest_plan is None else bleibt_deinstallieren(ordner, ablage, rest_plan)
     try:
-        bericht_schreiben(bericht, zeit, projekt, weg, zeilen, gesichert, rest, verlauf, titel)
-    except OSError as e:        # gelöscht ist schon: Jetzt wird gemeldet, nicht mehr abgebrochen
-        gelungen = False
-        zeilen.append((FEHLT, "Bericht", f"liess sich nicht vervollständigen ({bericht}): {e}"))
+        stand()
+        # 3. Container und Abbilder, dann die Daten: Schlüssel zuerst. Was zu den eigenen Containern gehört, wird vorher festgestellt
+        vorab = unterwegs["vorab"] = docker_bestand(projekt) if deinstallieren else None
+        entfernt, ok = docker_entfernen(projekt, ordner, zeit)
+        zeilen += entfernt
+        gelungen = gelungen and ok
+        weiter()
+        if vorab is not None:
+            mehr, ok = docker_rest_entfernen(vorab)
+            zeilen += mehr
+            gelungen = gelungen and ok
+            weiter()
+        geloescht, ok = daten_loeschen(projekt)
+        zeilen += geloescht
+        gelungen = gelungen and ok
+        weiter()
+        if deinstallieren:
+            # 4. Claude Code, dann was die Einrichtung im System installiert hat, zuletzt das Verzeichnis dazu
+            mehr, ok = claude_entfernen(projekt, claude, verlauf)
+            zeilen += mehr
+            gelungen = gelungen and ok
+            weiter()
+            docker = dienste.docker_kurz()
+            nachher = claude_daten(projekt)
+            system = unterwegs["system"] = system_plan(projekt, interaktiv, docker_fremd_nachher(docker), nachher["fremd"])
+            mehr, ok, erledigt = system_entfernen(system, interaktiv)
+            zeilen += mehr
+            gelungen = gelungen and ok
+            merker_aufraeumen()
+            weiter()
+            lage, grund = verzeichnis.abschliessen(projekt, erledigt) if system["gibt_es"] else ("fehlt", "")
+            zeilen.append({"entfernt": (GUT, "Verzeichnis der Installationen", f"entfernt ({system['datei']})"),
+                           "aktualisiert": (AUS, "Verzeichnis der Installationen", f"bleibt für den weiteren Arbeitsplatz ({system['datei']})"),
+                           "fehlt": (AUS, "Verzeichnis der Installationen", "gab es nicht"),
+                           "fehler": (FEHLT, "Verzeichnis der Installationen", f"liess sich nicht entfernen ({grund}). Von Hand: {system['datei']}")}[lage])
+            gelungen = gelungen and lage != "fehler"
+            weiter()
+            rest_plan = {"claude": nachher, "system": system, "docker": vorab, "nicht_im_verzeichnis": nicht_im_verzeichnis([p["e"] for p in system["punkte"]])}
+        with contextlib.suppress(OSError):
+            plattform.baum_loeschen(einrichten.LOGS)        # die Protokolle der Einrichtung im temporären Ordner des Systems
+        rest = bleibt(ordner, ablage) if rest_plan is None else bleibt_deinstallieren(ordner, ablage, rest_plan)
+        try:
+            bericht_schreiben(bericht, zeit, projekt, weg, zeilen, gesichert, rest, verlauf, titel)
+        except OSError as e:        # gelöscht ist schon: Jetzt wird gemeldet, nicht mehr abgebrochen
+            gelungen = False
+            zeilen.append((FEHLT, "Bericht", f"liess sich nicht vervollständigen ({bericht}): {e}"))
+    except BaseException as e:      # abgebrochen, nachdem schon entfernt wurde: Der Bericht sagt, wie weit es kam, dann weiter wie zuvor
+        stand(_abbruchgrund(e))
+        with contextlib.suppress(AttributeError, TypeError):
+            e.osint_bericht = str(bericht)      # type: ignore[attr-defined]  für den Aufrufer: Es ist schon etwas entfernt, und hier steht was
+        raise
     # 4. Der Ordner selbst: Das übernimmt der Helfer, sobald dieser Prozess beendet ist
     try:
         helfer_starten(projekt, bericht)
@@ -1668,6 +1821,19 @@ def ausfuehren(projekt: Path = PROJEKT, sicherung: str | os.PathLike | None = No
 
 
 # --------------------------------------------------------------------------- Aufruf
+
+def abgebrochen(e: KeyboardInterrupt, wie: str) -> int:
+    """Strg+C während «alles» oder «deinstallieren jetzt»: sagen, ob schon etwas entfernt ist und wo der Bericht steht, statt
+    eines Tracebacks. 2: Gelöscht wurde nichts. 1: Ein Teil ist entfernt, der Rest nicht."""
+    bericht = getattr(e, "osint_bericht", None)
+    if not bericht:
+        print("\n  Abgebrochen (Strg+C). Gelöscht wurde nichts.", file=sys.stderr)
+        return 2
+    nochmal = f"{SETUP} --deinstallieren" if wie == "deinstallieren" else f"{PY} tools/loeschen.py alles"
+    print(f"\n  ABGEBROCHEN (Strg+C). Ein Teil ist schon entfernt, der Rest nicht.\n  Was geschah und was noch offen ist: {bericht}\n"
+          f"  Den Rest erledigt ein neuer Aufruf: {nochmal}", file=sys.stderr)
+    return 1
+
 
 def main(argv: list[str]) -> int:
     hilfe = argv[:1] in (["-h"], ["--help"], ["--hilfe"])
@@ -1720,6 +1886,8 @@ def main(argv: list[str]) -> int:
     except Fehler as e:
         print(f"\n  FEHLER: {e}\n  Gelöscht wurde nichts.", file=sys.stderr)
         return 2
+    except KeyboardInterrupt as e:
+        return abgebrochen(e, "alles")
     print()
     for zeichen, was, wie in r["zeilen"]:
         ui.zeile(zeichen, was, wie)
@@ -1765,6 +1933,8 @@ def main_deinstallieren(sicherung: str | None, ausfuehren_: bool) -> int:
     except Fehler as e:
         print(f"\n  FEHLER: {e}\n  Gelöscht wurde nichts.", file=sys.stderr)
         return 2
+    except KeyboardInterrupt as e:
+        return abgebrochen(e, "deinstallieren")
     print()
     for zeichen, was, wie in r["zeilen"]:
         ui.zeile(zeichen, was, wie)

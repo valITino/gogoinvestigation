@@ -13410,8 +13410,12 @@ def _():
                     namen = [n for n in namen if filt[5:] in n]
                 elif filt.startswith("ancestor="):
                     namen = [n for n in namen if n.startswith(("robin-", "osint-robin-pruefung-"))]
+                elif filt.startswith("network="):      # auch angehaltene Container: Docker kennt ihre Netze
+                    namen = [n for n in namen if filt[8:] in lage["netz_von"].get(n, [])]
                 return 0, "\n".join(namen)
             if d[:1] == ["inspect"]:
+                if "NetworkSettings" in d[2]:           # an welchen Netzen ein Container hängt
+                    return 0, "\n".join(" ".join(lage["netz_von"].get(n, [])) + " " for n in d[3:] if n in c)
                 return 0, "\n".join(" ".join(c.get(n, [])) + " " for n in d[3:])
             if d[:2] == ["rm", "-f"]:
                 for n in d[2:]:
@@ -13423,7 +13427,10 @@ def _():
                 lage["netze"].discard(d[2])
                 return 0, ""
             if d[:2] == ["volume", "ls"]:
-                return 0, "" if "--filter" in d else "\n".join(sorted(lage["volumes"]))
+                if "--filter" in d:                     # nur «label=com.docker.compose.project=<Name>»: die Volumes mit diesem Label
+                    projekt_ = d[d.index("--filter") + 1].split("=", 2)[-1]
+                    return 0, "\n".join(v for v in sorted(lage["volumes"]) if lage["volume_label"].get(v) == projekt_)
+                return 0, "\n".join(sorted(lage["volumes"]))
             if d[:2] == ["volume", "inspect"]:
                 return 1, "no such volume"
             if d[:2] == ["volume", "rm"]:
@@ -13521,12 +13528,18 @@ def _():
                     abbilder={"lissy93/web-check@sha256:1234": "sha256:" + "1" * 64, "robin-abbild@sha256:abc": "sha256:" + "2" * 64},
                     volumes={"a" * 64, "b" * 64}, netze={"mini-projekt_default", "mini-projekt_extra"},
                     pakete={"tor": True, "chromium": True, "docker.io": True, "docker-compose-v2": True, "poppler-utils": True},
-                    snaps={"chromium": True}, tor_an=True, gruppe=True)
+                    snaps={"chromium": True}, tor_an=True, gruppe=True, volume_label={},
+                    # Web-Check hängt am Netz, das Compose für ihn anlegte, und an einem zweiten mit demselben Label, aber anderem Namen: Das bleibt
+                    netz_von={"osint-webcheck": ["mini-projekt_default", "mini-projekt_extra"]})
         if fremd_docker:        # was es bei Docker sonst gibt: ein fremder Container mit seinem Volume, ein fremdes Abbild, ein benanntes Volume in Robins Container
             lage["container"].update({"fremd-container": ["fremdes-volume"]})
             lage["container"]["robin-c1"].append("fremder-name")
             lage["abbilder"]["fremd:latest"] = "sha256:" + "3" * 64
             lage["volumes"] |= {"fremdes-volume", "fremder-name"}
+            # Eine fremde Anwendung, ebenfalls in einem Ordner namens mini-projekt mit Compose betrieben und mit «down» beendet: Ihr
+            # Daten-Volume trägt dasselbe Label des Compose-Projekts. Es gehört nicht zum Arbeitsplatz (dessen docker-compose.yml legt keine Volumes an)
+            lage["volumes"].add("mini-projekt_pgdaten")
+            lage["volume_label"]["mini-projekt_pgdaten"] = "mini-projekt"
         eintraege = [{"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"}, {"art": "dienst", "name": "tor", "system": "systemd"},
                      {"art": "paket", "verwaltung": "apt", "paket": "chromium", "wofuer": "browser"}, {"art": "snap", "paket": "chromium", "wofuer": "browser"},
                      {"art": "paket", "verwaltung": "apt", "paket": "docker.io", "wofuer": "docker"},
@@ -13584,7 +13597,7 @@ def _():
         assert zeilen["Gesprächsverläufe von Claude Code"][1].startswith("2 Ordner mit 5 Dateien") and ", 1 Eintrag in den Einstellungen, 1 Eingabe:" in \
             zeilen["Gesprächsverläufe von Claude Code"][1], zeilen["Gesprächsverläufe von Claude Code"]
         assert zeilen["Tor (Paket tor, apt)"] == (plattform.GUT, "wird entfernt") and zeilen["Dienst tor (systemd)"] == (plattform.GUT, "wird entfernt")
-        assert zeilen["Docker (Paket docker.io, apt)"][0] == plattform.AUS and "Docker dient noch anderem: 4 Container, Abbilder oder Volumes" in zeilen["Docker (Paket docker.io, apt)"][1]
+        assert zeilen["Docker (Paket docker.io, apt)"][0] == plattform.AUS and "Docker dient noch anderem: 5 Container, Abbilder oder Volumes" in zeilen["Docker (Paket docker.io, apt)"][1]
         assert "fremdes-browser-zubehoer" in zeilen["Browser für PDF (Paket chromium, apt)"][1], "schon der Plan sagt, was apt mitnähme"
         assert "Verläufe zu 2 anderen Ordnern" in zeilen[f"Claude Code ({loeschen.claude_ort()})"][1] and zeilen["Verzeichnis der Installationen"][1].endswith("wird zuletzt entfernt")
         namen = [was for _z, was, _w in loeschen.plan_zeilen_deinstallieren(p)]
@@ -13626,7 +13639,7 @@ def _():
         # Docker: nur, was zum Arbeitsplatz gehört. Fremde Container, Abbilder und Volumes bleiben, ebenso ein Netz mit Label, aber fremdem Namen
         docker = [" ".join(kern(b)) for b in befehle if kern(b)[:1] == ["docker"]]
         assert set(lage["container"]) == {"fremd-container"} and set(lage["abbilder"]) == {"fremd:latest"}, (lage["container"], lage["abbilder"])
-        assert lage["volumes"] == {"fremdes-volume", "fremder-name"} and lage["netze"] == {"mini-projekt_extra"}, (lage["volumes"], lage["netze"])
+        assert lage["volumes"] == {"fremdes-volume", "fremder-name", "mini-projekt_pgdaten"} and lage["netze"] == {"mini-projekt_extra"}, (lage["volumes"], lage["netze"])
         assert not any(w in b for b in docker for w in ("prune", "system", "fremd")), [b for b in docker if "prune" in b or "system" in b or "fremd" in b]
         # Im System: nur, was im Verzeichnis steht und nichts Fremdes mitnimmt. Docker dient noch anderem und bleibt, mit der Gruppe und dem Dienst
         assert (lage["pakete"]["tor"], lage["tor_an"], lage["snaps"]["chromium"]) == (False, False, False), lage
@@ -13700,6 +13713,37 @@ def _():
         d = loeschen.claude_daten(projekt)
         assert gemischt not in d["ordner"] and d["ordner"] == [konto / "projects" / k(projekt / "tools")] and d["fremd"] == 3, (d["ordner"], d["fremd"])
 
+        # ---- 5b. Docker Compose: Das Netz <Ordnername>_default gehört nur zum Arbeitsplatz, wenn Web-Check daran hängt und kein fremder Container.
+        # Eine fremde Anwendung in einem Ordner mit demselben Namen bekommt dasselbe Netz und dasselbe Label: Ihr Netz und ihre Volumes bleiben
+        bauen()
+        del lage["container"]["osint-webcheck"]             # Web-Check gibt es nicht (mehr): Das Netz mini-projekt_default stammt von der fremden Anwendung
+        p = loeschen.plan(projekt, deinstallieren=True, interaktiv=False)
+        assert "docker network rm mini-projekt_default" in dict(p["bleibt"]).get("Netz mini-projekt_default bei Docker", ""), p["bleibt"]
+        assert "das Netz" not in {was: wie for _z, was, wie in loeschen.plan_zeilen_deinstallieren(p)}["Weiteres bei Docker"]
+        r = loeschen.ausfuehren(projekt, None, weg="Selbsttest", zeit=datetime(2026, 11, 30, 10, 5, 0).astimezone(), deinstallieren=True)
+        assert lage["netze"] == {"mini-projekt_default", "mini-projekt_extra"} and "mini-projekt_pgdaten" in lage["volumes"], (lage["netze"], lage["volumes"])
+        assert not [b for b in befehle if kern(b)[:3] == ["docker", "network", "rm"] or "mini-projekt_pgdaten" in b], befehle
+        text = lesen(Path(r["bericht"]))
+        assert "Netz mini-projekt_default bei Docker: Es heisst wie das Netz" in text and "Von Hand, wenn es doch von hier stammt: docker network rm mini-projekt_default" in text, text
+        # Hängt Web-Check daran, aber auch ein fremder, angehaltener Container, bleibt das Netz ebenso
+        bauen()
+        lage["container"]["fremde-app"] = []
+        lage["netz_von"]["fremde-app"] = ["mini-projekt_default"]
+        p = loeschen.plan(projekt, deinstallieren=True, interaktiv=False)
+        assert "fremde-app" in dict(p["bleibt"]).get("Netz mini-projekt_default bei Docker", ""), p["bleibt"]
+        assert not loeschen.docker_bestand(projekt)["netze"]
+        # Kommt der fremde Container erst nach dem Plan dazu, fragt das Entfernen Docker noch einmal, und das Netz bleibt
+        bauen()
+        bestand = loeschen.docker_bestand(projekt)
+        assert bestand["netze"] == ["mini-projekt_default"], bestand
+        loeschen.docker_entfernen(projekt)
+        lage["container"]["spaeter"] = []
+        lage["netz_von"]["spaeter"] = ["mini-projekt_default"]
+        mehr, ok = loeschen.docker_rest_entfernen(bestand)
+        netz = [z for z in mehr if z[1] == "Netz von Docker Compose"]
+        assert ok and "mini-projekt_default" in lage["netze"] and netz and netz[0][0] == plattform.AUS and "spaeter" in netz[0][2], mehr
+        assert "spaeter" in dict(bestand["bleibt"]).get("Netz mini-projekt_default bei Docker", ""), bestand["bleibt"]
+
         # ---- 6. Am Terminal: zeigen darf jeder. Deinstallieren verlangt ein Terminal, läuft nicht aus Claude Code und braucht den Namen des Ordners
         bauen()
         vorher, archive = abdruck(), len(list(sicherung.glob("claude-verlauf-*.zip")))
@@ -13746,6 +13790,18 @@ def _():
         for regel in ("Bash(python3 tools/loeschen.py deinstallieren*)", "Bash(python tools/loeschen.py deinstallieren*)", "Bash(./setup.sh --deinstallieren*)",
                       "Bash(*tools/einrichten.py --deinstallieren*)", "PowerShell(*setup.cmd --deinstallieren*)"):
             assert regel in regeln, f"Einstellungen des Projekts: Regel fehlt: {regel}"
+        # Die Verbote greifen auch bei anderer Reihenfolge der Angaben, mit vollem Pfad, über bash oder sh und für setup.cmd aus Git Bash
+        import fnmatch
+        verboten = {art: [r[len(art) + 1:-1] for r in regeln if r.startswith(art + "(")] for art in ("Bash", "PowerShell")}
+        for art, befehl in (("Bash", "python3 tools/loeschen.py --sicherung /tmp/x deinstallieren jetzt"), ("Bash", "python3 tools/loeschen.py --sicherung /tmp/x alles"),
+                            ("Bash", "/usr/bin/python3 /home/a/osint/tools/loeschen.py deinstallieren jetzt"), ("Bash", "bash ./setup.sh --deinstallieren"),
+                            ("Bash", "/home/a/osint/setup.sh --sicherung /tmp/x --deinstallieren"), ("Bash", "cmd.exe /c setup.cmd --deinstallieren"),
+                            ("Bash", "python3 tools/einrichten.py --sicherung /tmp/x --deinstallieren"), ("Bash", "cd .. && osint/setup.sh --deinstallieren"),
+                            ("PowerShell", "python tools\\loeschen.py --sicherung C:\\x deinstallieren jetzt"), ("PowerShell", ".\\setup.cmd --sicherung C:\\x --deinstallieren"),
+                            ("PowerShell", "powershell -File .\\setup.ps1 --deinstallieren")):
+            assert any(fnmatch.fnmatchcase(befehl, m) for m in verboten[art]), f"kein Verbot trifft {art}: {befehl}"
+        for erlaubt in ("python3 tools/loeschen.py", "python3 tools/loeschen.py plan", "python3 tools/dienste.py status", "./setup.sh --nur-pruefen"):
+            assert not any(fnmatch.fnmatchcase(erlaubt, m) for m in verboten["Bash"]), f"ein Verbot trifft auch die Anzeige: {erlaubt}"
         skript, ps1 = lesen(REPO / "setup.sh"), lesen(REPO / "setup.ps1")
         assert "--deinstallieren) DEINSTALLIEREN=1; DARF=0" in skript and 'tools/loeschen.py deinstallieren jetzt' in skript and "CLAUDECODE" in skript
         assert "$Deinstallieren = $Argumente -contains '--deinstallieren'" in ps1 and "'tools\\loeschen.py') deinstallieren jetzt @Rest" in ps1 and "CLAUDECODE" in ps1
@@ -13759,6 +13815,309 @@ def _():
         (dienste.docker_kurz, dienste.webcheck, dienste.robin_abbild, dienste.oberflaeche_beenden, dienste.stand, dienste.MERKER_BASIS, einrichten.lauf, einrichten.LOGS,
          einrichten.benutzervariable, einrichten.system, einrichten.konto_in_gruppe, einrichten.ui, vz.fragen, plattform.terminal, plattform.tor_installiert, shutil.which,
          builtins.input, loeschen.PROJEKT, loeschen._summe, loeschen.helfer_starten, loeschen.main, geteuid) = echt
+        if geteuid is not None:
+            os.geteuid = geteuid
+        for n, w in alt.items():
+            if w is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = w
+        with contextlib.suppress(OSError):
+            plattform.baum_loeschen(wurzel)
+
+
+@test("Vollständig deinstallieren, je System und bei Abbruch: dnf und zypper fragen vorher rpm -e --test, apt wird beim Entfernen noch einmal gefragt, Homebrew "
+      "stoppt den Dienst vor dem Paket und nie mit sudo, winget erkennt «nicht installiert» und fällt auf den älteren Aufruf zurück. Verläufe, in die Claude Code "
+      "seit der Sicherung schrieb, bleiben. Ein Abbruch hält im Bericht fest, wie weit es kam, und setup.sh hält an, wenn es aus Claude Code kommt")
+def _():
+    import builtins
+    from tools import dienste, loeschen, verzeichnis as vz
+    wurzel = Path(tempfile.mkdtemp(prefix="osint-deinstall-system-")).resolve()
+    heim, arbeit = wurzel / "heim", wurzel / "arbeit"
+    projekt, konto = arbeit / "mini-projekt", wurzel / "heim" / ".claude"
+    register, sicherung = heim / "zustand" / "osint-arbeitsplatz" / "installiert.json", heim / loeschen.SICHERUNG
+    befehle: list[list[str]] = []
+    lage: dict = {}
+    gestartet: list = []
+    nicht_da = 0x8A150014       # so meldet winget «kein installiertes Paket gefunden»
+    which = shutil.which        # das echte, für bash: Die Paketverwaltung ist eine Attrappe
+
+    def kern(befehl: list[str]) -> list[str]:
+        b = list(befehl)
+        b = b[2:] if b[:2] == ["sudo", "-n"] else b
+        return b[2:] if b[:2] == ["env", "DEBIAN_FRONTEND=noninteractive"] else b
+
+    def lauf(befehl, zeit=900, log=None, env=None, cwd=None, anzeige=None):      # steht für rpm, dnf, zypper, apt, brew, winget und git
+        befehle.append(list(befehl))
+        b = kern(befehl)
+        if b[:3] == ["rpm", "-e", "--test"]:            # nur durchspielen: Braucht ein anderes Paket dieses?
+            return (1, f"error: Failed dependencies:\n\t{b[3]} is needed by (installed) fremdes-paket-1.0") if b[3] in lage["gebraucht"] else (0, "")
+        if b[:1] in (["dnf"], ["zypper"]) and "remove" in b:
+            for p in (x for x in b[b.index("remove") + 1:] if not x.startswith("-")):
+                lage["pakete"][p] = False
+            return 0, ""
+        if b[:1] == ["apt-get"] and "remove" in b:
+            pakete = [p for p in b[b.index("remove") + 1:] if not p.startswith("-")]
+            if "-s" in b:
+                return 0, "\n".join(f"Remv {p} [1.0]" for p in pakete + [x for p in pakete for x in lage["apt_mit"].get(p, [])])
+            if lage.get("abbruch"):
+                raise KeyboardInterrupt         # der Mensch drückt Strg+C, während apt läuft
+            for p in pakete:
+                lage["pakete"][p] = False
+            return 0, ""
+        if b[:3] == ["brew", "services", "list"]:
+            return 0, "Name Status User File\n" + "\n".join(f"{n} {'started' if an else 'none'}" for n, an in lage["brew_dienste"].items())
+        if b[:2] == ["brew", "services"] and b[2] in ("stop", "start"):
+            lage["brew_dienste"][b[3]] = b[2] == "start"
+            return 0, ""
+        if b[:2] == ["brew", "uninstall"]:
+            for p in b[2:]:
+                lage["pakete"][p] = False
+            return 0, ""
+        if b[:2] == ["winget", "uninstall"]:
+            if "--disable-interactivity" in b and lage["winget_alt"]:
+                return 0x8A150002, "Argument name was not recognized for the current command: '--disable-interactivity'"
+            lage["pakete"][b[b.index("--id") + 1]] = False
+            return 0, "Successfully uninstalled"
+        return 0, ""
+
+    def fragen(befehl, zeit=120):                       # steht für rpm -q, dpkg-query, brew list und winget list: nur lesen
+        befehle.append(["frage", *befehl])
+        if befehl[:2] == ["winget", "list"]:
+            p = befehl[befehl.index("--id") + 1]
+            return (0, f"Name Id Version\n{p} {p} 1.0") if lage["pakete"].get(p) else (nicht_da, "No installed package found matching input criteria.")
+        da = lage["pakete"].get(befehl[-1])
+        if befehl[:2] == ["rpm", "-q"]:
+            return (0, f"{befehl[-1]}-1.0") if da else (1, f"package {befehl[-1]} is not installed")
+        if befehl[:1] == ["dpkg-query"]:
+            return (0, "install ok installed") if da else (1, "dpkg-query: no packages found")
+        if befehl[:3] == ["brew", "list", "--versions"]:
+            return (0, f"{befehl[-1]} 1.0") if da else (1, "")
+        return 127, ""
+
+    def verzeichnis(*eintraege: dict) -> None:
+        if register.exists():
+            register.unlink()
+        vz.schreiben([str(projekt)], list(eintraege), register)
+        befehle.clear()
+
+    def entfernen(verwaltung: str = "apt", art: str = "linux") -> tuple[dict, dict, bool]:
+        """Plan und Entfernen im System, wie «Vollständig deinstallieren» sie aufruft. Gibt (Plan, Zeilen je Titel, gelungen) zurück."""
+        einrichten.system = lambda: {"art": art, "name": "Test", "paketverwaltung": verwaltung, "wsl": False, "id": "test"}
+        plan = loeschen.system_plan(projekt, False, 0, 0)
+        assert all(p["tun"] for p in plan["punkte"]) or lage.get("root"), [(p["titel"], p["grund"]) for p in plan["punkte"]]
+        lage.update(lage.get("danach") or {})           # was sich zwischen Plan und Entfernen ändert
+        zeilen, ok, _erledigt = loeschen.system_entfernen(plan, False)
+        return plan, {was: (z, wie) for z, was, wie in zeilen}, ok
+
+    def projekt_bauen() -> None:
+        for p in (projekt, konto):
+            if p.exists():
+                plattform.baum_loeschen(p)
+        for name in loeschen.KENNZEICHEN:
+            (projekt / name).parent.mkdir(parents=True, exist_ok=True)
+            (projekt / name).write_text("# Wegwerf\n", encoding="utf-8")
+        (projekt / ".env").write_text("BEISPIEL_API_KEY=erfunden\n", encoding="utf-8")
+        akte = projekt / "faelle" / "FALL-0001" / "protokoll"
+        akte.mkdir(parents=True)
+        (akte.parent / "fall.json").write_text(json.dumps({"fall_id": "FALL-0001"}), encoding="utf-8")
+        (akte / "abfragen.jsonl").write_text('{"id": "P-0001"}\n', encoding="utf-8")
+
+    echt = (einrichten.lauf, einrichten.system, einrichten.ui, einrichten.LOGS, einrichten.benutzervariable, vz.fragen, shutil.which, plattform.terminal,
+            plattform.tor_installiert, plattform.programm, dienste.docker_kurz, dienste.oberflaeche_beenden, dienste.stand, dienste.robin_abbild, dienste.MERKER_BASIS,
+            builtins.input, loeschen.PROJEKT, loeschen.helfer_starten, loeschen.claude_entfernen, loeschen.claude_sichern, loeschen._summe, getattr(os, "geteuid", None))
+    alt = {n: os.environ.get(n) for n in ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "OSINT_VERZEICHNIS", "OSINT_ABLAGE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+    try:
+        heim.mkdir(parents=True)
+        os.environ.update(HOME=str(heim), USERPROFILE=str(heim), CLAUDE_CONFIG_DIR=str(konto), OSINT_VERZEICHNIS=str(register))
+        for n in ("OSINT_ABLAGE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
+            os.environ.pop(n, None)
+        einrichten.lauf, vz.fragen, einrichten.LOGS, einrichten.benutzervariable = lauf, fragen, wurzel / "setup-protokolle", lambda name: ""
+        einrichten.ui, _aus = oberflaeche([], interaktiv=False)
+        shutil.which = lambda name, *a, **k: {"sudo": "/usr/bin/sudo"}.get(name)
+        plattform.tor_installiert, plattform.programm = (lambda: False), (lambda name: None)
+        if not WINDOWS:
+            os.geteuid = lambda: 1000           # kein root: Für das System braucht es sudo, und sudo kennt das Passwort noch
+        projekt_bauen()
+
+        # ---- 1. dnf und zypper entfernen sonst alles mit, was von einem Paket abhängt. rpm -e --test fragt vorher: Braucht ein anderes Paket es, bleibt es
+        for verwaltung, pdf in (("dnf", "poppler-utils"), ("zypper", "poppler-tools")):
+            lage.clear()
+            lage.update(pakete={"tor": True, pdf: True, "python3-pip": True}, gebraucht={"tor"})
+            verzeichnis({"art": "paket", "verwaltung": verwaltung, "paket": "tor", "wofuer": "tor"}, {"art": "paket", "verwaltung": verwaltung, "paket": pdf, "wofuer": "pdftotext"},
+                        {"art": "paket", "verwaltung": verwaltung, "paket": "python3-pip", "wofuer": "venv"})
+            plan, je, ok = entfernen(verwaltung)
+            entfernt = [kern(b) for b in befehle if kern(b)[:1] == [verwaltung]]
+            assert entfernt == [loeschen.ENTFERNEN[verwaltung] + [pdf, "python3-pip"]], (verwaltung, entfernt)
+            assert lage["pakete"] == {"tor": True, pdf: False, "python3-pip": False} and ok, (verwaltung, lage["pakete"], je)
+            assert je[f"Tor (Paket tor, {verwaltung})"][0] == plattform.AUS and "Andere Pakete brauchen es" in je[f"Tor (Paket tor, {verwaltung})"][1], je
+            assert f"Von Hand: sudo {verwaltung} remove tor" in je[f"Tor (Paket tor, {verwaltung})"][1], je
+            proben = [b for b in befehle if kern(b)[:3] == ["rpm", "-e", "--test"]]
+            assert len(proben) == 3 and (WINDOWS or all(b[:2] == ["sudo", "-n"] for b in proben)), proben
+            # Der Bericht sagt bei Python, dass die Pakete für venv und pip von der Einrichtung stammen und entfernt werden
+            rest = dict(loeschen.bleibt_deinstallieren(sicherung, None, {"claude": {"fremd": 0}, "system": plan, "nicht_im_verzeichnis": [], "docker": {}}))
+            assert "Pakete für venv und pip (python3-pip)" in rest["Python"] and "Tor (Paket tor, " + verwaltung + ")" in rest, rest
+
+        # ---- 2. apt: Der Plan spielt es durch, und beim Entfernen fragt es noch einmal. Nähme apt jetzt Fremdes mit, bleibt das Paket
+        lage.clear()
+        lage.update(pakete={"tor": True, "poppler-utils": True}, apt_mit={}, danach={"apt_mit": {"tor": ["fremdes-paket"]}})
+        verzeichnis({"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"}, {"art": "paket", "verwaltung": "apt", "paket": "poppler-utils", "wofuer": "pdftotext"})
+        _plan, je, ok = entfernen("apt")
+        apt = [kern(b) for b in befehle if kern(b)[:1] == ["apt-get"] and "-s" not in b]
+        assert apt == [einrichten.APT + ["remove", "-y", "poppler-utils"]] and lage["pakete"]["tor"] and ok, (apt, lage["pakete"])
+        assert je["Tor (Paket tor, apt)"][0] == plattform.AUS and "fremdes-paket" in je["Tor (Paket tor, apt)"][1], je
+
+        # ---- 3. macOS mit Homebrew: erst den Dienst stoppen, dann die Pakete, nie mit sudo. Als root bleibt alles von Homebrew
+        lage.clear()
+        lage.update(pakete={"tor": True, "poppler": True}, brew_dienste={"tor": True})
+        eintraege = ({"art": "paket", "verwaltung": "brew", "paket": "tor", "wofuer": "tor"}, {"art": "paket", "verwaltung": "brew", "paket": "poppler", "wofuer": "pdftotext"},
+                     {"art": "dienst", "name": "tor", "system": "brew"})
+        verzeichnis(*eintraege)
+        _plan, je, ok = entfernen("brew", "macos")
+        kerne = [kern(b) for b in befehle]
+        assert ["brew", "services", "stop", "tor"] in kerne and ["brew", "uninstall", "tor", "poppler"] in kerne, kerne
+        assert kerne.index(["brew", "services", "stop", "tor"]) < kerne.index(["brew", "uninstall", "tor", "poppler"]), "der Dienst wird vor dem Paket gestoppt"
+        assert lage["brew_dienste"] == {"tor": False} and lage["pakete"] == {"tor": False, "poppler": False} and ok, lage
+        assert not [b for b in befehle if b[:1] == ["sudo"]], "Homebrew läuft nie mit sudo"
+        assert je["Dienst tor (brew)"] == (plattform.GUT, "ausgeschaltet") and je["Tor (Paket tor, brew)"] == (plattform.GUT, "entfernt"), je
+        if not WINDOWS:
+            lage.update(pakete={"tor": True, "poppler": True}, brew_dienste={"tor": True}, root=True)
+            verzeichnis(*eintraege)
+            os.geteuid = lambda: 0
+            plan = loeschen.system_plan(projekt, False, 0, 0)
+            os.geteuid = lambda: 1000
+            assert {p["titel"]: p["grund"] for p in plan["punkte"] if p["e"]["art"] == "paket"} == {
+                "Tor (Paket tor, brew)": "Homebrew läuft nicht als root.", "pdftotext (Paket poppler, brew)": "Homebrew läuft nicht als root."}, plan["punkte"]
+            assert loeschen.eintrag_von_hand(plan["punkte"][0]["e"]) == "brew uninstall tor"
+
+        # ---- 4. Windows mit winget: «nicht installiert» heisst entfernt, und ein älteres winget ohne --disable-interactivity bekommt den einfachen Aufruf
+        lage.clear()
+        lage.update(pakete={"Git.Git": True, "oschwartz10612.Poppler": False}, winget_alt=True)
+        verzeichnis({"art": "paket", "verwaltung": "winget", "paket": "Git.Git", "wofuer": "git"},
+                    {"art": "paket", "verwaltung": "winget", "paket": "oschwartz10612.Poppler", "wofuer": "pdftotext"})
+        _plan, je, ok = entfernen("winget", "windows")
+        winget = [b for b in befehle if b[:2] == ["winget", "uninstall"]]
+        assert winget == [loeschen.ENTFERNEN["winget"] + ["Git.Git", "--disable-interactivity"], loeschen.ENTFERNEN["winget"] + ["Git.Git"]], winget
+        assert je["Git for Windows (Paket Git.Git, winget)"] == (plattform.GUT, "entfernt") and ok, je
+        assert je["pdftotext (Paket oschwartz10612.Poppler, winget)"] == (plattform.GUT, "war schon entfernt"), je
+        assert not [b for b in befehle if b[:1] == ["sudo"]] and lage["pakete"]["Git.Git"] is False
+        assert vz.paket_da("winget", "Git.Git") is False and vz.paket_da("winget", "Fremd.Paket") is False
+
+        # ---- 5. Claude Code: Hat es seit der Sicherung in einen Verlauf geschrieben oder einen neuen angelegt, bleiben die Verläufe
+        sid, sid_neu = "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"
+        ordner = konto / "projects" / loeschen.kodiert(projekt)
+        for nr, nachher in enumerate(("geaendert", "neu", None)):
+            if konto.exists():
+                plattform.baum_loeschen(konto)
+            ordner.mkdir(parents=True)
+            (ordner / f"{sid}.jsonl").write_text(json.dumps({"cwd": str(projekt), "text": "erfundener Verlauf"}) + "\n", encoding="utf-8")
+            (konto / ".claude.json").write_text(json.dumps({"projects": {str(projekt): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
+            daten = loeschen.claude_daten(projekt)
+            gesichert = loeschen.claude_sichern(projekt, daten, sicherung, datetime(2026, 11, 30, 11, 0, nr).astimezone(), "Selbsttest")
+            if nachher == "geaendert":
+                with open(ordner / f"{sid}.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"text": "geschrieben nach der Sicherung"}) + "\n")
+            elif nachher == "neu":
+                (ordner / f"{sid_neu}.jsonl").write_text(json.dumps({"cwd": str(projekt)}) + "\n", encoding="utf-8")
+            zeilen, ok = loeschen.claude_entfernen(projekt, daten, gesichert)
+            if nachher:
+                assert not ok and zeilen[0][0] == plattform.FEHLT and "weitergeschrieben" in zeilen[0][2] and gesichert["archiv"] in zeilen[0][2], (nachher, zeilen)
+                assert (ordner / f"{sid}.jsonl").is_file() and str(projekt) in json.loads(lesen(konto / ".claude.json"))["projects"], f"{nachher}: die Verläufe bleiben"
+            else:       # zum Vergleich: ohne Änderung wird gelöscht
+                assert ok and not ordner.exists() and json.loads(lesen(konto / ".claude.json"))["projects"] == {}, zeilen
+
+        # ---- 6. Abbruch, nachdem schon entfernt wurde (Strg+C während apt): Der Bericht sagt, was geschah, was noch offen ist und wie es weitergeht
+        dienste.docker_kurz = lambda: {"installiert": False, "laeuft": False, "vor": []}
+        dienste.oberflaeche_beenden = lambda *a, **k: []
+        dienste.stand = lambda mit=True: {"docker": dienste.docker_kurz(), "webcheck": "fehlt", "robin": [], "robin_ablage": None,
+                                          "tor": {"gehoert": False, "laeuft": False}, "oberflaechen": [] if mit else None}
+        dienste.robin_abbild = lambda: "robin-abbild@sha256:abc"
+        dienste.MERKER_BASIS = wurzel / "merker"
+        loeschen.helfer_starten = lambda ordner_, bericht, **k: gestartet.append((ordner_, bericht))
+        einrichten.system = lambda: dict(LINUX)
+        mitten: dict = {}
+        echt_claude_entfernen = loeschen.claude_entfernen
+
+        def claude_entfernen(*a, **k):      # der Bericht, wie er dasteht, wenn die Daten gelöscht sind
+            mitten["text"] = lesen(Path(mitten["bericht"]))
+            return echt_claude_entfernen(*a, **k)
+        loeschen.claude_entfernen = claude_entfernen
+        projekt_bauen()
+        lage.clear()
+        lage.update(pakete={"tor": True}, apt_mit={}, abbruch=True)
+        verzeichnis({"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"})
+        zeit = datetime(2026, 11, 30, 11, 1, 0).astimezone()
+        mitten["bericht"] = str(sicherung / f"bericht-{zeit.strftime('%Y%m%d-%H%M%S')}.txt")
+        try:
+            loeschen.ausfuehren(projekt, None, weg="Selbsttest", zeit=zeit, deinstallieren=True, interaktiv=False)
+            raise AssertionError("der Abbruch ging verloren")
+        except KeyboardInterrupt as e:
+            assert getattr(e, "osint_bericht", None) == mitten["bericht"], "der Aufrufer erfährt, dass schon entfernt wurde und wo der Bericht liegt"
+        assert "ERLEDIGT        Schlüsseldatei: gelöscht" in mitten["text"] and "Läuft noch. Noch nicht erledigt: Gesprächsverläufe von Claude Code" in mitten["text"], \
+            f"nach dem Löschen der Daten steht der Stand schon im Bericht:\n{mitten['text']}"
+        text = lesen(Path(mitten["bericht"]))
+        befehl = f'rmdir /s /q "{projekt}"' if WINDOWS else f"rm -rf '{projekt}'"
+        for stueck in ("ABGEBROCHEN     Abgebrochen mit Strg+C", "Noch nicht erledigt: Was die Einrichtung im System installiert hat; Verzeichnis der Installationen; "
+                       "Projektordner.", "ERLEDIGT        Fallakten gesichert", "ERLEDIGT        Schlüsseldatei: gelöscht", "Tor (Paket tor, apt): sudo apt-get remove tor",
+                       f"Projektordner: {befehl}", f"{loeschen.SETUP} --deinstallieren", str(register)):
+            assert stueck in text, f"der Bericht nennt «{stueck}» nicht:\n{text}"
+        assert "Gelöscht ist noch nichts" not in text and not gestartet and projekt.is_dir() and register.is_file() and lage["pakete"]["tor"]
+        loeschen.claude_entfernen = echt_claude_entfernen
+        # Am Terminal: kein Traceback, sondern was geschah und wo es steht. Rückgabewert 1: Ein Teil ist entfernt
+        projekt_bauen()
+        verzeichnis({"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"})
+        loeschen.PROJEKT, plattform.terminal = projekt, (lambda *s: True)
+        builtins.input = lambda frage="": projekt.name
+        einrichten.ui, _aus = oberflaeche([], interaktiv=False)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as fehler:
+            try:
+                code = loeschen.main(["deinstallieren", loeschen.JETZT])
+            except KeyboardInterrupt:
+                code = "Strg+C ging bis zum Aufrufer durch, mit einem Traceback statt einer Meldung"
+        assert code == 1 and "ABGEBROCHEN (Strg+C). Ein Teil ist schon entfernt" in fehler.getvalue() and "--deinstallieren" in fehler.getvalue(), (code, fehler.getvalue())
+        assert not (projekt / ".env").exists() and lage["pakete"]["tor"] and not gestartet
+        lage["abbruch"] = False
+
+        # ---- 7. Abbruch während der Sicherung: Gelöscht ist nichts, und weder eine halbe Sicherung noch der angefangene Bericht bleiben liegen
+        for nr, wo in ((2, "Verläufe"), (3, "Fallakten")):
+            projekt_bauen()
+            if wo == "Verläufe":
+                loeschen.claude_sichern = lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt())
+            else:
+                loeschen._summe = lambda datei: (_ for _ in ()).throw(KeyboardInterrupt())
+            zeit = datetime(2026, 11, 30, 11, nr, 0).astimezone()
+            try:
+                loeschen.ausfuehren(projekt, None, weg="Selbsttest", zeit=zeit, deinstallieren=True)
+                raise AssertionError("der Abbruch ging verloren")
+            except KeyboardInterrupt as e:
+                assert not getattr(e, "osint_bericht", None), wo
+            finally:
+                loeschen.claude_sichern, loeschen._summe = echt[19], echt[20]
+            assert not list(sicherung.glob(f"*{zeit.strftime('%Y%m%d-%H%M%S')}*")) and (projekt / ".env").is_file(), (wo, sorted(p.name for p in sicherung.iterdir()))
+        with contextlib.redirect_stderr(io.StringIO()) as fehler:
+            assert loeschen.abgebrochen(KeyboardInterrupt(), "deinstallieren") == 2 and "Gelöscht wurde nichts" in fehler.getvalue()
+
+        # ---- 8. setup.sh hält an, wenn es aus Claude Code kommt, bevor es nach Python sucht. Ausgeführt wird nur dieser Abschnitt des Skripts,
+        # nie das Skript selbst: Dafür, dass es danach nichts installiert, sorgt die Zeile «WEITER» an seiner Stelle
+        skript = lesen(REPO / "setup.sh")
+        assert skript.index('"${CLAUDECODE:-}"') < skript.index("if ! finde_python"), "die Prüfung steht vor allem, was etwas tut"
+        if not WINDOWS and which("bash"):
+            anfang = skript.index("fehler() {")
+            teil = (skript[anfang:skript.index("\n}\n", anfang) + 3] + skript[skript.index("DARF=1"):skript.index("\nfi\n", skript.index('"${CLAUDECODE:-}"')) + 4]
+                    + "echo WEITER\n")
+            for umgebung, argumente, angehalten in (({"CLAUDECODE": "1"}, ["--deinstallieren"], True),
+                                                    ({"CLAUDE_CODE_ENTRYPOINT": "cli"}, ["--sicherung", "/tmp/x", "--deinstallieren"], True),
+                                                    ({"CLAUDECODE": "1"}, ["--nur-pruefen"], False), ({}, ["--deinstallieren"], False)):
+                r = subprocess.run([which("bash"), "-c", teil, "setup.sh", *argumente], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+                                   env={"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8", **umgebung})
+                if angehalten:
+                    assert r.returncode == 1 and "nie Claude Code" in r.stderr and "WEITER" not in r.stdout, (umgebung, argumente, r.returncode, r.stdout, r.stderr)
+                else:
+                    assert r.returncode == 0 and "WEITER" in r.stdout, (umgebung, argumente, r.returncode, r.stdout, r.stderr)
+    finally:
+        (einrichten.lauf, einrichten.system, einrichten.ui, einrichten.LOGS, einrichten.benutzervariable, vz.fragen, shutil.which, plattform.terminal,
+         plattform.tor_installiert, plattform.programm, dienste.docker_kurz, dienste.oberflaeche_beenden, dienste.stand, dienste.robin_abbild, dienste.MERKER_BASIS,
+         builtins.input, loeschen.PROJEKT, loeschen.helfer_starten, loeschen.claude_entfernen, loeschen.claude_sichern, loeschen._summe, geteuid) = echt
         if geteuid is not None:
             os.geteuid = geteuid
         for n, w in alt.items():

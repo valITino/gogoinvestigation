@@ -344,34 +344,49 @@ tut, in derselben Reihenfolge und mit derselben Bestätigung (den Namen des Proj
    Eintrag zu diesem Ordner in `~/.claude.json` und seine Zeilen im Verlauf der Eingaben: ein zweites Archiv im Ordner der
    Sicherung (`claude-verlauf-….zip`), mit der Prüfsumme jeder Datei, geprüft, bevor irgendetwas gelöscht wird. Scheitert
    eine der beiden Sicherungen, bleibt alles, wie es ist.
-2. **Bei Docker** gehen auch die Volumes ohne Namen aus den Containern von Web-Check und Robin, das Netz, das Docker
-   Compose für diesen Ordner angelegt hat, und übrig gebliebene Container der Prüfung von Robin. Erkannt an Name oder
-   Label, nie über einen Sammelbefehl: Fremde Container, Abbilder, Volumes und Netze bleiben.
+2. **Bei Docker** gehen auch die Volumes ohne Namen aus den Containern von Web-Check und Robin, übrig gebliebene
+   Container der Prüfung von Robin und das Netz, das Docker Compose für Web-Check angelegt hat (`<Ordnername>_default`).
+   Das Netz nur, wenn der Container von Web-Check daran hängt und kein fremder Container, auch kein angehaltener: Name und
+   Label allein beweisen nichts, denn eine fremde Anwendung in einem Ordner mit demselben Namen bekommt von Docker Compose
+   dasselbe. Ein solches Netz bleibt, und der Bericht nennt es mit dem Befehl von Hand. Volumes, die nur dieses Label
+   tragen, gehören nie dazu (die `docker-compose.yml` des Arbeitsplatzes legt keine an). Nie über einen Sammelbefehl:
+   Fremde Container, Abbilder, Volumes und Netze bleiben.
 3. **Claude Code:** Die gesicherten Verläufe werden gelöscht, der Eintrag in `~/.claude.json` ebenso. Eure Anmeldung und
    was Claude Code zu anderen Ordnern führt, bleiben.
 4. **Im System** wird entfernt, was die Einrichtung nachweislich selbst installiert hat, und nur das. Dafür führt sie seit
    dem 30.11.2026 das **Verzeichnis der Installationen** (`tools/verzeichnis.py`), ausserhalb des Projekts: unter Linux
    und WSL `~/.local/state/osint-arbeitsplatz/installiert.json`, unter macOS `~/Library/Application Support/osint-arbeitsplatz/`,
    unter Windows `%LOCALAPPDATA%\osint-arbeitsplatz\`. Eingetragen wird nur, was die Paketverwaltung vorher nicht kannte und
-   danach kennt (Tor, pdftotext, Chromium, Docker, unter Windows Git), Chromium als Snap, ein Dienst, den die Einrichtung
+   danach kennt (Tor, pdftotext, Chromium, Docker, die Pakete für venv und pip, unter Windows Git), Chromium als Snap, ein Dienst, den die Einrichtung
    eingeschaltet hat und der vorher aus war, die Aufnahme des Kontos in die Gruppe `docker` und Claude Code, wenn es vorher
    fehlte. Keine Schlüssel, keine Angaben aus einem Fall. Was es schon vorher gab, steht nicht darin und bleibt. Zuletzt
    entfernt die Deinstallation das Verzeichnis selbst.
 5. **Trotz Eintrag bleibt**, was noch anderem dient: ein Paket, bei dessen Entfernen die Paketverwaltung etwas Fremdes
-   mitnähme (apt spielt es vorher durch, unter Fedora und openSUSE prüft es `rpm -e --test`). Docker samt Gruppe und
-   Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft gibt. Claude Code, solange es Verläufe zu anderen
-   Ordnern führt. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz eingerichtet ist.
+   mitnähme (apt spielt es im Plan und unmittelbar vor dem Entfernen noch einmal durch, unter Fedora und openSUSE prüft es
+   vorher `rpm -e --test`). Docker samt Gruppe und Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft
+   gibt. Claude Code, solange es Verläufe zu anderen Ordnern führt. Die Gesprächsverläufe zu diesem Ordner, wenn Claude
+   Code seit der Sicherung darin weitergeschrieben hat. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz
+   eingerichtet ist.
 
 Je System: unter Linux und WSL entfernt es Pakete über die Paketverwaltung (apt, dnf, yum, pacman, zypper, apk) und den
 Snap über `snap`, schaltet Dienste über systemd oder OpenRC aus und nimmt das Konto mit `gpasswd` aus der Gruppe. Dafür
-fragt sudo einmal nach dem Passwort. Unter macOS über Homebrew (`brew uninstall`, `brew services stop`), ohne Passwort.
-Unter Windows über `winget uninstall`. Claude Code entfernt es überall so, wie sein Installer es angelegt hat
-(`~/.local/bin/claude` und `~/.local/share/claude`).
+fragt sudo einmal nach dem Passwort. Unter macOS über Homebrew: erst `brew services stop`, dann `brew uninstall`, nie mit
+sudo und nie als root. Unter Windows über `winget uninstall` (ein älteres winget ohne `--disable-interactivity` bekommt den
+einfachen Aufruf). Claude Code entfernt es überall so, wie sein Installer es angelegt hat (`~/.local/bin/claude` und
+`~/.local/share/claude`).
 
 Es bleiben, und der Bericht nennt jeden dieser Orte mit dem Befehl, mit dem es von Hand ginge: die Sicherung und die
 Ablage (Beweismittel und Klartext: ohne Befehl, die entfernt nur ein Mensch, bewusst), Konto und Einstellungen von Claude
-Code (`~/.claude`, `~/.claude.json`), Python, was die Paketverwaltung mit einem Paket zusammen installiert hat, was nicht im
-Verzeichnis steht und was trotz Eintrag bleibt. Eine Option, auch Sicherung und Ablage zu löschen, gibt es nicht.
+Code (`~/.claude`, `~/.claude.json`), Python selbst (die Pakete für venv und pip entfernt es, wenn die Einrichtung sie
+installiert hat), was die Paketverwaltung mit einem Paket zusammen installiert hat, was nicht im Verzeichnis steht und was
+trotz Eintrag bleibt. Eine Option, auch Sicherung und Ablage zu löschen, gibt es nicht.
+
+Bricht die Deinstallation ab, nachdem schon etwas entfernt ist (Strg+C, während sudo oder apt laufen, oder ein Fehler),
+sagt der Bericht im Ordner der Sicherung, was geschah, was noch offen ist und mit welchem Befehl es von Hand ginge. Er
+wird dafür nach jedem Schritt fortgeschrieben, auch ein Absturz lässt ihn also nicht beim Stand «Gelöscht ist noch
+nichts». Den Rest erledigt ein neuer Aufruf von `./setup.sh --deinstallieren`: Er sichert, was noch da ist, prüft wieder,
+was anderem dient, und fragt wieder nach. Bricht sie während einer der beiden Sicherungen ab, ist nichts gelöscht, und
+weder eine halbe Sicherung noch der angefangene Bericht bleiben liegen.
 
 In der Oberfläche steht dasselbe auf der Seite «Arbeitsplatz» unter «Arbeitsplatz löschen». Sie fragt nie nach einem
 Passwort: Was im System eines bräuchte, bleibt dort stehen, und der Plan sagt es vorher. Deinstallieren kann nur ein
@@ -1672,29 +1687,51 @@ PowerShell 7:
 - «Vollständig deinstallieren» gibt es seit dem 30.11.2026, als Befehl (`tools/loeschen.py deinstallieren`,
   `./setup.sh --deinstallieren`, `.\setup.cmd --deinstallieren`) und als Knopf auf der Seite «Arbeitsplatz». Anlass war der
   Auftrag des Eigentümers vom selben Tag. Seither führt die Einrichtung das Verzeichnis der Installationen
-  (`tools/verzeichnis.py`). Drei Selbsttests gelten dem, alle gegen eine nachgestellte Umgebung: Paketverwaltung, Docker,
+  (`tools/verzeichnis.py`). Vier Selbsttests gelten dem, alle gegen eine nachgestellte Umgebung: Paketverwaltung, Docker,
   systemd, sudo und `gpasswd` sind Attrappen, Benutzerordner, Ordner von Claude Code und Verzeichnis liegen in einem
   Wegwerf-Ordner. Kein Test fragt eine echte Paketverwaltung, auch die älteren nicht mehr. Der erste prüft das
   Verzeichnis: Ort je System, eingetragen wird nur, was vorher fehlte und danach da ist (Paket, Snap, Dienst, Gruppe,
   Claude Code), ein Konto, das schon in der Gruppe stand, und ein Dienst, der schon lief, nicht. Kein Schlüssel und kein
   fremdes Feld in der Datei, Rechte 600, ein von Hand ergänztes Paket gilt beim Lesen nicht. Der zweite das Werkzeug: der
   Plan ändert nichts, beide Sicherungen vor jedem Löschen (scheitert die der Verläufe, bleibt alles), fremde Container,
-  Abbilder, Volumes und ein fremdes Netz mit demselben Label bleiben, Verläufe eines Ordners mit ähnlichem Namen bleiben,
+  Abbilder und Volumes bleiben, auch das Volume einer fremden Anwendung mit demselben Label des Compose-Projekts. Das Netz
+  `<Ordnername>_default` geht nur, wenn Web-Check daran hängt und kein fremder Container, sonst nennt es der Bericht. Ein
+  Netz mit demselben Label, aber anderem Namen bleibt. Verläufe eines Ordners mit ähnlichem Namen bleiben,
   `~/.claude.json` behält alles ausser dem Eintrag zu diesem Ordner, apt nimmt nichts Fremdes mit, Docker und Claude Code
   bleiben, solange sie anderem dienen, alles bleibt bei einem weiteren Arbeitsplatz, der Bericht nennt jeden Ort, der
-  bleibt, und am Terminal geschieht ohne Terminal, aus Claude Code heraus und ohne den Namen des Ordners nichts. Der
-  dritte den Knopf: ohne Geheimnis 403, ohne den Namen des Ordners eine Absage, nie mit Rückfrage nach einem Passwort,
-  danach der Bericht im Fenster. Zu jedem dieser Punkte eine Gegenprobe (die Korrektur in einer Wegwerfkopie
-  zurückgenommen): 31 von 31 wurden rot.
-  **Gesehen** in der Prüfumgebung (30.11.2026, Linux): die drei Selbsttests und die verwandten älteren grün. Ein Lauf am
-  nachgestellten Terminal (Wegwerf-Ordner, alle Programme Attrappen): der Plan, die Bestätigung, die Zeilen, der Bericht
-  mit jedem Ort, der bleibt. Ein Bild des Abschnitts in der Oberfläche, aus der Ansicht ohne Server gerendert. Die Namen,
-  unter denen Claude Code in dieser Umgebung seine Verläufe führt (`~/.claude/projects/<Ordner mit Bindestrichen>/<Sitzung>.jsonl`,
-  `~/.claude/session-env/<Sitzung>`).
+  bleibt, am Terminal geschieht ohne Terminal, aus Claude Code heraus und ohne den Namen des Ordners nichts, und die
+  Verbote für Claude Code greifen auch mit `--sicherung` vor dem Befehl, mit vollem Pfad und für `setup.cmd` aus Git
+  Bash. Der dritte prüft je System und den Abbruch: dnf und zypper lassen ein Paket stehen, das ein anderes braucht
+  (`rpm -e --test`), apt wird unmittelbar vor dem Entfernen noch einmal gefragt, Homebrew stoppt den Dienst vor dem Paket,
+  nie mit sudo und nie als root, winget erkennt «nicht installiert» und fällt für ein älteres winget auf den einfachen
+  Aufruf zurück. Verläufe, in die Claude Code nach der Sicherung schrieb, bleiben. Ein Abbruch mit Strg+C während apt
+  hinterlässt einen Bericht mit dem Stand, den offenen Schritten und den Befehlen von Hand, am Terminal eine Meldung statt
+  eines Tracebacks. Ein Abbruch während einer Sicherung lässt nichts liegen. Und `setup.sh` hält mit `CLAUDECODE` an,
+  bevor es nach Python sucht (ausgeführt wird dafür nur dieser Abschnitt des Skripts, nie das Skript). Der vierte den
+  Knopf: ohne Geheimnis 403, ohne den Namen des Ordners eine Absage, nie mit Rückfrage nach einem Passwort, danach der
+  Bericht im Fenster.
+  Eine unabhängige Gegenprüfung am selben Tag fand Lücken, die die ersten 31 Gegenproben nicht abdeckten: Ein Volume einer
+  fremden Anwendung in einem gleichnamigen Ordner galt allein wegen des Labels als eigenes und wäre entfernt worden, ebenso
+  ihr Netz, und der Bericht hätte es als «Volumes ohne Namen von Web-Check und Robin» verbucht. Für dnf, zypper, Homebrew,
+  winget, die Probe beim Entfernen und die Prüfung «weitergeschrieben» gab es keinen Test, der rot wird. Nach einem
+  Abbruch während apt sagte der Bericht weiter «Gelöscht ist noch nichts». Alles das ist behoben und hat einen Test. Zu
+  jedem Punkt eine Gegenprobe (die Korrektur in einer Wegwerfkopie zurückgenommen): die 31 alten und 25 neue, 56 von 56
+  wurden rot, die Probe ohne Änderung blieb grün.
+  **Gesehen** in der Prüfumgebung (30.11.2026, Linux): die vier Selbsttests und die verwandten älteren grün, die 56
+  Gegenproben rot. Die Probe des Prüfers mit dem fremden Compose-Projekt («osint») nach der Nachbesserung: Volume und Netz
+  bleiben, der Bericht nennt das Netz mit `docker network rm`. Seine Probe mit Strg+C während apt: Der Bericht sagt
+  «ABGEBROCHEN», nennt die offenen Schritte und die Befehle von Hand. Ein Lauf am nachgestellten Terminal (Wegwerf-Ordner,
+  alle Programme Attrappen): der Plan, die Bestätigung, die Zeilen, der Bericht mit jedem Ort, der bleibt. Ein Bild des
+  Abschnitts in der Oberfläche, aus der Ansicht ohne Server gerendert. Die Namen, unter denen Claude Code in dieser
+  Umgebung seine Verläufe führt (`~/.claude/projects/<Ordner mit Bindestrichen>/<Sitzung>.jsonl`, `~/.claude/session-env/<Sitzung>`).
   **Nicht geprüft:** die Deinstallation an einem echten, eingerichteten Arbeitsplatz. Eine echte Paketverwaltung (apt,
   dnf, yum, pacman, zypper, apk, Homebrew, winget), ein echter Snap, systemd, OpenRC, `gpasswd` und ein echtes Docker:
-  Was sie antworten, ist nachgestellt. Ob `dnf remove --setopt=clean_requirements_on_remove=0` unter dnf5 dasselbe tut.
-  Die Startskripte mit `--deinstallieren` an einem echten Terminal, unter Windows und macOS gar nicht. Wie andere
+  Was sie antworten, ist nachgestellt. Insbesondere nicht gesehen: ob `docker ps -a --filter network=…` an einem echten
+  Docker auch angehaltene Container nennt, ob `rpm -e --test` über `sudo -n` die Abhängigkeiten so meldet wie
+  nachgestellt, was winget für «nicht installiert» und für einen unbekannten Schalter genau zurückgibt. Ob
+  `dnf remove --setopt=clean_requirements_on_remove=0` unter dnf5 dasselbe tut. Die Startskripte mit `--deinstallieren`
+  an einem echten Terminal, unter Windows und macOS gar nicht. Die Prüfung auf Claude Code in `setup.ps1` (hier gibt es
+  kein PowerShell). Ob Claude Code die Verbote mit `*` in der Mitte so anwendet wie `fnmatch` im Test. Wie andere
   Fassungen von Claude Code ihre Verläufe ablegen (`todos`, `file-history`, `debug`, `history.jsonl` sind aus früheren
   Fassungen bekannt, hier nicht gesehen). Der Abschnitt in der laufenden, bedienbaren Oberfläche im Browser.
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
