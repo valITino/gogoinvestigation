@@ -17651,28 +17651,38 @@ def _():
         raise AssertionError("ein Seitenbaum, der nicht aufgeht, ergab trotzdem eine Zahl")
 
 
+def selbsttests_linux_macos(quelle: str) -> int:
+    """So viele Selbsttests meldet ein Lauf unter Linux und macOS: alle Zeilen, die mit «@test(» beginnen, dazu die eingerückten Tests
+    direkt unter «if not WINDOWS:» (an ein Pseudo-Terminal gebunden). Der Test unter «if WINDOWS:» zählt nicht: Unter Windows meldet
+    der Lauf deshalb einen weniger. Diese Zahl nennt das README seit jeher, sie steht so in der Ausgabe von tools/selbsttest.py."""
+    return len(re.findall(r"^@test\(", quelle, re.M)) + len(re.findall(r"^if not WINDOWS:[^\n]*\n[ \t]+@test\(", quelle, re.M))
+
+
 def readme_selbsttest_maengel(readme: str, quelle: str) -> list[str]:
-    """Die Zahl der Selbsttests, die README.md nennt (Einrichtung, Schritt 6, und «Stand der Prüfung»), gegen die Zahl der Tests in
-    tools/selbsttest.py: Zeilen, die mit «@test(» beginnen (wie `grep -c '^@test('`). Leer, wenn beide Stellen stimmen.
-    Nicht mitgezählt sind die drei eingerückten Tests, die an ein Terminal der Plattform gebunden sind: Ein Lauf unter Linux und macOS
-    meldet zwei mehr, unter Windows einen mehr. So nennt das README eine Zahl, die auf jedem System gilt."""
-    anzahl = len(re.findall(r"^@test\(", quelle, re.M))
+    """Die Zahl der Selbsttests, die README.md nennt (Einrichtung, Schritt 6, und «Stand der Prüfung»), gegen die Zahl, die ein Lauf
+    unter Linux und macOS meldet (selbsttests_linux_macos). Leer, wenn beide Stellen stimmen."""
+    anzahl = selbsttests_linux_macos(quelle)
     stellen = {"Einrichtung, Schritt 6": r"Einrichtung\s+mit\s+(\d+)\s+Selbsttests\s+prüfen", "Stand der Prüfung": r"^- (\d+) Selbsttests\s+ohne\s+Netz"}
     return [f"README.md, {wo}: {treffer or 'keine Zahl'} statt {anzahl}"
             for wo, muster in stellen.items() for treffer in [re.findall(muster, readme, re.M)] if treffer != [str(anzahl)]]
 
 
-@test("README.md nennt bei der Einrichtung und unter «Stand der Prüfung» dieselbe Zahl Selbsttests, und zwar so viele, wie tools/selbsttest.py "
-      "hat. Gegenprobe mit dem Stand nach dem Zusammenführen am 30.11.2026 (Einrichtung 202, Stand der Prüfung 207)")
+@test("README.md nennt bei der Einrichtung und unter «Stand der Prüfung» dieselbe Zahl Selbsttests, und zwar so viele, wie ein Lauf unter "
+      "Linux und macOS meldet. Gegenprobe mit dem Stand nach dem Zusammenführen am 30.11.2026 (Einrichtung 202, Stand der Prüfung 207)")
 def _():
     readme, quelle = lesen(REPO / "README.md"), lesen(REPO / "tools" / "selbsttest.py")
     assert readme_selbsttest_maengel(readme, quelle) == [], readme_selbsttest_maengel(readme, quelle)
-    anzahl = len(re.findall(r"^@test\(", quelle, re.M))
+    anzahl = selbsttests_linux_macos(quelle)
+    # Die drei an ein Terminal gebundenen Tests: zwei unter «if not WINDOWS:» zählen, der unter «if WINDOWS:» nicht
+    assert anzahl == len(re.findall(r"^@test\(", quelle, re.M)) + 2, anzahl
     alt = re.sub(r"Einrichtung mit \d+ Selbsttests", "Einrichtung mit 202 Selbsttests", readme)
     assert alt != readme and readme_selbsttest_maengel(alt, quelle) == [f"README.md, Einrichtung, Schritt 6: ['202'] statt {anzahl}"], \
         readme_selbsttest_maengel(alt, quelle)
-    # Ein Test mehr in der Quelle, das README nicht nachgeführt: beide Stellen fallen auf
+    # Ein Test mehr in der Quelle, das README nicht nachgeführt: beide Stellen fallen auf, auch bei einem Test nur für Linux und macOS
     assert len(readme_selbsttest_maengel(readme, quelle + '\n@test("neu")\ndef _():\n    pass\n')) == 2
+    assert len(readme_selbsttest_maengel(readme, quelle + '\nif not WINDOWS:\n    @test("neu")\n    def _():\n        pass\n')) == 2
+    # Ein Test nur für Windows ändert die Zahl unter Linux und macOS nicht
+    assert readme_selbsttest_maengel(readme, quelle + '\nif WINDOWS:\n    @test("neu")\n    def _():\n        pass\n') == []
 
 
 def auftrag_ohne_abgleich(zeilen: list[dict], abfragen: list[dict]) -> list[str]:
