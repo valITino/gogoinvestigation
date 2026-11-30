@@ -414,7 +414,14 @@ class Bearbeiter(BaseHTTPRequestHandler):
                               "quellen": seiten.quellen_kurz()})
         if weg == ["rueckfragen"]:      # Rückfragen, die gerade auf den Sachbearbeiter warten, über alle Fälle: für den Dialog in jeder Ansicht
             fragen = sitzung_modul.offene_fragen(self.bedienung)
-            antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen)}
+            # Der Dialog nennt, wie lange die Ermittlung wartet, und bei einer aktiven Massnahme, ob der Fall der ersten Rückfrage die Freigabe hat
+            freigaben = None
+            if fragen:
+                try:
+                    freigaben = self.zustand.fall(str(fragen[0].get("fall") or "")).freigaben()
+                except (daten.NichtGefunden, OSError, ValueError):     # der Fall lässt sich nicht lesen: Dann fehlt der Satz zur Freigabe
+                    freigaben = None
+            antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen, sitzung_modul.WARTEZEIT // 60, freigaben)}
             if self.bedienung is not None:      # dazu, wie viele Einträge das Fehlerprotokoll in diesem Lauf hat: für die Zahl in der Navigation
                 antwort["fehler"] = self.bedienung.fehlerbuch.zahl()
             return self.json(antwort)
@@ -443,6 +450,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
                 return self.json(seiten.spur_daten(fall, ab))
             if ansicht == "bedienen":
                 return self.json({"titel": f"Bedienen · {fall.id}", "html": formulare.bedienen_seite(fall, self.bedienung)})
+            if ansicht == "freigaben":      # die drei Freigaben allein. Im Modus «nur lesen» dieselben Karten ohne Formular
+                return self.json({"titel": f"Freigaben · {fall.id}", "html": formulare.bedienen_seite(fall, self.bedienung, teil="freigaben")})
             if ansicht == "akten":      # ohne Geheimnis: nur, was im Eingang des Falls liegt. Den Akten-Eingang gibt es per POST
                 return self.json({"titel": f"Akten · {fall.id}", "html": formulare.akten_lesen(fall.id, self.bedienung is not None)})
             if ansicht == "ermittlung":

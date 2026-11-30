@@ -19,7 +19,8 @@ const el = (name, attribute = {}, ...kinder) => {
 };
 const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, spurFall: null, spurFilter: new Set(), spurTimer: null, indikatoren: [],
   bedienung: false, geheimnis: "", auswahl: {}, warteschlange: null, hochgeladen: null, titel: "OSINT-Arbeitsplatz",
-  chat: { fall: null, feld: null, v: 0, timer: null, knoten: new Map(), merkmal: "", feldStand: "", tafelStand: "", pflichtStand: null }, rueckfrage: "", rueckfrageTimer: null,
+  chat: { fall: null, feld: null, v: 0, timer: null, knoten: new Map(), merkmal: "", feldStand: "", tafelStand: "", pflichtStand: null },
+  rueckfrage: "", rueckfrageKennung: "", rueckfrageTimer: null,      // das HTML des Rückfrage-Fensters und die Kennung der Rückfrage darin
   fehler: { zahl: 0, gesehen: 0, lauf: "", gemeldet: 0 },      // Fehlerprotokoll: Fehler in diesem Lauf, wie viele davon schon gesehen sind, was dieses Fenster selbst gemeldet hat
   quellen: { filter: "", suche: "", offen: new Set() },        // Seite «Quellen»: Filter, Suche und was aufgeklappt ist, bleiben über ein Speichern hinweg
   kopf: { html: "", lage: null, nav: null, titel: "", timer: null },      // was …/kopf zuletzt geliefert hat: Fallband, Lage, Angaben für die Leiste
@@ -681,7 +682,8 @@ function chatBauen(feld, fall, gross) {
   feld.replaceChildren();
   feld.classList.add("chat");
   feld.dataset.fall = fall;
-  const kopf = el("div", { klasse: "chat-kopf" }, el("h2", { text: "Chat mit der Ermittlung" }), el("span", { klasse: "marke", "data-chat-status": "", text: "…" }),
+  // Die Marke im Kopf des grossen Chats ist verborgen (Stilregel): In der Ansicht «Ermittlung» sagt die Marke darüber, wie es steht. Ein Stand, nicht zwei
+  const kopf = el("div", { klasse: "chat-kopf" }, el("h2", { text: "Chat mit der Ermittlung", "data-chat-titel": "" }), el("span", { klasse: "marke", "data-chat-status": "", text: "…" }),
     // nach einem Abbruch: der Weg zu dem, was dazu im Fehlerprotokoll steht
     el("a", { klasse: "klein", href: "#/fehler", "data-chat-fehler": "", hidden: "", text: "Fehlerprotokoll" }));
   // Die Lage in einem Satz: was die Ermittlung gerade tut, worauf sie wartet, wie es weitergeht
@@ -700,7 +702,9 @@ function chatBauen(feld, fall, gross) {
   kopf.append(el("label", { klasse: "klein" }, schritte, document.createTextNode(" jeden Schritt zeigen")));
   // Im Fach gibt es kein «einklappen» mehr: Wer den Chat nicht sehen will, schliesst das Fach
   const text = el("textarea", { name: "text", rows: "2", id: "chat-text", "aria-label": "Nachricht an die Ermittlung" });
-  const form = el("form", { klasse: "chat-eingabe" }, text, el("div", { klasse: "knopfzeile", "data-chat-knoepfe": "" }), el("div", { klasse: "ergebnis", "aria-live": "polite" }));
+  // Unter den Knöpfen steht als Text, was sie tun, und welcher Knopf auf Strg+Eingabe hört
+  const form = el("form", { klasse: "chat-eingabe" }, text, el("div", { klasse: "knopfzeile", "data-chat-knoepfe": "" }), el("p", { klasse: "klein chat-hilfe", "data-chat-hilfe": "" }),
+    el("div", { klasse: "ergebnis", "aria-live": "polite" }));
   form.addEventListener("submit", (e) => { e.preventDefault(); const erster = $("[data-chat-knoepfe] button", form); if (erster) erster.click(); });
   text.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const erster = $("[data-chat-knoepfe] button", form); if (erster) erster.click(); } });
   feld.append(kopf, lage, verlauf, el("div", { klasse: "chat-wartend" }), form);
@@ -711,7 +715,7 @@ function chatBauen(feld, fall, gross) {
     // Was über dem Chat steht, ändert seine Höhe (Pflichtquellen aufgeklappt, eine Meldung kommt dazu): Der Chat passt sich an
     if (typeof ResizeObserver === "function") {
       c.beobachter = new ResizeObserver(chatHoehe);
-      for (const davor of [$("#ermittlung"), $("[data-pflicht]"), $("#kopf")]) if (davor) c.beobachter.observe(davor);
+      for (const davor of [$("#ermittlung"), $("[data-vor-start]"), $("[data-pflicht]"), $("#kopf")]) if (davor) c.beobachter.observe(davor);
     }
   }
   chatHolen();
@@ -719,8 +723,10 @@ function chatBauen(feld, fall, gross) {
 
 function chatHoehe() {
   // Der grosse Chat füllt, was vom Fenster unter ihm bleibt: So steht die Eingabe immer am unteren Rand, und der Verlauf hat den Platz
+  // Vor dem ersten Start (Klasse «start») gibt es keinen Verlauf: Feld und Knopf stehen direkt unter «Vor dem Start», ohne gesetzte Höhe
   const feld = zustand.chat.feld, mitte = $("#mitte");
   if (!feld || !feld.isConnected || !feld.classList.contains("gross")) return;
+  if (feld.classList.contains("start")) { feld.style.height = ""; return; }
   const oben = feld.getBoundingClientRect().top - mitte.getBoundingClientRect().top + mitte.scrollTop;
   feld.style.height = Math.max(440, mitte.clientHeight - oben - 18) + "px";
 }
@@ -762,27 +768,48 @@ async function chatSenden(aktion, zusatz, textfeld, frage, ja) {
 }
 
 function chatKnoepfe(d) {
-  const feld = zustand.chat.feld, zeile = $("[data-chat-knoepfe]", feld), eingabe = $("textarea", feld);
+  // Gefüllt ist höchstens der nächste Schritt, und nur in der Ansicht «Ermittlung»: vor dem ersten Start «Ermittlung starten», ruht eine Sitzung
+  // «Fortsetzen». Arbeitet die Ermittlung, ist keiner gefüllt, und im Fach nie einer. Gestartet wird nur in der Ansicht «Ermittlung»: Dort stehen
+  // Akten, Freigaben, Pflichtquellen und Abrechnung davor. Das Fach führt ohne Sitzung dorthin
+  const feld = zustand.chat.feld, zeile = $("[data-chat-knoepfe]", feld), eingabe = $("textarea", feld), hilfe = $("[data-chat-hilfe]", feld);
+  const gross = feld.classList.contains("gross");
   zeile.replaceChildren();
-  const knopf = (text, tun, haupt, titel) => { const k = el("button", { type: "button", klasse: haupt ? "haupt" : "", text }); if (titel) k.title = titel; k.addEventListener("click", tun); zeile.append(k); };
+  hilfe.textContent = "";
+  const knopf = (text, tun, haupt, titel) => { const k = el("button", { type: "button", klasse: haupt && gross ? "haupt" : "", text }); if (titel) k.title = titel; k.addEventListener("click", tun); zeile.append(k); };
   eingabe.disabled = Boolean(d.claude);
-  if (d.claude) { zeile.append(el("p", { klasse: "banner", text: d.claude })); return; }
+  eingabe.hidden = false;
+  if (d.claude) { zeile.append(el("p", { klasse: "banner", text: d.claude })); bandKnopf(); return; }
   const arbeitet = d.status === "laeuft" || d.status === "wartet";
   eingabe.placeholder = arbeitet || d.sitzung || d.frueher ? "Nachricht an die Ermittlung, ohne Personendaten" : "Vorgaben für die Ermittlung (freiwillig), ohne Personendaten";
+  let was = "";
   if (arbeitet) {
-    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), true, "Die Nachricht wartet, bis der laufende Auftrag zu Ende ist (Strg+Eingabe)");
+    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), false, "Die Nachricht wartet, bis der laufende Auftrag zu Ende ist (Strg+Eingabe)");
     knopf("Jetzt unterbrechen und senden", () => chatSenden("ermittlung_nachricht", { jetzt: "1" }, "text"), false, "Bricht den laufenden Schritt ab und gibt der Ermittlung die Nachricht sofort");
     knopf("Anhalten", () => chatSenden("ermittlung_anhalten", {}, ""), false, "Hält die Ermittlung an. Sie lässt sich fortsetzen");
+    was = "Senden wartet auf das Ende des laufenden Auftrags.";
   } else if (d.sitzung || d.frueher) {
-    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), true,
+    knopf("Senden", () => chatSenden("ermittlung_nachricht", {}, "text"), false,
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu, die Nachricht geht als Vorgabe mit (Strg+Eingabe)"
         : "Setzt die Sitzung mit dieser Nachricht fort (Strg+Eingabe)");
-    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), false,
+    knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), true,
       d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln des Arbeitsplatzes: Die Ermittlung beginnt neu" : "Setzt die Sitzung fort, wo sie aufgehört hat");
     knopf("Neu starten", () => chatSenden("ermittlung_starten", {}, "vorgaben", "Eine neue Ermittlung starten? Sie beginnt in einer neuen Sitzung, mit dem Text im Feld als Vorgabe. Was im Arbeitsstand schon abgelegt ist " +
       "(Indikatoren, Plan, Befundmeldungen), übernimmt sie. Soll sie ganz von vorn beginnen, schreib das als Vorgabe ins Feld. Was schon abgefragt ist, bleibt im Protokoll.", "Neu starten"), false,
       "Beginnt eine neue Sitzung mit /ermittlung. Sie übernimmt den Arbeitsstand. Der Text im Feld geht als Vorgabe mit");
-  } else knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true, "Startet Claude Code mit /ermittlung für diesen Fall. Der Text im Feld geht als Vorgabe mit");
+    was = d.frueher_alt ? "Die frühere Sitzung begann unter älteren Regeln: Jeder dieser Knöpfe beginnt eine neue Sitzung, der Chat bleibt."
+      : "Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt.";
+  } else if (!gross) {
+    eingabe.hidden = true;
+    zeile.append(el("a", { klasse: "knopf", href: weg("fall", zustand.chat.fall, "ermittlung"), text: "Zur Ermittlung" }));
+    bandKnopf();
+    return;
+  } else {
+    knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true, "Startet Claude Code mit /ermittlung für diesen Fall. Der Text im Feld geht als Vorgabe mit");
+    was = "Der Text im Feld geht als Vorgabe mit.";
+  }
+  const erster = $("button", zeile);
+  hilfe.textContent = `${was} Strg+Eingabe löst «${erster.textContent}» aus.`;
+  bandKnopf();       // ein gefüllter Knopf im Chat: Der Knopf im Fallband tritt dann zurück
 }
 
 function chatZeigen(d) {
@@ -795,10 +822,15 @@ function chatZeigen(d) {
     c.knoten.set(z.nr, neu);
   }
   c.v = d.v || 0;
+  const gross = feld.classList.contains("gross");
+  // Vor dem ersten Start: Der Chat heisst «Ermittlung starten», sein leerer Verlauf ist verborgen, und Feld und Knopf stehen direkt unter «Vor dem Start»
+  const start = gross && d.status === "aus" && !d.sitzung && !d.frueher && !c.knoten.size;
+  if (feld.classList.contains("start") !== start) { feld.classList.toggle("start", start); chatHoehe(); }
+  $("[data-chat-titel]", feld).textContent = start ? "Ermittlung starten" : "Chat mit der Ermittlung";
   const leer = $(".chat-leer", liste);
   const leertext = d.frueher_alt ? d.frueher_alt + " Das geschieht mit «Fortsetzen», mit einer Nachricht oder mit «Neu starten»." :
     d.frueher ? "Zu diesem Fall gibt es eine frühere Sitzung. Eine Nachricht setzt sie fort." :
-    "Hier erscheint jeder Schritt der Ermittlung. Vorgaben eintragen, wenn es welche gibt, und starten.";
+    gross ? "Hier erscheint jeder Schritt der Ermittlung. Vorgaben eintragen, wenn es welche gibt, und starten." : "Die Ermittlung ist nicht gestartet.";
   if (!c.knoten.size && !leer) liste.append(el("li", { klasse: "chat-leer klein", text: leertext }));
   else if (c.knoten.size && leer) leer.remove();
   else if (leer && leer.textContent !== leertext) leer.textContent = leertext;      // die Regeln wurden geändert, während die Seite offen war
@@ -826,7 +858,15 @@ function chatZeigen(d) {
     if (vorher && zustand.fall === c.fall) kopfLaden(c.fall).catch(() => {});        // der Stand der Schritte im Kopf ändert sich mit der Ermittlung
   }
   const stand = $("#ermittlung"), tafel = $("#ermittlung-wer");        // Stand mit Knöpfen und die Tafel «Wer arbeitet woran» in der Ansicht Ermittlung
-  if (stand && d.feld && d.feld !== c.feldStand) { c.feldStand = d.feld; einsetzen(stand, d.feld); bedienungEinrichten(stand); }
+  if (stand && d.feld && d.feld !== c.feldStand) {
+    const offen = Boolean($("details.mehr[open]", stand));      // «Einzelheiten» (Sitzung, Modell) bleibt offen, wer es geöffnet hat
+    c.feldStand = d.feld; einsetzen(stand, d.feld); bedienungEinrichten(stand);
+    const mehr = $("details.mehr", stand);
+    if (mehr) mehr.open = offen;
+  }
+  // «Vor dem Start» gilt, solange keine Ermittlung arbeitet. Arbeitet sie, bleibt davon nur die Auswahl der Pflichtquellen stehen (Stilregel zu data-arbeitet)
+  const vor = $("[data-vor-start]");
+  if (vor) vor.toggleAttribute("data-arbeitet", d.status === "laeuft" || d.status === "wartet");
   if (tafel && (d.tafel || "") !== c.tafelStand) { c.tafelStand = d.tafel || ""; einsetzen(tafel, d.tafel || ""); }
   const pflicht = $("#pflicht-stand"), felder = $("[data-pflicht-felder]");       // Pflichtquellen: der Stand laut Protokoll, und die Auswahl ruht, solange gearbeitet wird
   if (pflicht && (d.pflicht || "") !== c.pflichtStand) { c.pflichtStand = d.pflicht || ""; einsetzen(pflicht, d.pflicht || ""); }
@@ -872,6 +912,22 @@ function chatEinrichten(a) {
 
 function titelSetzen() { document.title = (zustand.rueckfrage ? "● Rückfrage · " : "") + zustand.titel; }
 
+// Woran eine Rückfrage zu erkennen ist: am Wert ihres Feldes «frage». Der Server setzt ihn maskiert, ein Anführungszeichen steht darin nie
+function frageKennung(html) { const m = /name="frage" value="([^"]*)"/.exec(html || ""); return m ? m[1] : ""; }
+
+function rueckfrageFokus(e) {
+  // Der Fokus bleibt im Rückfrage-Fenster, wie im eigenen Fenster: Tab und Umschalt+Tab kreisen in ihm. Liegt ein eigenes Fenster darüber,
+  // hält das den Fokus selbst (dialogZeigen)
+  const ebene = $("#rueckfrage-ebene");
+  if (e.key !== "Tab" || ebene.hidden || $(".dialog-ebene")) return;
+  const ziele = $$("a[href], button, input, select, textarea, summary, [tabindex]", ebene)
+    .filter(x => !x.disabled && x.tabIndex >= 0 && x.type !== "hidden" && x.getClientRects().length && !x.closest("[inert]"));
+  if (!ziele.length) return;
+  const i = ziele.indexOf(document.activeElement);
+  const dorthin = e.shiftKey ? (i <= 0 ? ziele[ziele.length - 1] : null) : (i === -1 || i === ziele.length - 1 ? ziele[0] : null);
+  if (dorthin) { e.preventDefault(); dorthin.focus(); }
+}
+
 async function rueckfragenHolen() {
   clearTimeout(zustand.rueckfrageTimer);
   if (!bedienbar()) return;
@@ -884,25 +940,34 @@ async function rueckfragenHolen() {
       navStand();
       if (zustand.fall) kopfLaden(zustand.fall).catch(() => {});
     }
-    if (d.html !== zustand.rueckfrage) {
+    const ebene = $("#rueckfrage-ebene"), dialog = $(".rueckfrage", ebene);
+    const alt = zustand.rueckfrageKennung, neu = frageKennung(d.html);
+    // Dieselbe Rückfrage, und darin ist schon etwas gewählt oder getippt: Das Fenster bleibt, wie es ist. Neu eingesetzt verlöre es die Eingabe.
+    // Der Satz «Danach folgen n weitere» bleibt dann beim alten Stand
+    const angefangen = Boolean(dialog && neu && neu === alt && $$("input, textarea", dialog).some(x => (x.type === "radio" || x.type === "checkbox") ? x.checked
+      : (x.type === "text" || x.tagName === "TEXTAREA") && x.value !== ""));
+    if (d.html !== zustand.rueckfrage && !angefangen) {
       zustand.rueckfrage = d.html;
-      const ebene = $("#rueckfrage-ebene"), hinweis = $("#rueckfrage-hinweis");
-      if (hinweis) hinweis.remove();
+      zustand.rueckfrageKennung = neu;
+      const verborgen = Boolean(neu && neu === alt && $("#rueckfrage-hinweis"));      // «Erst nachsehen» gilt, bis eine neue Rückfrage kommt
+      if (!verborgen && $("#rueckfrage-hinweis")) $("#rueckfrage-hinweis").remove();
       einsetzen(ebene, d.html);         // Werkzeug und Eingabe der Rückfrage sind dort als Text maskiert
-      ebene.hidden = !d.html;
+      ebene.hidden = !d.html || verborgen;
       if (d.html) {
         bedienungEinrichten(ebene);
-        const dialog = $(".rueckfrage", ebene);
-        const spaeter = el("button", { type: "button", klasse: "verweis klein", text: "Erst nachsehen: Dialog ausblenden" });
+        const fenster = $(".rueckfrage", ebene);
+        const spaeter = el("button", { type: "button", klasse: "verweis klein", "data-spaeter": "", text: "Erst nachsehen: Dialog ausblenden" });
         spaeter.addEventListener("click", () => {
           ebene.hidden = true;
+          if ($("#rueckfrage-hinweis")) return;
           const zurueck = el("button", { type: "button", id: "rueckfrage-hinweis", klasse: "banner", text: "Claude Code fragt nach und wartet: zur Rückfrage" });
-          zurueck.addEventListener("click", () => { ebene.hidden = false; zurueck.remove(); dialog.focus(); });
+          zurueck.addEventListener("click", () => { ebene.hidden = false; zurueck.remove(); $(".rueckfrage", ebene).focus(); });
           $("#kopf").after(zurueck);
+          zurueck.focus();        // wer mit der Tastatur ausblendet, findet den Weg zurück gleich vor sich
         });
-        dialog.append(spaeter);
-        dialog.setAttribute("tabindex", "-1");
-        dialog.focus();
+        fenster.append(spaeter);
+        fenster.setAttribute("tabindex", "-1");
+        if (neu !== alt && !ebene.hidden) fenster.focus();        // den Fokus nimmt das Fenster nur für eine neue Rückfrage
       }
       titelSetzen();
     }
@@ -1054,9 +1119,8 @@ function fehlerMelden(meldung, einzelheiten) {
 /* ---------- Navigation und Adressen ---------- */
 
 // Die Ansichten eines Falls. Jede andere Adresse zeigt die Liste der Fälle und sagt, dass es sie nicht gibt: auch …/kopf, …/spur und
-// …/verlauf, denn das sind Abrufe dieses Skripts, keine Ansichten. «freigaben» kommt mit der gleichnamigen Ansicht des Servers dazu:
-// Bis dahin führt der Eintrag «Freigaben» dorthin, wo sie heute stehen (navStand)
-const FALL_ANSICHTEN = ["uebersicht", "akten", "ermittlung", "rapport", "indikatoren", "indikator", "rohdaten", "beleg", "roh", "suche", "ergebnisse",
+// …/verlauf, denn das sind Abrufe dieses Skripts, keine Ansichten
+const FALL_ANSICHTEN = ["uebersicht", "akten", "freigaben", "ermittlung", "rapport", "indikatoren", "indikator", "rohdaten", "beleg", "roh", "suche", "ergebnisse",
   "dokumente", "dokument", "bedienen", "zurueck"];
 // Auf einem Klartext-Bildschirm gibt es kein Fach, keinen Chat und kein Suchfeld: Neben echten Angaben steht kein Feld, das Text an das Sprachmodell schickt
 const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");
@@ -1114,7 +1178,7 @@ function navigation(a) {
       const ablauf = el("ul", { "aria-labelledby": "nav-ablauf" }), nachschlagen = el("ul", { "aria-labelledby": "nav-nachschlagen" });
       punkt("Fallübersicht", weg("fall", fall), "uebersicht", "uebersicht", ablauf);
       punkt("Akten", zu("akten"), "akten", "akten", ablauf);
-      punkt("Freigaben", zu("freigaben"), "freigaben", "freigaben", ablauf);      // wohin der Eintrag heute führt, sagt der Server (navStand)
+      punkt("Freigaben", zu("freigaben"), "freigaben", "freigaben", ablauf);
       if (zustand.bedienung) punkt("Ermittlung", zu("ermittlung"), "ermittlung", "ermittlung", ablauf);
       punkt("Ergebnisse", zu("ergebnisse"), "ergebnisse", "ergebnisse", ablauf);
       punkt("Rapport", zu("rapport"), "rapport", "rapport", nachschlagen);
@@ -1172,9 +1236,7 @@ function navStand() {
   setzen("indikatoren", da && zustand.indikatoren.length ? String(zustand.indikatoren.length) : "");
   const q = zustand.quellenZahl;
   setzen("quellen", q ? `${q.bereit}/${q.alle}` : "", q ? `${q.bereit} von ${q.alle} bereit` : "");
-  // «Freigaben» führt dorthin, wo sie heute stehen: Das Ziel nennt der Server mit den Angaben zum Fall
-  const freigaben = $('a[data-nav="freigaben"]', nav), titel = $(".nav-falltitel", nav);
-  if (freigaben && n.ziele && n.ziele.freigaben) freigaben.setAttribute("href", weg("fall", zustand.fall, n.ziele.freigaben));
+  const titel = $(".nav-falltitel", nav);
   if (titel) { titel.textContent = da ? zustand.kopf.titel : ""; titel.dataset.schild = titel.textContent; }
 }
 
@@ -1384,9 +1446,16 @@ function schildEinrichten() {
 /* ---------- Esc und Hintergrund ---------- */
 
 function tasteEsc(e) {
-  // Esc schliesst, was obenauf liegt, eines nach dem anderen: das Fach als Lade, die Leiste als Lade, das aufgeklappte Feld des Fallbands,
-  // das Schild, die oberste Meldung. Ein eigenes Fenster fängt Esc vorher selbst ab (dialogZeigen). Über einer Rückfrage geschieht hier nichts
-  if (e.key !== "Escape" || e.defaultPrevented || !$("#rueckfrage-ebene").hidden) return;
+  // Esc schliesst, was obenauf liegt, eines nach dem anderen: das Rückfrage-Fenster, das Fach als Lade, die Leiste als Lade, das aufgeklappte
+  // Feld des Fallbands, das Schild, die oberste Meldung. Ein eigenes Fenster fängt Esc vorher selbst ab (dialogZeigen). Im Rückfrage-Fenster
+  // wirkt Esc wie «Erst nachsehen»: Es blendet das Fenster aus und beantwortet nichts. Die Ermittlung wartet weiter
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  const ebene = $("#rueckfrage-ebene");
+  if (!ebene.hidden) {
+    const spaeter = $("[data-spaeter]", ebene);
+    if (spaeter) { e.preventDefault(); spaeter.click(); }
+    return;
+  }
   const feld = $("#kopf details.fallstand[open]");
   if (fachOffen() && matchMedia("(max-width: 1279px)").matches) fachSetzen("");
   else if (document.documentElement.hasAttribute("data-menue")) { menueSetzen(false); const knopf = $("#leiste .menue-knopf"); if (knopf) knopf.focus(); }
@@ -2027,6 +2096,7 @@ $(".sprung").addEventListener("click", () => { $("#mitte").dataset.sprung = "1";
 $(".sprung").addEventListener("click", (e) => { e.preventDefault(); $("#mitte").focus(); });
 $("#mitte").addEventListener("blur", (e) => e.target.removeAttribute("data-sprung"));
 addEventListener("keydown", tasteEsc);
+document.addEventListener("keydown", rueckfrageFokus);
 document.addEventListener("visibilitychange", sichtbarkeitGeaendert);
 fachEinrichten();
 schildEinrichten();

@@ -49,7 +49,7 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» führt zur Seite «Bedienen», wo die Freigaben heute stehen. Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
 | Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
@@ -57,15 +57,15 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 | Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
 | Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
 | Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg zu allen Rohdaten. |
-| Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». |
-| Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. |
+| Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». Im Fach wird nicht gestartet: Gibt es weder eine Sitzung noch eine frühere, steht dort «Die Ermittlung ist nicht gestartet.» und der Weg «Zur Ermittlung». Im Fach ist nie ein Knopf gefüllt. |
+| Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. Der Fokus bleibt darin (Tab, Umschalt+Tab). `Esc` blendet es aus wie «Erst nachsehen» und beantwortet nichts. |
 | Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
 
 **Schmale Fenster.** Unter 1280 px Breite liegt das Fach als Lade über der Mitte. Unter 1100 px wird auch die Leiste zur
 Lade, mit denselben Wörtern, geöffnet über den Knopf «Menü»; der Satz zur Lage steht dann nur im aufgeklappten Fallband.
 Unter 760 px steht die Kopfzeile in zwei Zeilen, und breite Tabellen rollen für sich seitlich. `Esc` schliesst, was obenauf
-liegt: ein eigenes Fenster, die Lade des Fachs, die Lade der Leiste, das aufgeklappte Fallband, das Schild, die oberste
-Meldung. Arbeitsspur, Chat und Fallband fragen den Server nicht, solange das Browserfenster im Hintergrund ist.
+liegt: ein eigenes Fenster, das Rückfrage-Fenster (es blendet aus, beantwortet nichts), die Lade des Fachs, die Lade der
+Leiste, das aufgeklappte Fallband, das Schild, die oberste Meldung. Arbeitsspur, Chat und Fallband fragen den Server nicht, solange das Browserfenster im Hintergrund ist.
 
 **Wie der Fall steht.** Das Fallband zeigt genau einen Stand und genau einen nächsten Schritt. Die Oberfläche rechnet beides
 aus der Fallakte und, wenn sie bedienbar ist, aus dem Stand der Ermittlung, die sie selbst gestartet hat. Sie stellt fest und
@@ -109,6 +109,7 @@ auf demselben Rechner läuft:
 | `#/fall/<Fall-ID>/suche/<Suchtext>` | Suche über den ganzen Fall |
 | `#/fall/<Fall-ID>/ergebnisse` und `…/dokument/Abschlussrapport` | Ergebnisse: Unterlagen ansehen und herunterladen |
 | `#/fall/<Fall-ID>/akten` | Was im Eingang des Falls liegt. Bedienbar: dazu der Akten-Eingang für weitere Dokumente |
+| `#/fall/<Fall-ID>/freigaben` | Die drei Freigaben: erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar: erteilen, den Untersuchungsbereich ändern, entziehen |
 | `#/neu`, `#/fall/<Fall-ID>/ermittlung`, `…/bedienen`, `…/zurueck` | Bedienung, siehe dort |
 | `#/quellen` | Verzeichnis der Quellen und Begriffe |
 | `#/arbeitsplatz` | Was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» |
@@ -574,13 +575,24 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
 
 ### Ermittlung und Chat
 
-Die Ansicht «Ermittlung» zeigt den Stand der Sitzung von Claude Code, den Chat und darunter, welcher Analyst woran
-arbeitet. In allen anderen Ansichten eines Falls steht derselbe Chat im Fach rechts, hinter dem Knopf «Chat» der
-Kopfzeile. Das Fach ist zu, bis man es öffnet.
+Die Ansicht «Ermittlung» zeigt von oben nach unten: den Stand der Sitzung von Claude Code als eine Marke («Ermittlung:
+läuft», Sitzung und Modell eingeklappt unter «Einzelheiten»), «Vor dem Start», den Chat, welcher Analyst woran arbeitet,
+und eingeklappt «Was beim Start geschieht». In allen anderen Ansichten eines Falls steht derselbe Chat im Fach rechts,
+hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Gestartet wird nur in der Ansicht
+«Ermittlung».
 
+- **Vor dem Start.** Je Zeile Zeichen, Name, ein Satz und der Weg dorthin: Akten («✓ 1 Dokument im Fall, geprüft»),
+  Freigaben («○ keine erteilt (freiwillig)» oder die erteilten mit «durch wen»), die Auswahl der Pflichtquellen
+  (eingeklappt, siehe unten), Quellen («14 von 28 bereit») und die Abrechnung. Arbeitet die Ermittlung, bleibt davon
+  nur die Auswahl der Pflichtquellen stehen.
 - **Vorgaben.** Vor dem Start nimmt das Feld Vorgaben auf: ein Schwerpunkt, eine Eingrenzung, ein Hinweis. Sie gehen
   mit dem Auftrag `/ermittlung <Fall-ID>` an Claude Code. Der Skill berücksichtigt sie im Plan. Vorgaben ersetzen keine
-  Freigabe.
+  Freigabe. Vor dem ersten Start heisst der Chat «Ermittlung starten», sein leerer Verlauf ist verborgen, und Feld und
+  Knopf stehen direkt unter «Vor dem Start».
+- **Knöpfe.** Gefüllt ist höchstens der nächste Schritt: vor dem ersten Start «Ermittlung starten», ruht eine Sitzung
+  «Fortsetzen». Arbeitet die Ermittlung, ist keiner gefüllt. Unter den Knöpfen steht, was sie tun («Senden wartet auf
+  das Ende des laufenden Auftrags.», «Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt.») und
+  welcher Knopf auf Strg+Eingabe hört.
 - **Die Lage in einem Satz.** Über dem Verlauf steht, was gerade gilt: «Die Ermittlung läuft. 12 Schritte bisher.
   Gerade: Infrastruktur, Shodan …», «Die Ermittlung wartet auf dich: Sie hat eine Frage», «angehalten», «abgeschlossen».
 - **Jeder Schritt im Verlauf, in Worten.** Ein Werkzeugaufruf steht als Satz da: welche Quelle, was sie gefragt wird, zu
@@ -595,7 +607,7 @@ Kopfzeile. Das Fach ist zu, bis man es öffnet.
 - **«Jeden Schritt zeigen»** blendet die Einzelschritte aus, wenn nur die Nachrichten interessieren.
 - **Nachrichten.** Arbeitet die Sitzung nicht, setzt eine Nachricht sie fort. Arbeitet sie, wartet die Nachricht auf das
   Ende des laufenden Auftrags und lässt sich bis dahin zurücknehmen, oder sie unterbricht ihn («Jetzt unterbrechen und
-  senden»). Strg+Eingabe sendet.
+  senden»). Strg+Eingabe löst den ersten Knopf aus.
 - **Anhalten, fortsetzen, neu starten.** Anhalten beendet den laufenden Schritt. Fortsetzen nimmt dieselbe Sitzung
   wieder auf, auch nach einem Neustart der Oberfläche: Sie findet die letzte Sitzung zum Fall im Sitzungsprotokoll.
 - **Nach einer Aktualisierung beginnt die Ermittlung neu.** Wurden die Regeln des Arbeitsplatzes geändert, seit die
@@ -615,8 +627,8 @@ Kopfzeile. Das Fach ist zu, bis man es öffnet.
   Knopf erscheint unter der Meldung. Das Sitzungsprotokoll und der Verlauf halten fest, dass trotz Fund gesendet wurde
   und wie viele Stellen es betraf. Dasselbe gilt für Vorgaben und für eine eigene Antwort auf eine Frage der
   Ermittlung. Angaben zu Geschädigten, zur Verfasserin oder zum Verfasser und zur Dienststelle gehören nie in den Chat.
-- **Vor dem Start.** Vertraut Claude Code dem Projektordner noch nicht, sagt die Ansicht das und wie es sich beheben
-  lässt (siehe «Rückfragen»).
+- **Vertrauen in den Projektordner.** Vertraut Claude Code dem Projektordner noch nicht, sagt die Ansicht das vor dem
+  Start und wie es sich beheben lässt (siehe «Rückfragen»).
 - **Meldungen zu den Dokumenten.** Meldet die Ermittlung eine geschützte Angabe, die noch im Klartext dasteht
   (`arbeitsstand/klartext.json`), zeigt die Ansicht die Stellen: Dokument, Zeile und Art der Angabe, nie die Angabe
   selbst. Von dort führt ein Knopf zu den Akten, wo sich das Dokument nachbessern lässt (siehe «Dokument nachbessern»).
@@ -630,8 +642,8 @@ Sitzungsprotokoll und in der Protokollkette steht.
 
 ### Pflichtquellen
 
-Über dem Chat steht, eingeklappt, die Auswahl der Pflichtquellen: Quellen, die in dieser Ermittlung gefragt werden
-müssen. Sie ist freiwillig. Ohne Vorgabe wählt das Team die Quellen selbst.
+Unter «Vor dem Start», über dem Chat, steht eingeklappt die Auswahl der Pflichtquellen: Quellen, die in dieser
+Ermittlung gefragt werden müssen. Sie ist freiwillig. Ohne Vorgabe wählt das Team die Quellen selbst.
 
 - **Anwählen.** Jede Quelle des Verzeichnisses ist ein Kasten, in drei Gruppen: mit Schlüssel, ohne Schlüssel, Dark
   Web. Leer lassen, einzeln anwählen, «Alle auswählen» oder «Keine». Neben jedem Namen steht, wofür die Quelle fällig
@@ -674,6 +686,12 @@ wie eine Nachricht.
 
 **Ein Schritt braucht deine Zustimmung.** Das Fenster sagt in Worten, was Claude Code tun will, zu welchem Ziel und
 wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs stehen eingeklappt unter «Einzelheiten».
+Bei einer aktiven Massnahme steht dabei, ob der Fall die Freigabe «Aktive Massnahmen» hat («erteilt durch MUS» oder
+«nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.»).
+
+Unter dem Titel steht der Fall, am Fuss, wie lange die Ermittlung auf die Antwort wartet («höchstens 30 Minuten»). Der
+Fokus bleibt im Fenster (Tab, Umschalt+Tab). Das Fenster nimmt den Fokus nur, wenn eine neue Rückfrage erscheint, und
+ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
 
 | Warum gefragt wird | Was das Fenster sagt | Knöpfe |
 |---|---|---|
@@ -691,7 +709,8 @@ wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs ste
   Ordner vertraut hat: einmal im Terminal im Projektordner `claude` starten, die Frage nach dem Ordner mit Ja
   bestätigen, mit `/exit` beenden. Die Einrichtung und der Start der Oberfläche führen dorthin. Fehlt das Ja trotzdem,
   sagt es die Ansicht «Ermittlung» vor dem Start, und das Fenster nennt die Schritte.
-- **«Erst nachsehen»** blendet das Fenster aus und lässt einen Balken stehen. Die Ermittlung wartet.
+- **«Erst nachsehen»** (oder `Esc`) blendet das Fenster aus und lässt einen Balken stehen. Die Ermittlung wartet. Das
+  Fenster bleibt ausgeblendet, bis eine neue Rückfrage kommt oder der Balken angeklickt wird.
 - Mehrere Rückfragen (Hauptsitzung und Analysten) kommen nacheinander, in der Reihenfolge ihres Eingangs.
 - Eine Rückfrage stellt Claude Code für jeden Aufruf, den die Einstellungen des Projekts weder erlauben noch verbieten.
   Erlaubt sind die passiven Abfragen, die Werkzeuge für Fall, Rapport und Protokoll und das Schreiben der Arbeitsdateien
@@ -705,8 +724,8 @@ wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs ste
   Eine Ausnahme fragt immer: Will Robin eine Seite im offenen Netz über Tor lesen (`allow_clearweb`), ist das eine aktive
   Massnahme. Ohne die Freigabe für aktive Massnahmen lehnt die Oberfläche ab. Mit ihr kommt das Fenster, für jeden
   Aufruf einzeln (bis zum 23.11.2026 genügte die Freigabe, und es kam keines).
-  Den Bereich wählt ihr unter «Bedienen» mit der Freigabe: Ohne ihn sendet der Browser das Formular nicht ab. Ändern
-  lässt er sich dort später, ohne die Freigabe neu zu erteilen. Der Bereich «Personen und Konten» braucht zusätzlich
+  Den Bereich wählt ihr unter «Freigaben» (oder «Bedienen») mit der Freigabe: Ohne ihn sendet der Browser das Formular
+  nicht ab. Ändern lässt er sich dort später, ohne die Freigabe neu zu erteilen. Der Bereich «Personen und Konten» braucht zusätzlich
   die Freigabe für Kontoabfragen. Gesehen im Browser am 20.11.2026 (Chromium), mit einem erfundenen Fall.
 
 ### Ergebnisse und Archiv
@@ -751,7 +770,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 
 | Funktion | Was geschieht | Womit |
 |---|---|---|
-| **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». | `tools/fall.py` (Funktion `freigabe_setzen`) |
+| **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». Eigene Ansicht «Freigaben» (`…/freigaben`), dieselben Karten unter «Bedienen». «Freigabe entziehen» fragt vorher nach: In der Fallakte steht danach nicht mehr, wer sie erteilt hat und auf welcher Grundlage. Im Modus «nur lesen» zeigt die Ansicht die Karten ohne Formular. | `tools/fall.py` (Funktion `freigabe_setzen`) |
 | **Pflichtquellen** | In der Ansicht «Ermittlung»: Quellen, die die Ermittlung abfragen muss. Siehe oben. | `tools/fall.py` (Funktion `pflichtquellen_setzen`) |
 | **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. | `tools/beleg.py` |
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |

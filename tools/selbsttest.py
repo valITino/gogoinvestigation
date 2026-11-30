@@ -7087,10 +7087,11 @@ def _():
         assert liste["quellen"] == {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())} and set(liste) == {"titel", "html", "faelle", "quellen"}
         for fall in (u["fall"], u["muster"]):
             q = urllib_quote(fall.id)
-            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):
+            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "freigaben", "zurueck", "akten",
+                         "ergebnisse"):
                 status, kopf, inhalt = holen(f"/api/fall/{q}/{name}")
                 assert status == 200 and json.loads(inhalt), f"{fall.id} {name}: {status}"
-                if name in ("ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
+                if name in ("ermittlung", "bedienen", "freigaben", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
                     assert not verstoesse(json.loads(inhalt)["html"], fall.id) and not {"form", "input", "textarea"} & Seite(json.loads(inhalt)["html"]).namen(), name
                 gezaehlt += 1
             for teile in ("unterlagen", "unterlagen,sitzung", "unterlagen,sitzung,akte"):       # das Archiv entsteht im Speicher: Auch es schreibt nichts
@@ -7305,7 +7306,7 @@ def _():
             (MUSTER, None, zwoelf, zwoelf),
             (MUSTER, {"status": "beendet", "unterlagen": "bereit", "lage": "Die Ermittlung ist abgeschlossen. Die Unterlagen liegen unter «Ergebnisse»."}, zwoelf, zwoelf)]
         gesehen = set()
-        ansichten = set(ui_server.ANSICHTEN) | {"akten", "ermittlung", "bedienen"}       # was der Server unter /api/fall/<Fall-ID>/… als Ansicht baut
+        ansichten = set(ui_server.ANSICHTEN) | {"akten", "ermittlung", "bedienen", "freigaben"}       # was der Server unter /api/fall/<Fall-ID>/… als Ansicht baut
         schluessel = {"regel", "stufe", "zeichen", "wort", "satz", "unterzeile", "knopf", "ziel", "zweit", "zweit_ziel", "laut_akte", "hinweise"}
         for kennung, s, erwartet_b, erwartet_l in faelle_:
             for bedienbar, erwartet in ((True, erwartet_b), (False, erwartet_l)):
@@ -7487,7 +7488,7 @@ def _():
     try:
         html_ = [ui_seiten.kopf(muster), ui_seiten.faelle_seite(), ui_seiten.faelle_seite(True)]
         html_ += [ui_server.ANSICHTEN[ansicht][1](muster, arg) for ansicht, arg in ui_ansichten(muster)]
-        html_ += [holen(f"/api/fall/{MUSTER}/{name}")[1]["html"] for name in ("uebersicht", "ermittlung", "akten", "bedienen", "zurueck", "ergebnisse")]
+        html_ += [holen(f"/api/fall/{MUSTER}/{name}")[1]["html"] for name in ("uebersicht", "ermittlung", "akten", "bedienen", "freigaben", "zurueck", "ergebnisse")]
         vorne = f"#/fall/{MUSTER}"
         ziele = sorted({a["href"] for h in html_ for t, a in Seite(h).elemente if t == "a" and (a.get("href") == vorne or a.get("href", "").startswith(vorne + "/"))})
         arten = {z[len(vorne):].lstrip("/").split("/")[0] or "uebersicht" for z in ziele}
@@ -8616,6 +8617,13 @@ def _():
     # Bis zum 28.11.2026 stand dort der Schlüssel aus fall.json («aktiv: erteilt durch …»)
     assert "Freigaben: Aktive Massnahmen (durch MUS, Sachbearbeiter)" in kopf and "durch MUS, Sachbearbeiter am " in kopf, kopf[:600]
     assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in kopf and "aktiv: erteilt" not in kopf, kopf[:900]
+    # Die Ansicht «Freigaben»: je Freigabe eine Karte, ohne gefüllten Knopf. «Freigabe entziehen» fragt vorher nach, rot: Es löscht in der Fallakte,
+    # wer erteilt hat und auf welcher Grundlage
+    frei_html = json.loads(ui_anfrage(port, f"/api/fall/{fall}/freigaben")[2])["html"]
+    frei = Seite(frei_html)
+    entziehen = [a for t, a in frei.elemente if t == "form" and a.get("data-aktion") == "freigabe" and "entziehen" in a.get("class", "").split()]
+    assert len(entziehen) == 1 and "data-gefahr" in entziehen[0] and entziehen[0]["data-frage"].startswith(f"Freigabe «Aktive Massnahmen» für Fall {fall} entziehen?"), entziehen
+    assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in frei.text and not verstoesse(frei_html, fall) and not any("haupt" in a.get("class", "").split() for t, a in frei.elemente)
     assert aktion("freigabe", {"fall": fall, "art": "aktiv", "entziehen": "1"})[0] == 200 and not json.loads(lesen(pfad / "fall.json"))["freigaben"]["aktiv"]["erteilt"]
     # Der Weg am Terminal bleibt, wie er war: ohne Terminal keine Freigabe, kein Entfernen und kein Löschen, und fall.json trägt dort keinen Vermerk «Oberfläche»
     for befehl, angaben in ((fallwerkzeug.cmd_freigabe, argparse.Namespace(fall=fall, art="darkweb", durch="x", vermerk="y", entziehen=False, bereich="threat_intel")),
@@ -8737,6 +8745,10 @@ def _():
     assert "urlquery: URL in der Sandbox aufrufen lassen" in seite.text and "Der Betreiber der Zielseite sieht einen Besuch" in seite.text and "Zweck laut Ermittlung" in seite.text
     assert "nicht mehr fragen" not in seite.text and s["lage"].startswith("Die Ermittlung wartet auf dich") and s["frage"]["art"] == "zustimmung" and s["frage"]["worte"]["art"] == "aktiv"
     assert "kundenportal.example/login" in seite.text and fall in seite.text and not verstoesse(offen["html"], fall) and "a" not in seite.namen(), "Adressen aus dem Fall sind nie anklickbar"
+    # Wie lange die Ermittlung wartet, und bei einer aktiven Massnahme, ob der Fall die Freigabe dafür hat (Stand aus fall.json)
+    aktiv = ui_daten.Fall(fall).freigaben()[0]
+    assert f"Die Ermittlung wartet höchstens {ui_sitzung.WARTEZEIT // 60} Minuten auf die Antwort." in seite.text and ("Freigabe «Aktive Massnahmen» für diesen Fall: " + (
+        f"erteilt durch {aktiv['durch']}." if aktiv["erteilt"] else "nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.")) in seite.text, seite.text[:900]
     frage = s["frage"]["id"]
     assert frage == next(a["value"] for t, a in seite.elemente if t == "input" and a.get("name") == "frage")
     # Beantworten kann nur, wer das Geheimnis hat. Die Karte der Sitzung taugt nur zum Fragen
@@ -10263,7 +10275,7 @@ def _():
         for name, arg in ui_ansichten(fall):
             je_art.setdefault(name, arg)
         wege = [f"/api/fall/{fall_id}/{name}" + (f"/{urllib_quote(arg, safe='')}" if arg else "") for name, arg in je_art.items()]
-        wege += [f"/api/fall/{fall_id}/{name}" for name in ("kopf", "uebersicht", "ermittlung", "akten", "ergebnisse", "bedienen", "zurueck")]
+        wege += [f"/api/fall/{fall_id}/{name}" for name in ("kopf", "uebersicht", "ermittlung", "akten", "ergebnisse", "bedienen", "freigaben", "zurueck")]
         bedienbar_ = [(weg, ansicht(weg)) for weg in wege] + [(f"Akten-Eingang {fall_id}", korbseite(fall_id)[1])]
         lesend = [(f"{name} nur lesen", ui_server.ANSICHTEN[name][1](fall, arg)) for name, arg in je_art.items()]
         lesend += [("Kopf nur lesen", ui_seiten.kopf(fall)), ("Fallübersicht nur lesen", ui_seiten.uebersicht(fall)), ("Ergebnisse nur lesen", ui_seiten.ergebnisse_seite(fall, False))]

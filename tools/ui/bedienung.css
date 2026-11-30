@@ -281,6 +281,18 @@ label.knopf:focus-within{outline:2px solid var(--serie-text);outline-offset:2px}
 label.trotzdem{display:block;margin:var(--a-2) 0 2px}
 label.trotzdem input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertical-align:-3px}
 
+/* ---------- Freigaben und Bedienen: je Freigabe eine Karte (Name und Zustand im Kopf, was sie erlaubt, wer sie erteilt hat), je Teil ein Block ---------- */
+.karte.freigabe-karte{max-width:860px}
+.freigabe-karte>.freigabe-kopf{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-2);margin:0 0 var(--a-1)}
+.freigabe-karte>p{margin:var(--a-1) 0}
+.freigabe-karte>.banner{margin:var(--a-2) 0}
+.freigabe-karte form.aktion{margin:var(--a-3) var(--a-2) 0 0}
+/* «Freigabe entziehen» ist ein Schritt der Gefahr: rote Schrift und roter Rand. Die Rückfrage davor ist rot, der Fokus steht dort auf «Abbrechen» */
+form.entziehen .knoepfe button{border-color:var(--kritisch-text);color:var(--kritisch-text)}
+section.teil+section.teil{margin-top:var(--a-5);border-top:1px solid var(--raster)}
+section.teil>h2{margin-top:var(--a-5)}
+section.teil:first-of-type>h2{margin-top:var(--a-3)}
+
 /* Erste Seite: «So geht es», die drei Schritte in der Oberfläche. Aufgeklappt drei nummerierte Spalten, in schmalen Fenstern untereinander */
 .einstieg{margin:var(--a-3) 0 var(--a-5);padding:var(--a-2) var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2)}
 .einstieg summary{font-weight:600}
@@ -360,7 +372,45 @@ ul.archive li{display:grid;grid-template-columns:minmax(290px,auto) 1fr;gap:6px 
 #ermittlung .ermittlung .knopfzeile:empty{display:none}
 #ermittlung .ermittlung form.klein-form{margin:0 6px 0 0}
 #ermittlung .ermittlung .banner{flex-basis:100%;margin:0}
+#ermittlung .ermittlung details.mehr{margin:0}
+#ermittlung .ermittlung details.mehr[open]{flex-basis:100%}
+#ermittlung .ermittlung details.mehr p{margin:var(--a-1) 0 0}
 #ermittlung-wer:empty{display:none}
+/* «Vor dem Start»: je Zeile Zeichen, Name, Satz und der Weg dorthin. Die Auswahl der Pflichtquellen steht als eigene Zeile darin, eingeklappt.
+   Arbeitet die Ermittlung (data-arbeitet), bleibt nur sie stehen, als eigener Kasten wie bisher */
+section.vor-start{margin:var(--a-4) 0;padding:var(--a-2) var(--a-4) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche)}
+section.vor-start>h2{margin:var(--a-2) 0 var(--a-1)}
+ul.vor-start-liste{margin:0;padding:0;list-style:none}
+ul.vor-start-liste>li{margin:0;padding:var(--a-2) 0;border-top:1px solid var(--raster)}
+ul.vor-start-liste>li:first-child{border-top:0}
+li.vor-zeile{display:grid;grid-template-columns:16px 112px minmax(0,1fr) auto;gap:var(--a-1) var(--a-3);align-items:baseline;font-size:var(--g-2);line-height:var(--z-2)}
+.vor-zeichen{font-weight:700;text-align:center}
+.vor-name{font-weight:600}
+.vor-satz{min-width:0;overflow-wrap:anywhere}
+.vor-satz.vor-ganz{grid-column:2/-1;color:var(--tinte-2)}
+.vor-weg{white-space:nowrap}
+/* die Auswahl der Pflichtquellen: ohne eigenen Rahmen, bündig mit den Namen der Zeilen */
+li.vor-pflicht{padding-left:calc(16px + var(--a-3))}
+li.vor-pflicht details.pflicht{margin:0;padding:0;border:0}
+li.vor-pflicht details.pflicht>summary{padding:0}
+li.vor-pflicht details.pflicht>summary b{font-size:var(--g-2)}
+section.vor-start[data-arbeitet]{padding:0;border:0;background:none}
+section.vor-start[data-arbeitet]>h2,section.vor-start[data-arbeitet] li.vor-zeile{display:none}
+section.vor-start[data-arbeitet] li.vor-pflicht{padding:0}
+section.vor-start[data-arbeitet] li.vor-pflicht details.pflicht{padding:0 var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+section.vor-start[data-arbeitet] li.vor-pflicht details.pflicht>summary{padding:var(--a-2) 0}
+@media (max-width:759px){
+  li.vor-zeile{grid-template-columns:16px minmax(0,1fr)}
+  .vor-satz,.vor-weg,.vor-satz.vor-ganz{grid-column:2}
+}
+/* Vor dem ersten Start: Der Chat heisst «Ermittlung starten», sein leerer Verlauf ist verborgen, und er hat keine feste Höhe (app.js, chatHoehe).
+   Im grossen Chat steht keine Marke: Den Stand sagt die Marke darüber */
+.chat.gross [data-chat-status]{display:none}
+.chat.gross.start{min-height:0}
+.chat.start ol.chat-verlauf,.chat.start .chat-wartend{display:none}
+p.chat-hilfe{margin:6px 0 0}
+p.chat-hilfe:empty{display:none}
+details.start-erklaert{max-width:104ch;margin-top:var(--a-4)}
 .chat-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;padding:var(--a-2) var(--a-3);border-bottom:1px solid var(--rand)}
 .chat-kopf h2{flex:1;margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
 ol.chat-verlauf{flex:1;min-height:80px;margin:0;padding:var(--a-2) var(--a-3);overflow:auto;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
@@ -449,6 +499,10 @@ label.pflicht-quelle input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertic
 .rueckfrage.art-aktiv,.rueckfrage.art-aussen{border-top:3px solid var(--kritisch)}
 .rueckfrage.art-frage{border-top:3px solid var(--tinte)}
 .rueckfrage h3{margin-top:0;font-size:var(--g-5);line-height:var(--z-5)}
+/* Der Fall als Kennzeile direkt unter dem Titel. Bei einer aktiven Massnahme: ob der Fall die Freigabe dafür hat */
+.rueckfrage h3+p.kennzeile{margin:calc(-1 * var(--a-1)) 0 var(--a-3)}
+.rueckfrage p.freigabe-stand{margin:var(--a-2) 0 var(--a-3);padding:6px var(--a-3);border-left:3px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
+  font-size:var(--g-2);line-height:var(--z-2)}
 #rueckfrage-ebene pre.rohtext{max-height:36vh}
 /* Was getan werden soll, in Worten. Die Eingabe im Wortlaut steht eingeklappt darunter */
 .rueckfrage .satz{margin:var(--a-2) 0;font:600 var(--g-5)/var(--z-5) var(--schrift);overflow-wrap:anywhere}

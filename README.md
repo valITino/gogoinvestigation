@@ -464,7 +464,7 @@ python3 tools/fall.py neu 2026-0412 --titel "Phishing Kundenportal" --kuerzel AB
 ```
 
 **3. Freigaben erteilen, falls nötig.** Drei Dinge sind standardmässig aus und werden pro Fall freigegeben: in der
-Oberfläche unter «Bedienen» oder am Terminal:
+Oberfläche unter «Freigaben» oder am Terminal:
 
 ```bash
 python3 tools/fall.py freigabe 2026-0412 darkweb       --durch "Kürzel/Funktion" --vermerk "Grundlage" --bereich ransomware_malware
@@ -483,7 +483,7 @@ Der Befehl verlangt eine Bestätigung am Terminal. Ein Agent kann sich keine Fre
 **Dark Web: der Untersuchungsbereich.** Robin sucht nur in einem Bereich, den ein Mensch gewählt hat. Fehlt die Angabe,
 fragt es nach, und eine laufende Ermittlung erreicht euch dafür nicht: Es würde nie gesucht. Deshalb gehört der Bereich
 zur Freigabe `darkweb`, in der Oberfläche als Auswahl, am Terminal mit `--bereich`. Die Ermittlung übernimmt ihn
-unverändert. Ändern lässt er sich später, ohne die Freigabe neu zu erteilen: in der Oberfläche unter «Bedienen», am
+unverändert. Ändern lässt er sich später, ohne die Freigabe neu zu erteilen: in der Oberfläche unter «Freigaben», am
 Terminal mit `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>`.
 
 | Bereich | Wofür |
@@ -675,19 +675,21 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 - **Fall anlegen.** Fall-ID und Titel. In den Fall kommt von jedem Dokument die Textfassung, nie das Original, unter
   einem neutralen Namen (`rapport-01.txt`, `beilage-01.txt`). Welche Datei wie heisst, hält die Ablage ausserhalb des
   Projekts fest.
-- **Ermitteln mit Chat.** Unter «Ermittlung»: Vorgaben eintragen, wenn es welche gibt, und starten. Die Oberfläche
+- **Ermitteln mit Chat.** Unter «Ermittlung»: Oben steht «Vor dem Start» (Akten, Freigaben, Pflichtquellen, Quellen,
+  Abrechnung, je mit dem Weg dorthin), darunter das Feld für Vorgaben und «Ermittlung starten». Die Oberfläche
   steuert Claude Code mit `/ermittlung <Fall-ID>`. Über dem Verlauf steht die Lage in einem Satz. Der Verlauf zeigt
   jeden Schritt in Worten: wer im Team, welche Quelle, was sie gefragt wird, wozu, mit Beleg und Ergebnis. Antworten
   der Ermittlung erscheinen formatiert, mit Überschriften, Listen und Tabellen. Eine Nachricht an die Ermittlung wartet
-  auf das Ende des laufenden Auftrags oder unterbricht ihn. Anhalten und fortsetzen geht jederzeit. Derselbe Chat steht
-  in den übrigen Ansichten im Fach rechts, hinter dem Knopf «Chat» der Kopfzeile.
+  auf das Ende des laufenden Auftrags oder unterbricht ihn. Anhalten und fortsetzen geht jederzeit. Unter den Knöpfen
+  steht, was sie tun. Derselbe Chat steht in den übrigen Ansichten im Fach rechts, hinter dem Knopf «Chat» der
+  Kopfzeile. Gestartet wird nur unter «Ermittlung».
 - **Was in den Chat darf.** Jede Eingabe geht durch die PII-Prüfung. Sperrt sie eine Angabe der Täterseite (eine
   Rufnummer, ein Konto), lässt sich die Nachricht bewusst doch senden: «Trotzdem senden». Das Sitzungsprotokoll hält
   es fest. Angaben zu Geschädigten gehören nie in den Chat.
 
 ![Ermittlung: Lage, Schritte in Worten mit Zweck, formatierte Antwort](docs/bilder/oberflaeche-ermittlung.png)
 
-- **Pflichtquellen.** Über dem Chat, eingeklappt: anwählen, welche Quellen die Ermittlung abfragen muss. Leer lassen,
+- **Pflichtquellen.** Unter «Vor dem Start», eingeklappt: anwählen, welche Quellen die Ermittlung abfragen muss. Leer lassen,
   einzeln anwählen oder «Alle auswählen». Was nicht eingerichtet ist, ist gesperrt und nennt den Grund. Der Start der
   Ermittlung übernimmt die Auswahl. Die Kopfzeile zeigt den Stand («8 von 11 erfüllt, 3 offen»). Aufgeklappt steht je
   Quelle, für welche Indikatoren sie gefragt wurde, mit Beleg, und was noch offen ist. Derselbe Stand steht in der
@@ -723,9 +725,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Akten eines Falls: Dokumente im Eingang auswählen, entfernen, verschieben](docs/bilder/oberflaeche-akten.png)
 
-- **Bedienen.** Freigaben, Abklärung von Hand, Dokumente einzeln erzeugen, Zurückführen, einen Fall löschen, solange
-  nichts abgefragt wurde. Per Klick oder Formular, über die bestehenden Werkzeuge. Jeder Schritt steht im
-  Sitzungsprotokoll, mit Zeit und dem Vermerk «über die Oberfläche».
+- **Freigaben und Bedienen.** Die Ansicht «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen»:
+  erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar lassen sie sich dort erteilen und entziehen
+  (mit Rückfrage). «Bedienen» sammelt alles: Freigaben, Abklärung von Hand, Dokumente einzeln erzeugen, Zurückführen,
+  einen Fall löschen, solange nichts abgefragt wurde. Per Klick oder Formular, über die bestehenden Werkzeuge. Jeder
+  Schritt steht im Sitzungsprotokoll, mit Zeit und dem Vermerk «über die Oberfläche».
 
 ![Bedienen: Freigaben, hier das Dark Web mit dem gewählten Untersuchungsbereich](docs/bilder/oberflaeche-bedienen.png)
 
@@ -1353,7 +1357,7 @@ Was ihr wissen müsst:
 | Robin erscheint nicht | Docker fehlte bei der Einrichtung | Docker starten, Einrichtung erneut ausführen |
 | `rapport.py` meldet «Pflichtquelle …: nicht abgefragt für …» oder «… im Fall nie abgefragt» | Eine vorgegebene Quelle wurde für einen passenden Indikator nie gefragt, eine Suchquelle im ganzen Fall nie | Die Ermittlung fortsetzen: Sie holt die Abfrage nach. Fehlt dafür eine Freigabe oder ein Schlüssel: erteilen, einrichten oder die Quelle aus der Vorgabe nehmen (`python3 tools/fall.py quellen <Fall-ID>`, oder in der Oberfläche) |
 | Robin meldet `tor_bootstrapping` | Tor startet noch (bis zwei Minuten nach Beginn der Sitzung), oder das Netz lässt Tor nicht zu | Kurz warten und noch einmal fragen. Ob Tor an diesem Rechner überhaupt hochkommt, zeigt `python3 tools/pruefen.py --live`: Es startet Robin und fragt nach. Bleibt es dabei: Der Container muss das Tor-Netz direkt erreichen, siehe `docs/QUELLEN.md` |
-| Robin sucht nicht und meldet `needs_domain` | Der Fall hat die Freigabe `darkweb` aus der Zeit vor dem 20.11.2026, ohne Untersuchungsbereich | Den Bereich wählen: in der Oberfläche unter «Bedienen», am Terminal `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>` |
+| Robin sucht nicht und meldet `needs_domain` | Der Fall hat die Freigabe `darkweb` aus der Zeit vor dem 20.11.2026, ohne Untersuchungsbereich | Den Bereich wählen: in der Oberfläche unter «Freigaben», am Terminal `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>` |
 | `python3 tools/dienste.py` zeigt «Ablage von Robin» | Ein Docker-Volume aus einer früheren Einrichtung. Robin verwendet es nicht mehr | Ist es leer, entfernt es die nächste Einrichtung. Sonst ansehen und von Hand entfernen: `docker volume rm robin-investigations` |
 | «Protokoll … ABWEICHUNGEN» | Protokoll oder Rohdatei wurde verändert | Nicht reparieren. Vorfall klären. |
 

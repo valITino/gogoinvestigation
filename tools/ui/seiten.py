@@ -37,9 +37,9 @@ ART_ERKLAERT = {"feststellung": "Was eine Quelle unmittelbar zeigt.", "bewertung
                 "hypothese": "Eine mögliche Erklärung, die noch nicht belegt ist."}
 # Die drei Freigaben, wie ein Mensch sie nennt. In fall.json und im Gateway heissen sie aktiv, darkweb, personenbezug
 FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
-# Zwei Ziele, die erst ein späterer Bauschritt der neuen Oberfläche bringt. Bis dahin führen die Verweise dorthin, wo der Inhalt
-# heute steht: Kein Verweis zeigt ins Leere. Mit der Ansicht «Freigaben» wird ZIEL_FREIGABEN zu "freigaben", mit «Belege» ZIEL_BELEGE zu "belege"
-ZIEL_FREIGABEN = "bedienen"
+# Wohin «Freigaben» und «Belege» führen: im Fallband, im Block «Lage», an den Einträgen der Leiste. Bis zur Ansicht «Belege» (Bauschritt 6) führt
+# ZIEL_BELEGE zu den Rohdaten, wo der Inhalt bis dahin steht: Kein Verweis zeigt ins Leere. Mit der Ansicht «Belege» wird es zu "belege"
+ZIEL_FREIGABEN = "freigaben"
 ZIEL_BELEGE = "rohdaten"
 # Woran die Oberfläche einen Schritt erkennt, ohne Dateinamen (tools/ui/daten.py nennt sie)
 SCHRITT_WORAN = {"fall.json vorhanden": "Fallakte angelegt", "arbeitsstand/plan.md vorhanden": "Plan abgelegt"}
