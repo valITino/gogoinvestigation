@@ -410,9 +410,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
             fehlt = sitzung_modul.verfuegbar() if bedienbar else ""
             faelle = [{**f, "stand": seiten.stand_text(lagen[f["id"]]) if f["id"] in lagen else "",
                        "stufe": (lagen.get(f["id"], {}).get("lage") or {}).get("stufe", "")} for f in daten.faelle()]
-            q = seiten.quellen_zahlen()
             return self.json({"titel": "Fälle", "html": seiten.faelle_seite(bedienbar, lagen, [fehlt] if fehlt else []), "faelle": faelle,
-                              "quellen": {"bereit": q["bereit"], "alle": q["alle"]}})
+                              "quellen": seiten.quellen_kurz()})
         if weg == ["rueckfragen"]:      # Rückfragen, die gerade auf den Sachbearbeiter warten, über alle Fälle: für den Dialog in jeder Ansicht
             fragen = sitzung_modul.offene_fragen(self.bedienung)
             antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen)}
@@ -422,7 +421,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
         if weg == ["fehler"]:           # ohne Geheimnis nur der Hinweis, wo das Fehlerprotokoll zu sehen ist
             return self.json({"titel": "Fehlerprotokoll", "html": formulare.fehler_lesen(self.bedienung is not None)})
         if weg == ["quellen"]:
-            return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe()})
+            return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe(),
+                              "quellen": seiten.quellen_kurz()})       # die Zahl am Eintrag «Quellen»: nach einem neuen Schlüssel gleich wieder richtig
         if weg == ["bedienung"]:        # ob sich die Oberfläche bedienen lässt, und wer hier antwortet. Das Geheimnis steht hier nie
             from tools import dienste
             # Prozess und Projekt: Daran prüft «tools/dienste.py aus», dass hinter einem Merker wirklich diese Oberfläche steht
@@ -467,11 +467,13 @@ class Bearbeiter(BaseHTTPRequestHandler):
                 return self.json({"titel": f"Zurückführen · {fall.id}", "html": formulare.zurueck_seite(fall, self.bedienung)})
             if ansicht == "kopf":
                 # Das Fallband: wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung. Daneben dieselbe Aussage für das
-                # Skript (lage) und was die Navigation an den Einträgen des Falls zeigt (nav)
+                # Skript (lage) und was die Navigation an den Einträgen des Falls zeigt (nav), dazu die Zahl am Eintrag «Quellen»: Ein Fenster,
+                # das direkt im Fall öffnet, hat die Liste der Fälle nie geholt
                 lage, sitzung, bedienbar = self.lage_holen(fall)
                 return self.json({"html": seiten.kopf(fall, lage), "titel": fall.daten.get("titel") or "",
                                   "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()],
-                                  "lage": {k: lage[k] for k in ("regel", "stufe", "zeichen", "wort", "ziel")}, "nav": seiten.nav_stand(fall, sitzung, bedienbar)})
+                                  "lage": {k: lage[k] for k in ("regel", "stufe", "zeichen", "wort", "ziel")},
+                                  "nav": {**seiten.nav_stand(fall, sitzung, bedienbar), "quellen": seiten.quellen_kurz()}})
             if ansicht == "uebersicht":     # dieselbe Lage wie im Fallband, und bedienbar die Wege zu den weiteren Schritten
                 lage, _sitzung, bedienbar = self.lage_holen(fall)
                 return self.json({"titel": f"Fallübersicht · {fall.id}", "html": seiten.uebersicht(fall, lage, bedienbar)})

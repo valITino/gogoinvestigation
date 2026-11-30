@@ -22,8 +22,9 @@ body{overflow:hidden}
 #kopf{position:relative;z-index:10;flex:0 0 auto;padding:0 var(--a-6);border-bottom:1px solid var(--achse);background:var(--flaeche-2)}
 #kopf:empty{display:none}
 #mitte{flex:1 1 auto;min-height:0;padding:var(--a-5) var(--a-6) 64px;overflow:auto;background:var(--flaeche);outline:none;--kleb-oben:calc(-1 * var(--a-5))}
-/* Lesetext höchstens 1120 px breit. Breite Tabellen und Bilder bekommen die ganze Breite */
-#mitte>:not(.tabelle-breit):not(.breit){max-width:1120px}
+/* Lesetext höchstens 1120 px breit. Breite Tabellen und Bilder bekommen die ganze Breite, und mit jeder Tabelle ihre Leiste und ihr Fuss:
+   So steht «CSV» in jeder Ansicht bündig mit dem rechten Rand der Tabelle */
+#mitte>:not(.tabelle-breit):not(.breit):not(.tabellenleiste):not(.tabellenfuss){max-width:1120px}
 #mitte>h1:first-child,#mitte>.rueckweg+h1{margin-top:0}
 /* Die Mitte bekommt nach jedem Wechsel der Ansicht den Fokus (app.js), ohne Rahmen: Sonst stünde er nach jedem Schritt mit der Tastatur da.
    Nach dem Sprungverweis «Zum Inhalt» zeigt sie ihn (das Skript setzt dann data-sprung, bis der Fokus weiterwandert) */

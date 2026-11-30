@@ -328,9 +328,11 @@ ul.baum{margin:2px 0;padding-left:var(--a-4);border-left:1px solid var(--raster)
 ul.baum li{margin:1px 0}
 ul.baum .k{font:var(--g-1)/var(--z-2) var(--mono);color:var(--tinte-2)}
 td>.k{font-weight:600;overflow-wrap:anywhere}
-.hilfe{display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--rand-bedien);border-radius:50%;
+/* Das Fenster der Hilfe steht unter dem Zeichen, links an ihm ausgerichtet: Die Zeile mit dem Zeichen und, was darüber steht, bleiben frei */
+.hilfe{position:relative;display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--rand-bedien);border-radius:50%;
   font:400 var(--g-1)/1 var(--schrift);color:var(--tinte-2);cursor:help;vertical-align:1px}
-.hilfe.offen::after{content:attr(data-text);display:block;position:absolute;z-index:30;max-width:340px;margin-top:var(--a-1);padding:var(--a-2) var(--a-3);
+.hilfe.offen::after{content:attr(data-text);display:block;position:absolute;top:calc(100% + var(--a-1));left:0;z-index:30;width:max-content;
+  max-width:min(340px,calc(100vw - 2 * var(--a-4)));padding:var(--a-2) var(--a-3);
   border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-1);
   font:400 var(--g-2)/var(--z-2) var(--schrift);color:var(--tinte);white-space:normal;text-align:left}
 pre.rohtext{max-height:70vh;margin:var(--a-2) 0;padding:var(--a-3);overflow:auto;border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
@@ -397,8 +399,17 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
      ohne Beschriftung. Ohne eigene Schachtel steht der Text unmittelbar in der Kopfzelle und wird mitgedruckt */
   th .sortieren{display:contents}
   tr:hover>td{background:none}
-  table.abdeckung td:first-child,table.abdeckung th:first-child{position:static}
-  table.abdeckung th .hoch{writing-mode:horizontal-tb;transform:none}
+  /* Papier rollt nicht: Keine Tabelle wird an ihrem Behälter abgeschnitten, auch die Abdeckung nicht (sie rollt am Bildschirm immer) */
+  .tabelle-breit,.tabelle-breit:has(table.abdeckung){overflow:visible}
+  /* Die Abdeckung passt mit allen Spalten auf die Breite einer A4-Seite: Köpfe senkrecht wie am Bildschirm, Zellen 14 px, kleine Schrift.
+     Der Wert des Indikators darf umbrechen, die Kennung bleibt vorn */
+  table.abdeckung{font-size:9px;line-height:12px}
+  table.abdeckung th{font-size:9px;line-height:11px}
+  table.abdeckung td,table.abdeckung th{padding:1px}
+  table.abdeckung td:first-child,table.abdeckung th:first-child{position:static;padding:1px var(--a-1) 1px 0;white-space:normal}
+  table.abdeckung td:first-child .mono{font-size:9px;line-height:12px;overflow-wrap:anywhere}
+  table.abdeckung td:nth-child(2),table.abdeckung th:nth-child(2){padding-right:var(--a-1)}
+  table.abdeckung .zelle{width:14px;height:14px;border-radius:2px;font-size:9px}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
   .hilfe{display:none}

@@ -1531,10 +1531,42 @@ async function kopfLaden(fall) {
   const titel = k.titel;
   Object.assign(k, { lage: daten.lage || null, nav: daten.nav || null, titel: daten.titel || "" });
   zustand.indikatoren = daten.indikatoren || [];
+  const q = (daten.nav || {}).quellen;        // die Zahl an «Quellen» auch in einem Fenster, das direkt im Fall öffnet
+  if (q && typeof q.bereit === "number") zustand.quellenZahl = q;
   navStand();
   if (titel !== k.titel) pfadZeigen(adresse());
   bandKnopf();
+  lageAbgleichen();
   kopfTakt();
+}
+
+function lageAbgleichen() {
+  // Der Block «Lage» der Fallübersicht sagt ausgeschrieben, was das Fallband kurz sagt. Er kam mit der Ansicht, das Band wird nachgeführt (kopfTakt).
+  // Ist die Lage inzwischen eine andere (Zustandsmarke, «laut Akte», nächster Schritt, Fortschritt, Hinweise), holt das Skript die Ansicht neu, an
+  // derselben Stelle: Band und Block widersprechen sich nie. Was sich in derselben Lage laufend ändert (der Satz einer laufenden Ermittlung, woran ein
+  // Schritt erkannt wird, die Zeit des letzten Eintrags), übernimmt es an Ort und Stelle aus dem Band: Sonst lüde die Übersicht bei jedem Schritt neu.
+  // Lädt gerade eine Ansicht, gibt es nichts abzugleichen: Sie kommt ohnehin mit dem neuesten Stand
+  const mitte = $("#mitte"), block = $("section.lage", mitte), band = $("#kopf .fallzeile");
+  if (!block || !band || mitte.hasAttribute("aria-busy")) return;
+  const text = (x) => (x ? x.textContent.replace(/\s+/g, " ").trim() : "");
+  const zug = (marke, akte, wurzel, schritte) => [text(marke), akte ? "laut Akte" : "", akte && $(".zuletzt", wurzel) ? "zuletzt" : "",
+    $$("[data-naechster]", wurzel).map(x => x.dataset.naechster + ":" + text(x)).join(),
+    schritte.map(li => (li.classList[0] || "") + (li.hasAttribute("aria-current") ? "*" : "")).join(),
+    $$(".lage-hinweis", wurzel).map(text).join("|")].join("\n");
+  const akteBand = Boolean($("summary > .klein", band)), akteBlock = Boolean($(".lage-wort > .klein", block));
+  if (zug($("summary > .marke", band), akteBand, band, $$("ol.schritte > li", band)) !== zug($(".lage-wort > .marke", block), akteBlock, block, $$("ol.fortschritt > li", block))) {
+    laden();
+    return;
+  }
+  const satz = $(".lage-satz", band), aussage = $(".lage-aussage", block);
+  if (satz && aussage && aussage.textContent !== satz.textContent) aussage.textContent = satz.textContent;
+  const woran = $$("ol.schritte > li .woran", band);
+  $$("ol.fortschritt > li .woran", block).forEach((w, i) => { if (woran[i] && w.textContent !== woran[i].textContent) w.textContent = woran[i].textContent; });
+  const zeitBand = $(".zuletzt", band), zeitBlock = $(".zuletzt", block);
+  if (zeitBand && zeitBlock && text(zeitBand) !== text(zeitBlock)) {
+    zeitBlock.replaceChildren(...Array.from(zeitBand.cloneNode(true).childNodes));
+    $$("time[title]", zeitBlock).forEach(t => { t.dataset.schild = t.title; t.removeAttribute("title"); });     // wie in einrichten: Schild statt title
+  }
 }
 
 function kopfTakt() {
@@ -1547,7 +1579,10 @@ function kopfTakt() {
 
 function bandKnopf() {
   // Ein gefüllter Knopf je Bildschirm, oder keiner: Zeigt die Ansicht schon das Ziel des Knopfs im Fallband, fällt er weg, ebenso, wenn sie
-  // denselben Knopf selbst trägt (Block «Lage» der Fallübersicht). Hat die Ansicht einen anderen gefüllten Knopf, tritt der im Band auf den zweiten Rang zurück
+  // denselben Knopf selbst trägt (Block «Lage» der Fallübersicht). Hat die Ansicht einen anderen gefüllten Knopf, tritt der im Band auf den zweiten Rang zurück.
+  // Der Satz des Bands steht in der Fallübersicht ausgeschrieben im Block «Lage»: Dort fällt er im Band weg, die Zustandsmarke bleibt
+  const satz = $("#kopf .lage-satz");
+  if (satz) satz.hidden = Boolean($("#mitte section.lage"));
   const knopf = $("#kopf [data-naechster]");
   if (!knopf) return;
   knopf.hidden = zustand.ansicht === knopf.dataset.naechster || $$("#mitte [data-naechster]").some(k => k.dataset.naechster === knopf.dataset.naechster);

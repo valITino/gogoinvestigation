@@ -407,7 +407,7 @@ def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
     for i, s in enumerate(schritte):
         merkmal = ' class="' + s["klasse"] + (' naechster" aria-current="step"' if s["naechster"] else '"')       # der nächste Schritt ist hervorgehoben
         punkte.append(f'<li{merkmal}><span class="nr">{i + 1}</span> {esc(s["name"])} '
-                      f'<span class="klein">{s["wort"]} · {esc(s["woran"])}</span></li>')
+                      f'<span class="klein">{s["wort"]} · <span class="woran">{esc(s["woran"])}</span></span></li>')
     zeilen = []
     for f in freigaben:
         if f["erteilt"]:
@@ -423,10 +423,11 @@ def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
     kette, eintraege = fall.kette(), fall.eintraege()
     zuletzt = _zuletzt(fall)
     kette_zeile = ("Protokollkette: " + ("✓ unversehrt" if kette["ok"] else "✕ gebrochen: " + esc((kette.get("fehler") or ["ohne Meldung"])[0]))
-                   + f' · {len(eintraege)} {"Eintrag" if len(eintraege) == 1 else "Einträge"}' + (f" · letzter Eintrag {zeit(zuletzt)}" if zuletzt else ""))
+                   + f' · {len(eintraege)} {"Eintrag" if len(eintraege) == 1 else "Einträge"}' + (f' · letzter Eintrag <span class="zuletzt">{zeit(zuletzt)}</span>' if zuletzt else ""))
     laut_akte = ('<p class="klein">Stand laut Fallakte. Ob gerade ermittelt wird, sieht nur die Oberfläche, die die Ermittlung gestartet hat.</p>'
                  if stand["laut_akte"] else "")
-    hinweise = "".join(f'<p class="klein">{esc(h)}</p>' for h in stand["hinweise"])
+    # Klassen woran, zuletzt, lage-hinweis: Daran gleicht das Skript den Block «Lage» einer offenen Fallübersicht mit dem Band ab (app.js, lageAbgleichen)
+    hinweise = "".join(f'<p class="klein lage-hinweis">{esc(h)}</p>' for h in stand["hinweise"])
     knopf = (f'<a class="knopf haupt" data-naechster="{esc(stand["ziel"])}" href="{pfad(fall.id, stand["ziel"])}">{esc(stand["knopf"])}</a>'
              if stand["knopf"] and stand["ziel"] else "")
     # data-fall und data-titel: Im Druck stehen Fall-ID und Titel vor der Zeile (Stilregel), auch wenn das Feld zugeklappt ist.
@@ -508,6 +509,13 @@ def quellen_zahlen() -> dict:
     merkmal = [(q["name"], QUELLE_STAND[q["stand"]][0]) for q in quellen]
     return {"alle": len(quellen), "bereit": sum(1 for _, m in merkmal if m == "bereit"), "fehlt": [n for n, m in merkmal if m == "fehlt"],
             "aus": sum(1 for _, m in merkmal if m == "aus")}
+
+
+def quellen_kurz() -> dict:
+    """Die Zahl am Eintrag «Quellen» der Leiste: bereit von allen. Sie kommt mit der Liste der Fälle, mit dem Fallband jedes Falls und mit der
+    Seite «Quellen»: So steht sie auch in einem Fenster, das direkt in einem Fall öffnet, und nach einem neuen Schlüssel stimmt sie wieder."""
+    q = quellen_zahlen()
+    return {"bereit": q["bereit"], "alle": q["alle"]}
 
 
 def faelle_seite(bedienbar: bool = False, lagen: dict | None = None, hinweise: list | None = None) -> str:
@@ -720,19 +728,22 @@ def lage_block(fall: daten.Fall, stand: dict) -> str:
                + (_ziel_verweis(fall.id, stand["zweit"], stand["zweit_ziel"]) if stand["zweit"] and stand["zweit_ziel"] else ""))
     zuletzt = _zuletzt(fall)
     leise = ([f'Stand laut Fallakte. Ob gerade ermittelt wird, sieht nur die Oberfläche, die die Ermittlung gestartet hat.'
-              + (f' Letzter Eintrag im Protokoll: {zeit(zuletzt)}.' if zuletzt else " Im Protokoll steht noch kein Eintrag.")] if stand["laut_akte"] else [])
+              + (f' Letzter Eintrag im Protokoll: <span class="zuletzt">{zeit(zuletzt)}</span>.' if zuletzt else " Im Protokoll steht noch kein Eintrag.")]
+             if stand["laut_akte"] else [])
     felder = []
     for i, s in enumerate(_schritte(fall)):
         merkmal = ' class="' + s["klasse"] + ('" aria-current="step"' if s["naechster"] else '"')
         felder.append(f'<li{merkmal}><span class="nr">{i + 1}</span><span class="name">{esc(s["name"])}</span>'
-                      f'<span class="wort">{"✓ " if s["erledigt"] else ""}{s["wort"]}</span><span class="klein">{esc(s["woran"])}</span></li>')
+                      f'<span class="wort">{"✓ " if s["erledigt"] else ""}{s["wort"]}</span><span class="klein woran">{esc(s["woran"])}</span></li>')
+    # Der Satz ist hier eine Statusmeldung wie im Band: Dort ist er in der Fallübersicht verborgen (nichts doppelt), und das Skript führt ihn hier
+    # nach, solange die Lage dieselbe bleibt (app.js, lageAbgleichen). Die Klassen woran, zuletzt, lage-hinweis dienen diesem Abgleich
     return (f'<section class="lage s-{esc(stand["stufe"])}" aria-label="Lage"><div class="lage-kopf">'
             f'<span class="lage-zeichen {marke}" aria-hidden="true">{esc(stand["zeichen"])}</span>'
             f'<div class="lage-text"><p class="lage-wort"><span class="marke {marke}">{esc((stand["zeichen"] + " " + stand["wort"]).strip())}</span>'
             + (' <span class="klein">laut Akte</span>' if stand["laut_akte"] else "") + "</p>"
-            f'<p class="lage-aussage">{esc(stand["satz"])}</p>' + (f'<p class="lage-unter">{esc(stand["unterzeile"])}</p>' if stand["unterzeile"] else "") + "</div>"
+            f'<p class="lage-aussage" role="status">{esc(stand["satz"])}</p>' + (f'<p class="lage-unter">{esc(stand["unterzeile"])}</p>' if stand["unterzeile"] else "") + "</div>"
             + (f'<div class="lage-knoepfe">{knoepfe}</div>' if knoepfe else "") + "</div>"
-            + "".join(f'<p class="klein">{t}</p>' for t in leise) + "".join(f'<p class="klein">{esc(h)}</p>' for h in stand["hinweise"])
+            + "".join(f'<p class="klein">{t}</p>' for t in leise) + "".join(f'<p class="klein lage-hinweis">{esc(h)}</p>' for h in stand["hinweise"])
             + f'<ol class="fortschritt" aria-label="Fortschritt">{"".join(felder)}</ol></section>')
 
 
@@ -1063,8 +1074,9 @@ def dokument_seite(fall: daten.Fall, name: str) -> str:
     fall.dokument(f"{name}.html")
     fid = quote(fall.id)
     pdf = f' · <a href="/fall/{fid}/dokument/{esc(name)}.pdf" download>PDF holen</a>' if (fall.pfad / "rapport" / f"{name}.pdf").is_file() else ""
+    # Den Weg zurück nennt die Zeile «← zurück zu …» über dem Titel (app.js, rueckwegZeigen): Hier steht nur, was sich mit dem Dokument tun lässt
     return (f'<h1>{esc(name)}</h1><p class="unter nicht-drucken">Das gespeicherte Dokument der Akte, unverändert. '
-            f'<a href="{pfad(fall.id, "ergebnisse")}">zurück zu den Ergebnissen</a> · <a href="/fall/{fid}/dokument/{esc(name)}.html?holen=1" download>HTML holen</a>{pdf}</p>'
+            f'<a href="/fall/{fid}/dokument/{esc(name)}.html?holen=1" download>HTML holen</a>{pdf}</p>'
             f'<iframe class="dokument" title="{esc(name)}" src="/fall/{fid}/dokument/{esc(name)}.html" sandbox="allow-same-origin"></iframe>')
 
 

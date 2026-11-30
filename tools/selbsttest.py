@@ -7436,7 +7436,9 @@ def _():
             server.shutdown()
             server.server_close()
         assert set(antwort) == {"html", "titel", "indikatoren", "lage", "nav"} and antwort["html"] == ui_seiten.kopf(muster, ui_seiten.lage(muster)), sorted(antwort)
-        assert antwort["lage"] == {"regel": 12, "stufe": "gut", "zeichen": "✓", "wort": "abgeschlossen", "ziel": "rapport"} and antwort["nav"] == ui_seiten.nav_stand(muster), antwort["lage"]
+        assert antwort["lage"] == {"regel": 12, "stufe": "gut", "zeichen": "✓", "wort": "abgeschlossen", "ziel": "rapport"}, antwort["lage"]
+        # nav: was die Leiste an den Einträgen des Falls zeigt, dazu die Zahl an «Quellen». Ein Fenster, das direkt im Fall öffnet, holt die Liste der Fälle nie
+        assert antwort["nav"] == {**ui_seiten.nav_stand(muster), "quellen": {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())}}, antwort["nav"]
         quelle = lesen(PROJEKT / "tools" / "ui" / "server.py")
         assert "seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60)" in quelle and "sitzung_modul.stand(self.bedienung, fall.id)" in quelle, \
             "Der Zweig kopf reicht Sitzung, Modus und die Frist der Rückfrage durch"
