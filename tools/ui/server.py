@@ -53,7 +53,8 @@ SEITE = """<!DOCTYPE html>
 ANSICHTEN = {"uebersicht": ("Fallübersicht", lambda f, a: seiten.uebersicht(f)), "rapport": ("Rapport", lambda f, a: seiten.rapport_seite(f)),
              "indikatoren": ("Indikatoren", lambda f, a: seiten.indikatoren_seite(f)), "indikator": ("Datenblatt", lambda f, a: seiten.datenblatt(f, a)),
              "beleg": ("Beleg", lambda f, a: seiten.beleg_seite(f, a)), "roh": ("Rohdatei", lambda f, a: seiten.roh_seite(f, a)),
-             "rohdaten": ("Rohdaten", lambda f, a: seiten.rohdaten_seite(f)), "suche": ("Suche", lambda f, a: seiten.suche_seite(f, a)),
+             "rohdaten": ("Rohdaten", lambda f, a: seiten.rohdaten_seite(f)), "belege": ("Belege", lambda f, a: seiten.belege_seite(f)),
+             "suche": ("Suche", lambda f, a: seiten.suche_seite(f, a)),
              "dokumente": ("Dokumente", lambda f, a: seiten.dokumente_seite(f)), "dokument": ("Dokument", lambda f, a: seiten.dokument_seite(f, a)),
              "ergebnisse": ("Ergebnisse", lambda f, a: seiten.ergebnisse_seite(f))}
 OHNE_GEHEIMNIS = ("Diese Anfrage trägt das Geheimnis der Oberfläche nicht. Es wurde nichts geändert. "
@@ -472,6 +473,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
                                   "pflicht": seiten.pflichtquellen_html(fall, formulare.PFLICHT_STAND_KOPF), "pflicht_kurz": seiten.pflichtquellen_kurz(fall)})
             if ansicht == "ergebnisse":
                 return self.json({"titel": f"Ergebnisse · {fall.id}", "html": seiten.ergebnisse_seite(fall, self.bedienung is not None)})
+            if ansicht == "belege":         # bedienbar steht am Fuss der Weg, eine Abklärung von Hand zu erfassen
+                return self.json({"titel": f"Belege · {fall.id}", "html": seiten.belege_seite(fall, self.bedienung is not None)})
             if ansicht == "zurueck":
                 return self.json({"titel": f"Zurückführen · {fall.id}", "html": formulare.zurueck_seite(fall, self.bedienung)})
             if ansicht == "kopf":

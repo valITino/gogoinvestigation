@@ -37,10 +37,9 @@ ART_ERKLAERT = {"feststellung": "Was eine Quelle unmittelbar zeigt.", "bewertung
                 "hypothese": "Eine mögliche Erklärung, die noch nicht belegt ist."}
 # Die drei Freigaben, wie ein Mensch sie nennt. In fall.json und im Gateway heissen sie aktiv, darkweb, personenbezug
 FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
-# Wohin «Freigaben» und «Belege» führen: im Fallband, im Block «Lage», an den Einträgen der Leiste. Bis zur Ansicht «Belege» (Bauschritt 6) führt
-# ZIEL_BELEGE zu den Rohdaten, wo der Inhalt bis dahin steht: Kein Verweis zeigt ins Leere. Mit der Ansicht «Belege» wird es zu "belege"
+# Wohin «Freigaben» und «Belege» führen: im Fallband, im Block «Lage», in den Kennzahlen, an den Einträgen der Leiste und am Fuss der Arbeitsspur
 ZIEL_FREIGABEN = "freigaben"
-ZIEL_BELEGE = "rohdaten"
+ZIEL_BELEGE = "belege"
 # Woran die Oberfläche einen Schritt erkennt, ohne Dateinamen (tools/ui/daten.py nennt sie)
 SCHRITT_WORAN = {"fall.json vorhanden": "Fallakte angelegt", "arbeitsstand/plan.md vorhanden": "Plan abgelegt"}
 # Stufe der Lage -> Klasse ihrer Zustandsmarke. «läuft» hat kein Schriftzeichen: Die Marke zeichnet einen Punkt
@@ -376,7 +375,7 @@ def nav_stand(fall: daten.Fall, sitzung: dict | None = None, bedienbar: bool = F
     """Was die Navigation an den Einträgen des Falls zeigt, immer als Zeichen und Wort und nur, wenn es etwas zu sagen gibt:
     akten («✕ 2 ungeprüft» oder leer), freigaben («0/3»: erteilt von allen), ermittlung (Zeichen, Wort und Stufe, nur mit einer Sitzung, die
     arbeitet, wartet, ruht oder abgebrochen ist), ergebnisse («! veraltet» oder leer), belege (Zahl der Protokolleinträge). Dazu unter
-    `ziele`, wohin «Freigaben» und «Belege» heute führen (ZIEL_FREIGABEN, ZIEL_BELEGE)."""
+    `ziele`, wohin «Freigaben» und «Belege» führen (ZIEL_FREIGABEN, ZIEL_BELEGE)."""
     e = _eingaben(fall, sitzung, bedienbar)
     freigaben = fall.freigaben()
     ermittlung = {"wartet": ("!", "wartet auf dich", "achtung"), "fehler": ("✕", "abgebrochen", "kritisch"), "laeuft": ("", "läuft", "laeuft"),
@@ -1003,13 +1002,39 @@ def roh_vermerk(fall: daten.Fall, e: dict, roh: daten.Rohdatei | None) -> str:
             f'<dt>SHA-256 laut Protokoll</dt><dd><span class="mono">{esc(antwort.get("sha256") or "")}</span></dd><dt>Prüfung</dt><dd>{marke} {esc(text)}</dd></dl>')
 
 
+def kette_marke(fall: daten.Fall, e: dict) -> str:
+    """Passt die Rohdatei eines Eintrags noch zur Protokollkette? Als Zustandsmarke: «✓ passt zur Kette», «✕ passt nicht zur Kette» oder,
+    ohne Rohdatei, «○ keine Rohdatei»."""
+    passt, _text = fall.passt_zur_kette(e)
+    if passt is None:
+        return '<span class="marke z-leer">○ keine Rohdatei</span>'
+    return f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span>'
+
+
+def beleg_bezug(fall: daten.Fall, beleg: str) -> str:
+    """Wohin ein Beleg gehört: die Indikatoren, zu denen der Eintrag zählt (wie im Datenblatt, fall.zu_indikator), und die Befunde, die ihn als
+    Beleg anführen. Je eine Zeile mit Verweisen. Fehlt beides, steht nichts da."""
+    indikatoren = [i.get("id", "") for i in fall.indikatoren() if i.get("id") and any(x.get("id") == beleg for x in fall.zu_indikator(i))]
+    b = fall.befunde() or {}
+    befunde = [f.get("id", "") for f in (b.get("befunde") or []) if f.get("id") and beleg in (f.get("belege") or [])]
+    zeilen = []
+    if indikatoren:
+        zeilen.append('<p class="klein beleg-bezug">Gehört zu: ' + ", ".join(f'<a href="{pfad(fall.id, "indikator", i)}">{esc(i)}</a>' for i in indikatoren) + "</p>")
+    if befunde:
+        zeilen.append('<p class="klein beleg-bezug">Angeführt in: ' + ", ".join(f'<a href="{pfad(fall.id, "rapport", f)}">{esc(f)}</a>' for f in befunde) + "</p>")
+    return "".join(zeilen)
+
+
 def beleg_seite(fall: daten.Fall, beleg: str) -> str:
+    """Ein Beleg: zuoberst das Ergebnis und ob die Rohdatei zur Kette passt, rechts der Weg zum vorigen und nächsten Eintrag, darunter, zu welchem
+    Indikator der Eintrag gehört und welcher Befund ihn anführt. Dann der Protokolleintrag, was die Quelle sagt, und die Rohdatei."""
     e, roh, blatt = fall.blatt(beleg)
     wer = fall.akteure().get(beleg, "")
     nachbarn = [x["id"] for x in fall.eintraege()]
     nr = nachbarn.index(beleg)
     blaettern = " ".join(f'<a href="{pfad(fall.id, "beleg", nachbarn[i])}">{t}</a>' for i, t in ((nr - 1, "← " + nachbarn[nr - 1] if nr else ""), (nr + 1, (nachbarn[nr + 1] + " →") if nr + 1 < len(nachbarn) else "")) if t and 0 <= i < len(nachbarn))
-    return (f'<h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="unter nicht-drucken">{blaettern}</p>{eintrag_kopf(fall, e, wer)}'
+    return (f'<div class="seitenkopf"><div><h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="kennzeile">{ergebnis_marke(e, fall.pfad)} {kette_marke(fall, e)}</p></div>'
+            f'<p class="blaettern nicht-drucken">{blaettern}</p></div>{beleg_bezug(fall, beleg)}{eintrag_kopf(fall, e, wer)}'
             f"<h2>Was die Quelle sagt</h2><p class='klein'>Feststellungen der Quelle, geordnet vom Darsteller. Jeder Wert stammt aus der Rohdatei. "
             f"Wer mit der Maus auf einem Wert bleibt, sieht die Stelle.</p>{blatt_html(blatt, roh, fall.id, beleg)}"
             f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh) or '<p class=klein>keine</p>'}"
@@ -1027,6 +1052,39 @@ def roh_seite(fall: daten.Fall, beleg: str) -> str:
             + ('<p class="banner">Die Rohdatei fehlt in der Fallakte.</p>' if roh.form == "fehlt" else rohdatei_inhalt(roh, fall.id)))
 
 
+def belege_reiter(fall_id: str, hier: str) -> str:
+    """Die zwei Reiter über «Belege» und «Rohdaten»: alle Einträge des Protokolls, oder nur die mit Rohdatei. Der gewählte trägt aria-current."""
+    reiter = []
+    for ziel, text in (("belege", "Alle Einträge"), ("rohdaten", "Rohdaten")):
+        hier_ = ' aria-current="page"' if ziel == hier else ""
+        reiter.append(f'<a href="{pfad(fall_id, ziel)}"{hier_}>{text}</a>')
+    return f'<nav class="reiter nicht-drucken" aria-label="Belege">{"".join(reiter)}</nav>'
+
+
+def belege_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
+    """Alle Einträge des Protokolls an einem Ort, die neuesten zuerst. Auch was keine Rohdatei hat: Fehlschlag, «kein Treffer», abgelehnt,
+    nicht ausgeführt. Darüber, wie viele es sind und ob die Kette unversehrt ist. Bedienbar am Fuss der Weg, eine Abklärung von Hand zu erfassen."""
+    eintraege = fall.eintraege()
+    kette = fall.kette()
+    n = len(eintraege)
+    stand = ('<span class="z-gut">✓ Kette unversehrt</span>' if kette["ok"] else
+             f'<span class="z-kritisch">✕ Kette gebrochen: {esc((kette.get("fehler") or ["ohne Meldung"])[0])}</span>')
+    h = ["<h1>Belege</h1>", f'<p class="kennzeile">{n} {"Eintrag" if n == 1 else "Einträge"} · {stand}</p>', belege_reiter(fall.id, "belege")]
+    zeilen = []
+    # die neuesten zuerst: nach der Zeit laut Protokoll. Abfragen und Einträge weiterer Werkzeuge stehen in zwei Dateien, die Reihenfolge der Liste allein genügt nicht
+    for _nr, e in sorted(enumerate(eintraege), key=lambda x: (str(x[1].get("zeit_utc") or ""), x[0]), reverse=True):
+        art = daten.SPUR_ART.get(e.get("art"), "passiv")
+        zeilen.append([f'<a href="{pfad(fall.id, "beleg", e.get("id", ""))}">{esc(e.get("id", ""))}</a>', zeit(e.get("zeit_utc")), ergebnis_marke(e, fall.pfad),
+                       f'<span class="marke art">{esc(art)}</span>', esc(e.get("quelle") or ""), f'<span class="mono">{esc(rapport.kuerzen(e.get("ziel") or "", 60))}</span>',
+                       f'<span class="klein">{esc(e.get("fehler") or "")}</span>' if e.get("fehler") else ""])
+    h.append(tabelle(["Beleg", "Zeit", "Ergebnis", "Art", "Quelle", "Ziel", "Meldung"], zeilen, "Belege") if zeilen else
+             '<p class="leer">Im Protokoll steht noch kein Eintrag.</p>')
+    if bedienbar:
+        h.append(f'<p class="klein weitere-schritte">Eine Quelle ohne Schnittstelle von Hand abgeklärt? <a href="{pfad(fall.id, "bedienen")}">Abklärung von Hand erfassen</a>: '
+                 "Der Eintrag geht in die Kette und steht hier als «von Hand».</p>")
+    return "\n".join(h)
+
+
 def rohdaten_seite(fall: daten.Fall) -> str:
     zeilen = []
     for e in fall.eintraege():
@@ -1039,6 +1097,7 @@ def rohdaten_seite(fall: daten.Fall) -> str:
     kette = fall.kette()
     return (f"<h1>Rohdaten</h1><p class='unter'>Die unveränderten Antworten der Quellen, je Abfrage eine Datei. "
             f"{'✓ Alle Prüfsummen stimmen mit dem Protokoll überein.' if kette['ok'] else '✕ Die Prüfung hat Abweichungen ergeben, siehe Arbeitsspur.'}</p>"
+            + belege_reiter(fall.id, "rohdaten")
             + (tabelle(["Beleg", "Quelle", "Werkzeug", "Ziel", "Datei", "Grösse", "Abfragezeit"], zeilen, "Rohdaten") if zeilen else '<p class="klein">Noch keine Rohdaten.</p>'))
 
 

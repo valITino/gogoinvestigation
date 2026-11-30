@@ -1120,14 +1120,14 @@ function fehlerMelden(meldung, einzelheiten) {
 
 // Die Ansichten eines Falls. Jede andere Adresse zeigt die Liste der Fälle und sagt, dass es sie nicht gibt: auch …/kopf, …/spur und
 // …/verlauf, denn das sind Abrufe dieses Skripts, keine Ansichten
-const FALL_ANSICHTEN = ["uebersicht", "akten", "freigaben", "ermittlung", "rapport", "indikatoren", "indikator", "rohdaten", "beleg", "roh", "suche", "ergebnisse",
-  "dokumente", "dokument", "bedienen", "zurueck"];
+const FALL_ANSICHTEN = ["uebersicht", "akten", "freigaben", "ermittlung", "rapport", "indikatoren", "indikator", "belege", "rohdaten", "beleg", "roh", "suche",
+  "ergebnisse", "dokumente", "dokument", "bedienen", "zurueck"];
 // Auf einem Klartext-Bildschirm gibt es kein Fach, keinen Chat und kein Suchfeld: Neben echten Angaben steht kein Feld, das Text an das Sprachmodell schickt
 const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");
 // Wo eine Ansicht steht: der Eintrag der Leiste, der markiert ist, und ihr Name im Pfad und im Rückweg. Eine Unteransicht markiert ihren Elternteil
 const ORTE = { uebersicht: ["uebersicht", "Fallübersicht"], akten: ["akten", "Akten"], freigaben: ["freigaben", "Freigaben"], ermittlung: ["ermittlung", "Ermittlung"],
-  rapport: ["rapport", "Rapport"], indikatoren: ["indikatoren", "Indikatoren"], indikator: ["indikatoren", ""], rohdaten: ["rohdaten", "Rohdaten"], beleg: ["rohdaten", ""],
-  roh: ["rohdaten", "Rohdatei"], suche: ["", "Suche"], ergebnisse: ["ergebnisse", "Ergebnisse"], dokumente: ["ergebnisse", "Dokumente"], dokument: ["ergebnisse", ""],
+  rapport: ["rapport", "Rapport"], indikatoren: ["indikatoren", "Indikatoren"], indikator: ["indikatoren", ""], belege: ["belege", "Belege"], rohdaten: ["belege", "Rohdaten"],
+  beleg: ["belege", ""], roh: ["belege", "Rohdatei"], suche: ["", "Suche"], ergebnisse: ["ergebnisse", "Ergebnisse"], dokumente: ["ergebnisse", "Dokumente"], dokument: ["ergebnisse", ""],
   bedienen: ["bedienen", "Bedienen"], zurueck: ["bedienen", "Zurückführen"] };
 const DOKUMENT_NAME = { Datenblaetter: "Datenblätter" };
 const OHNE_GEHEIMNIS = "Dieses Fenster kann nur lesen. Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat.";
@@ -1183,7 +1183,7 @@ function navigation(a) {
       punkt("Ergebnisse", zu("ergebnisse"), "ergebnisse", "ergebnisse", ablauf);
       punkt("Rapport", zu("rapport"), "rapport", "rapport", nachschlagen);
       punkt("Indikatoren", zu("indikatoren"), "indikatoren", "indikatoren", nachschlagen);
-      punkt("Rohdaten", zu("rohdaten"), "rohdaten", "belege", nachschlagen);      // mit der Ansicht «Belege» wird daraus der Eintrag «Belege»
+      punkt("Belege", zu("belege"), "belege", "belege", nachschlagen);      // Rohdaten, Beleg und Rohdatei markieren diesen Eintrag (ORTE)
       mitte.append(el("div", { klasse: "nav-fallkopf" }, el("span", { klasse: "fallid", text: fall }), el("span", { klasse: "nav-falltitel" })),
         el("p", { klasse: "nav-titel", id: "nav-ablauf", text: "Ablauf" }), ablauf, el("p", { klasse: "nav-titel", id: "nav-nachschlagen", text: "Nachschlagen" }), nachschlagen);
       if (zustand.bedienung) {
@@ -1234,6 +1234,8 @@ function navStand() {
   setzen("ermittlung", e ? ((e.zeichen ? e.zeichen + " " : "") + e.wort) : "", "", e ? "s-" + e.stufe : "");
   setzen("ergebnisse", n.ergebnisse || "", "", "s-achtung");
   setzen("indikatoren", da && zustand.indikatoren.length ? String(zustand.indikatoren.length) : "");
+  const b = da && typeof n.belege === "number" ? n.belege : null;        // die Zahl der Protokolleinträge
+  setzen("belege", b !== null ? String(b) : "", b !== null ? (b === 1 ? "1 Eintrag im Protokoll" : `${b} Einträge im Protokoll`) : "");
   const q = zustand.quellenZahl;
   setzen("quellen", q ? `${q.bereit}/${q.alle}` : "", q ? `${q.bereit} von ${q.alle} bereit` : "");
   const titel = $(".nav-falltitel", nav);
@@ -1251,8 +1253,9 @@ function pfadStufen(a) {
   stufen.push([fall, zu(), "fall"]);
   if (a.ansicht === "klartext") stufen.push(["Akten", zu("akten")], ["Pseudonymisieren", ""]);
   else if (a.ansicht === "indikator") stufen.push(["Indikatoren", zu("indikatoren")], [a.arg, ""]);
-  else if (a.ansicht === "beleg") stufen.push(["Rohdaten", zu("rohdaten")], [a.arg, ""]);
-  else if (a.ansicht === "roh") stufen.push(["Rohdaten", zu("rohdaten")], [a.arg, zu("beleg", a.arg)], ["Rohdatei", ""]);
+  else if (a.ansicht === "beleg") stufen.push(["Belege", zu("belege")], [a.arg, ""]);
+  else if (a.ansicht === "roh") stufen.push(["Belege", zu("belege")], [a.arg, zu("beleg", a.arg)], ["Rohdatei", ""]);
+  else if (a.ansicht === "rohdaten") stufen.push(["Belege", zu("belege")], [name, ""]);
   else if (a.ansicht === "dokument") stufen.push(["Ergebnisse", zu("ergebnisse")], [DOKUMENT_NAME[a.arg] || a.arg, ""]);
   else if (a.ansicht === "dokumente") stufen.push(["Ergebnisse", zu("ergebnisse")], [name, ""]);
   else if (a.ansicht === "zurueck") stufen.push(["Bedienen", zu("bedienen")], [name, ""]);
@@ -1394,6 +1397,8 @@ function ortName(hash) {
   const ansicht = teile[2] || "uebersicht", arg = teile.slice(3).join("/");
   if (ansicht === "rapport" && arg) return "Rapport, " + arg;
   if (ansicht === "roh") return "Rohdatei zu " + arg;
+  if (ansicht === "beleg") return "Beleg " + arg;         // «zurück zu Beleg P-0007», nicht nur «zurück zu P-0007»
+  if (ansicht === "indikator") return "Datenblatt " + arg;
   return (ORTE[ansicht] || ["", ""])[1] || DOKUMENT_NAME[arg] || arg;
 }
 
@@ -1402,7 +1407,7 @@ function rueckwegZeigen(a, mitte) {
   // Wer im Rapport aus einer Befundkarte einen Beleg öffnet, kommt an den Befund zurück (rapportEinrichten merkt ihn vor)
   if (!a.fall || !["indikator", "beleg", "roh", "dokument", "zurueck", "suche"].includes(a.ansicht)) return;
   const zu = (...teile) => weg("fall", a.fall, ...teile), w = zustand.wege;
-  const eltern = { indikator: zu("indikatoren"), beleg: zu("rohdaten"), roh: zu("beleg", a.arg), dokument: zu("ergebnisse"), zurueck: zu("bedienen"), suche: zu() }[a.ansicht];
+  const eltern = { indikator: zu("indikatoren"), beleg: zu("belege"), roh: zu("beleg", a.arg), dokument: zu("ergebnisse"), zurueck: zu("bedienen"), suche: zu() }[a.ansicht];
   const ziel = w.length > 1 ? w[w.length - 2] : eltern;
   mitte.prepend(el("p", { klasse: "rueckweg nicht-drucken" }, el("a", { href: ziel }, symbol("zurueck"), "zurück zu " + ortName(ziel))));
 }
@@ -1900,12 +1905,12 @@ async function spurHolen() {
         if (zustand.fall === fall && !erster) kopfLaden(fall).catch(() => {});
       }
       fachKnoepfe();
-      const fuss = $("#spurfuss"), ziele = (zustand.kopf.nav || {}).ziele || {};
+      const fuss = $("#spurfuss");
       fuss.replaceChildren(el("span", { text: `${daten.anzahl} Einträge · ` }),
         el("span", { klasse: daten.kette_ok ? "z-gut" : "z-kritisch", text: daten.kette_ok ? "✓ Kette unversehrt" : "✕ Kette gebrochen: " + (daten.kette_fehler[0] || "") }));
       for (const f of daten.freigaben) fuss.append(el("div", { text: `Freigabe «${f.anzeige || f.name}»: erteilt durch ${f.durch}` }));
-      // Der Weg zur ganzen Liste. Solange es die Ansicht «Belege» nicht gibt, sind das die Rohdaten
-      fuss.append(el("div", {}, el("a", { href: weg("fall", fall, ziele.belege || "rohdaten"), text: ziele.belege === "belege" ? "Alle Belege" : "Alle Rohdaten" })));
+      // Der Weg zur ganzen Liste: die Ansicht «Belege», mit allem, was die Arbeitsspur zeigt, auch ohne Rohdatei
+      fuss.append(el("div", {}, el("a", { href: weg("fall", fall, "belege"), text: "Alle Belege" })));
     }
   } catch (e) {
     const fuss = $("#spurfuss");

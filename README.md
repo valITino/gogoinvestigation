@@ -629,9 +629,11 @@ geliefert, steht «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Ver
 
 ![Datenblatt einer Domain, mit einem Widerspruch zwischen zwei Quellen](docs/bilder/oberflaeche-datenblatt.png)
 
-**Beleg und Rohdatei.** Je Abfrage der Protokolleintrag und die Antwort der Quelle, geordnet von einem
-Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der Quelle». Keine Angabe
-geht verloren. Die Rohdatei steht daneben, mit Prüfsumme und der Auskunft, ob sie noch zur Protokollkette passt.
+**Belege, Beleg und Rohdatei.** Die Ansicht «Belege» zeigt jeden Eintrag des Protokolls, die neuesten zuerst, auch
+Fehlschläge und abgelehnte Abfragen, die keine Rohdatei haben. Je Abfrage der Protokolleintrag und die Antwort der
+Quelle, geordnet von einem Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der
+Quelle». Keine Angabe geht verloren. Zuoberst steht, ob die Rohdatei noch zur Protokollkette passt, zu welchem
+Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben, mit Prüfsumme.
 
 ![Beleg: die Antwort von Shodan, geordnet vom Darsteller](docs/bilder/oberflaeche-beleg.png)
 

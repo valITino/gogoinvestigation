@@ -49,14 +49,14 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
 | Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
 | Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
 | Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
 | Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
-| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg zu allen Rohdaten. |
+| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
 | Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». Im Fach wird nicht gestartet: Gibt es weder eine Sitzung noch eine frühere, steht dort «Die Ermittlung ist nicht gestartet.» und der Weg «Zur Ermittlung». Im Fach ist nie ein Knopf gefüllt. |
 | Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. Der Fokus bleibt darin (Tab, Umschalt+Tab). `Esc` blendet es aus wie «Erst nachsehen» und beantwortet nichts. |
 | Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
@@ -88,7 +88,7 @@ vermutet nichts. Die erste zutreffende Zeile gilt:
 
 Die Zeilen «wartet auf dich», «abgebrochen», «läuft» und «angehalten» gelten nur in der bedienbaren Oberfläche und nur für eine
 Ermittlung, die sie selbst gestartet hat. Im Modus «nur lesen» führt der Knopf zum Ansehen («Akten ansehen», «Ergebnisse ansehen»),
-und bei «nicht begonnen» gibt es keinen. «Belege ansehen» führt zu den Rohdaten. Gilt neben der ersten Zeile eine weitere, die
+und bei «nicht begonnen» gibt es keinen. «Belege ansehen» führt zur Ansicht «Belege». Gilt neben der ersten Zeile eine weitere, die
 Aufmerksamkeit braucht, steht ihr Satz im aufgeklappten Fallband, ebenso wie viele Rückfragen ohne Antwort verfallen sind.
 «Abgeschlossen» heisst: Der Abschlussrapport liegt vor und ist nicht älter als die Daten. Ob jemand weiter ermitteln will, weiss
 die Oberfläche nicht.
@@ -105,7 +105,8 @@ auf demselben Rechner läuft:
 | `#/fall/<Fall-ID>/indikator/I-03` | Datenblatt eines Indikators |
 | `#/fall/<Fall-ID>/beleg/P-0007` | Ein Beleg: Protokolleintrag und Antwort der Quelle, geordnet |
 | `#/fall/<Fall-ID>/roh/P-0007` | Die Rohdatei zu einem Beleg |
-| `#/fall/<Fall-ID>/rohdaten` | Alle Rohdateien |
+| `#/fall/<Fall-ID>/belege` | Alle Einträge des Protokolls, die neuesten zuerst, auch ohne Rohdatei |
+| `#/fall/<Fall-ID>/rohdaten` | Alle Rohdateien (zweiter Reiter unter «Belege») |
 | `#/fall/<Fall-ID>/suche/<Suchtext>` | Suche über den ganzen Fall |
 | `#/fall/<Fall-ID>/ergebnisse` und `…/dokument/Abschlussrapport` | Ergebnisse: Unterlagen ansehen und herunterladen |
 | `#/fall/<Fall-ID>/akten` | Was im Eingang des Falls liegt. Bedienbar: dazu der Akten-Eingang für weitere Dokumente |
@@ -171,7 +172,7 @@ heisst wie im Fallband: Die Oberfläche kennt keine laufende Sitzung, und dabei 
 «erledigt», «offen» oder «nicht abgelegt» und woran die Oberfläche das erkennt (zum Beispiel «13 von 13 Befunden
 gegengeprüft»). Hervorgehoben ist der nächste offene Schritt. Die Felder sind eine Anzeige, kein Weg.
 
-Darunter vier **Kennzahlen**, jede führt hin: Indikatoren zur Liste der Indikatoren, Abfragen zu den Rohdaten, «Quellen genutzt»
+Darunter vier **Kennzahlen**, jede führt hin: Indikatoren zur Liste der Indikatoren, Abfragen zu den Belegen, «Quellen genutzt»
 zur Abdeckung weiter unten, Befunde zum Rapport. Eine Zeile darunter nennt die Antworten aus dem Fall-Cache und die aktiven
 Massnahmen. Dann die **offenen Punkte** in drei Gruppen: Mängel (Protokollkette, fehlende oder fehlerhafte Befunde, Mängel der
 Prüfregeln), «Fehlgeschlagen, abgelehnt, nicht ausgeführt» (mit dem Beleg als Verweis) und Hinweise (Hinweise der Prüfregeln,
@@ -243,7 +244,20 @@ Jede Angabe trägt vier Dinge: die Quelle, die Abfragezeit, den Beleg und die St
 - **Bewertung des Teams.** Die Einstufung des Indikators (bösartig, verdächtig, unauffällig) ist als Bewertung des
   Teams gekennzeichnet. Alles darunter sind Angaben der Quellen.
 
-### 4. Rohdaten
+### 4. Belege und Rohdaten
+
+**Belege** (`…/belege`) zeigt jeden Eintrag des Protokolls, die neuesten zuerst: Beleg, Zeit, Ergebnis (Treffer, kein
+Treffer, Fehlschlag, abgelehnt, nicht ausgeführt), Art (passiv, aktiv, Auswertung, über Tor, von Hand …), Quelle, Ziel
+und die Meldung der Quelle. Auch was keine Rohdatei hat, steht hier: ein Fehlschlag, eine abgelehnte oder nicht
+ausgeführte Abfrage. Darüber die Zahl der Einträge und der Stand der Protokollkette. Bedienbar führt am Fuss ein Weg zur
+Abklärung von Hand. Der zweite Reiter **Rohdaten** (`…/rohdaten`) zeigt nur die Einträge mit Rohdatei, mit Werkzeug,
+Datei und Grösse.
+
+Ein **Beleg** nennt zuoberst sein Ergebnis und ob die Rohdatei noch zur Protokollkette passt («✓ passt zur Kette»,
+«✕ passt nicht zur Kette», ohne Rohdatei «○ keine Rohdatei»), rechts der Weg zum vorigen und nächsten Eintrag. Darunter,
+wenn es das gibt: «Gehört zu: I-03» (die Indikatoren, zu deren Datenblatt der Eintrag zählt) und «Angeführt in: B-01»
+(die Befunde, die ihn als Beleg nennen, je mit dem Weg an die Stelle im Rapport). Dann der Protokolleintrag, was die
+Quelle sagt, und die Rohdatei. Der Weg zurück heisst beim Namen, zum Beispiel «zurück zu Beleg P-0007».
 
 Je Abfrage der Protokolleintrag, die Rohdatei, ihre Grösse, ihre Prüfsumme und die Auskunft, ob sie noch zur
 Protokollkette passt. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle.
@@ -730,7 +744,7 @@ ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
 
 ### Ergebnisse und Archiv
 
-Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Rohdaten stehen in
+Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Belegen stehen in
 der Leiste:
 
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und

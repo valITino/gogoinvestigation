@@ -148,8 +148,8 @@ def selbstpruefung(port: int) -> int:
         wege = ["/", "/app.js", "/app.css", "/bedienung.css", "/basis.css", "/api/faelle", "/api/quellen", "/api/neu", "/api/arbeitsplatz", "/api/fehler"]
         for fall in daten.faelle():
             if fall["muster"]:
-                wege += [f"/api/fall/{fall['id']}/{a}" for a in ("kopf", "uebersicht", "akten", "freigaben", "rapport", "indikatoren", "rohdaten", "dokumente", "ergebnisse",
-                                                                  "verlauf", "spur")]
+                wege += [f"/api/fall/{fall['id']}/{a}" for a in ("kopf", "uebersicht", "akten", "freigaben", "rapport", "indikatoren", "belege", "rohdaten", "dokumente",
+                                                                  "ergebnisse", "verlauf", "spur")]
                 wege.append(f"/fall/{fall['id']}/paket.zip?teile=unterlagen")
         for weg in wege:
             try:

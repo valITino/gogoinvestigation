@@ -6782,7 +6782,8 @@ def ui_vorbereiten() -> dict:
 
 def ui_ansichten(fall: "ui_daten.Fall") -> list[tuple[str, str]]:
     """Jede Ansicht eines Falls mit jedem Argument: alle Indikatoren, alle Belege, alle Rohdateien."""
-    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"), ("suche", BOESE)]
+    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("belege", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"),
+            ("suche", BOESE)]
     wege += [("indikator", i["id"]) for i in fall.indikatoren()]
     wege += [(a, e["id"]) for e in fall.eintraege() for a in ("beleg", "roh")]
     wege += [("dokument", d["name"]) for d in fall.dokumente() if d["html"]]
@@ -7199,7 +7200,7 @@ def _():
     neu = {s["name"]: s for s in ui_daten.Fall("LEER-0001").schritte()}
     assert neu["Fall angelegt"]["erledigt"] and neu["Fall angelegt"]["aktuell"], neu["Fall angelegt"]
     assert not any(s["erledigt"] for name, s in neu.items() if name != "Fall angelegt"), [name for name, s in neu.items() if s["erledigt"]]
-    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
+    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "belege", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
         assert ui_server.ANSICHTEN[ansicht_][1](ui_daten.Fall("LEER-0001"), ""), ansicht_
     plattform.baum_loeschen(leer)
     kopf = Seite(ui_seiten.kopf(muster)).text
@@ -7547,6 +7548,19 @@ def _():
     liste = ui_seiten.rohdaten_seite(fall)
     dateien = {e["antwort"]["rohdaten"] for e in fall.eintraege() if (e.get("antwort") or {}).get("rohdaten")}
     assert all(d.split("/", 1)[1] in liste for d in dateien) and len(dateien) > 100
+    # Belege: jeder Eintrag des Protokolls, auch ohne Rohdatei (Fehlschlag, abgelehnt), die neuesten zuerst. Rohdaten ist ihr zweiter Reiter
+    belege_html = ui_seiten.belege_seite(fall)
+    alle = [a["href"].rsplit("/", 1)[1] for t, a in Seite(belege_html).elemente if t == "a" and "/beleg/" in a.get("href", "")]
+    zeiten = {e["id"]: str(e.get("zeit_utc") or "") for e in fall.eintraege()}
+    assert sorted(alle) == sorted(zeiten) and ids["fehler"] in alle and [zeiten[x] for x in alle] == sorted((zeiten[x] for x in alle), reverse=True), alle[:5]
+    assert not verstoesse(belege_html, fall.id) and f'<a href="#/fall/{OBERFL}/belege" aria-current="page">' in belege_html and f'href="#/fall/{OBERFL}/belege"' in liste
+    # Ein Beleg sagt zuoberst, ob seine Rohdatei zur Kette passt, und wohin er gehört: zu welchem Indikator, in welchem Befund er angeführt ist
+    muster = u["muster"]
+    befund = muster.befunde()["befunde"][0]
+    kopf_ = Seite(ui_seiten.beleg_seite(muster, befund["belege"][0])).text
+    assert "✓ passt zur Kette" in kopf_ and "Angeführt in: " in kopf_ and befund["id"] in kopf_.split("Angeführt in: ", 1)[1][:200], kopf_[:400]
+    zu_ = next(i for i in muster.indikatoren() if muster.zu_indikator(i))
+    assert "Gehört zu: " in Seite(ui_seiten.beleg_seite(muster, muster.zu_indikator(zu_)[0]["id"])).text
     # Eine nachträglich veränderte Rohdatei fällt auf: in der Ansicht, in der Übersicht und in der Arbeitsspur
     kopie = PROJEKT / "faelle" / "KOPIE-2026-002"
     shutil.copytree(fall.pfad, kopie)
