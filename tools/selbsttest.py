@@ -72,7 +72,7 @@ try:
                          quellen_krypto as krypto, quellen_szene as szene, quellen_urlscan as us, quellen_web as web)
     from gateway.akte import belege_lesen, jsonl_lesen, kette, kette_pruefen
     from gateway.quellen import ROBIN_WERKZEUGE, alle_werkzeuge
-    from tools import (_kryptowelt as kw, _pseudo as ps, _vorlagen as vorlagen, beleg, einrichten, fall as fallwerkzeug,
+    from tools import (_kryptowelt as kw, _pseudo as ps, _vorlagen as vorlagen, beleg, einrichten, fall as fallwerkzeug, modelle as modellwerkzeug,
                        protokoll as protokollwerkzeug, pseudo_messen as messen_ps, pseudo_pruefsatz as pruefsatz,
                        pseudonymisieren as werkzeug_ps, rapport, vornamen as vornamen_ps)
     from tools._oberflaeche import Abbruch, Oberflaeche
@@ -478,7 +478,7 @@ def _():
             assert r.returncode == erwartet, f"der Hook endet mit {code_hook}: Der Starter muss mit {erwartet} enden, war {r.returncode}"
     hooks = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["hooks"]
     assert set(hooks) == {"PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "SubagentStart", "SubagentStop", "PostModelSwitch",
-                          "Elicitation", "ElicitationResult", "Stop"}, sorted(hooks)
+                          "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionStart"}, sorted(hooks)
     for ereignisart, eintraege in hooks.items():
         for eintrag in eintraege:
             for h in eintrag["hooks"]:
@@ -1280,8 +1280,8 @@ def _():
     teile = re.split(r"(?=<h2>)", seite_html)
     titel = [re.sub(r"<[^>]+>", "", t.split("</h2>")[0]) for t in teile[1:]]
     assert titel == ["1 Aufträge des Sachbearbeiters", "2 Abfragen bei externen Quellen", "3 Abfragen über weitere Werkzeuge", "4 Aufrufe, die nicht ausgeführt wurden",
-                     "5 Sitzungsverlauf", "6 Integrität und Aufbewahrung"], titel
-    kopf_, _eins, zwei, drei, vier, fuenf, _sechs = teile
+                     "5 Sitzungsverlauf", "6 Sprachmodelle und Effort", "7 Integrität und Aufbewahrung"], titel
+    kopf_, _eins, zwei, drei, vier, fuenf, _sechs, _sieben = teile
     text = lambda h: " ".join(unescape(re.sub(r"<[^>]+>", " ", h)).split())      # noqa: E731
     for stueck in ("curl https://example.com/verboten", "Zweck fehlt oder ist zu knapp", "mcp__robin__robin_scrape", ONION_VIER, "ip: 8.8.8.8", "abgelehnt oder nicht beantwortet",
                    "Eine Berechtigung des Projekts verbietet den Aufruf", "https://example.com/", "Bis dieses Protokoll entstand, kam kein Abschluss"):
@@ -1702,24 +1702,46 @@ def _():
     assert any("Hypothese" in m for m in maengel({"art": "hypothese", "sicherheit": "hoch", "belege": []}))
 
 
-@test("Modelle: Die Ermittlung verlangt Mythos 5.2, der Abschluss Fable 5.2. Ohne Erklärung bleibt Mythos gesperrt")
+@test("Modelle: Die Zuteilung steht an einer Stelle, und Skills und Agenten verlangen genau das. Ohne Erklärung bleibt Mythos gesperrt")
 def _():
-    fable, mythos = einrichten.MODELLE["fable"], einrichten.MODELLE["mythos"]
+    fable, mythos, opus, sonnet = (einrichten.MODELLE[n] for n in ("fable", "mythos", "opus", "sonnet"))
+    z = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")
+    assert z["reihe"] == [mythos, fable, opus, sonnet], f"Rückfallreihe: Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5, nicht {z['reihe']}"
+    aufgaben = z["aufgaben"]
+    ermittlung = modellwerkzeug.ANALYSTEN
+    assert {"fuehrung", "ioc-extraktion", *ermittlung, "gegenpruefer", "rapportfuehrer", "protokoll"} <= set(aufgaben), sorted(aufgaben)
+    for name, a in aufgaben.items():
+        assert a["modell"] in z["reihe"] and a["effort"] in modellwerkzeug.EFFORTS and len(a["grund"]) > 40, f"{name}: Modell, Effort und Begründung"
+    # Die Empfehlung: Ermitteln auf Mythos, die Gegenprüfung auf einem anderen Grundmodell als die Analysten, der Rapport auf Fable
+    assert all(aufgaben[n]["modell"] == mythos for n in ("fuehrung", "ioc-extraktion", *ermittlung)), "Ermitteln auf Mythos 5.2"
+    assert aufgaben["ioc-extraktion"]["laeuft_in"] == "fuehrung", "die Indikatoren zieht die Führung selbst"
+    analysten = {modellwerkzeug.grundmodell(z, aufgaben[n]["modell"]) for n in ermittlung}
+    assert modellwerkzeug.grundmodell(z, aufgaben["gegenpruefer"]["modell"]) not in analysten and aufgaben["gegenpruefer"]["unabhaengig_von"] == "analysten", \
+        "die Gegenprüfung arbeitet absichtlich mit einem anderen Grundmodell als die Analysten"
+    assert modellwerkzeug.grundmodell(z, mythos) == modellwerkzeug.grundmodell(z, fable), "Mythos und Fable sind dasselbe Grundmodell: Fable prüft Mythos nicht unabhängig"
+    assert aufgaben["rapportfuehrer"]["modell"] == fable and aufgaben["protokoll"]["effort"] == "low"
+    # Der Kopf jeder Datei stimmt mit der Zuteilung überein
+    assert modellwerkzeug.abweichungen(z, PROJEKT) == [], modellwerkzeug.abweichungen(z, PROJEKT)
     agenten, skills = einrichten.agentenmodelle(), einrichten.skillmodelle()
-    ermittlung = ("infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "socmint-analyst", "blockchain-analyst")
     for name in ermittlung:
-        assert agenten.get(name) == mythos, f"{name}: Analysten verlangen {mythos} (model: im Kopf)"
-    for name in ("gegenpruefer", "rapportfuehrer"):
-        assert agenten.get(name) == fable, f"{name}: der Abschluss läuft fest auf {fable}"
+        assert agenten.get(name) == mythos and modellwerkzeug.kopf_agent(name, PROJEKT).get("effort") == "high", f"{name}: Kopf verlangt Mythos 5.2, Effort high"
+    assert agenten.get("gegenpruefer") == opus and agenten.get("rapportfuehrer") == fable
     assert skills.get("ermittlung") == mythos, f"Skill ermittlung muss {mythos} verlangen, sonst schaltet die Hauptsitzung nicht um"
-    for skill in ("abschlussrapport", "protokoll"):
-        assert skills.get(skill) == fable, f"Skill {skill}: model muss {fable} sein"
+    assert skills.get("abschlussrapport") == fable == skills.get("protokoll")
+    # Gegenprobe zur Prüfung des Kopfs: ein abweichender Effort fällt auf
+    with tempfile.TemporaryDirectory() as t:
+        shutil.copytree(PROJEKT / ".claude" / "agents", Path(t) / ".claude" / "agents")
+        shutil.copytree(PROJEKT / ".claude" / "skills", Path(t) / ".claude" / "skills")
+        datei = Path(t) / ".claude" / "agents" / "gegenpruefer.md"
+        datei.write_text(lesen(datei).replace("effort: xhigh", "effort: low"), encoding="utf-8")
+        assert [f for f in modellwerkzeug.abweichungen(z, Path(t)) if "gegenpruefer.md: effort ist low" in f], modellwerkzeug.abweichungen(z, Path(t))
     projekt = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))
     assert projekt["model"] == fable, "Die Sitzung startet auf Fable 5.2"
-    assert projekt.get("availableModels") == [fable], \
-        "Das Projekt lässt nur Fable 5.2 zu. Nur deshalb übergeht Claude Code den Wunsch nach Mythos, solange es nicht freigeschaltet ist."
+    assert projekt.get("availableModels") == [fable, opus, sonnet], \
+        "Das Projekt lässt die Rückfallreihe ohne Mythos zu. Mythos kommt nur mit der Erklärung dazu, sonst übergeht Claude Code den Wunsch nach Mythos."
     assert einrichten.erlaubt(fable, [fable]) and not einrichten.erlaubt(mythos, [fable]) and einrichten.erlaubt(mythos, [fable, mythos])
     assert einrichten.erlaubt(fable, ["claude-fable-5"]) and einrichten.erlaubt(fable, ["fable"]) and not einrichten.erlaubt(mythos, ["fable"])
+    assert not einrichten.erlaubt(mythos, projekt["availableModels"]) and not einrichten.erlaubt("claude-haiku-5-5", projekt["availableModels"])
 
 
 @test("Modelle: Die Erklärung «Mythos vorhanden» schaltet die Ermittlung um und lässt sich zurücknehmen")
@@ -1748,28 +1770,40 @@ def _():
         assert abbruch(wunsch), "ein unklarer Wert in .env muss abgewiesen werden"
         env.unlink()
 
+        opus, sonnet = einrichten.MODELLE["opus"], einrichten.MODELLE["sonnet"]
         z = einrichten.modellzuteilung()        # Zustand nach dem Klonen: nichts erklärt
-        assert not z["mythos_frei"] and set(z["agenten"].values()) == {fable} and z["skills"]["ermittlung"] == fable, z
+        assert not z["mythos_frei"] and z["skills"]["ermittlung"] == fable, z
+        # Ohne Mythos ermitteln die Analysten auf Fable 5.2 (Claude Code übergeht den Wunsch), die Gegenprüfung bleibt auf Opus 5.5
+        assert z["agenten"] == {**{n: fable for n in ermittlung}, "gegenpruefer": opus, "rapportfuehrer": fable}, z["agenten"]
+        assert z["reihe_frei"] == [fable, opus, sonnet] and z["abweichungen"] == [], (z["reihe_frei"], z["abweichungen"])
+        plan = {p["aufgabe"]: p for p in z["plan"]}
+        assert plan["infrastruktur-analyst"]["modell"] == fable and plan["infrastruktur-analyst"]["agent_model"] == "fable", plan["infrastruktur-analyst"]
         an, neu, altlast = einrichten.lokale_einstellungen(False, None)
         daten = json.loads(lesen(lokal))
         assert neu and not altlast and an == ["osint"] and "availableModels" not in daten, daten
         assert not einrichten.modellzuteilung()["mythos_frei"], "ohne Erklärung darf Mythos nicht freigeschaltet sein"
+        satz = einrichten.modellsatz(False, z["liste"])
+        assert "Fable 5.2 (high)" in satz and "Opus 5.5 (xhigh)" in satz and "Mythos" not in satz and "Fable 5.2, Opus 5.5, Sonnet 5.5" in satz, satz
 
         daten.update({"eigener_eintrag": 1, "availableModels": ["claude-opus-5-5"], "model": mythos})     # model: Altlast
         lokal.write_text(json.dumps(daten), encoding="utf-8")
         an, neu, altlast = einrichten.lokale_einstellungen(True, True)
         daten = json.loads(lesen(lokal))
         assert altlast and "model" not in daten, "die frühere Umstellung der ganzen Sitzung muss verschwinden"
-        assert daten["availableModels"] == ["claude-opus-5-5", mythos] and daten["eigener_eintrag"] == 1 and an == ["osint", "robin"], daten
+        # Mit der Erklärung steht die ganze Reihe in der lokalen Liste: Lässt Claude Code nur sie gelten, bleibt der Rückfall möglich
+        assert daten["availableModels"] == ["claude-opus-5-5", mythos, fable, sonnet] and daten["eigener_eintrag"] == 1 and an == ["osint", "robin"], daten
         z = einrichten.modellzuteilung()
-        assert z["mythos_frei"] and z["sitzung"] == fable, z
+        assert z["mythos_frei"] and z["sitzung"] == fable and z["reihe_frei"] == [mythos, fable, opus, sonnet], z
         assert all(z["agenten"][n] == mythos for n in ermittlung) and z["skills"]["ermittlung"] == mythos, "Ermittlung schaltet nicht um"
-        assert z["agenten"]["gegenpruefer"] == fable == z["agenten"]["rapportfuehrer"] and z["skills"]["abschlussrapport"] == fable, \
-            "der Abschluss muss auf Fable 5.2 bleiben"
+        assert z["agenten"]["gegenpruefer"] == opus and z["agenten"]["rapportfuehrer"] == fable == z["skills"]["abschlussrapport"], \
+            "Gegenprüfung auf Opus 5.5, Rapport auf Fable 5.2"
+        satz = einrichten.modellsatz(True, z["liste"])
+        assert satz.startswith("Führung und Analysten arbeiten auf Mythos 5.2 (high), die Gegenprüfung auf Opus 5.5 (xhigh), Befunde und Rapport auf "
+                               "Fable 5.2 (high).") and "Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5" in satz, satz
         einrichten.lokale_einstellungen(True, None)
         assert einrichten.modellzuteilung()["mythos_frei"], "ohne neue Angabe bleibt die Erklärung bestehen"
         einrichten.lokale_einstellungen(True, False)
-        assert json.loads(lesen(lokal))["availableModels"] == ["claude-opus-5-5"] and not einrichten.modellzuteilung()["mythos_frei"]
+        assert json.loads(lesen(lokal))["availableModels"] == ["claude-opus-5-5", fable, sonnet] and not einrichten.modellzuteilung()["mythos_frei"]
     finally:
         lokal.unlink(missing_ok=True)
         env.unlink(missing_ok=True)
@@ -1796,6 +1830,362 @@ def _():
         assert einrichten.modell_testen(mythos)[0] == "unbekannt"
     finally:
         einrichten.lauf, plattform.programm = echt_lauf, echt_programm
+
+
+@test("Modelle: Der Plan nimmt das erste freigeschaltete Modell der Reihe, der Rückfall versucht jede Stufe einmal, die Gegenprüfung bleibt unabhängig")
+def _():
+    z = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")
+    mythos, fable, opus, sonnet = z["reihe"]
+    alle = list(z["reihe"])
+    p = {x["aufgabe"]: x for x in modellwerkzeug.plan(z, alle)}
+    a = p["infrastruktur-analyst"]
+    # Mythos lässt sich im Aufruf nicht angeben: Ohne model gilt der Kopf der Agentendatei. Den Effort gibt die Führung immer mit
+    assert (a["modell"], a["agent_model"], a["agent_effort"], a["rueckfall"], a["uebersprungen"]) == (mythos, None, "high", False, []), a
+    g = p["gegenpruefer"]
+    assert (g["modell"], g["agent_model"], g["agent_effort"], g["unabhaengig"]) == (opus, None, "xhigh", True), g
+    assert p["ioc-extraktion"]["modell"] == p["fuehrung"]["modell"] == mythos and p["ioc-extraktion"]["agent_model"] is None, "die Indikatoren zieht die Führung selbst"
+    assert p["fuehrung"]["agent_effort"] is None and p["protokoll"]["effort"] == "low", "Skills starten nicht über das Agent-Werkzeug"
+    # Mythos nicht freigeschaltet: Die Analysten verlangen Fable 5.2 ausdrücklich, mit Grund. Claude Code nähme sonst still ein anderes Modell
+    p = {x["aufgabe"]: x for x in modellwerkzeug.plan(z, alle[1:])}
+    a = p["blockchain-analyst"]
+    assert (a["modell"], a["agent_model"], a["agent_effort"], a["rueckfall"]) == (fable, "fable", "high", True), a
+    assert a["uebersprungen"] == [{"modell": mythos, "grund": modellwerkzeug.NICHT_FREI}], a["uebersprungen"]
+    assert p["gegenpruefer"]["modell"] == opus and p["gegenpruefer"]["unabhaengig"] is True
+    # Nutzungslimit: abwärts, jede Stufe einmal. Ein kleineres Modell denkt eine Stufe gründlicher, höchstens xhigh
+    n = modellwerkzeug.naechstes(z, "blockchain-analyst", mythos, alle)
+    assert (n["modell"], n["agent_model"], n["agent_effort"]) == (fable, "fable", "high"), n
+    n = modellwerkzeug.naechstes(z, "blockchain-analyst", "fable", alle, versucht=[mythos])
+    assert (n["modell"], n["agent_model"], n["agent_effort"], n["nach"]) == (opus, "opus", "xhigh", fable), n
+    n = modellwerkzeug.naechstes(z, "blockchain-analyst", opus, alle, versucht=[mythos, fable])
+    assert (n["modell"], n["agent_model"], n["agent_effort"]) == (sonnet, "sonnet", "xhigh"), n
+    assert modellwerkzeug.naechstes(z, "blockchain-analyst", sonnet, alle, versucht=[mythos, fable, opus])["modell"] is None, "die Reihe ist erschöpft"
+    assert modellwerkzeug.naechstes(z, "blockchain-analyst", fable, alle)["modell"] == opus, "nach Fable nie zurück auf Mythos"
+    assert modellwerkzeug.naechstes(z, "blockchain-analyst", mythos, [mythos, opus])["modell"] == opus, "ein nicht freigeschaltetes Modell wird übersprungen"
+    assert modellwerkzeug.effort_fuer(z, "protokoll", sonnet) == "medium" and modellwerkzeug.effort_fuer(z, "gegenpruefer", sonnet) == "xhigh"
+    assert modellwerkzeug.effort_fuer(z, "rapportfuehrer", fable) == "high" and modellwerkzeug.effort_fuer(z, "gegenpruefer", fable) == "xhigh"
+    # Gegenprüfung: Liefen die Analysten auf Opus, prüft Fable; liefen sie auf Mythos und ist Opus erschöpft, prüft Sonnet. Steht nur das
+    # Grundmodell der Analysten bereit, prüft es trotzdem, aber als «nicht unabhängig»
+    g = modellwerkzeug.waehlen(z, "gegenpruefer", alle, analysten=[opus])
+    assert (g["modell"], g["unabhaengig"]) == (fable, True) and {"modell": opus, "grund": "gleiches Grundmodell wie die Analysten"} in g["uebersprungen"], g
+    g = modellwerkzeug.naechstes(z, "gegenpruefer", opus, alle, analysten=[mythos])
+    assert (g["modell"], g["unabhaengig"], g["agent_model"]) == (sonnet, True, "sonnet"), g
+    g = modellwerkzeug.waehlen(z, "gegenpruefer", [fable], analysten=[mythos])
+    assert (g["modell"], g["unabhaengig"]) == (fable, False), g
+    # Nach Opus und Sonnet kommt Fable, als «nicht unabhängig». Bis zum 30.11.2026 sperrte der Rückfall alles, was in der festen Reihe
+    # (Opus, Fable, Mythos, Sonnet) vor Sonnet stand: Dann blieb keines, obwohl Fable frei und unversucht war
+    g = modellwerkzeug.naechstes(z, "gegenpruefer", sonnet, alle, versucht=[opus], analysten=[mythos])
+    assert (g["modell"], g["unabhaengig"], g["agent_model"], g["agent_effort"]) == (fable, False, "fable", "xhigh"), g
+    assert modellwerkzeug.naechstes(z, "gegenpruefer", "sonnet", alle, analysten=[mythos])["modell"] == fable, "Opus steht in der Versuchsreihe vor Sonnet"
+    assert modellwerkzeug.versuchsreihe(z, "gegenpruefer", [mythos]) == [opus, sonnet, fable, mythos]
+    assert modellwerkzeug.versuchsreihe(z, "gegenpruefer", [opus]) == [fable, mythos, sonnet, opus]
+    # Mythos lässt sich im Aufruf nicht angeben: Für die Gegenprüfung (Kopf: Opus) ist nach Fable Schluss, statt eines Aufrufs mit
+    # «claude-mythos-5-2», den das Agent-Werkzeug abwiese
+    g = modellwerkzeug.naechstes(z, "gegenpruefer", fable, alle, versucht=[opus, sonnet], analysten=[mythos])
+    assert g["modell"] is None and {"modell": mythos, "grund": modellwerkzeug.NICHT_ANGEBBAR} in g["uebersprungen"], g
+    g = modellwerkzeug.naechstes(z, "gegenpruefer", fable, [mythos, fable, opus], versucht=[opus], analysten=[mythos])
+    assert (g["modell"], g["agent_model"]) == (None, None), g
+    for liste in (alle, alle[1:], [mythos, fable, opus], [mythos, opus], [fable], [mythos]):
+        for an in ([mythos], [opus], [fable], [sonnet]):
+            faelle_ = [modellwerkzeug.plan(z, liste, an)] + [[modellwerkzeug.naechstes(z, aufgabe, m, liste, analysten=an)]
+                                                             for aufgabe in ("gegenpruefer", "rapportfuehrer", "socmint-analyst") for m in alle]
+            for p_ in (p_ for f_ in faelle_ for p_ in f_):
+                assert p_["agent_model"] in (None, "sonnet", "opus", "haiku", "fable"), (liste, an, p_)
+    # Die erste Zeile des Auftrags bei einem Wechsel schon im Plan: Sie nennt den Grund, der Hook liest ihn
+    p = {x["aufgabe"]: x for x in modellwerkzeug.plan(z, alle, [opus])}
+    assert p["gegenpruefer"]["wechsel_zeile"] == ("Modellwechsel: Opus 5.5 → Fable 5.2. Grund: Opus 5.5: gleiches Grundmodell wie die Analysten, "
+                                                   "die Gegenprüfung soll unabhängig bleiben"), p["gegenpruefer"]
+    assert p["infrastruktur-analyst"]["wechsel_zeile"] is None and p["fuehrung"]["wechsel_zeile"] is None
+    p = {x["aufgabe"]: x for x in modellwerkzeug.plan(z, alle[1:])}
+    assert p["blockchain-analyst"]["wechsel_zeile"] == f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: Mythos 5.2: {modellwerkzeug.NICHT_FREI}"
+    assert modellwerkzeug.naechstes(z, "blockchain-analyst", mythos, alle)["wechsel_zeile"] is None, "nach einem Abbruch nennt die Führung dessen Meldung"
+    # Modell nicht verfügbar: die Meldung von Claude Code 2.1.332 (Fehlerart model_not_found), nur in einer kurzen Antwort
+    weg = "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it. Run /model to pick a different model."
+    assert modellwerkzeug.abbruch_aus_text(weg) == {"art": "nicht_verfuegbar", "meldung": weg}
+    assert modellwerkzeug.abbruch_aus_text("The model claude-opus-5-5 is not available on your Bedrock deployment. Try switching to x.")["art"] == "nicht_verfuegbar"
+    assert modellwerkzeug.abbruch_aus_text("Befund. " * 100 + weg) is None
+    assert modellwerkzeug.abbruch_aus_text("You've hit your session limit · resets 1pm (UTC). Switch to another model to continue.")["art"] == "nutzungslimit"
+    # Die Befehlszeile, wie die Führung sie aufruft
+    r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan"], capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
+    aus = json.loads(r.stdout)
+    assert r.returncode == 0 and aus["freigeschaltet"] == [fable, opus, sonnet] and {x["aufgabe"] for x in aus["plan"]} == set(z["aufgaben"]), r.stdout[:300]
+    r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "naechstes", "blockchain-analyst", "--nach", fable],
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0 and json.loads(r.stdout)["agent_model"] == "opus", r.stdout[:300]
+    r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "naechstes", "erfunden", "--nach", fable], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 2 and "unbekannt" in r.stderr
+    # Wie unter Windows: Python schreibt in eine Pipe mit der Kodierung des Systems (cp1252), die den Pfeil «→» des Plans nicht kennt.
+    # Das Werkzeug stellt seine Ausgabe selbst auf UTF-8 (am 30.11.2026 brach es in der CI unter Windows ohne Ausgabe ab)
+    for befehl in (["plan"], ["naechstes", "blockchain-analyst", "--nach", fable], ["zeigen"]):
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), *befehl], capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT), "PYTHONIOENCODING": "cp1252"})
+        assert r.returncode == 0 and r.stdout.strip(), f"{befehl}: {r.returncode} {r.stderr[-300:]}"
+        if befehl[0] != "zeigen":
+            json.loads(r.stdout)
+    assert "→" in subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan"], capture_output=True, text=True, encoding="utf-8",
+                                 env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT), "PYTHONIOENCODING": "cp1252"}).stdout, \
+        "der Plan enthält den Pfeil: Ohne ihn prüfte diese Probe nichts"
+    settings = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))
+    assert "Bash(python3 tools/modelle.py *)" in settings["permissions"]["allow"] and "Bash(python tools/modelle.py *)" in settings["permissions"]["allow"], \
+        "die Führung braucht den Plan ohne Rückfrage"
+    skill = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
+    for stueck in ("python3 tools/modelle.py plan", "python3 tools/modelle.py naechstes", "Modellwechsel:", "agent_effort", "--analysten",
+                   "wechsel_zeile", "There's an issue with the selected model", "Modell nicht verfügbar"):
+        assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
+    assert "kein Modell an" not in skill, "der alte Satz «Gib beim Start eines Subagenten kein Modell an» gilt nicht mehr"
+    anleitung = " ".join(lesen(REPO / "CLAUDE.md").split())
+    assert "nicht freigeschaltet, verlangt sie gleich das nächste freigeschaltete" in anleitung and "Modell nicht verfügbar ist, startet sie" in anleitung
+
+
+MFALL = "MODELL-TEST-01"
+LIMIT_MELDUNG = "You've hit your session limit · resets 1pm (UTC). Switch to another model to continue."
+
+
+def modell_sitzung(sitzung: str) -> list[dict]:
+    """Spielt dem Sitzungs-Hook eine Ermittlung mit Modellwechsel vor: Der erste Lauf des blockchain-analyst endet am Nutzungslimit von
+    Mythos, der zweite läuft auf Fable. Die Verläufe sind Attrappen in der Form, die Claude Code 2.1.332 schreibt (gesehen am 30.11.2026)."""
+    mythos, fable, opus = (einrichten.MODELLE[n] for n in ("mythos", "fable", "opus"))
+    robin_fall(MFALL)       # eine leere Fallakte nur für diese Sitzungen: Die Zählungen anderer Tests bleiben unberührt
+    ordner = PROJEKT / "verlaeufe" / sitzung
+    ordner.mkdir(parents=True, exist_ok=True)
+
+    def verlauf(name: str, modell: str, effort: str, abbruch: str | None = None) -> str:
+        zeilen = [{"type": "user", "message": {"role": "user", "content": "Auftrag"}},
+                  {"type": "assistant", "requestedModel": modell, "effort": effort, "perTurnEffort": effort,
+                   "message": {"role": "assistant", "model": modell, "content": [{"type": "text", "text": "Zwischenstand"}]}},
+                  # Köder: «model» in einem Werkzeugergebnis zählt nicht
+                  {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": '{"model": "claude-koeder-9", "effort": "max"}'}]}}]
+        if abbruch:
+            zeilen.append({"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit", "apiError": "usage_limit_reached", "apiErrorStatus": 429,
+                           "perTurnEffort": effort, "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": abbruch}]}})
+        datei = ordner / f"{name}.jsonl"
+        datei.write_text("\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+        return str(datei)
+
+    haupt = {"transcript_path": verlauf("haupt", mythos, "high"), "effort": {"level": "high"}}
+    auftrag1 = {"subagent_type": "blockchain-analyst", "description": "Geldfluss", "prompt": f"Fall: {MFALL}\nGeldfluss klären.", "effort": "high"}
+    auftrag2 = {"subagent_type": "blockchain-analyst", "description": "Geldfluss", "model": "fable", "effort": "high",
+                "prompt": f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: {LIMIT_MELDUNG}\nFall: {MFALL}\nGeldfluss klären."}
+    auftrag4 = {"subagent_type": "rapportfuehrer", "description": "Rapport", "model": "opus", "prompt": f"Fall: {MFALL}"}
+    for e in (
+        {"hook_event_name": "SessionStart", "source": "startup", "model": fable},
+        {"hook_event_name": "UserPromptSubmit", "prompt": f"/ermittlung {MFALL}"},
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "mz1", "tool_input": auftrag1, **haupt},
+        {"hook_event_name": "SubagentStart", "agent_type": "blockchain-analyst", "agent_id": "b1"},
+        {"hook_event_name": "PreToolUse", "tool_name": "mcp__osint__fall_status", "tool_use_id": "mzb1", "agent_type": "blockchain-analyst", "agent_id": "b1",
+         "tool_input": {"fall": MFALL}, "effort": {"level": "high"}},
+        {"hook_event_name": "SubagentStop", "agent_type": "blockchain-analyst", "agent_id": "b1", "stop_hook_active": False,
+         "agent_transcript_path": verlauf("b1", mythos, "high", LIMIT_MELDUNG), "last_assistant_message": LIMIT_MELDUNG},
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "mz1", "tool_input": auftrag1, **haupt,
+         "tool_response": {"status": "completed", "agentId": "b1", "resolvedModel": mythos, "content": [{"type": "text", "text": LIMIT_MELDUNG}]}},
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "mz2", "tool_input": auftrag2, **haupt},
+        {"hook_event_name": "SubagentStart", "agent_type": "blockchain-analyst", "agent_id": "b2"},
+        {"hook_event_name": "SubagentStop", "agent_type": "blockchain-analyst", "agent_id": "b2", "stop_hook_active": False,
+         "agent_transcript_path": verlauf("b2", fable, "high")},
+        # Ein Bericht, der ein Kontingent erwähnt, ist kein Abbruch: Nur eine kurze Antwort mit der Meldung von Claude Code zählt
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "mz2", "tool_input": auftrag2, **haupt,
+         "tool_response": {"status": "completed", "agentId": "b2", "resolvedModel": fable,
+                           "content": [{"type": "text", "text": "Befundmeldung. Etherscan meldete ein rate limit. " + "Einzelheiten. " * 60 + LIMIT_MELDUNG}]}},
+        # Die Gegenprüfung startet ohne Angaben im Aufruf: Es gilt der Kopf (Opus 5.5, xhigh). Ein Ende kommt nicht: Nichts ist belegt
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "mz3", "tool_input": {"subagent_type": "gegenpruefer", "prompt": MFALL}, **haupt},
+        {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": "g3"},
+        {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "mzg3", "agent_type": "gegenpruefer", "agent_id": "g3",
+         "tool_input": {"file_path": f"faelle/{MFALL}/befunde.json"}},
+        # Verlangt Opus, gearbeitet hat Fable: Claude Code ist still ausgewichen
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "mz4", "tool_input": auftrag4, **haupt},
+        {"hook_event_name": "SubagentStop", "agent_type": "rapportfuehrer", "agent_id": "r4", "stop_hook_active": False,
+         "agent_transcript_path": verlauf("r4", fable, "high")},
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "mz4", "tool_input": auftrag4, **haupt,
+         "tool_response": {"status": "completed", "agentId": "r4", "resolvedModel": fable, "content": [{"type": "text", "text": "Befunde geschrieben."}]}},
+        # Ein Aufruf der Hauptsitzung, den eine Berechtigung verbot: Ihm folgt kein Abschluss, nur das Ende des Zugs (StopFailure). Er ist
+        # sicher vorbei. Zu ihm liest der Hook kein Modell (vor dem Aufruf)
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "mzx", "tool_input": {"command": "./setup.sh", "description": "Einrichtung"}, **haupt},
+        {"hook_event_name": "StopFailure", "error": "rate_limit", "error_details": LIMIT_MELDUNG, "transcript_path": haupt["transcript_path"]},
+    ):
+        code, _ = hook("protokoll_hook.py", {"session_id": sitzung, **e})
+        assert code == 0, e
+    return jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sitzung}.jsonl")
+
+
+@test("Sitzungs-Hook: Modell und Effort je Auftrag, verlangt und verwendet getrennt, Abbruch am Nutzungslimit und Rückfall mit Grund")
+def _():
+    mythos, fable, opus = (einrichten.MODELLE[n] for n in ("mythos", "fable", "opus"))
+    zeilen = modell_sitzung("modelle-rueckfall")
+    je = {(z["ereignis"], z.get("tool_use_id") or z.get("agent_id")): z for z in zeilen}
+    start = je[("SessionStart", None)]
+    assert start["modell_start"] == fable and "modell" not in start and start["anlass"] == "startup", "beim Start hat noch kein Modell geantwortet"
+    a1 = je[("PreToolUse", "mz1")]["auftrag"]
+    assert {k: a1.get(k) for k in ("aufgabe", "modell", "modell_herkunft", "effort", "effort_herkunft")} == \
+        {"aufgabe": "blockchain-analyst", "modell": mythos, "modell_herkunft": "Kopf des Agenten", "effort": "high", "effort_herkunft": "Aufruf"}, a1
+    assert a1["zuteilung"] == {"modell": mythos, "effort": "high"} and "rueckfall" not in a1, a1
+    assert je[("PreToolUse", "mz1")]["effort"] == "high" and je[("PreToolUse", "mzb1")]["effort"] == "high" and "effort" not in je[("PreToolUse", "mzg3")], \
+        "der Effort steht, wo Claude Code ihn meldet, und nur dort"
+    stop1 = je[("SubagentStop", "b1")]
+    assert stop1["abbruch"]["art"] == "nutzungslimit" and "hit your session limit" in stop1["abbruch"]["meldung"] and stop1["abbruch"]["fehler"] == "usage_limit_reached", stop1
+    assert stop1["verlauf"] == {"modelle": [mythos], "verlangt": [mythos], "effort": ["high"]} and stop1["modell"] == mythos, stop1
+    e1 = je[("PostToolUse", "mz1")]["auftrag_ergebnis"]
+    assert (e1["agent_id"], e1["modell"], e1["abbruch"]["art"]) == ("b1", mythos, "nutzungslimit"), e1
+    a2 = je[("PreToolUse", "mz2")]["auftrag"]
+    assert (a2["modell"], a2["modell_herkunft"], a2["effort"]) == (fable, "Aufruf", "high"), a2
+    assert a2["rueckfall"]["von"] == mythos and a2["rueckfall"]["auf"] == fable and a2["rueckfall"]["grund"].startswith("Nutzungslimit erreicht: You've hit"), a2
+    assert a2["vorher_nr"] == je[("PreToolUse", "mz1")]["nr"] and a2["wechsel_angabe"].startswith("Modellwechsel: Mythos 5.2 → Fable 5.2"), a2
+    assert "abbruch" not in je[("PostToolUse", "mz2")]["auftrag_ergebnis"], "ein langer Bericht, der ein Kontingent erwähnt, ist kein Abbruch"
+    a3 = je[("PreToolUse", "mz3")]["auftrag"]
+    assert (a3["modell"], a3["modell_herkunft"], a3["effort"], a3["effort_herkunft"]) == (opus, "Kopf des Agenten", "xhigh", "Kopf des Agenten"), a3
+    a4 = je[("PreToolUse", "mz4")]["auftrag"]
+    assert a4["modell"] == opus and a4["rueckfall"] == {"von": fable, "auf": opus, "grund": "Die Führung nannte keinen Grund."}, a4
+    fehler = je[("StopFailure", None)]
+    assert fehler["abbruch"] == {"art": "nutzungslimit", "fehler": "rate_limit", "meldung": LIMIT_MELDUNG} and fehler["modell"] == mythos, fehler
+    # Die Kette bleibt geschlossen
+    vorher = hashlib.sha256(b"sitzung|modelle-rueckfall").hexdigest()
+    for z in zeilen:
+        assert z["vorher"] == vorher and kette(z["vorher"], z) == z["kette"], f"Kette gebrochen bei {z['nr']}"
+        vorher = z["kette"]
+    # Ein Subagent ohne Kopf und ohne Angabe erbt das Modell der Sitzung: Das steht als solches da, nicht als erfundenes Modell
+    hook("protokoll_hook.py", {"session_id": "modelle-ohne-kopf", "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "x1",
+                               "tool_input": {"subagent_type": "general-purpose", "prompt": "x"}})
+    a = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / "modelle-ohne-kopf.jsonl")[-1]["auftrag"]
+    assert (a["modell"], a["modell_herkunft"], a["effort"], a["effort_herkunft"]) == (None, "Modell der Sitzung", None, "Standard von Claude Code") and "rueckfall" not in a, a
+    # Mythos nicht freigeschaltet: Verlangt die Führung Fable, nennt der Eintrag diesen Grund
+    lokal = PROJEKT / ".claude" / "settings.local.json"
+    assert not lokal.exists()
+    hook("protokoll_hook.py", {"session_id": "modelle-nicht-frei", "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "y1",
+                               "tool_input": {"subagent_type": "infrastruktur-analyst", "model": "fable", "effort": "high", "prompt": "x"}})
+    r = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / "modelle-nicht-frei.jsonl")[-1]["auftrag"]["rueckfall"]
+    assert r == {"von": mythos, "auf": fable, "grund": f"Mythos 5.2 ist {modellwerkzeug.NICHT_FREI}"}, r
+    # Gegenprüfung auf Fable, weil die Analysten auf Opus liefen: Die erste Zeile aus dem Plan nennt den Grund, der Eintrag übernimmt
+    # ihn ohne die Wiederholung von «Modellwechsel: …». Bis zum 30.11.2026 stand hier «Die Führung nannte keinen Grund.»
+    zeile = modellwerkzeug.waehlen(modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json"), "gegenpruefer", [fable, opus], analysten=[opus])["wechsel_zeile"]
+    hook("protokoll_hook.py", {"session_id": "modelle-unabhaengig", "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "u1",
+                               "tool_input": {"subagent_type": "gegenpruefer", "model": "fable", "effort": "xhigh", "prompt": f"{zeile}\nMODELL-TEST-01"}})
+    r = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / "modelle-unabhaengig.jsonl")[-1]["auftrag"]["rueckfall"]
+    assert r == {"von": opus, "auf": fable, "grund": "Opus 5.5: gleiches Grundmodell wie die Analysten, die Gegenprüfung soll unabhängig bleiben"}, r
+    # Ein Abbruch, zu dem das Ergebnis des Aufrufs keine Kennung des Subagenten nennt (der Aufruf scheiterte): zugeordnet über die Art
+    # des Subagenten. Danach «Modell nicht verfügbar» in der Antwort des Agent-Werkzeugs: auch das ist ein Abbruch mit Grund
+    ordner = PROJEKT / "verlaeufe" / "modelle-ohne-kennung"
+    ordner.mkdir(parents=True, exist_ok=True)
+    (ordner / "c1.jsonl").write_text(json.dumps({"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit", "apiError": "usage_limit_reached",
+                                                 "apiErrorStatus": 429, "message": {"role": "assistant", "model": "<synthetic>",
+                                                                                    "content": [{"type": "text", "text": LIMIT_MELDUNG}]}}) + "\n", encoding="utf-8")
+    weg = "There's an issue with the selected model (claude-fable-5-2). It may not exist or you may not have access to it."
+    k1 = {"subagent_type": "socmint-analyst", "prompt": "Konten klären", "effort": "high"}
+    k2 = {"subagent_type": "socmint-analyst", "model": "fable", "effort": "high", "prompt": f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: {LIMIT_MELDUNG}\nKonten klären"}
+    k3 = {"subagent_type": "socmint-analyst", "model": "opus", "effort": "xhigh", "prompt": f"Modellwechsel: Fable 5.2 → Opus 5.5. Grund: {weg}\nKonten klären"}
+    for e in ({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "k1", "tool_input": k1},
+              {"hook_event_name": "SubagentStop", "agent_type": "socmint-analyst", "agent_id": "c1", "agent_transcript_path": str(ordner / "c1.jsonl")},
+              {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "k1", "tool_input": k1, "error": "Agent stopped"},
+              {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "k2", "tool_input": k2},
+              {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "k2", "tool_input": k2,
+               "tool_response": {"status": "completed", "content": [{"type": "text", "text": weg}]}},
+              {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "k3", "tool_input": k3}):
+        assert hook("protokoll_hook.py", {"session_id": "modelle-ohne-kennung", **e})[0] == 0, e
+    je = {(z["ereignis"], z.get("tool_use_id")): z for z in jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / "modelle-ohne-kennung.jsonl")}
+    r2 = je[("PreToolUse", "k2")]["auftrag"]
+    assert r2["rueckfall"] == {"von": mythos, "auf": fable, "grund": f"Nutzungslimit erreicht: {LIMIT_MELDUNG}"} and r2["vorher_nr"] == je[("PreToolUse", "k1")]["nr"], r2
+    assert je[("PostToolUse", "k2")]["auftrag_ergebnis"]["abbruch"] == {"art": "nicht_verfuegbar", "meldung": weg}
+    assert je[("PreToolUse", "k3")]["auftrag"]["rueckfall"] == {"von": fable, "auf": opus, "grund": f"Modell nicht verfügbar: {weg}"}
+
+
+@test("Ermittlungsprotokoll: eigener Abschnitt zu Modell und Effort, je Zeile wer mit welchem Modell, und nie «verwendet» ohne Beleg")
+def _():
+    import csv as csvmodul
+    from html import unescape as html_unescape
+    mythos, fable, opus = (einrichten.MODELLE[n] for n in ("mythos", "fable", "opus"))
+    zeilen = modell_sitzung("modelle-protokoll")
+    z = protokollwerkzeug.zuteilung_laden()
+    mz = protokollwerkzeug.modelle_auswerten(zeilen)
+    a1, a2, a3, a4 = mz["auftraege"]
+    assert (a1["ausgang"], a1["abbruch"]["art"], a1["verwendet"], a1["modell_beleg"], a1["effort_verwendet"]) == \
+        ("abgebrochen", "nutzungslimit", [mythos], "Verlauf des Subagenten", ["high"]), a1
+    assert (a2["ausgang"], a2["verwendet"], a2["rueckfall"]["von"], a2["abweichung"]) == ("beendet", [fable], mythos, False), a2
+    assert (a3["aufgabe"], a3["ausgang"], a3["verwendet"], a3["effort_verwendet"], a3["agent_id"]) == ("gegenpruefer", "offen", [], [], "g3"), a3
+    assert (a4["verwendet"], a4["abweichung"]) == ([fable], True), "verlangt Opus, gearbeitet hat Fable: eine Abweichung"
+    assert mz["haupt"]["modelle-protokoll"]["start"] == [fable] and mz["haupt"]["modelle-protokoll"]["modelle"] == [mythos]
+    # Je Zeile: wer, mit welchem Modell und Effort. Ohne Beleg steht «(verlangt)»
+    je = {(x["ereignis"], x.get("tool_use_id")): x for x in zeilen}
+    assert protokollwerkzeug.durch_text(je[("PreToolUse", "mzb1")], mz, z) == "blockchain-analyst · Mythos 5.2, Effort high"
+    assert protokollwerkzeug.durch_text(je[("PreToolUse", "mzg3")], mz, z) == "gegenpruefer · Opus 5.5 (verlangt), Effort xhigh (verlangt)", \
+        "ohne Verlauf und ohne Meldung von Claude Code ist nichts «verwendet»"
+    assert protokollwerkzeug.durch_text(je[("PostToolUse", "mz2")], mz, z) == "hauptsitzung · Mythos 5.2, Effort high"
+    # Zu einem Schritt vor dem Aufruf liest der Hook kein Modell: Das Modell der Sitzung steht dann als «abgeleitet» da, nie als «verwendet»
+    assert protokollwerkzeug.durch_text(je[("PreToolUse", "mzx")], mz, z) == "hauptsitzung · Mythos 5.2 (abgeleitet), Effort high"
+    assert protokollwerkzeug.modell_angabe(je[("SessionStart", None)], mz)["modell"] == "", "beim Start der Sitzung hat kein Modell gearbeitet"
+    # Nach einem Wechsel mit /model gilt das neue Modell der Sitzung. Bis zum 30.11.2026 stand hier das alte, als «verwendet»
+    s_ = "modelle-wechsel"
+    wechsel = [{"sitzung": s_, "nr": 1, "ereignis": "SessionStart", "agent": "hauptsitzung", "modell_start": fable},
+               {"sitzung": s_, "nr": 2, "ereignis": "PreToolUse", "werkzeug": "Read", "agent": "hauptsitzung", "tool_use_id": "w0", "effort": "high"},
+               {"sitzung": s_, "nr": 3, "ereignis": "PostToolUse", "werkzeug": "Read", "agent": "hauptsitzung", "tool_use_id": "w0", "modell": mythos, "effort": "high"},
+               {"sitzung": s_, "nr": 4, "ereignis": "PostModelSwitch", "agent": "hauptsitzung", "modell": opus, "modell_vorher": mythos},
+               {"sitzung": s_, "nr": 5, "ereignis": "PreToolUse", "werkzeug": "Bash", "agent": "hauptsitzung", "tool_use_id": "w1", "effort": "high"}]
+    mw = protokollwerkzeug.modelle_auswerten(wechsel)
+    assert [protokollwerkzeug.modell_angabe(x, mw)["modell"] for x in wechsel] == ["", fable, mythos, "", opus], mw["haupt_bei"]
+    assert protokollwerkzeug.modell_angabe(wechsel[4], mw) == {"modell": opus, "modell_art": "abgeleitet", "effort": "high", "effort_art": "verwendet"}
+    assert protokollwerkzeug.durch_text(wechsel[4], mw, z) == "hauptsitzung · Opus 5.5 (abgeleitet), Effort high"
+    assert protokollwerkzeug.modell_angabe(wechsel[2], mw)["modell_art"] == "verwendet" and mw["haupt"][s_]["modelle"] == [mythos]
+    html_ = protokollwerkzeug.modelle_abschnitt(mz, z, zeilen)
+    text = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", html_)).split())
+    for stueck in ("6 Sprachmodelle und Effort", "Rückfall von Mythos 5.2 auf Fable 5.2. Grund: Nutzungslimit erreicht: You've hit your session limit",
+                   "verlangt war Opus 5.5, gearbeitet hat Fable 5.2", "✕ abgebrochen Nutzungslimit erreicht", "Modell: Kopf des Agenten · Effort: Aufruf",
+                   "Zug abgebrochen, Nutzungslimit erreicht", "Was sich nicht belegen lässt, steht nur als «verlangt» da", "laut Verlauf des Subagenten"):
+        assert stueck in text, f"Abschnitt 6 nennt «{stueck}» nicht"
+    zeile_g = re.search(r"<tr><td>[^<]*</td><td class='mono'>gegenpruefer</td>.*?</tr>", html_)
+    assert zeile_g and "nicht belegt" in zeile_g.group(0) and "ohne Ende im Protokoll" in zeile_g.group(0), "die Gegenprüfung ohne Ende hat nichts «verwendet»"
+    # Ganzes Protokoll: Abschnitt 6 steht vor der Integrität, die CSV nennt Modell und Effort mit ihrem Beleg
+    assert protokollwerkzeug.main([MFALL]) in (0, 1)
+    seite_html = lesen(PROJEKT / "faelle" / MFALL / "rapport" / "Ermittlungsprotokoll.html")
+    titel = [re.sub(r"<[^>]+>", "", t.split("</h2>")[0]) for t in re.split(r"(?=<h2>)", seite_html)[1:]]
+    assert titel[-2:] == ["6 Sprachmodelle und Effort", "7 Integrität und Aufbewahrung"], titel
+    assert "Rückfall von Mythos 5.2 auf Fable 5.2" in html_unescape(seite_html)
+    # Abschnitte 4 und 5 als Ganzes: je Zeile «durch» mit Modell und Effort, beim Auftrag was verlangt war, Start und Abbruch der Sitzung
+    teil = {t[:2]: t for t in re.split(r"<h2>", seite_html)[1:]}
+    vier, fuenf = teil["4 "], teil["5 "]
+    bash = [r for r in re.findall(r"<tr>.*?</tr>", vier, re.S) if "./setup.sh" in r]
+    assert bash and all("hauptsitzung<div class='klein'>Mythos 5.2 (abgeleitet), Effort high</div>" in r for r in bash), bash
+    assert all("ohne Abschluss" not in r and "Ohne Rückfrage nicht ausgeführt" in r for r in bash), \
+        "nach einem abgebrochenen Zug (StopFailure) ist der Aufruf sicher vorbei: nicht ausgeführt, nicht «ohne Abschluss»"
+    zeilen5 = re.findall(r"<tr>.*?</tr>", html_unescape(fuenf), re.S)
+    start = [r for r in zeilen5 if "Sitzung gestartet" in r]
+    assert start and all("Modell beim Start: Fable 5.2 (startup)" in r and "<td>hauptsitzung</td>" in r for r in start), start
+    abbruch = [r for r in zeilen5 if "Zug der Sitzung abgebrochen" in r]
+    assert abbruch and all("✕ Nutzungslimit erreicht: You've hit your session limit" in r for r in abbruch), abbruch
+    neustart = [r for r in zeilen5 if "blockchain-analyst: verlangt Fable 5.2, Effort high, Rückfall von Mythos 5.2 auf Fable 5.2" in r]
+    assert neustart and all("hauptsitzung<div class='klein'>Mythos 5.2, Effort high</div>" in r for r in neustart), neustart
+    assert any("gegenpruefer<div class='klein'>Opus 5.5 (verlangt), Effort xhigh (verlangt)</div>" in r for r in zeilen5), \
+        "Abschnitt 5: ohne Beleg «verlangt» unter «durch»"
+    with open(PROJEKT / "faelle" / MFALL / "rapport" / "Ermittlungsprotokoll.csv", encoding="utf-8", newline="") as f:
+        leser = csvmodul.DictReader(f, delimiter=";")
+        assert leser.fieldnames[-4:] == ["modell", "modell_beleg", "effort", "effort_beleg"], leser.fieldnames
+        werte = {(r["modell_beleg"], r["effort_beleg"]) for r in leser}
+    assert werte <= {("", ""), ("verwendet", "verwendet"), ("verwendet", ""), ("", "verwendet"), ("verlangt", "verlangt"), ("verwendet", "verlangt"),
+                     ("verlangt", "verwendet"), ("verlangt", ""), ("abgeleitet", "verwendet"), ("abgeleitet", "")}, werte
+    assert ("abgeleitet", "verwendet") in werte, "der verbotene Aufruf der Hauptsitzung nennt das Modell der Sitzung als «abgeleitet»"
+    # Die Oberfläche nennt es in einem Satz bei «Protokoll der Sitzung»
+    kurz = protokollwerkzeug.modelle_kurz(mz, z)
+    assert kurz.startswith("Hauptsitzung Mythos 5.2 (Effort high); 4 Aufträge an Subagenten; 2 Rückfälle: blockchain-analyst von Mythos 5.2 auf Fable 5.2") \
+        and "1 mit anderem Modell als verlangt" in kurz, kurz
+    assert "Sprachmodelle: " in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
+
+
+@test("Prüfung der Einrichtung: zeigt Modell und Effort je Aufgabe, die freigeschaltete Rückfallreihe, und prüft im Testaufruf jedes ihrer Modelle")
+def _():
+    from tools import pruefen
+    merker = (pruefen.still, list(pruefen.noetig_fehlt), list(pruefen.schritte), list(pruefen.gemeldet), pruefen.modell_testen, pruefen.anmeldung)
+    try:
+        pruefen.still = True
+        del pruefen.gemeldet[:]
+        pruefen.modelle(False)
+        zeilen = {was: (art, wie) for _a, art, was, wie in pruefen.gemeldet}
+        assert zeilen["Rückfallreihe"] == ("gut", "freigeschaltet: claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5"), zeilen.get("Rückfallreihe")
+        assert zeilen["Modell Gegenprüfung"][1].startswith("Opus 5.5, Effort xhigh") and zeilen["Modell Infrastruktur"][1].startswith("Fable 5.2, Effort high   (infrastruktur-analyst)   statt claude-mythos-5-2"), zeilen
+        assert "Zuteilung" not in zeilen and "Zuteilung der Modelle" not in pruefen.noetig_fehlt, "Kopf und Zuteilung stimmen überein"
+        gefragt: list[str] = []
+        pruefen.modell_testen = lambda modell: (gefragt.append(modell), ("ok", "antwortet"))[1]
+        pruefen.anmeldung = lambda: (True, "Konto")
+        pruefen.live_modelle()
+        assert gefragt == ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"], gefragt
+    finally:
+        pruefen.still, pruefen.modell_testen, pruefen.anmeldung = merker[0], merker[4], merker[5]
+        pruefen.noetig_fehlt[:], pruefen.schritte[:], pruefen.gemeldet[:] = merker[1], merker[2], merker[3]
 
 
 @test("Einrichtung trägt Schlüssel in .env ein, ohne Vorhandenes zu zerstören")
@@ -5326,6 +5716,17 @@ def _():
     muster = json.loads(lesen(REPO / "faelle" / "MUSTER-2026-001" / "fall.json"))
     assert muster.get("muster") is True and muster.get("sitzungen") == ["muster-sitzung-0001"], "der Musterfall nennt seine Sitzung nicht"
     assert "sitzungen_laden(fall_id, set(fall[\"sitzungen\"])" in lesen(REPO / "tools" / "protokoll.py"), "das Protokoll beachtet die Angabe nicht"
+    # Der Rückfall im Musterfall hat eigene Zeiten: erster Auftrag, Abbruch und Neustart des blockchain-analyst. Bis zum 30.11.2026 standen
+    # sie in derselben Sekunde
+    seite_ = lesen(REPO / "faelle" / "MUSTER-2026-001" / "rapport" / "Ermittlungsprotokoll.html")
+    sechs = seite_[seite_.find("<h2>6 "):seite_.find("<h2>7 ")]
+    auftraege = re.findall(r"<tr><td>(\d\d)\.(\d\d)\.(\d{4}) (\d\d:\d\d:\d\d)</td><td class='mono'>blockchain-analyst</td>", sechs)
+    zeiten = [f"{j}-{m}-{t} {u}" for t, m, j, u in auftraege]
+    assert len(zeiten) == 2 and zeiten[0] < zeiten[1], f"Auftrag und Neustart des blockchain-analyst brauchen verschiedene Zeiten: {zeiten}"
+    fuenf = seite_[seite_.find("<h2>5 "):seite_.find("<h2>6 ")]
+    ende = re.search(r"<tr><td>\d\d\.\d\d\.\d{4} (\d\d:\d\d:\d\d)</td><td>blockchain-analyst<div[^<]*</div></td><td class='mono'>Subagent beendet</td>"
+                     r"<td class='klein'>[^<]*Nutzungslimit erreicht", fuenf)
+    assert ende and zeiten[0][-8:] < ende.group(1) < zeiten[1][-8:], ("der Abbruch liegt zwischen Auftrag und Neustart", zeiten, ende and ende.group(1))
 
 
 IP_SCHLUESSEL = {"PROXYCHECK_API_KEY": vorlagen.PC_SCHLUESSEL, "IPAPI_API_KEY": vorlagen.IPAPI_SCHLUESSEL}
@@ -10147,6 +10548,18 @@ def _():
     spur = {e["id"]: e for e in alt.spur()["eintraege"]}
     assert (spur["X-0001"]["zeichen"], spur["X-0002"]["art_wort"], spur["X-0003"]["art_wort"]) == ("⊘", "Robin, lokal", "über Tor"), {n: (e["zeichen"], e["art_wort"]) for n, e in spur.items()}
     assert alt.kette()["ok"], "die Protokollkette prüft die gespeicherten Zeilen, nicht die eingeordneten"
+
+
+@test("Oberfläche: «Protokoll der Sitzung» nennt Modell und Effort der Hauptsitzung, die Aufträge an Subagenten und jeden Rückfall")
+def _():
+    modell_sitzung("modelle-oberflaeche")
+    text = Seite(ui_seiten.ergebnisse_seite(ui_daten.Fall(MFALL), False)).text
+    satz = text[text.find("Sprachmodelle:"):][:600]
+    assert satz.startswith("Sprachmodelle: Hauptsitzung Mythos 5.2 (Effort high);") and "Aufträge an Subagenten" in satz, satz
+    assert "blockchain-analyst von Mythos 5.2 auf Fable 5.2" in satz and "mit anderem Modell als verlangt" in satz and "Abschnitt 6" in satz, satz
+    # Ohne Sitzungsprotokoll steht die Zeile nicht da
+    leer = robin_fall("MODELL-TEST-LEER")
+    assert "Sprachmodelle:" not in Seite(ui_seiten.ergebnisse_seite(ui_daten.Fall(leer.name), False)).text
 
 
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")
@@ -17215,6 +17628,145 @@ def _():
     # Gegenprobe: B-15 kam mit der Fall-DB dazu, das README nannte weiter vierzehn Befunde und eine Hypothese
     alt = text.replace("fünfzehn Befunde", "vierzehn Befunde").replace("Zwei Hypothesen (B-08,\n  B-15)", "Eine Hypothese")
     assert alt != text and len(muster_readme_maengel(alt, fall)) == 2, muster_readme_maengel(alt, fall)
+
+
+def pdf_seiten(daten: bytes) -> int:
+    """Die Seiten eines PDF ohne Zusatzpaket: die Seitenobjekte (/Type /Page). Chrome legt sie offen ab, nicht in Objektströmen. Zur
+    Sicherheit muss die Zahl zur Wurzel des Seitenbaums passen (/Type /Pages ohne /Parent, ihr /Count), sonst bricht die Zählung ab."""
+    seiten = len(re.findall(rb"/Type\s*/Page(?![A-Za-z])", daten))
+    wurzeln = [int(m.group(1)) for d in re.findall(rb"<<(?:(?!<<|>>).)*>>", daten, re.S)
+               if re.search(rb"/Type\s*/Pages\b", d) and b"/Parent" not in d for m in [re.search(rb"/Count\s+(\d+)", d)] if m]
+    if not seiten or wurzeln != [seiten]:
+        raise AssertionError(f"Seiten nicht zählbar: {seiten} Seitenobjekte, Wurzel des Seitenbaums {wurzeln}")
+    return seiten
+
+
+def muster_seiten_maengel(readme: str, muster_readme: str, seiten: dict[str, int]) -> list[str]:
+    """Wo README.md («Muster ansehen») oder muster/README.md (Tabelle oben) für ein PDF unter muster/ eine andere Seitenzahl nennen,
+    als das PDF hat, oder keine. Leer, wenn alles stimmt."""
+    genannt = {
+        "README.md": {d: int(n) for n, d in re.findall(r"\(PDF, (\d+) Seiten\)\]\(muster/([\w.]+\.pdf)\)", readme)},
+        "muster/README.md": {d: int(n) for d, n in re.findall(r"^\| \[([\w.]+\.pdf)\]\(\1\) \|.*?(\d+) Seiten A4\.", muster_readme, re.M)},
+    }
+    return [f"{datei}: {pdf} hat {n} Seiten, genannt: {zahlen.get(pdf, 'keine Zahl')}"
+            for datei, zahlen in genannt.items() for pdf, n in sorted(seiten.items()) if zahlen.get(pdf) != n]
+
+
+@test("Musterfall: README.md und muster/README.md nennen für jedes PDF unter muster/ so viele Seiten, wie es hat. Gegenprobe mit dem Stand "
+      "nach dem Zusammenführen am 30.11.2026 (Ermittlungsprotokoll mit 29 statt 33 Seiten) und mit einem Seitenbaum, der nicht aufgeht")
+def _():
+    seiten = {pdf.name: pdf_seiten(pdf.read_bytes()) for pdf in sorted((REPO / "muster").glob("*.pdf"))}
+    assert set(seiten) == {"Abschlussrapport.pdf", "Ermittlungsprotokoll.pdf", "Datenblaetter.pdf"}, seiten
+    if shutil.which("pdfinfo"):         # wo es pdfinfo gibt (Linux und macOS nach der Einrichtung), zählt es gleich
+        for name, n in seiten.items():
+            info = subprocess.run(["pdfinfo", str(REPO / "muster" / name)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+            assert re.search(rf"^Pages:\s+{n}$", info, re.M), f"{name}: pdfinfo zählt anders als {n}: {info}"
+    readme, muster_readme = lesen(REPO / "README.md"), lesen(REPO / "muster" / "README.md")
+    maengel = muster_seiten_maengel(readme, muster_readme, seiten)
+    assert not maengel, f"Seitenzahlen der Muster-PDF stimmen nicht (PDF neu erzeugt? Dann die Zahl nachführen): {maengel}"
+    # Gegenprobe: Nach dem Zusammenführen nannte das README oben 29 Seiten, muster/README.md schon 33
+    n = seiten["Ermittlungsprotokoll.pdf"]
+    alt = readme.replace(f"Ermittlungsprotokoll (PDF, {n} Seiten)", f"Ermittlungsprotokoll (PDF, {n - 4} Seiten)")
+    assert alt != readme and muster_seiten_maengel(alt, muster_readme, seiten) == \
+        [f"README.md: Ermittlungsprotokoll.pdf hat {n} Seiten, genannt: {n - 4}"], muster_seiten_maengel(alt, muster_readme, seiten)
+    alt = muster_readme.replace(f"{seiten['Datenblaetter.pdf']} Seiten A4", "Seiten A4")
+    assert alt != muster_readme and len(muster_seiten_maengel(readme, alt, seiten)) == 1, muster_seiten_maengel(readme, alt, seiten)
+    # Gegenprobe zur Zählung: zwei Seiten, die Wurzel stimmt; sagt die Wurzel drei, bricht sie ab
+    zwei = b"1 0 obj <</Type /Pages /Count 2 /Kids [2 0 R 3 0 R]>> endobj 2 0 obj <</Type /Page /Parent 1 0 R>> endobj 3 0 obj <</Parent 1 0 R /Type/Page>>"
+    assert pdf_seiten(zwei) == 2
+    try:
+        pdf_seiten(zwei.replace(b"/Count 2", b"/Count 3"))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("ein Seitenbaum, der nicht aufgeht, ergab trotzdem eine Zahl")
+
+
+def selbsttests_linux_macos(quelle: str) -> int:
+    """So viele Selbsttests meldet ein Lauf unter Linux und macOS: alle Zeilen, die mit «@test(» beginnen, dazu die eingerückten Tests
+    direkt unter «if not WINDOWS:» (an ein Pseudo-Terminal gebunden). Der Test unter «if WINDOWS:» zählt nicht: Unter Windows meldet
+    der Lauf deshalb einen weniger. Diese Zahl nennt das README seit jeher, sie steht so in der Ausgabe von tools/selbsttest.py."""
+    return len(re.findall(r"^@test\(", quelle, re.M)) + len(re.findall(r"^if not WINDOWS:[^\n]*\n[ \t]+@test\(", quelle, re.M))
+
+
+def readme_selbsttest_maengel(readme: str, quelle: str) -> list[str]:
+    """Die Zahl der Selbsttests, die README.md nennt (Einrichtung, Schritt 6, und «Stand der Prüfung»), gegen die Zahl, die ein Lauf
+    unter Linux und macOS meldet (selbsttests_linux_macos). Leer, wenn beide Stellen stimmen."""
+    anzahl = selbsttests_linux_macos(quelle)
+    stellen = {"Einrichtung, Schritt 6": r"Einrichtung\s+mit\s+(\d+)\s+Selbsttests\s+prüfen", "Stand der Prüfung": r"^- (\d+) Selbsttests\s+ohne\s+Netz"}
+    return [f"README.md, {wo}: {treffer or 'keine Zahl'} statt {anzahl}"
+            for wo, muster in stellen.items() for treffer in [re.findall(muster, readme, re.M)] if treffer != [str(anzahl)]]
+
+
+@test("README.md nennt bei der Einrichtung und unter «Stand der Prüfung» dieselbe Zahl Selbsttests, und zwar so viele, wie ein Lauf unter "
+      "Linux und macOS meldet. Gegenprobe mit dem Stand nach dem Zusammenführen am 30.11.2026 (Einrichtung 202, Stand der Prüfung 207)")
+def _():
+    readme, quelle = lesen(REPO / "README.md"), lesen(REPO / "tools" / "selbsttest.py")
+    assert readme_selbsttest_maengel(readme, quelle) == [], readme_selbsttest_maengel(readme, quelle)
+    anzahl = selbsttests_linux_macos(quelle)
+    # Die drei an ein Terminal gebundenen Tests: zwei unter «if not WINDOWS:» zählen, der unter «if WINDOWS:» nicht
+    assert anzahl == len(re.findall(r"^@test\(", quelle, re.M)) + 2, anzahl
+    alt = re.sub(r"Einrichtung mit \d+ Selbsttests", "Einrichtung mit 202 Selbsttests", readme)
+    assert alt != readme and readme_selbsttest_maengel(alt, quelle) == [f"README.md, Einrichtung, Schritt 6: ['202'] statt {anzahl}"], \
+        readme_selbsttest_maengel(alt, quelle)
+    # Ein Test mehr in der Quelle, das README nicht nachgeführt: beide Stellen fallen auf, auch bei einem Test nur für Linux und macOS
+    assert len(readme_selbsttest_maengel(readme, quelle + '\n@test("neu")\ndef _():\n    pass\n')) == 2
+    assert len(readme_selbsttest_maengel(readme, quelle + '\nif not WINDOWS:\n    @test("neu")\n    def _():\n        pass\n')) == 2
+    # Ein Test nur für Windows ändert die Zahl unter Linux und macOS nicht
+    assert readme_selbsttest_maengel(readme, quelle + '\nif WINDOWS:\n    @test("neu")\n    def _():\n        pass\n') == []
+
+
+def auftrag_ohne_abgleich(zeilen: list[dict], abfragen: list[dict]) -> list[str]:
+    """Aufträge an den rapportfuehrer im Sitzungsprotokoll, die den jüngsten Abgleich mit der Fall-DB (fall_bezuege) davor nicht nennen
+    (Skill ermittlung, Phase 6: «Nenne dem rapportfuehrer dessen protokoll_id»). Gab es davor keinen Abgleich, ist auch das ein Mangel.
+    Leer, wenn jeder Auftrag seinen Abgleich nennt."""
+    abgleiche = sorted((e["zeit_utc"], e["nr"], e["id"]) for e in abfragen if e.get("werkzeug") == "fall_bezuege")
+    maengel = []
+    for z in zeilen:
+        eingabe = z.get("eingabe") if isinstance(z.get("eingabe"), dict) else {}
+        if z.get("ereignis") != "PreToolUse" or z.get("werkzeug") not in ("Agent", "Task") or eingabe.get("subagent_type") != "rapportfuehrer":
+            continue
+        prompt = eingabe.get("prompt")
+        prompt = str((prompt.get("anfang") if isinstance(prompt, dict) else prompt) or "")
+        davor = [pid for zeit, _, pid in abgleiche if zeit <= z["zeit_utc"]]
+        if not davor or not re.search(rf"\b{davor[-1]}\b", prompt):
+            maengel.append(f"{z.get('zeit_lokal')}: Der Auftrag nennt {davor[-1] if davor else 'keinen Abgleich davor'} nicht: {prompt!r}")
+    return maengel
+
+
+@test("Musterfall: Der Auftrag an den rapportfuehrer nennt die protokoll_id des jüngsten Abgleichs mit der Fall-DB, im Sitzungsprotokoll und "
+      "im Ermittlungsprotokoll (Skill ermittlung, Phase 6). Gegenprobe mit dem Auftrag, wie er bis zum 30.11.2026 lautete")
+def _():
+    fall = REPO / "faelle" / "MUSTER-2026-001"
+    abfragen = jsonl_lesen(fall / "protokoll" / "abfragen.jsonl")
+    abgleich = [e["id"] for e in abfragen if e.get("werkzeug") == "fall_bezuege"]
+    assert abgleich, "der Musterfall gleicht vor dem Rapport mit der Fall-DB ab"
+    # Das Ermittlungsprotokoll im Repo, Abschnitt 5 (Sitzungsverlauf): Dort steht der Auftrag der Hauptsitzung mit seinem Text
+    seite_ = lesen(fall / "rapport" / "Ermittlungsprotokoll.html")
+    fuenf = seite_[seite_.find("<h2>5 "):seite_.find("<h2>6 ")]
+    auftraege = re.findall(r"<td class='mono'>Agent</td><td class='klein'>([^<]*?) · rapportfuehrer: verlangt", fuenf)
+    assert auftraege and all(re.search(rf"\b{abgleich[-1]}\b", a) for a in auftraege), \
+        f"Ermittlungsprotokoll, Abschnitt 5: Der Auftrag an den rapportfuehrer nennt {abgleich[-1]} nicht: {auftraege}"
+    # Das Sitzungsprotokoll selbst liegt nicht im Repo. Es entsteht mit dem Musterfall (die Einrichtung baut ihn vor den Selbsttests)
+    sitzung = REPO / "protokoll" / "sitzungen" / "muster-sitzung-0001.jsonl"
+    zeilen = jsonl_lesen(sitzung) if sitzung.is_file() else []
+    if zeilen:
+        assert any(z.get("werkzeug") == "Agent" and (z.get("eingabe") or {}).get("subagent_type") == "rapportfuehrer" for z in zeilen)
+        assert auftrag_ohne_abgleich(zeilen, abfragen) == [], \
+            f"Sitzungsprotokoll des Musterfalls (neu bauen: python3 tools/musterfall.py): {auftrag_ohne_abgleich(zeilen, abfragen)}"
+    # Gegenprobe: der Auftrag, wie er bis zum 30.11.2026 lautete, und ein Auftrag vor jedem Abgleich
+    zeit = next(e["zeit_utc"] for e in abfragen if e["id"] == abgleich[-1])
+    alt = {"ereignis": "PreToolUse", "werkzeug": "Agent", "zeit_utc": zeit, "zeit_lokal": "",
+           "eingabe": {"subagent_type": "rapportfuehrer", "prompt": "Fall: MUSTER-2026-001\nBefunde aus dem Arbeitsstand schreiben."}}
+    neu = {**alt, "eingabe": {**alt["eingabe"], "prompt": alt["eingabe"]["prompt"] + f"\nJüngster Abgleich mit der Fall-DB (fall_bezuege): {abgleich[-1]}."}}
+    assert auftrag_ohne_abgleich([neu], abfragen) == [] and len(auftrag_ohne_abgleich([alt], abfragen)) == 1
+    assert len(auftrag_ohne_abgleich([{**neu, "zeit_utc": "2026-01-01T00:00:00Z"}], abfragen)) == 1, "vor dem Abgleich kann ihn kein Auftrag nennen"
+    # Eine ID, die nur mit dem Anfang übereinstimmt (P-00931), gilt nicht
+    falsch = {**neu, "eingabe": {**neu["eingabe"], "prompt": neu["eingabe"]["prompt"].replace(abgleich[-1], abgleich[-1] + "1")}}
+    assert len(auftrag_ohne_abgleich([falsch], abfragen)) == 1
+    html_alt = fuenf.replace(f" (fall_bezuege): {abgleich[-1]}.", "")
+    assert html_alt != fuenf and not all(re.search(rf"\b{abgleich[-1]}\b", a) for a in
+                                         re.findall(r"<td class='mono'>Agent</td><td class='klein'>([^<]*?) · rapportfuehrer: verlangt", html_alt))
 
 
 # --------------------------------------------------------------------------- Ausgabe

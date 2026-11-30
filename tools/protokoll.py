@@ -35,6 +35,7 @@ if __name__ == "__main__":
     plattform.start()
 
 from gateway.akte import SITZUNGEN, extern_lesen, fall_daten, fall_pfad, ist_abfrage, jsonl_lesen, kette, kette_pruefen  # noqa: E402
+from tools import modelle as modellwerkzeug  # noqa: E402
 from tools._html import balken, csv_sicher, esc, kachel, kuerzen, seite  # noqa: E402
 
 try:
@@ -171,7 +172,7 @@ def nicht_ausgefuehrt(sitzung: list[dict]) -> list[dict]:
         wartend: dict[str, list[int]] = {}  # je Art des Subagenten die Aufträge, zu denen noch keiner erschienen ist
         bekannt: set[str] = set()
         for i, z in enumerate(zeilen):
-            if z.get("ereignis") in ("SubagentStop", "Stop"):
+            if z.get("ereignis") in ("SubagentStop", "Stop", "StopFailure"):      # StopFailure: Der Zug brach ab, etwa am Nutzungslimit
                 beendet[wer(z)] = i
             if wer(z) and wer(z) not in bekannt:
                 # Der erste Eintrag eines Subagenten gehört zum jüngsten Auftrag seiner Art, zu dem noch keiner erschienen ist. Das
@@ -301,12 +302,299 @@ def akteure_aus(sitzung: list[dict], abfragen: list[dict], fall_id: str) -> dict
     return akteure
 
 
+# --------------------------------------------------------------------------- Sprachmodelle und Effort
+
+def zuteilung_laden() -> dict:
+    """Die Zuteilung aus .claude/modelle.json, für die Namen der Modelle. Fehlt sie, bleiben die Kennungen stehen."""
+    try:
+        return modellwerkzeug.laden()
+    except (OSError, ValueError):
+        return {}
+
+
+def _dazu(liste: list, wert: object) -> None:
+    if isinstance(wert, str) and wert and wert not in liste:
+        liste.append(wert)
+
+
+def modelle_auswerten(sitzung: list[dict]) -> dict:
+    """Welche Sprachmodelle mit welchem Effort gearbeitet haben, aus den Sitzungsprotokollen. Auch die Oberfläche nimmt es von hier.
+
+        auftraege  je Auftrag an einen Subagenten: was verlangt war (Modell, Effort, woher die Angabe kam, Zuteilung, Rückfall)
+                   und was belegt ist (verwendete Modelle und Effort laut Claude Code, Ausgang, Abbruch)
+        haupt      je Sitzung die Hauptsitzung: Modell beim Start, Modelle, die geantwortet haben, Effort, Wechsel, Abbrüche
+        agenten    je Subagent (agent_id) Modell und Effort, mit der Angabe, ob sie belegt («verwendet») oder nur «verlangt» sind
+        haupt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf dem die Sitzung zu dieser Zeit stand: das zuletzt
+                   belegte, oder nach einem Wechsel (PostModelSwitch) das neue, oder vor der ersten Antwort das Modell beim Start
+
+    «verwendet» heisst: Claude Code hat es festgehalten, im Verlauf des Subagenten, in der Antwort des Agent-Werkzeugs oder beim
+    Werkzeugaufruf (effort). Was nur im Aufruf oder im Kopf der Agentendatei steht, heisst «verlangt». Was aus haupt_bei kommt, heisst
+    «abgeleitet»: Zu diesem Schritt selbst hat Claude Code kein Modell gemeldet. Bis zum 30.11.2026 hiess es «verwendet», auch nach
+    einem Wechsel mit /model, und nannte dann das alte Modell."""
+    je: dict[str, list[dict]] = {}
+    for z in sitzung:
+        je.setdefault(str(z.get("sitzung") or ""), []).append(z)
+    auftraege: list[dict] = []
+    haupt: dict[str, dict] = {}
+    agenten: dict[str, dict] = {}
+    haupt_bei: dict[tuple, str] = {}
+    for sid, zeilen in je.items():
+        zeilen = sorted(zeilen, key=lambda z: z.get("nr") or 0)
+        h = {"sitzung": sid, "start": [], "modelle": [], "effort": [], "wechsel": [], "abbrueche": []}
+        ergebnisse = {z["tool_use_id"]: z for z in zeilen if z.get("ereignis") in ENDE and z.get("werkzeug") in AUFTRAG and z.get("tool_use_id")}
+        stops = {str(z["agent_id"]): z for z in zeilen if z.get("ereignis") == "SubagentStop" and z.get("agent_id")}
+        effort_je: dict[str, list[str]] = {}
+        eigene: list[dict] = []
+        wartend: dict[str, list[dict]] = {}
+        bekannt: set[str] = set()
+        aktuell = ""
+        for z in zeilen:
+            aid = str(z.get("agent_id") or "")
+            if aid:
+                _dazu(effort_je.setdefault(aid, []), z.get("effort"))
+            else:
+                if z.get("ereignis") == "SessionStart":
+                    _dazu(h["start"], z.get("modell_start"))
+                    aktuell = z.get("modell_start") or aktuell
+                elif z.get("modell") and z.get("ereignis") not in ("PostModelSwitch", "SubagentStop"):
+                    _dazu(h["modelle"], z["modell"])
+                    aktuell = z["modell"]
+                _dazu(h["effort"], z.get("effort"))
+                if z.get("ereignis") == "PostModelSwitch":
+                    h["wechsel"].append(z)
+                    aktuell = z.get("modell") or ""     # ab hier gilt das neue Modell; ohne Angabe ist nichts mehr bekannt
+                if z.get("ereignis") == "StopFailure":
+                    h["abbrueche"].append(z)
+                if aktuell:
+                    haupt_bei[(sid, z.get("nr"))] = aktuell
+            if z.get("ereignis") == "PreToolUse" and z.get("werkzeug") in AUFTRAG and isinstance(z.get("auftrag"), dict):
+                erg = (ergebnisse.get(z.get("tool_use_id")) or {}).get("auftrag_ergebnis") or {}
+                a = {**z["auftrag"], "zeit_utc": z.get("zeit_utc"), "sitzung": sid, "nr": z.get("nr"), "durch": z.get("agent") or "hauptsitzung",
+                     "tool_use_id": z.get("tool_use_id"), "agent_id": erg.get("agent_id"), "ergebnis": erg,
+                     "abgeschlossen": z.get("tool_use_id") in ergebnisse}
+                eigene.append(a)
+                if not a["agent_id"]:
+                    wartend.setdefault(str(a.get("aufgabe") or ""), []).append(a)
+            if aid and aid not in bekannt:
+                # Ohne Kennung im Ergebnis gehört der erste Eintrag eines Subagenten zum jüngsten Auftrag seiner Art, zu dem noch keiner
+                # erschienen ist (wie in nicht_ausgefuehrt)
+                bekannt.add(aid)
+                w = wartend.get(str(z.get("agent") or ""))
+                if w and aid not in {a.get("agent_id") for a in eigene}:
+                    w.pop()["agent_id"] = aid
+        for a in eigene:
+            stop = stops.get(str(a.get("agent_id") or "")) if a.get("agent_id") else None
+            erg = a["ergebnis"]
+            verlauf = (stop or {}).get("verlauf") or {}
+            verwendet: list[str] = []
+            for m in (verlauf.get("modelle") or []) + ([stop["modell"]] if stop and stop.get("modell") else []):
+                _dazu(verwendet, m)
+            beleg = "Verlauf des Subagenten" if verwendet else ""
+            if not verwendet:
+                for m in (erg.get("modelle") or []) + ([erg["modell"]] if erg.get("modell") else []):
+                    _dazu(verwendet, m)
+                beleg = "Antwort von Claude Code" if verwendet else ""
+            efforts = list(verlauf.get("effort") or [])
+            for e in effort_je.get(str(a.get("agent_id") or ""), []):
+                _dazu(efforts, e)
+            abbruch = (stop or {}).get("abbruch") or erg.get("abbruch")
+            asynchron = erg.get("status") == "async_launched"
+            # Claude Code ist ausgewichen: Geantwortet hat ein anderes Modell als verlangt (etwa weil das verlangte nicht freigeschaltet ist),
+            # oder es wechselte mitten im Lauf
+            a["abweichung"] = bool(verwendet and a.get("modell") and (a["modell"] not in verwendet or len(verwendet) > 1))
+            a.update({"verwendet": verwendet, "modell_beleg": beleg, "effort_verwendet": efforts, "abbruch": abbruch,
+                      "ausgang": "abgebrochen" if abbruch else "beendet" if stop or (a["abgeschlossen"] and not asynchron) else "offen"})
+            if a.get("agent_id"):
+                agenten[str(a["agent_id"])] = {
+                    "modell": verwendet[-1] if verwendet else a.get("modell"), "modell_art": "verwendet" if verwendet else "verlangt",
+                    "effort": efforts[-1] if efforts else a.get("effort"), "effort_art": "verwendet" if efforts else "verlangt"}
+        for aid, stop in stops.items():      # Subagenten ohne erfassten Auftrag (ältere Sitzungsprotokolle)
+            if aid not in agenten and (stop.get("modell") or effort_je.get(aid)):
+                agenten[aid] = {"modell": stop.get("modell"), "modell_art": "verwendet" if stop.get("modell") else "",
+                                "effort": (effort_je.get(aid) or [None])[-1], "effort_art": "verwendet" if effort_je.get(aid) else ""}
+        for aid, efforts in effort_je.items():
+            if aid not in agenten and efforts:
+                agenten[aid] = {"modell": None, "modell_art": "", "effort": efforts[-1], "effort_art": "verwendet"}
+        auftraege += eigene
+        if any(h[k] for k in ("start", "modelle", "effort", "wechsel", "abbrueche")):
+            haupt[sid] = h
+    auftraege.sort(key=lambda a: (a.get("zeit_utc") or "", a["sitzung"], a.get("nr") or 0))
+    return {"auftraege": auftraege, "haupt": haupt, "agenten": agenten, "haupt_bei": haupt_bei}
+
+
+def modelle_kurz(mz: dict, zuteilung: dict) -> str:
+    """Modelle und Wechsel in einem Satz, für die Oberfläche."""
+    name = lambda m: modellwerkzeug.name(zuteilung, m)      # noqa: E731
+    haupt = [m for x in mz["haupt"].values() for m in x["modelle"]]
+    effort = [e for x in mz["haupt"].values() for e in x["effort"]]
+    teile = [f"Hauptsitzung {', '.join(dict.fromkeys(name(m) for m in haupt)) or 'nicht belegt'}"
+             + (f" (Effort {', '.join(dict.fromkeys(effort))})" if effort else "")]
+    if mz["auftraege"]:
+        teile.append(f"{len(mz['auftraege'])} {'Auftrag' if len(mz['auftraege']) == 1 else 'Aufträge'} an Subagenten")
+    wechsel = [a for a in mz["auftraege"] if a.get("rueckfall")]
+    if wechsel:
+        teile.append(f"{len(wechsel)} {'Rückfall' if len(wechsel) == 1 else 'Rückfälle'}: " + "; ".join(
+            f"{a.get('aufgabe')} von {name(a['rueckfall'].get('von'))} auf {name(a['rueckfall'].get('auf'))}" for a in wechsel))
+    abweichend = [a for a in mz["auftraege"] if a.get("abweichung")]
+    if abweichend:
+        teile.append(f"{len(abweichend)} mit anderem Modell als verlangt")
+    return "; ".join(teile) + ". Einzelheiten im Ermittlungsprotokoll, Abschnitt 6."
+
+
+def modell_angabe(z: dict, mz: dict) -> dict:
+    """Modell und Effort zu einem Eintrag des Sitzungsprotokolls: {"modell", "modell_art", "effort", "effort_art"}.
+    Der Effort eines Eintrags ist der, den Claude Code bei genau diesem Schritt meldete."""
+    aid = str(z.get("agent_id") or "")
+    if aid:
+        ag = mz["agenten"].get(aid) or {}
+        modell, modell_art = ag.get("modell"), ag.get("modell_art") or ""
+        effort, effort_art = (z["effort"], "verwendet") if z.get("effort") else (ag.get("effort"), ag.get("effort_art") or "")
+    else:
+        eigen = z.get("ereignis") not in ("PostModelSwitch", "SubagentStop", "SessionStart")
+        modell, modell_art = (z.get("modell"), "verwendet") if eigen and z.get("modell") else (None, "")
+        if not modell and eigen:
+            # Zu diesem Schritt hat der Hook kein Modell gelesen (etwa vor einem Aufruf): genannt wird das Modell, auf dem die Sitzung
+            # stand, als «abgeleitet». Ein Wechsel oder der Start der Sitzung ist kein Schritt eines Modells: Dort steht keines
+            modell, modell_art = mz["haupt_bei"].get((str(z.get("sitzung") or ""), z.get("nr"))), "abgeleitet"
+        effort, effort_art = (z.get("effort"), "verwendet") if z.get("effort") else (None, "")
+    return {"modell": modell or "", "modell_art": modell_art if modell else "", "effort": effort or "", "effort_art": effort_art if effort else ""}
+
+
+def modell_text(angabe: dict, zuteilung: dict | None = None) -> str:
+    """«Mythos 5.2, Effort high». Was nur verlangt und nicht belegt ist, trägt den Zusatz «(verlangt)», was aus dem Stand der Sitzung
+    abgeleitet ist, «(abgeleitet)»."""
+    teile = []
+    if angabe.get("modell"):
+        teile.append(modellwerkzeug.name(zuteilung or {}, angabe["modell"])
+                     + {"verlangt": " (verlangt)", "abgeleitet": " (abgeleitet)"}.get(angabe.get("modell_art") or "", ""))
+    if angabe.get("effort"):
+        teile.append(f"Effort {angabe['effort']}" + (" (verlangt)" if angabe.get("effort_art") == "verlangt" else ""))
+    return ", ".join(teile)
+
+
+def durch_text(z: dict | None, mz: dict, zuteilung: dict) -> str | None:
+    """Wer einen Schritt gemacht hat, mit Modell und Effort: «infrastruktur-analyst · Mythos 5.2, Effort high»."""
+    if not z or not z.get("agent"):
+        return None
+    text = modell_text(modell_angabe(z, mz), zuteilung)
+    return f"{z['agent']} · {text}" if text else str(z["agent"])
+
+
+def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
+    """Abschnitt 6 des Ermittlungsprotokolls: welches Modell mit welchem Effort verlangt war, welches gearbeitet hat, und jeder Wechsel."""
+    name = lambda m: modellwerkzeug.name(zuteilung, m)      # noqa: E731
+    h = ["<h2>6 Sprachmodelle und Effort</h2>"
+         "<p class='klein'>Ein Sprachmodell ist das KI-Programm, das liest, plant und schreibt. Der Effort sagt, wie gründlich es vor einer "
+         "Antwort nachdenkt, in fünf Stufen von «low» bis «max». Welches Modell mit welchem Effort welche Aufgabe übernimmt, legt die "
+         "Zuteilung des Arbeitsplatzes fest (.claude/modelle.json). Kann ein Modell nicht arbeiten, etwa weil sein Nutzungslimit erreicht "
+         "ist, übernimmt das nächste der Reihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. "
+         "«Verlangt» heisst: So stand es im Auftrag oder im Kopf der Agentendatei. «Verwendet» heisst: So hat Claude Code es festgehalten, "
+         "im Verlauf des Subagenten, in seiner Antwort oder bei einem Werkzeugaufruf. Was sich nicht belegen lässt, steht nur als «verlangt» da. "
+         "«Abgeleitet» heisst: Zu diesem Schritt der Hauptsitzung hat Claude Code kein Modell gemeldet, etwa weil er vor dem Aufruf "
+         "festgehalten wurde. Genannt ist das Modell, auf dem die Sitzung damals stand: das zuletzt belegte, nach einem Wechsel das neue. "
+         "Dieselben Angaben stehen in den Abschnitten 2 bis 5 bei jedem Schritt unter «durch».</p>"]
+    eingesetzt: dict[str, list[str]] = {}
+    for z in sitzung:
+        if z.get("modell") and z.get("ereignis") != "PostModelSwitch":
+            _dazu(eingesetzt.setdefault(z.get("agent") or "hauptsitzung", []), z["modell"])
+    for a in mz["auftraege"]:
+        for m in a.get("verwendet") or []:
+            _dazu(eingesetzt.setdefault(str(a.get("aufgabe") or "?"), []), m)
+    if eingesetzt:
+        h.append("<p class='klein'><b>Eingesetzte Sprachmodelle:</b> "
+                 + " · ".join(f"{esc(agent)}: <span class='mono'>{esc(', '.join(modelle))}</span>" for agent, modelle in sorted(eingesetzt.items()))
+                 + "</p>")
+    if not sitzung:
+        h.append("<p class='klein'>Kein Sitzungsprotokoll vorhanden.</p>")
+        return "\n".join(h)
+
+    h.append("<h3>Hauptsitzung</h3>")
+    if mz["haupt"]:
+        h.append("<div class='tabelle-breit'><table><tr><th>Sitzung</th><th>Modell beim Start</th><th>Modell verwendet</th>"
+                 "<th>Effort verwendet</th><th>Wechsel und Abbrüche</th></tr>")
+        for sid, x in sorted(mz["haupt"].items()):
+            ereignisse = [f"{lokal(w.get('zeit_utc'))}: Modell gewechselt von {name(w.get('modell_vorher'))} auf {name(w.get('modell'))}"
+                          + (f" ({w.get('anlass')})" if w.get("anlass") else "") for w in x["wechsel"]]
+            ereignisse += [f"{lokal(s.get('zeit_utc'))}: Zug abgebrochen, {modellwerkzeug.ARTEN.get((s.get('abbruch') or {}).get('art'), 'Fehler')}"
+                           + (f" auf {name(s.get('modell'))}" if s.get("modell") else "")
+                           + (f": {(s.get('abbruch') or {}).get('meldung')}" if (s.get("abbruch") or {}).get("meldung") else "") for s in x["abbrueche"]]
+            h.append(f"<tr><td class='mono'>{esc(kuerzen(sid, 14))}</td><td>{esc(', '.join(name(m) for m in x['start']) or '–')}</td>"
+                     f"<td>{esc(', '.join(name(m) for m in x['modelle']) or 'nicht belegt')}</td>"
+                     f"<td>{esc(', '.join(x['effort']) or 'nicht belegt')}</td><td class='klein'>{'<br>'.join(esc(t) for t in ereignisse) or 'keine'}</td></tr>")
+        h.append("</table></div>")
+    else:
+        h.append("<p class='klein'>Keine Angaben. Das Sitzungsprotokoll hält Modell und Effort der Hauptsitzung seit dem 30.11.2026 fest.</p>")
+
+    h.append("<h3>Aufträge an Subagenten</h3>")
+    if mz["auftraege"]:
+        h.append("<div class='tabelle-breit'><table><tr><th style='width:12%'>Zeit</th><th style='width:17%'>Aufgabe</th>"
+                 "<th style='width:30%'>verlangt</th><th style='width:20%'>verwendet</th><th>Ausgang</th></tr>")
+        for a in mz["auftraege"]:
+            verlangt = modell_text({"modell": a.get("modell"), "modell_art": "", "effort": a.get("effort"), "effort_art": ""}, zuteilung) or "nichts angegeben"
+            herkunft = f"Modell: {a.get('modell_herkunft') or '?'} · Effort: {a.get('effort_herkunft') or '?'}"
+            zu = a.get("zuteilung") or {}
+            zusatz = []
+            if zu and (zu.get("modell") != a.get("modell") or zu.get("effort") != a.get("effort")):
+                zusatz.append(f"Zuteilung: {name(zu.get('modell'))}, Effort {zu.get('effort')}")
+            r = a.get("rueckfall")
+            if r:
+                zusatz.append(f"<b>Rückfall</b> von {esc(name(r.get('von')))} auf {esc(name(r.get('auf')))}. Grund: {esc(r.get('grund') or '?')}")
+            verwendet = modell_text({"modell": ", ".join(name(m) for m in a["verwendet"]) if a["verwendet"] else "",
+                                     "effort": ", ".join(a["effort_verwendet"])}) or "nicht belegt"
+            beleg = f"laut {a['modell_beleg']}" if a.get("modell_beleg") else ""
+            if a["ausgang"] == "abgebrochen":
+                ab = a.get("abbruch") or {}
+                ausgang = (f"<span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>✕ abgebrochen</span> "
+                           f"{esc(modellwerkzeug.ARTEN.get(ab.get('art'), 'Abbruch'))}" + (f": {esc(ab.get('meldung'))}" if ab.get("meldung") else ""))
+            elif a["ausgang"] == "beendet":
+                ausgang = "<span class='marke'><span class='punkt' style='background:var(--gut)'></span>✓ beendet</span>"
+            else:
+                ausgang = ("<span class='marke'><span class='punkt' style='background:var(--neutral)'></span>ohne Ende im Protokoll</span> "
+                           "Lief noch, als das Protokoll entstand, oder die Sitzung endete vorher.")
+            h.append(f"<tr><td>{esc(lokal(a.get('zeit_utc')))}</td><td class='mono'>{esc(a.get('aufgabe') or '?')}</td>"
+                     f"<td>{esc(verlangt)}<div class='klein'>{esc(herkunft)}</div>"
+                     + "".join(f"<div class='klein'>{t if t.startswith('<b>') else esc(t)}</div>" for t in zusatz) + "</td>"
+                     f"<td>{esc(verwendet)}<div class='klein'>{esc(beleg)}</div></td><td class='klein'>{ausgang}</td></tr>")
+        h.append("</table></div>")
+    else:
+        h.append("<p class='klein'>Keine Aufträge mit Angaben zu Modell und Effort erfasst. Das Sitzungsprotokoll hält sie seit dem "
+                 "30.11.2026 fest.</p>")
+
+    wechsel = [a for a in mz["auftraege"] if a.get("rueckfall")]
+    abweichungen = [a for a in mz["auftraege"] if a.get("abweichung")]
+    h.append("<h3>Wechsel des Modells</h3>")
+    if wechsel or abweichungen or any(x["wechsel"] or x["abbrueche"] for x in mz["haupt"].values()):
+        h.append("<ul>" + "".join(
+            f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: Rückfall von {esc(name(a['rueckfall'].get('von')))} auf "
+            f"{esc(name(a['rueckfall'].get('auf')))}. Grund: {esc(a['rueckfall'].get('grund') or '?')}</li>" for a in wechsel)
+            + "".join(f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: verlangt war {esc(name(a.get('modell')))}, "
+                      f"gearbeitet hat {esc(', '.join(name(m) for m in a['verwendet']))} ({esc(a.get('modell_beleg') or '')}). Claude Code ist "
+                      "ausgewichen, etwa weil das verlangte Modell an diesem Arbeitsplatz nicht freigeschaltet ist.</li>" for a in abweichungen)
+            + "".join(f"<li>{esc(lokal(s.get('zeit_utc')))}, Hauptsitzung: Zug abgebrochen, "
+                      f"{esc(modellwerkzeug.ARTEN.get((s.get('abbruch') or {}).get('art'), 'Fehler'))}. Die Sitzung arbeitet mit der nächsten "
+                      "Eingabe auf ihrem eigenen Modell weiter (siehe Tabelle «Hauptsitzung»).</li>"
+                      for x in mz["haupt"].values() for s in x["abbrueche"]) + "</ul>")
+    elif mz["auftraege"]:
+        h.append("<p class='klein'>Keine. Jeder Auftrag lief auf dem Modell, das er verlangte, soweit das Protokoll es belegt.</p>")
+    else:
+        h.append("<p class='klein'>Keine erfasst.</p>")
+    return "\n".join(h)
+
+
 def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], stand: dict,
           sitzungsmeldungen: list[str], akteure: dict[str, dict], extern: list[dict], pfad: Path | None = None) -> str:
     """``pfad``: der Ordner der Fallakte. Von dort kommen die Rohdateien, aus denen sich lesen lässt, was eine Prüfung gegen die
     Sperrliste ergab und was ein älterer Eintrag von Robin belegt."""
     h: list[str] = []
     versuche = nicht_ausgefuehrt([z for z in sitzung if z.get("fall") == fall_id])
+    zuteilung = zuteilung_laden()
+    mz = modelle_auswerten(sitzung)
+    durch = lambda z: durch_text(z, mz, zuteilung)      # noqa: E731  wer, mit welchem Modell und Effort
+
+    def durch_zelle(z: dict) -> str:
+        """Wer, und darunter klein Modell und Effort: für die Tabellen der Abschnitte 4 und 5."""
+        text = modell_text(modell_angabe(z, mz), zuteilung) if z.get("agent") else ""
+        return esc(z.get("agent") or "") + (f"<div class='klein'>{esc(text)}</div>" if text else "")
     if pfad is not None:        # wer die Einträge roh übergibt, bekommt trotzdem ein Dokument, in dem Kopf und Zeilen dasselbe sagen
         extern = [robin.eingeordnet(e, pfad) for e in extern]
     staende = {e["id"]: extern_stand(e, pfad) for e in extern if e.get("art") != "von_hand"}
@@ -417,7 +705,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
                            (f"Beruht auf {len(grundlage)} Abfrage(n): {verweise}" + (f" und {len(grundlage) - 60} weiteren" if len(grundlage) > 60 else ""))
                            if grundlage else "Ohne Abfrage nach aussen"]
             elif e.get("art") == "lokal":
-                liste = antwort.get("stand") or {}       # nicht «stand»: So heisst der Stand der Protokollkette, den Abschnitt 6 braucht
+                liste = antwort.get("stand") or {}       # nicht «stand»: So heisst der Stand der Protokollkette, den Abschnitt 7 braucht
                 technik = [esc(f"Lokale Liste, keine Anfrage nach aussen. Stand {liste.get('stand', '?')} vom {liste.get('datum', '?')}, "
                                f"{liste.get('eintraege', '?')} Einträge ({liste.get('umfang', '?')}), SHA-256 der Liste: {antwort.get('sha256') or '?'}")]
                 if e["id"] in teil_von:
@@ -448,7 +736,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
             h.append(eintrag(e, f"{esc(e.get('quelle', ''))}<br><span class='mono'>{esc(e.get('werkzeug', ''))}</span><br>{marken}",
                              f"<span class='mono'>{esc(e.get('ziel', ''))}</span><br>{esc(e.get('zweck', ''))}",
                              f"<span class='marke'><span class='punkt' style='background:{farbe}'></span>{esc(text)}</span>",
-                             akteur.get("agent"), technik))
+                             durch(akteur), technik))
         h.append("</table></div>")
     else:
         h.append("<p class='klein'>Noch keine Abfragen.</p>")
@@ -499,7 +787,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
                              + ("<br><span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>Regel verletzt</span>" if e.get("regel") else ""),
                              f"<span class='mono'>{esc(e.get('ziel', ''))}</span>"
                              + (f"<br>Abgeklärt am {esc(lokal(anfrage.get('abgeklaert_am')))}, erfasst durch {esc(str(anfrage.get('erfasst_durch') or '?'))}" if hand else ""),
-                             marke, (anfrage.get("erfasst_durch") if hand else None) or e.get("agent"), technik))
+                             marke, (anfrage.get("erfasst_durch") if hand else None) or durch(akteure.get(e["id"])) or e.get("agent"), technik))
         h.append("</table></div>")
     else:
         h.append("<p class='klein'>Keine.</p>")
@@ -520,7 +808,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
             werkzeug = str(z.get("werkzeug") or "")
             angabe = mcp_eingabe(z.get("eingabe")) if werkzeug.startswith("mcp__") else eingabe_kurz(z.get("eingabe"), 260)
             marke = "<span class='marke'><span class='punkt' style='background:var(--neutral)'></span>ohne Abschluss</span> " if z.get("am_ende") else ""
-            h.append(f"<tr><td>{esc(lokal(z.get('zeit_utc')))}</td><td>{esc(z.get('agent') or '')}</td>"
+            h.append(f"<tr><td>{esc(lokal(z.get('zeit_utc')))}</td><td>{durch_zelle(z)}</td>"
                      f"<td><span class='mono'>{esc(werkzeug)}</span><br><span class='klein'>{esc(angabe or 'ohne Angaben')}</span></td>"
                      f"<td class='klein'>{marke}{esc(z.get('grund') or '')}</td></tr>")
         h.append("</table></div>")
@@ -535,7 +823,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
 
     # ---- 5 Sitzungsverlauf
     in_abschnitt_4 = {(z.get("sitzung"), z.get("nr")) for z in versuche}
-    ereignisse = ("SubagentStart", "SubagentStop", "PostModelSwitch", "Oberflaeche", "Elicitation", "ElicitationResult")
+    ereignisse = ("SubagentStart", "SubagentStop", "PostModelSwitch", "Oberflaeche", "Elicitation", "ElicitationResult", "SessionStart", "StopFailure")
 
     def im_verlauf(z: dict) -> bool:
         """Alles, was nicht schon weiter oben steht. Aufrufe über MCP mit Nummer stehen in Abschnitt 2 oder 3. Ohne Nummer gehören sie
@@ -546,24 +834,19 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
             return False
         return not (z["werkzeug"].startswith("mcp__") and z.get("protokoll_id"))
     uebrige = [z for z in sitzung if im_verlauf(z)]
+    auftrag_je = {a["tool_use_id"]: a for a in mz["auftraege"] if a.get("tool_use_id")}
     h.append("<h2>5 Sitzungsverlauf</h2>"
              "<p class='klein'>Alle übrigen Schritte der beteiligten Sitzungen: gelesene und geschriebene Dateien, "
              "ausgeführte Befehle, Einsatz der Subagenten, Auskünfte des Gateways ohne Abfrage (fall_status) und Rückfragen, "
-             "die ein MCP-Server dem Sachbearbeiter selbst stellt.</p>")
-    eingesetzt: dict[str, set[str]] = {}
-    for z in sitzung:
-        if z.get("modell"):
-            eingesetzt.setdefault(z.get("agent") or "hauptsitzung", set()).add(z["modell"])
-    if eingesetzt:      # welches Sprachmodell welchen Teil der Arbeit gemacht hat, laut den Transkripten von Claude Code
-        h.append("<p class='klein'><b>Eingesetzte Sprachmodelle:</b> "
-                 + " · ".join(f"{esc(agent)}: <span class='mono'>{esc(', '.join(sorted(modelle)))}</span>"
-                              for agent, modelle in sorted(eingesetzt.items())) + "</p>")
+             "die ein MCP-Server dem Sachbearbeiter selbst stellt. Welche Sprachmodelle gearbeitet haben, steht in Abschnitt 6.</p>")
     if uebrige:
         grenze = 600
-        h.append("<div class='tabelle-breit'><table><tr><th>Zeit</th><th>Durch</th><th>Schritt</th><th>Angabe</th></tr>")
+        h.append("<div class='tabelle-breit'><table><tr><th style='width:12%'>Zeit</th><th style='width:19%'>Durch</th>"
+                 "<th style='width:18%'>Schritt</th><th>Angabe</th></tr>")
         for z in uebrige[:grenze]:
             schritt = z.get("werkzeug") or {"SubagentStart": "Subagent gestartet", "SubagentStop": "Subagent beendet",
-                                            "PostModelSwitch": "Modell der Sitzung gewechselt",
+                                            "PostModelSwitch": "Modell der Sitzung gewechselt", "SessionStart": "Sitzung gestartet",
+                                            "StopFailure": "Zug der Sitzung abgebrochen",
                                             "Oberflaeche": f"Oberfläche: {z.get('schritt') or ''}",
                                             "Elicitation": f"Rückfrage von {z.get('server') or 'einem MCP-Server'} an den Sachbearbeiter",
                                             "ElicitationResult": f"Antwort auf die Rückfrage von {z.get('server') or 'einem MCP-Server'}",
@@ -594,22 +877,42 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
                 angabe += f" → {wort}" + (f": {kuerzen(str(z.get('meldung') or ''), 200)}" if z.get("meldung") else "")
             elif z.get("ereignis") == "PostToolUseFailure" and z.get("fehler"):
                 angabe += f" → {eingabe_kurz(z.get('fehler'), 200)}"
-            h.append(f"<tr><td>{esc(lokal(z.get('zeit_utc')))}</td><td>{esc(z.get('agent') or '')}</td>"
-                     f"<td class='mono'>{esc(schritt)}{fehler}</td><td class='klein'>{esc(angabe)}"
-                     + (f"Modell {esc(z['modell'])}" if z.get("modell") and z.get("ereignis") == "SubagentStop" else "")
-                     + (f"von {esc(z.get('modell_vorher') or '?')} auf {esc(z.get('modell') or '?')}"
-                        if z.get("ereignis") == "PostModelSwitch" else "") + "</td></tr>")
+            zusatz = []
+            if z.get("werkzeug") in AUFTRAG and z.get("tool_use_id") in auftrag_je:     # ein Auftrag an einen Subagenten: was verlangt war
+                a = auftrag_je[z["tool_use_id"]]
+                zusatz.append(f"{a.get('aufgabe')}: verlangt "
+                              + (modell_text({"modell": a.get("modell"), "effort": a.get("effort")}, zuteilung) or "nichts angegeben")
+                              + (f", Rückfall von {modellwerkzeug.name(zuteilung, a['rueckfall'].get('von'))} auf "
+                                 f"{modellwerkzeug.name(zuteilung, a['rueckfall'].get('auf'))}" if a.get("rueckfall") else ""))
+            if z.get("ereignis") == "SubagentStop":
+                belegt = (z.get("verlauf") or {}).get("modelle") or ([z["modell"]] if z.get("modell") else [])
+                if belegt or (z.get("verlauf") or {}).get("effort"):
+                    zusatz.append("gearbeitet mit " + modell_text({"modell": ", ".join(modellwerkzeug.name(zuteilung, m) for m in belegt),
+                                                                   "effort": ", ".join((z.get("verlauf") or {}).get("effort") or [])}))
+            if z.get("ereignis") == "SessionStart" and z.get("modell_start"):
+                zusatz.append(f"Modell beim Start: {modellwerkzeug.name(zuteilung, z['modell_start'])}" + (f" ({z['anlass']})" if z.get("anlass") else ""))
+            if z.get("ereignis") in ("SubagentStop", "StopFailure") and z.get("abbruch"):
+                zusatz.append(f"✕ {modellwerkzeug.ARTEN.get(z['abbruch'].get('art'), 'Abbruch')}"
+                              + (f": {kuerzen(str(z['abbruch'].get('meldung')), 200)}" if z["abbruch"].get("meldung") else ""))
+            if z.get("ereignis") == "PostModelSwitch":
+                zusatz.append(f"von {z.get('modell_vorher') or '?'} auf {z.get('modell') or '?'}")
+            angabe = " · ".join(t for t in [angabe] + zusatz if t)
+            h.append(f"<tr><td>{esc(lokal(z.get('zeit_utc')))}</td><td>{durch_zelle(z)}</td>"
+                     f"<td class='mono'>{esc(schritt)}{fehler}</td><td class='klein'>{esc(angabe)}</td></tr>")
         h.append("</table></div>")
         if len(uebrige) > grenze:
             h.append(f"<p class='klein'>{len(uebrige) - grenze} weitere Schritte stehen in den Sitzungsprotokollen unter protokoll/sitzungen/.</p>")
     else:
         h.append("<p class='klein'>Kein Sitzungsprotokoll vorhanden.</p>")
 
-    # ---- 6 Integrität
-    h.append("<h2>6 Integrität und Aufbewahrung</h2>"
+    # ---- 6 Sprachmodelle und Effort
+    h.append(modelle_abschnitt(mz, zuteilung, sitzung))
+
+    # ---- 7 Integrität
+    h.append("<h2>7 Integrität und Aufbewahrung</h2>"
              "<p>Jeder Eintrag des Abfrageprotokolls enthält die Prüfsumme seines Vorgängers. Wird ein Eintrag nachträglich "
              "verändert, entfernt oder eingefügt, stimmt die Kette ab dieser Stelle nicht mehr. Jede Rohdatei ist über ihre "
-             "SHA-256-Prüfsumme an ihren Eintrag gebunden. Die Sitzungsprotokolle, aus denen die Abschnitte 1, 4 und 5 stammen, "
+             "SHA-256-Prüfsumme an ihren Eintrag gebunden. Die Sitzungsprotokolle, aus denen die Abschnitte 1, 4, 5 und 6 stammen, "
              "sind auf dieselbe Weise verkettet.</p>"
              f"<p class='klein'>Letzter Kettenwert: <span class='mono'>{esc(stand.get('letzter_hash') or '–')}</span><br>"
              + (f"Letzter Kettenwert der weiteren Werkzeuge: <span class='mono'>{esc(stand['letzter_hash_extern'])}</span><br>"
@@ -645,11 +948,19 @@ def main(argv: list[str]) -> int:
     ziel.mkdir(exist_ok=True)
     plattform.text_schreiben(ziel / "Ermittlungsprotokoll.html",
                              bauen(fall_id, fall, abfragen, sitzung, stand, sitzungsmeldungen, akteure, extern, pfad))
+    mz = modelle_auswerten(sitzung)
+
+    def modellspalten(z: dict | None) -> list[str]:
+        """Modell und Effort dessen, der den Schritt machte, und ob sie belegt («verwendet») oder nur «verlangt» sind."""
+        if not z or not z.get("agent"):
+            return ["", "", "", ""]
+        m = modell_angabe(z, mz)
+        return [m["modell"], m["modell_art"], m["effort"], m["effort_art"]]
     with open(ziel / "Ermittlungsprotokoll.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["nr", "zeit_utc", "zeit_lokal", "quelle", "werkzeug", "art", "freigabe", "ziel", "ziel_typ", "zweck",
                     "methode", "url", "ueber_proxy", "http_status", "ergebnis", "meldung", "bytes", "sha256", "rohdaten",
-                    "dauer_ms", "aus_cache", "durch", "sitzung", "kettenwert", "grundlage"])
+                    "dauer_ms", "aus_cache", "durch", "sitzung", "kettenwert", "grundlage", "modell", "modell_beleg", "effort", "effort_beleg"])
         for e in abfragen:
             a, q, wer = e.get("antwort") or {}, e.get("anfrage") or {}, akteure.get(e["id"]) or {}
             w.writerow(csv_sicher([
@@ -658,7 +969,7 @@ def main(argv: list[str]) -> int:
                 "ja" if q.get("proxy") else "nein", a.get("status", ""), e.get("ergebnis"), e.get("fehler") or "",
                 a.get("bytes", ""), a.get("sha256") or "", a.get("rohdaten") or "", a.get("dauer_ms", ""),
                 a.get("aus_cache") or "", wer.get("agent") or "", wer.get("sitzung") or "", e.get("kette"),
-                " ".join(e.get("grundlage") or [])]))
+                " ".join(e.get("grundlage") or [])] + modellspalten(wer)))
         for e in extern:
             a = e.get("antwort") or {}
             s = extern_stand(e, pfad) if e.get("art") != "von_hand" else {"ergebnis": e.get("ergebnis"), "meldung": ""}
@@ -667,7 +978,7 @@ def main(argv: list[str]) -> int:
                 e.get("freigabe") or "", e.get("ziel"), e.get("ziel_typ"), "", "", "", "", "", s["ergebnis"],
                 " ".join(teil for teil in (s["meldung"], f"Nicht nach den Regeln für Robin: {e['regel']}" if e.get("regel") else "") if teil),
                 a.get("bytes", ""), a.get("sha256") or "", a.get("rohdaten") or "", "", "", e.get("agent") or "",
-                e.get("sitzung") or "", e.get("kette"), ""]))
+                e.get("sitzung") or "", e.get("kette"), ""] + modellspalten(akteure.get(e["id"]) if e.get("art") != "von_hand" else None)))
         # Was verlangt, aber nicht ausgeführt wurde (Abschnitt 4): ohne Nummer, denn es steht in keinem der beiden Abfrageprotokolle.
         # Ein Aufruf am offenen Ende einer Sitzung kann noch laufen: Er heisst «ohne_abschluss», nicht «nicht_ausgefuehrt»
         for z in nicht_ausgefuehrt([z for z in sitzung if z.get("fall") == fall_id]):
@@ -676,7 +987,7 @@ def main(argv: list[str]) -> int:
                 "", z.get("zeit_utc"), z.get("zeit_lokal"), "", werkzeug, "versuch", "",
                 mcp_eingabe(z.get("eingabe"), 400) if werkzeug.startswith("mcp__") else eingabe_kurz(z.get("eingabe"), 400), "", "",
                 "", "", "", "", "ohne_abschluss" if z["am_ende"] else "nicht_ausgefuehrt", z.get("grund") or "", "", "", "", "", "",
-                z.get("agent") or "", z.get("sitzung") or "", "", ""]))
+                z.get("agent") or "", z.get("sitzung") or "", "", ""] + modellspalten(z)))
     print(f"Protokoll erzeugt: faelle/{fall_id}/rapport/Ermittlungsprotokoll.html ({len(abfragen)} Einträge)")
     print(f"Maschinenlesbar:   faelle/{fall_id}/rapport/Ermittlungsprotokoll.csv")
     if stand["ok"] and not sitzungsmeldungen:

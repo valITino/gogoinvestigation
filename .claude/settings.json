@@ -2,7 +2,9 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "model": "claude-fable-5-2",
   "availableModels": [
-    "claude-fable-5-2"
+    "claude-fable-5-2",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5"
   ],
   "env": {
     "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"
@@ -51,6 +53,7 @@
       "Bash(python3 tools/audit_pruefen.py *)",
       "Bash(python3 tools/beleg.py zeigen *)",
       "Bash(python3 tools/pruefen.py)",
+      "Bash(python3 tools/modelle.py *)",
       "Bash(python tools/fall.py neu *)",
       "Bash(python tools/fall.py aufnehmen *)",
       "Bash(python tools/fall.py status *)",
@@ -60,7 +63,8 @@
       "Bash(python tools/anhang.py *)",
       "Bash(python tools/audit_pruefen.py *)",
       "Bash(python tools/beleg.py zeigen *)",
-      "Bash(python tools/pruefen.py)"
+      "Bash(python tools/pruefen.py)",
+      "Bash(python tools/modelle.py *)"
     ],
     "ask": [
       "mcp__osint__urlquery_einreichen",
@@ -252,6 +256,28 @@
       }
     ],
     "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/start.sh\" protokoll_hook",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/start.sh\" protokoll_hook",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
       {
         "hooks": [
           {

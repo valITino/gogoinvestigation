@@ -8,7 +8,7 @@ Bitcoin-Adressen und Transaktionen aus einer erfundenen Kette. Sie haben gültig
 | Dokument | Inhalt |
 |---|---|
 | [Abschlussrapport.pdf](Abschlussrapport.pdf) | Zusammenfassung, Indikatoren, Einordnung der beiden IP-Adressen (Anonymisierungsdienst ja, kein Hinweis oder nicht geprüft), fünfzehn Befunde mit «Einfach erklärt», Beziehungsgraf mit Tabelle «Verbindungen», Geldfluss der Lösegeldzahlung mit Flussbild, Bezüge zu einem früheren Fall, Zeitachse, Lücken, Empfehlungen mit Vorbehalt zur Anmelde-IP, Glossar. 22 Seiten A4. |
-| [Ermittlungsprotokoll.pdf](Ermittlungsprotokoll.pdf) | Alle 81 Abfragen, 9 Auswertungen und 3 Nachschläge in der lokalen Etikettenliste mit Zeit, Quelle, Ziel, Zweck, Ergebnis, Prüfsumme, Rohdatei und ausführendem Agenten. Dazu, was verlangt, aber nicht ausgeführt wurde, Sitzungsverlauf und Integritätsprüfung. 29 Seiten A4. |
+| [Ermittlungsprotokoll.pdf](Ermittlungsprotokoll.pdf) | Alle 81 Abfragen, 9 Auswertungen und 3 Nachschläge in der lokalen Etikettenliste mit Zeit, Quelle, Ziel, Zweck, Ergebnis, Prüfsumme, Rohdatei und ausführendem Agenten. Dazu, was verlangt, aber nicht ausgeführt wurde, Sitzungsverlauf, Sprachmodell und Effort je Auftrag (mit einem Rückfall nach einem Nutzungslimit) und Integritätsprüfung. 33 Seiten A4. |
 | [Datenblaetter.pdf](Datenblaetter.pdf) | Anhang: je Indikator ein Datenblatt mit allem, was die Quellen geliefert haben, in festen Abschnitten. Jede Angabe nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. 96 Seiten A4. |
 
 GitHub zeigt PDF direkt an. Die Originale sind HTML-Dateien, in denen jeder Beleg im Rapport auf seinen Eintrag

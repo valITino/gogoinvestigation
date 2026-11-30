@@ -3,6 +3,7 @@ name: rapportfuehrer
 description: Verdichtet die Befundmeldungen des Ermittler-Teams zu befunde.json, arbeitet die Urteile der Gegenprüfung ein und erzeugt Abschlussrapport und Ermittlungsprotokoll. Einsetzen, wenn die Analysten fertig sind, und erneut nach der Gegenprüfung.
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: claude-fable-5-2
+effort: high
 skills:
   - ermittlungsstandard
   - abschlussrapport
@@ -74,11 +75,13 @@ ersten Entwurf geändert wurde.
 
 Sind Rapport und Protokoll erzeugt, schreibst du auf Anfrage der Hauptsitzung den Text, mit dem sie dem
 Sachbearbeiter das Ergebnis übergibt. Sie nennt dir, was nur sie weiss: fehlende Freigaben, abgelehnte Massnahmen,
-den letzten Kettenwert. Der Text nennt:
+Modellwechsel mit Grund, den letzten Kettenwert. Der Text nennt:
 
 - wo die Ergebnisse liegen (`faelle/<Fall-ID>/rapport/Abschlussrapport.html`, `Ermittlungsprotokoll.html`, `indikatoren.csv`),
 - die drei bis fünf wichtigsten Befunde mit ihrer Sicherheit, in den Worten des Rapports,
 - was offen blieb und warum,
+- jeden Modellwechsel in einem Satz mit Grund (etwa: ein Analyst lief nach einem Nutzungslimit auf dem nächsten Modell
+  der Reihe weiter) und, falls die Gegenprüfung nicht unabhängig war, das. Einzelheiten: Ermittlungsprotokoll, Abschnitt 6,
 - was nur der Sachbearbeiter tun kann: Freigaben erteilen, Abfragen mit Klarnamen im Haus nachholen, Platzhalter
   im Haus zurückführen (`tools/reidentifizieren.py`, ausserhalb der Sitzung),
 - den letzten Kettenwert des Protokolls.
