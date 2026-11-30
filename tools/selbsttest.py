@@ -4540,7 +4540,7 @@ def _():
     assert "kern.ohne_fall_cache = True" in pruefen.LIVE_SKRIPT and kern.ohne_fall_cache is False
     # ---- Knappes Kontingent: Die Testabfrage läuft nur auf ausdrücklichen Wunsch
     knappe = [q for q in verzeichnis.QUELLEN if q.test_knapp]
-    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufen im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
+    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufe im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
     bereit = [q for q in verzeichnis.QUELLEN if q.name in ("Chainabuse", "AbuseIPDB", "VirusTotal")]
     plan, ausgelassen = pruefen.live_plan(bereit)
     assert [e["quelle"] for e in plan] == ["VirusTotal", "AbuseIPDB"] and [q.name for q in ausgelassen] == ["Chainabuse"], plan
@@ -4567,7 +4567,7 @@ def _():
         pruefen.live(bereit, {})
         assert len(plaene) == 1 and [e["quelle"] for e in plaene[0]] == ["VirusTotal", "AbuseIPDB"], f"ohne «--mit-knappen» liefe die Testabfrage bei Chainabuse mit: {plaene}"
         (_abschnitt, art, was, wie), = pruefen.gemeldet
-        assert (art, was) == ("aus", "Chainabuse") and "kostet einen von 10 Aufrufen im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
+        assert (art, was) == ("aus", "Chainabuse") and "kostet einen der laut Anbieter 10 Aufrufe im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
         sys.argv = ["pruefen.py", "--live", "--mit-knappen"]
         del pruefen.gemeldet[:]
         pruefen.live(bereit, {})
@@ -4581,7 +4581,7 @@ def _():
 
     def knoepfe(name: str) -> str:
         return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
-    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen von 10 Aufrufen im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen der laut Anbieter 10 Aufrufe im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
     assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
@@ -4675,6 +4675,13 @@ def _():
     # Was nicht belegt ist, heisst so. Kein Feld bleibt leer, und kein Feld rät
     iknaio = next(q for q in verzeichnis.QUELLEN if q.name == "Iknaio GraphSense").grenzen
     assert iknaio.kontingent == "Nicht dokumentiert." and "Nicht geprüft: jede Abfrage mit Schlüssel" in iknaio.beleg, iknaio
+    # Zweitprüfung vom 30.11.2026: Was dort widerlegt war, steht berichtigt da und kommt nicht zurück
+    g = {q.name: q.grenzen for q in mit}
+    assert "00:00 UTC" in g["ipapi.is"].kontingent and "llms.txt" in g["ipapi.is"].beleg, g["ipapi.is"].kontingent
+    assert "urlquery.net/terms-and-conditions" in g["urlquery"].beleg and "urlquery.net/terms:" not in g["urlquery"].beleg, g["urlquery"].beleg
+    assert "Kennung (UUID)" in g["urlscan.io"].bedingungen and "nur das eigene Konto" not in g["urlscan.io"].bedingungen, g["urlscan.io"].bedingungen
+    assert "ratelimit-limit" in g["Chainabuse"].stand and "keine Kopfzeilen" not in g["Chainabuse"].stand and "nicht abgefragt" not in g["Chainabuse"].beleg, g["Chainabuse"]
+    assert all(w in g["TRON (TronGrid)"].kosten for w in ("krypto_transaktionen", "krypto_zuordnung", "je Token", "bis 8")), g["TRON (TronGrid)"].kosten
     for q in mit:
         for feld in dataclasses.fields(q.grenzen):
             wert = getattr(q.grenzen, feld.name)
@@ -4771,7 +4778,10 @@ def _():
         "api.urlquery.net": zaehler,
         "urlscan.io": {"x-rate-limit-limit": "120", "x-rate-limit-remaining": "119", "x-rate-limit-window": "minute"},
         "api-pro.ransomware.live": {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "59", "retry-after": "60"},
-        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid}
+        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid,
+        # Chainabuse: so gesehen an einer Antwort mit HTTP 200 am 30.11.2026 (Wert von ratelimit-reset gekürzt)
+        "api.chainabuse.com": {"ratelimit-limit": "750", "ratelimit-remaining": "500", "ratelimit-reset": "Wed Dec 16 2026 10:11:15 GMT+0000",
+                               "retry-after": "1389741"}}
 
     def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
         kopf = dict(kopf_je_host.get(anfrage.url.host) or {})
@@ -4804,6 +4814,10 @@ def _():
                               [(szene.telegram_kanalinfo, {"kanal": "musterkanal"}, "x-ratelimit-requests-remaining"),
                                (szene.telegram_entitaet, {"name": "musterkonto"}, "x-ratelimit-requests-remaining"),
                                (szene.telegram_suche, {"suchtext": "musterlocker"}, "x-ratelimit-requests-remaining")], {}),
+        # Kein eigenes Werkzeug: gefragt wird über krypto_zuordnung mit meldungen
+        "Chainabuse": ("CHAINABUSE_API_KEY", ("Chainabuse",),
+                       [(krypto.krypto_zuordnung, {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["chainabuse"], "meldungen": True},
+                         "ratelimit-remaining")], {}),
     }
     je_quelle = {q.name: q for q in verzeichnis.QUELLEN}
     alt_transport = kern.transport
