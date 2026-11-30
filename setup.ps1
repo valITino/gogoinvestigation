@@ -3,6 +3,7 @@
 #   .\setup.cmd                              im Terminal: Ein Assistent fragt, zeigt eine Übersicht und richtet dann ein
 #   .\setup.cmd --ohne-rueckfragen           nichts fragen (so läuft es auch ohne Terminal, etwa in einem Skript)
 #   .\setup.cmd --nur-pruefen                nur zeigen, was vorhanden ist und was fehlt
+#   .\setup.cmd --deinstallieren             den Arbeitsplatz vollständig entfernen, samt dem, was die Einrichtung installiert hat
 #   .\setup.cmd --hilfe                      alle Optionen
 #
 # Dieses Skript sorgt nur für ein brauchbares Python (3.10 oder neuer, bei Bedarf über winget) und übergibt
@@ -21,6 +22,17 @@ $Argumente = @($args)
 $Darf = $true       # darf dieses Skript Python nachinstallieren?
 foreach ($schalter in @('--nur-pruefen', '--nichts-installieren', '--vorschau', '--hilfe', '--help', '-h')) {
     if ($Argumente -contains $schalter) { $Darf = $false }
+}
+# --deinstallieren übergibt an tools\loeschen.py (deinstallieren jetzt): Es sichert vorher, fragt nach und verlangt ein Terminal.
+# Python installiert dieses Skript dafür nie nach, und aus Claude Code heraus beginnt es gar nicht erst.
+$Deinstallieren = $Argumente -contains '--deinstallieren'
+if ($Deinstallieren) {
+    $Darf = $false
+    if ($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT) {
+        Write-Host 'FEHLER: Den Arbeitsplatz deinstallieren entscheidet ein Mensch am Terminal, nie Claude Code.' -ForegroundColor Red
+        Write-Host '        Was geschähe, ohne etwas zu ändern:  python tools\loeschen.py deinstallieren'
+        exit 2
+    }
 }
 $Fragen = -not $env:CI      # vorher fragen? Nur im Terminal, und nicht wenn ohne Rückfragen gewünscht
 foreach ($schalter in @('--ohne-rueckfragen', '--ja', '-y')) {
@@ -125,5 +137,12 @@ if (-not $python) {
     exit 1
 }
 
+if ($Deinstallieren) {
+    $Rest = @($Argumente | Where-Object { $_ -ne '--deinstallieren' })
+    # Nicht im Ordner stehen bleiben, der gleich verschwindet: Unter Windows liesse er sich sonst nicht entfernen
+    Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+    & $python (Join-Path $PSScriptRoot 'tools\loeschen.py') deinstallieren jetzt @Rest
+    exit $LASTEXITCODE
+}
 & $python (Join-Path $PSScriptRoot 'tools\einrichten.py') @Argumente
 exit $LASTEXITCODE

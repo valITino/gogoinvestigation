@@ -26,6 +26,9 @@ Optionen:
     --ohne-mythos             die Erklärung zurücknehmen: alles läuft auf Claude Fable 5.2
     --env-von DATEI           Schlüssel aus einer vorbereiteten Datei nach .env übernehmen
     --testen                  am Ende je eingerichteter Quelle eine harmlose Testabfrage senden
+    --deinstallieren          den Arbeitsplatz vollständig von diesem Rechner entfernen, samt dem, was die Einrichtung
+                              im System installiert hat. Fallakten und Gesprächsverläufe werden vorher gesichert, und
+                              es fragt nach. Was geschähe, ohne etwas zu ändern: python3 tools/loeschen.py deinstallieren
     --hilfe                   diese Hilfe
 
 Im Assistenten sind die Optionen die Vorgaben der Fragen. Auf einem schon eingerichteten Arbeitsplatz
@@ -40,6 +43,8 @@ Ablauf:
     4. Web-Check starten und Robin-Abbild laden, wenn Docker läuft
     5. Claude Code: MCP-Server freischalten, Mythos freischalten (wenn erklärt), Anmeldung prüfen
     6. Musterfall bauen und Einrichtung prüfen
+    Was die Einrichtung dabei im System installiert, hält sie ausserhalb des Projekts fest (tools/verzeichnis.py):
+    Nur das entfernt «Vollständig deinstallieren» später wieder.
     Auf Wunsch danach: Anmeldung bei Claude Code, Testabfragen an die Quellen, Claude Code einmal starten (der Mensch
     bestätigt dort den Projektordner), die Oberfläche öffnen. Am Schluss steht jeder Schritt, der noch zu tun ist.
 
@@ -75,6 +80,7 @@ sys.path.insert(0, str(PROJEKT))
 from gateway import plattform  # noqa: E402
 from gateway.plattform import AUS, FEHLT, GUT, NEU, PY, SETUP, WINDOWS  # noqa: E402
 from gateway.quellen import QUELLEN  # noqa: E402
+from tools import verzeichnis  # noqa: E402
 from tools._oberflaeche import Abbruch, Oberflaeche  # noqa: E402
 
 MODELLE = {"fable": "claude-fable-5-2", "mythos": "claude-mythos-5-2"}
@@ -130,6 +136,7 @@ class Stand:
         self.sudo_gemeldet = False
         self.sudo_verweigert = False        # die Frage nach dem Passwort ist gescheitert: Es wird nicht bei jedem Paket neu gefragt
         self.assistent = False              # der Mensch hat die Fragen des Assistenten beantwortet
+        self.verzeichnis_fehler = ""        # das Verzeichnis der Installationen liess sich nicht schreiben: einmal sagen, nicht bei jedem Paket
 
 
 stand = Stand()
@@ -292,8 +299,46 @@ def root_praefix(wofuer: str) -> list[str] | None:
     return ["sudo"]     # dieses sudo merkt sich nichts: Es fragt bei jedem Befehl selbst
 
 
+def merken(eintrag: dict) -> None:
+    """Trägt ins Verzeichnis der Installationen ein, was die Einrichtung eben nachweislich selbst installiert oder eingeschaltet
+    hat (tools/verzeichnis.py). Daraus weiss «Vollständig deinstallieren» später, was es entfernen darf, und nur das.
+    Scheitert das Schreiben, sagt es eine Zeile, einmal. Die Einrichtung geht weiter."""
+    grund = verzeichnis.eintragen(eintrag, PROJEKT)
+    if grund and not stand.verzeichnis_fehler:
+        stand.verzeichnis_fehler = grund
+        zeile(AUS, "Verzeichnis", f"Was die Einrichtung installiert hat, liess sich nicht festhalten ({grund}). «Vollständig deinstallieren» "
+                                  f"entfernt es dann nicht von selbst. Ort: {verzeichnis.ort()}")
+
+
+def neu_gemerkt(was: str, verwaltung: str, pakete: list[str], vorher: dict[str, bool | None]) -> None:
+    """Hält jedes Paket fest, das die Paketverwaltung vor der Installation nicht als installiert kannte und jetzt kennt. Liess
+    sich eines davon nicht feststellen (None), steht es nicht im Verzeichnis: Was nicht nachweislich die Einrichtung
+    installiert hat, entfernt die Deinstallation nicht."""
+    nachher = verzeichnis.pakete_da(verwaltung, pakete)
+    for paket in pakete:
+        if vorher.get(paket) is False and nachher.get(paket) is True:
+            merken({"art": "paket", "verwaltung": verwaltung, "paket": paket, "wofuer": was})
+
+
+def konto_in_gruppe(konto: str, gruppe: str) -> bool:
+    """Steht das Konto in der Gruppe (als weiteres Mitglied oder als seine Hauptgruppe)? Ohne Gruppenverwaltung (Windows): nein."""
+    try:
+        import grp
+        import pwd
+        eintrag = grp.getgrnam(gruppe)
+    except (ImportError, KeyError, OSError):
+        return False
+    if konto in eintrag.gr_mem:
+        return True
+    try:
+        return pwd.getpwnam(konto).pw_gid == eintrag.gr_gid
+    except KeyError:
+        return False
+
+
 def paket_installieren(was: str, sysinfo: dict, namen: dict[str, list[str]] | None = None) -> tuple[bool, str]:
-    """Installiert ein Systempaket. Gibt (versucht, Hinweis) zurück. Ob es geklappt hat, prüft der Aufrufer."""
+    """Installiert ein Systempaket. Gibt (versucht, Hinweis) zurück. Ob es geklappt hat, prüft der Aufrufer. Was dabei neu ins
+    System kam, steht danach im Verzeichnis der Installationen (neu_gemerkt)."""
     verwaltung = sysinfo["paketverwaltung"]
     pakete = (namen or PAKETE[was]).get(verwaltung or "")
     if not verwaltung or not pakete:
@@ -301,6 +346,7 @@ def paket_installieren(was: str, sysinfo: dict, namen: dict[str, list[str]] | No
     anzeige = f"{' '.join(pakete)} wird installiert ({verwaltung})"
     stand.paketfehler.pop(was, None)
     if verwaltung == "winget":
+        vorher = verzeichnis.pakete_da(verwaltung, pakete)
         for paket in pakete:
             basis = ["winget", "install", "--id", paket, "-e", "--source", "winget", "--silent",
                      "--accept-package-agreements", "--accept-source-agreements"]
@@ -309,18 +355,22 @@ def paket_installieren(was: str, sysinfo: dict, namen: dict[str, list[str]] | No
                 code, text = lauf(basis, 900, "pakete.log", anzeige=anzeige)
                 if code != 0:
                     stand.paketfehler[was] = text
+        neu_gemerkt(was, verwaltung, pakete, vorher)
         return True, "winget install --id " + " ".join(pakete)
     if verwaltung == "brew":
         if os.geteuid() == 0:
             return False, "Homebrew läuft nicht als root: brew install " + " ".join(pakete)
+        vorher = verzeichnis.pakete_da(verwaltung, pakete)
         code, text = lauf(INSTALLIEREN["brew"] + pakete, 1800, "pakete.log", anzeige=anzeige)
         if code != 0:
             stand.paketfehler[was] = text
+        neu_gemerkt(was, verwaltung, pakete, vorher)
         return True, "brew install " + " ".join(pakete)
     befehl = INSTALLIEREN[verwaltung] + pakete
     vor = root_praefix(f"die Installation von {' '.join(pakete)}")
     if vor is None:
         return False, "sudo " + " ".join(befehl)
+    vorher = verzeichnis.pakete_da(verwaltung, pakete)
     umgebung = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
     gemeldet = []       # was scheiterte, mit dem, was die Paketverwaltung dazu sagte: für ursache_zeigen()
     if verwaltung == "apt":
@@ -340,6 +390,7 @@ def paket_installieren(was: str, sysinfo: dict, namen: dict[str, list[str]] | No
                       anzeige=anzeige)
     if code != 0:
         stand.paketfehler[was] = "\n".join(gemeldet + [text])
+    neu_gemerkt(was, verwaltung, pakete, vorher)
     return True, ("sudo " if vor else "") + " ".join(befehl) + ("" if code == 0 else f"   (Details: {LOGS / 'pakete.log'})")
 
 
@@ -422,21 +473,26 @@ def docker_installieren(sysinfo: dict) -> str:
     """Installiert Docker aus den Paketquellen der Distribution und startet den Dienst. Gibt einen Hinweis zurück."""
     if sysinfo["paketverwaltung"] != "apt":
         return "Die automatische Installation gibt es für Debian, Ubuntu und Kali. Sonst: https://docs.docker.com/engine/install/"
-    versucht, befehl = paket_installieren("docker", sysinfo, {"apt": ["docker.io"]})
+    versucht, befehl = paket_installieren("docker", sysinfo, verzeichnis.DOCKER_PAKETE)
     if not versucht:
         return f"Ohne root oder sudo nicht möglich. Von Hand: {befehl}"
-    for compose in ("docker-compose-v2", "docker-compose-plugin", "docker-compose"):    # je nach Distribution heisst es anders
+    for compose in verzeichnis.COMPOSE_PAKETE["apt"]:    # je nach Distribution heisst es anders
         paket_installieren("docker", sysinfo, {"apt": [compose]})
         if lauf(["docker", "compose", "version"], 30)[0] == 0 or shutil.which("docker-compose"):
             break
     vor = root_praefix("den Start von Docker") or []
     if plattform.systemd():
-        lauf(vor + ["systemctl", "enable", "--now", "docker"], 120, "docker.log")
+        # Das Paket schaltet den Dienst meist selbst ein. Im Verzeichnis steht er nur, wenn erst die Einrichtung ihn einschaltet
+        an = lauf(["systemctl", "is-enabled", "docker"], 15)[1].strip() == "enabled"
+        if lauf(vor + ["systemctl", "enable", "--now", "docker"], 120, "docker.log")[0] == 0 and not an:
+            merken({"art": "dienst", "name": "docker", "system": "systemd"})
     else:
         lauf(vor + ["service", "docker", "start"], 120, "docker.log")
     benutzer = os.environ.get("SUDO_USER") or os.environ.get("USER") or ""
     if benutzer and benutzer != "root":
-        lauf(vor + ["usermod", "-aG", "docker", benutzer], 30, "docker.log")
+        drin = konto_in_gruppe(benutzer, "docker")
+        if lauf(vor + ["usermod", "-aG", "docker", benutzer], 30, "docker.log")[0] == 0 and not drin:
+            merken({"art": "gruppe", "gruppe": "docker", "konto": benutzer})
         # Die Gruppe gilt erst für neu gestartete Sitzungen. Web-Check läuft schon (der Dienst startet es), Robin aber startet
         # Claude Code selbst über Docker, und zwar mit den Rechten des Terminals, aus dem es kommt.
         stand.neu_anmelden = True
@@ -505,10 +561,13 @@ def browser_installieren(sysinfo: dict) -> tuple[bool, str]:
     vor = root_praefix("die Installation von Chromium")
     if vor is None:
         return False, "sudo snap install chromium"
+    vorher = verzeichnis.paket_da("snap", "chromium")
     code, text = lauf(vor + ["snap", "install", "chromium"], 1800, "pakete.log",
                       anzeige="Chromium wird installiert (Snap, das kann einige Minuten dauern)")
     if code != 0:
         stand.paketfehler["browser"] = text
+    if vorher is False and verzeichnis.paket_da("snap", "chromium") is True:
+        merken({"art": "snap", "paket": "chromium", "wofuer": "browser"})
     return True, "sudo snap install chromium"
 
 
@@ -664,16 +723,24 @@ def tor_stand(sysinfo: dict) -> dict:
 
 def tor_starten(sysinfo: dict) -> None:
     """Startet den Dienst Tor und richtet ihn so ein, dass er nach einem Neustart wieder läuft."""
+    # Was die Einrichtung dabei einschaltet und vorher aus war, kommt ins Verzeichnis der Installationen: Die Deinstallation schaltet es wieder aus
     if sysinfo["art"] == "macos":
-        lauf(["brew", "services", "start", "tor"], 120, "tor.log", anzeige="Tor wird gestartet")
+        code, text = lauf(["brew", "services", "list"], 60)
+        lief = code == 0 and any(z.split()[:2] == ["tor", "started"] for z in text.splitlines())
+        if lauf(["brew", "services", "start", "tor"], 120, "tor.log", anzeige="Tor wird gestartet")[0] == 0 and not lief:
+            merken({"art": "dienst", "name": "tor", "system": "brew"})
         return
     vor = root_praefix("den Start von Tor")
     if vor is None:
         return
     if plattform.systemd():
-        lauf(vor + ["systemctl", "enable", "--now", "tor"], 120, "tor.log", anzeige="Tor wird gestartet")
+        an = lauf(["systemctl", "is-enabled", "tor"], 15)[1].strip() == "enabled"
+        if lauf(vor + ["systemctl", "enable", "--now", "tor"], 120, "tor.log", anzeige="Tor wird gestartet")[0] == 0 and not an:
+            merken({"art": "dienst", "name": "tor", "system": "systemd"})
     elif shutil.which("rc-service"):        # Alpine
-        lauf(vor + ["rc-update", "add", "tor"], 60, "tor.log")
+        code, text = lauf(vor + ["rc-update", "add", "tor"], 60, "tor.log")
+        if code == 0 and "added" in text:   # «already installed in runlevel» heisst: Es war schon eingeschaltet
+            merken({"art": "dienst", "name": "tor", "system": "openrc"})
         lauf(vor + ["rc-service", "tor", "start"], 120, "tor.log", anzeige="Tor wird gestartet")
     else:                                   # ohne systemd, etwa WSL in älterer Einstellung
         lauf(vor + ["service", "tor", "start"], 120, "tor.log", anzeige="Tor wird gestartet")
@@ -818,6 +885,7 @@ def voraussetzungen(a: argparse.Namespace, sysinfo: dict) -> dict:
         zeile(NEU if frisch else GUT, "Claude Code", hinweis)
         if frisch:
             stand.neu.append("Claude Code")
+            merken({"art": "claude", "pfad": str(pfad)})        # es fehlte vorher, der Installer der Einrichtung hat es gebracht
         if not shutil.which("claude"):
             ordner = Path(pfad).parent
             stand.neues_terminal.append(f"der Befehl 'claude' (liegt in {ordner}"
@@ -1953,6 +2021,10 @@ class Assistent:
 
 def main(argv: list[str]) -> int:
     plattform.utf8()
+    if "--deinstallieren" in argv:
+        # Die Deinstallation ist ein eigenes Werkzeug. Es verlangt selbst ein Terminal, läuft nicht aus Claude Code und fragt nach
+        from tools import loeschen      # erst hier: Es lädt dieses Modul
+        return loeschen.main(["deinstallieren", loeschen.JETZT, *(x for x in argv if x != "--deinstallieren")])
     p = argparse.ArgumentParser(add_help=False)
     for name in ("nur-pruefen", "nichts-installieren", "docker-installieren", "ohne-docker", "ohne-webcheck", "ohne-robin",
                  "mythos", "ohne-mythos", "schlicht", "vorschau", "testen"):
@@ -2014,6 +2086,11 @@ def main(argv: list[str]) -> int:
         ui.liste("Das ist zu tun" if stand.noetig else "Noch offen", list(dict.fromkeys(stand.offen)), nummeriert=True)
         ui.paare("Weiter", [("Einrichten", SETUP)])
         return 1 if stand.noetig else 0
+    # Für welche Projektordner eingerichtet wurde: Die Deinstallation lässt stehen, was ein anderer noch braucht
+    grund = verzeichnis.projekt_eintragen(PROJEKT)
+    if grund and not stand.verzeichnis_fehler:
+        stand.verzeichnis_fehler = grund
+        zeile(AUS, "Verzeichnis", f"Der Projektordner liess sich im Verzeichnis der Installationen nicht festhalten ({grund}). Ort: {verzeichnis.ort()}")
     if "venv und pip" in stand.noetig or not python_umgebung():
         return abschluss(1)
     konfiguration(a)

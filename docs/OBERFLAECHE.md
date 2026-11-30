@@ -9,7 +9,7 @@ ohne Terminal arbeiten: Akten hochladen, Fall anlegen, im Chat Vorgaben geben un
 Ergebnisse herunterladen. Sie ändert die Fallakte nicht selbst, sondern ruft die bestehenden Werkzeuge auf, und nur für
 den, der die Oberfläche am Terminal gestartet hat.
 
-Stand: 19.11.2026.
+Stand: 30.11.2026.
 
 ## Start
 
@@ -32,7 +32,8 @@ Code startet, ihr bestätigt mit Ja und beendet es mit `/exit`. Die Antwort gebt
 sie gefallen ist. Mit `n` geht es ohne weiter, dann fragt der nächste Start wieder. Im Modus «nur lesen» fragt niemand.
 
 Auf der ersten Seite der bedienbaren Oberfläche steht unter «So geht es», was zu tun ist: Fall anlegen, ermitteln,
-Ergebnisse holen. Der Kasten ist aufgeklappt, solange es ausser dem Musterfall keinen Fall gibt.
+Ergebnisse holen. Solange es ausser dem Musterfall keinen Fall gibt, steht der Kasten aufgeklappt gleich unter dem Titel, die
+drei Schritte nebeneinander. Danach steht er zugeklappt am Fuss der Seite.
 
 Unter WSL öffnet der Befehl den Browser von Windows, denn in WSL selbst gibt es meist keinen. Ob dort wirklich ein
 Fenster aufging, kann er nicht feststellen. Deshalb steht die Adresse unter WSL immer auch im Terminal, und auf jedem
@@ -48,14 +49,53 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Navigation | Fälle, «Neuer Fall», der geöffnete Fall (Fallübersicht, Akten, Ermittlung, Rapport, Indikatoren, Rohdaten, Suche, Ergebnisse, Bedienen), Quellen, Arbeitsplatz. «Neuer Fall», «Ermittlung» und «Bedienen» erscheinen nur, wenn die Oberfläche bedienbar ist. Darunter der Schalter Hell / Dunkel. |
-| Oben: Kopf des Falls | Fall-ID, Titel, Freigaben (erteilt oder nicht, durch wen, wann) und die Schrittleiste. |
-| Schrittleiste | Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport. Jeder Schritt sagt, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». |
-| Mitte | Die Ansichten, siehe unten. |
-| Links unten: Fassung | Unter der Navigation steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
-| Rechts: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt (alle drei Sekunden). Je Eintrag steht, wie gefragt wurde: passiv, aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge und Stand der Protokollkette. |
-| Rechts unten: Chat | Nur bedienbar: der Chat mit der Ermittlung, klein und einklappbar. In der Ansicht «Ermittlung» steht er gross in der Mitte. |
-| Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
+| Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
+| Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
+| Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
+| Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
+| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
+| Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». Im Fach wird nicht gestartet: Gibt es weder eine Sitzung noch eine frühere, steht dort «Die Ermittlung ist nicht gestartet.» und der Weg «Zur Ermittlung». Im Fach ist nie ein Knopf gefüllt. |
+| Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. Der Fokus bleibt darin (Tab, Umschalt+Tab). `Esc` blendet es aus wie «Erst nachsehen» und beantwortet nichts. |
+| Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
+
+**Schmale Fenster.** Unter 1280 px Breite liegt das Fach als Lade über der Mitte. Unter 1100 px wird auch die Leiste zur
+Lade, mit denselben Wörtern, geöffnet über den Knopf «Menü»; der Satz zur Lage steht dann nur im aufgeklappten Fallband.
+Ist der Satz länger als sein Platz im Band, steht er gekürzt da und ganz im Schild, wenn die Maus darauf bleibt.
+Unter 760 px steht die Kopfzeile in zwei Zeilen, und breite Tabellen rollen für sich seitlich. Das Fallband zeigt dann nur
+die Zustandsmarke und darunter den Knopf. «laut Akte», Freigaben und Schritte stehen im aufgeklappten Fallband. In einer
+Tabelle, die seitlich rollt, bleibt die erste Spalte stehen. Bekommt ein Ziel daneben den Fokus, rollt die Tabelle so, dass
+es rechts neben dieser Spalte steht und nicht darunter. `Esc` schliesst, was obenauf
+liegt: ein eigenes Fenster, das Rückfrage-Fenster (es blendet aus, beantwortet nichts), die Lade des Fachs, die Lade der
+Leiste, das aufgeklappte Fallband, das Schild, die oberste Meldung. Arbeitsspur, Chat und Fallband fragen den Server nicht, solange das Browserfenster im Hintergrund ist.
+
+**Wie der Fall steht.** Das Fallband zeigt genau einen Stand und genau einen nächsten Schritt. Die Oberfläche rechnet beides
+aus der Fallakte und, wenn sie bedienbar ist, aus dem Stand der Ermittlung, die sie selbst gestartet hat. Sie stellt fest und
+vermutet nichts. Die erste zutreffende Zeile gilt:
+
+| Stand | Wann | Knopf |
+|---|---|---|
+| ✕ Kette gebrochen | Die Protokollkette ist nicht unversehrt. | Belege ansehen |
+| ! wartet auf dich | Die Ermittlung hat eine Rückfrage. | Rückfrage beantworten |
+| ! Akten ungeprüft | Im Eingang liegt ein Dokument, das nicht durch die PII-Prüfung gegangen ist. Genannt wird die Zahl, nie ein Dateiname. | Ansehen und bereinigen |
+| ✕ abgebrochen | Die Ermittlung ist mit einem Fehler zu Ende gegangen. | Zur Ermittlung |
+| läuft | Die Ermittlung arbeitet, oder ihre Unterlagen entstehen gerade. | Zusehen |
+| ‖ angehalten | Die Ermittlung ist angehalten und lässt sich fortsetzen. | Zur Ermittlung |
+| ! Angaben im Klartext | Die Ermittlung meldet Stellen mit einer geschützten Angabe im Klartext. | Zu den Akten |
+| ○ ohne Akten | Im Fall liegt kein Dokument, und das Protokoll ist leer. | Akten aufnehmen |
+| ○ nicht begonnen | Akten liegen bereit, das Protokoll ist leer. | Zur Ermittlung |
+| ○ nicht abgeschlossen | Das Protokoll hat Einträge, einen Abschlussrapport gibt es noch nicht. | Zur Ermittlung |
+| ! Unterlagen veraltet | Ein erzeugtes Dokument ist älter als die Daten. | Zu den Ergebnissen |
+| ✓ abgeschlossen | Sonst: Der Abschlussrapport liegt vor. | Rapport lesen |
+
+Die Zeilen «wartet auf dich», «abgebrochen», «läuft» und «angehalten» gelten nur in der bedienbaren Oberfläche und nur für eine
+Ermittlung, die sie selbst gestartet hat. Im Modus «nur lesen» führt der Knopf zum Ansehen («Akten ansehen», «Ergebnisse ansehen»),
+und bei «nicht begonnen» gibt es keinen. «Belege ansehen» führt zur Ansicht «Belege». Gilt neben der ersten Zeile eine weitere, die
+Aufmerksamkeit braucht, steht ihr Satz im aufgeklappten Fallband, ebenso wie viele Rückfragen ohne Antwort verfallen sind.
+«Abgeschlossen» heisst: Der Abschlussrapport liegt vor und ist nicht älter als die Daten. Ob jemand weiter ermitteln will, weiss
+die Oberfläche nicht.
 
 Jede Ansicht hat eine feste Adresse. Sie lässt sich als Lesezeichen ablegen und weitergeben, solange die Oberfläche
 auf demselben Rechner läuft:
@@ -69,28 +109,80 @@ auf demselben Rechner läuft:
 | `#/fall/<Fall-ID>/indikator/I-03` | Datenblatt eines Indikators |
 | `#/fall/<Fall-ID>/beleg/P-0007` | Ein Beleg: Protokolleintrag und Antwort der Quelle, geordnet |
 | `#/fall/<Fall-ID>/roh/P-0007` | Die Rohdatei zu einem Beleg |
-| `#/fall/<Fall-ID>/rohdaten` | Alle Rohdateien |
+| `#/fall/<Fall-ID>/belege` | Alle Einträge des Protokolls, die neuesten zuerst, auch ohne Rohdatei |
+| `#/fall/<Fall-ID>/rohdaten` | Alle Rohdateien (zweiter Reiter unter «Belege») |
 | `#/fall/<Fall-ID>/suche/<Suchtext>` | Suche über den ganzen Fall |
 | `#/fall/<Fall-ID>/ergebnisse` und `…/dokument/Abschlussrapport` | Ergebnisse: Unterlagen ansehen und herunterladen |
 | `#/fall/<Fall-ID>/akten` | Was im Eingang des Falls liegt. Bedienbar: dazu der Akten-Eingang für weitere Dokumente |
+| `#/fall/<Fall-ID>/freigaben` | Die drei Freigaben: erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar: erteilen, den Untersuchungsbereich ändern, entziehen |
 | `#/neu`, `#/fall/<Fall-ID>/ermittlung`, `…/bedienen`, `…/zurueck` | Bedienung, siehe dort |
 | `#/quellen` | Verzeichnis der Quellen und Begriffe |
 | `#/arbeitsplatz` | Was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» |
 
-Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift), filtern (Feld über der Tabelle) und als CSV
-ausgeben. Ausnahme: Auf einem Bildschirm mit dem Band «lokal, Klartext» (Akten-Eingang, Pseudonymisieren, Zurückführen)
-gibt es den Knopf «CSV» nicht. Die Datei läge im Ordner für Downloads, ausserhalb der geschützten Ablage, und auf dem
-Bildschirm «Pseudonymisieren» stünden darin Platzhalter und Klartext nebeneinander.
-Jede Ansicht lässt sich drucken: Navigation, Arbeitsspur und Bedienelemente fallen im Druck weg.
-Die Oberfläche ist mit der Tastatur bedienbar und folgt der hellen oder dunklen Einstellung des Systems. Der Sprungverweis
-«Zum Inhalt» (erster Halt der Tabulatortaste) setzt den Fokus auf die Ansicht und lässt die Adresse, wie sie ist.
+Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift) und als CSV ausgeben. Ab neun Zeilen steht über ihr
+ein Feld zum Filtern mit dem Zähler und dem Knopf «CSV», kleinere Tabellen haben nur ein leises «CSV» an ihrem Fuss.
+Ausnahme: Auf einem Bildschirm mit dem Band «lokal, Klartext» (Akten-Eingang, Pseudonymisieren, Zurückführen) gibt es den
+Knopf «CSV» nicht, und die zwei Tabellen mit echten Angaben (Akten-Eingang, «Angaben und Platzhalter») tragen dafür ein
+eigenes Merkmal vom Server. Die Datei läge im Ordner für Downloads, ausserhalb der geschützten Ablage, und auf dem
+Bildschirm «Pseudonymisieren» stünden darin Platzhalter und Klartext nebeneinander. Auf diesen Bildschirmen gibt es auch
+kein Fach, keinen Chat und kein Suchfeld, und das Band bleibt beim Rollen oben stehen. Ein Browserfenster ohne das
+Geheimnis des Starts zeigt die Formulare gesperrt.
+Führt die erste Zelle einer Zeile zu einer Ansicht (Beleg, Datenblatt), ist die ganze Zeile anklickbar. Kennungen
+(Adressen, Prüfsummen, Belege) brechen in Tabellen nicht um. Ist ein Wert länger als 36 Zeichen, steht er in der Mitte
+gekürzt da («…»): ganz im Schild, das beim Zeiger und beim Fokus erscheint, und ganz beim Kopieren, Filtern, Sortieren, in
+der CSV-Datei und im Druck. Ist eine Tabelle dann noch breiter als die Mitte, rollt sie für sich seitlich, und ihre erste
+Spalte bleibt stehen. Spalten, die belegen, woher ein Wert stammt (Abfragezeit, Stelle in der Rohdatei, Werkzeug, Datei),
+stehen leiser da.
+Jede Ansicht lässt sich drucken: Leiste, Kopfzeile, Fach und Bedienelemente fallen im Druck weg. Die Abdeckung der
+Fallübersicht druckt mit allen Spalten in der Breite einer A4-Seite (Köpfe senkrecht, kleine Schrift).
+Die Oberfläche ist mit der Tastatur bedienbar. Sie folgt der hellen oder dunklen Einstellung des Systems, oder der Wahl
+«Hell» oder «Dunkel» am Fuss der Leiste («System» kehrt zur Einstellung des Systems zurück). Der Sprungverweis «Zum Inhalt»
+(erster Halt der Tabulatortaste) setzt den Fokus auf die Ansicht, zeigt dort einen Rahmen und lässt die Adresse, wie sie
+ist. «Zurück» des Browsers führt zur vorigen Ansicht, an dieselbe Stelle. Eine Adresse, die es nicht gibt, zeigt die Liste
+der Fälle und die Meldung «Diese Adresse gibt es nicht.».
 
 ## Ansichten
 
+### Startseite: Fälle
+
+Die erste Seite (`#/`) sagt, was zu tun ist, und zeigt alle Fälle mit ihrem Stand:
+
+- **Kopf:** «Fälle», darunter die Zahl der Fälle und, wenn die Oberfläche bedienbar ist, wie viele Ermittlungen gerade laufen.
+  Rechts der Knopf «Neuer Fall» (nur bedienbar). Er ist gefüllt, solange nichts auf euch wartet.
+- **Braucht dich:** je Fall, dessen Stand Aufmerksamkeit braucht (Kette gebrochen, wartet auf dich, Akten ungeprüft, abgebrochen,
+  Angaben im Klartext, Unterlagen veraltet), eine Zeile mit Stand, Fall-ID, Satz und dem Knopf zum nächsten Schritt. Der Knopf der
+  ersten Zeile ist gefüllt. Bedienbar dazu, wenn Rückfragen ohne Antwort verfallen sind und wenn Claude Code auf dem Rechner fehlt.
+  Fünf Zeilen stehen da, der Rest hinter «alle n zeigen». Wartet nichts: «✓ Nichts wartet auf dich.»
+- **Fälle:** eine Tabelle mit Fall-ID (der Musterfall trägt die Marke «Muster»), Titel (darunter Eröffnung, Sachbearbeitung,
+  Klassifizierung), Stand, «Als Nächstes» (derselbe nächste Schritt wie im Fallband, als Verweis) und der Zeit des letzten
+  Protokolleintrags. Oben steht, was Aufmerksamkeit braucht, dann was läuft, ruht, offen und abgeschlossen ist, je die jüngste
+  Bewegung zuerst. Die ganze Zeile führt zur Fallübersicht. Der Stand kommt aus derselben Regel wie das Fallband. Für die
+  Protokollkette gilt hier, solange das Protokoll gleich bleibt, das Ergebnis der letzten Prüfung: Die Rohdateien prüft die
+  Oberfläche erneut, sobald der Fall offen ist. Bei
+  mehr als 40 Fällen rechnet die Seite den Stand für die 40 jüngsten, bei den übrigen steht «Stand: beim Öffnen». Eine
+  Fallakte, die sich nicht lesen lässt, steht als «– Fallakte nicht lesbar» da.
+- **Quellen:** eine Zeile, zum Beispiel «14 von 28 bereit · 14 ohne Schlüssel · 0 ausgeschaltet», darunter, welchen Quellen der
+  Schlüssel fehlt, und der Weg zur Seite «Quellen».
+
 ### 1. Fallübersicht
 
-Kennzahlen (Indikatoren, Abfragen, Quellen, Befunde, Antworten aus dem Fall-Cache, aktive Massnahmen), der Stand der
-Schritte, die offenen Punkte und die Abdeckung: eine Tabelle Indikator × Quelle. Jede Zelle zeigt einen von sieben
+Zuoberst der Auftrag (ein langer steht nach 220 Zeichen eingeklappt unter «mehr»). Dann der Block **Lage**: derselbe Stand
+wie im Fallband, ausgeschrieben, mit dem Knopf zum nächsten Schritt und einem zweiten Knopf, zum Beispiel «Rapport lesen» und
+«Ergebnisse holen» (das Fallband zeigt Satz und Knopf dann nicht ein zweites Mal, nur die Zustandsmarke). Ändert sich der Stand,
+während die Übersicht offen ist, folgt der Block dem Fallband: Bei einer anderen Lage holt die Oberfläche die Übersicht an
+derselben Stelle neu, in derselben Lage führt sie Satz, Fortschritt und Zeit des letzten Eintrags nach. «Stand laut Fallakte»
+heisst wie im Fallband: Die Oberfläche kennt keine laufende Sitzung, und dabei steht die Zeit des letzten Protokolleintrags. Im selben Block der
+**Fortschritt**: sechs Felder mit den Schritten (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je
+«erledigt», «offen» oder «nicht abgelegt» und woran die Oberfläche das erkennt (zum Beispiel «13 von 13 Befunden
+gegengeprüft»). Hervorgehoben ist der nächste offene Schritt. Die Felder sind eine Anzeige, kein Weg.
+
+Darunter vier **Kennzahlen**, jede führt hin: Indikatoren zur Liste der Indikatoren, Abfragen zu den Belegen, «Quellen genutzt»
+zur Abdeckung weiter unten, Befunde zum Rapport. Eine Zeile darunter nennt die Antworten aus dem Fall-Cache und die aktiven
+Massnahmen. Dann die **offenen Punkte** in drei Gruppen: Mängel (Protokollkette, fehlende oder fehlerhafte Befunde, Mängel der
+Prüfregeln), «Fehlgeschlagen, abgelehnt, nicht ausgeführt» (mit dem Beleg als Verweis) und Hinweise (Hinweise der Prüfregeln,
+Befunde ohne Gegenprüfung, Unterlagen, die älter sind als die Daten). Je Gruppe stehen fünf Zeilen da, der Rest hinter
+«alle n zeigen». Mit einer Vorgabe folgen die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
+Bedienbar steht am Fuss, was unter «Bedienen» sonst noch geht. Jede Zelle der Abdeckung zeigt einen von sieben
 Zuständen, als Zeichen und als Wort:
 
 | Zustand | Bedeutung |
@@ -160,7 +252,25 @@ Jede Angabe trägt vier Dinge: die Quelle, die Abfragezeit, den Beleg und die St
 - **Bewertung des Teams.** Die Einstufung des Indikators (bösartig, verdächtig, unauffällig) ist als Bewertung des
   Teams gekennzeichnet. Alles darunter sind Angaben der Quellen.
 
-### 4. Rohdaten
+### 4. Belege und Rohdaten
+
+**Belege** (`…/belege`) zeigt jeden Eintrag des Protokolls, die neuesten zuerst: Beleg, Zeit, Ergebnis (Treffer, kein
+Treffer, Fehlschlag, abgelehnt, nicht ausgeführt), Art (passiv, aktiv, Auswertung, über Tor, von Hand …), Quelle, Ziel
+und die Meldung der Quelle. Die Meldung steht auf einer Zeile, eine lange am Ende gekürzt: ganz im Schild (beim Zeiger
+und beim Fokus), im Beleg und im Druck. Auch was keine Rohdatei hat, steht hier: ein Fehlschlag, eine abgelehnte oder nicht
+ausgeführte Abfrage. Darüber die Zahl der Einträge und der Stand der Protokollkette. Kommen während einer Ermittlung
+Einträge dazu, holt die Ansicht sie selbst nach; Filter, Sortierung und die Stelle, an die ihr gerollt habt, bleiben.
+Bedienbar führt am Fuss ein Weg zur Abklärung von Hand. Der zweite Reiter **Rohdaten** (`…/rohdaten`) zeigt nur die
+Einträge mit Rohdatei, mit Werkzeug, Datei und Grösse. Gedruckt passen beide Listen auf die Breite einer A4-Seite, die
+Reiter fallen dabei weg.
+
+Ein **Beleg** nennt zuoberst sein Ergebnis und ob die Rohdatei noch zur Protokollkette passt («✓ passt zur Kette»,
+«✕ passt nicht zur Kette», ohne Rohdatei «○ keine Rohdatei»), rechts der Weg zum vorigen und nächsten Eintrag. Darunter,
+wenn es das gibt: «Gehört zu: I-03» (die Indikatoren, zu deren Datenblatt der Eintrag zählt) und «Angeführt in: B-01»
+(die Befunde, die ihn als Beleg nennen, je mit dem Weg an die Stelle im Rapport). Dann der Protokolleintrag, was die
+Quelle sagt, und die Rohdatei. Ergebnis und Kettenprüfung stehen als Marke nur zuoberst: Der Kopf des Eintrags nennt das
+Ergebnis nicht nochmals, und bei der Rohdatei steht die Prüfung in Worten. Der Weg zurück heisst beim Namen, zum Beispiel
+«zurück zu Beleg P-0007».
 
 Je Abfrage der Protokolleintrag, die Rohdatei, ihre Grösse, ihre Prüfsumme und die Auskunft, ob sie noch zur
 Protokollkette passt. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle.
@@ -253,6 +363,8 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `chan_katalog` | ja | 133 | 49 | 84 | echte Antwort |
 | `chan_thread` | ja | 36 | 17 | 19 | echte Antwort |
 | `etherscan_kontingent` | ja | 7 | 7 | 0 | echte Antwort |
+| `fall_bezuege` | nein (allgemeiner) | 129 | 0 | 129 | Inhalt erfunden, Form der echten Antwort |
+| `fall_suche` | nein (allgemeiner) | 34 | 0 | 34 | Inhalt erfunden, Form der echten Antwort |
 | `ip_abruf (AbuseIPDB)` | ja | 14 | 14 | 0 | echte Antwort |
 | `ip_abruf (RIPEstat)` | ja | 42 | 9 | 33 | echte Antwort |
 | `ip_abruf (Spur)` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
@@ -492,13 +604,26 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
 
 ### Ermittlung und Chat
 
-Die Ansicht «Ermittlung» zeigt den Stand der Sitzung von Claude Code, den Chat und darunter, welcher Analyst woran
-arbeitet. In allen anderen Ansichten eines Falls steht derselbe Chat klein am rechten Rand, unter der Arbeitsspur. Er
-lässt sich einklappen.
+Die Ansicht «Ermittlung» zeigt von oben nach unten: den Stand der Sitzung von Claude Code als eine Marke («Ermittlung:
+läuft», Sitzung und Modell eingeklappt unter «Einzelheiten»), «Vor dem Start», den Chat, welcher Analyst woran arbeitet,
+und eingeklappt «Was beim Start geschieht». In allen anderen Ansichten eines Falls steht derselbe Chat im Fach rechts,
+hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Gestartet wird nur in der Ansicht
+«Ermittlung».
 
+- **Vor dem Start.** Je Zeile Zeichen, Name, ein Satz und der Weg dorthin: Akten («✓ 1 Dokument im Fall, geprüft»),
+  Freigaben («○ keine erteilt (freiwillig)» oder die erteilten mit «durch wen»), die Auswahl der Pflichtquellen
+  (eingeklappt, siehe unten), Quellen («14 von 28 bereit») und die Abrechnung. Arbeitet die Ermittlung, bleibt davon
+  nur die Auswahl der Pflichtquellen stehen.
 - **Vorgaben.** Vor dem Start nimmt das Feld Vorgaben auf: ein Schwerpunkt, eine Eingrenzung, ein Hinweis. Sie gehen
   mit dem Auftrag `/ermittlung <Fall-ID>` an Claude Code. Der Skill berücksichtigt sie im Plan. Vorgaben ersetzen keine
-  Freigabe.
+  Freigabe. Vor dem ersten Start heisst der Chat «Ermittlung starten», sein leerer Verlauf ist verborgen, und Feld und
+  Knopf stehen direkt unter «Vor dem Start».
+- **Knöpfe.** Gefüllt ist höchstens der nächste Schritt: vor dem ersten Start «Ermittlung starten», ist eine Sitzung
+  angehalten «Fortsetzen». Ist sie beendet oder abgebrochen, oder gibt es nur eine frühere Sitzung, ist im Chat keiner
+  gefüllt: Was dann ansteht, nennt der Knopf im Fallband (im abgeschlossenen Fall «Rapport lesen»). Arbeitet die
+  Ermittlung, ist keiner gefüllt. Unter den Knöpfen steht, was sie tun («Senden wartet auf
+  das Ende des laufenden Auftrags.», «Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt.») und
+  welcher Knopf auf Strg+Eingabe hört.
 - **Die Lage in einem Satz.** Über dem Verlauf steht, was gerade gilt: «Die Ermittlung läuft. 12 Schritte bisher.
   Gerade: Infrastruktur, Shodan …», «Die Ermittlung wartet auf dich: Sie hat eine Frage», «angehalten», «abgeschlossen».
 - **Jeder Schritt im Verlauf, in Worten.** Ein Werkzeugaufruf steht als Satz da: welche Quelle, was sie gefragt wird, zu
@@ -513,7 +638,7 @@ lässt sich einklappen.
 - **«Jeden Schritt zeigen»** blendet die Einzelschritte aus, wenn nur die Nachrichten interessieren.
 - **Nachrichten.** Arbeitet die Sitzung nicht, setzt eine Nachricht sie fort. Arbeitet sie, wartet die Nachricht auf das
   Ende des laufenden Auftrags und lässt sich bis dahin zurücknehmen, oder sie unterbricht ihn («Jetzt unterbrechen und
-  senden»). Strg+Eingabe sendet.
+  senden»). Strg+Eingabe löst den ersten Knopf aus.
 - **Anhalten, fortsetzen, neu starten.** Anhalten beendet den laufenden Schritt. Fortsetzen nimmt dieselbe Sitzung
   wieder auf, auch nach einem Neustart der Oberfläche: Sie findet die letzte Sitzung zum Fall im Sitzungsprotokoll.
 - **Nach einer Aktualisierung beginnt die Ermittlung neu.** Wurden die Regeln des Arbeitsplatzes geändert, seit die
@@ -533,8 +658,8 @@ lässt sich einklappen.
   Knopf erscheint unter der Meldung. Das Sitzungsprotokoll und der Verlauf halten fest, dass trotz Fund gesendet wurde
   und wie viele Stellen es betraf. Dasselbe gilt für Vorgaben und für eine eigene Antwort auf eine Frage der
   Ermittlung. Angaben zu Geschädigten, zur Verfasserin oder zum Verfasser und zur Dienststelle gehören nie in den Chat.
-- **Vor dem Start.** Vertraut Claude Code dem Projektordner noch nicht, sagt die Ansicht das und wie es sich beheben
-  lässt (siehe «Rückfragen»).
+- **Vertrauen in den Projektordner.** Vertraut Claude Code dem Projektordner noch nicht, sagt die Ansicht das vor dem
+  Start und wie es sich beheben lässt (siehe «Rückfragen»).
 - **Meldungen zu den Dokumenten.** Meldet die Ermittlung eine geschützte Angabe, die noch im Klartext dasteht
   (`arbeitsstand/klartext.json`), zeigt die Ansicht die Stellen: Dokument, Zeile und Art der Angabe, nie die Angabe
   selbst. Von dort führt ein Knopf zu den Akten, wo sich das Dokument nachbessern lässt (siehe «Dokument nachbessern»).
@@ -548,8 +673,8 @@ Sitzungsprotokoll und in der Protokollkette steht.
 
 ### Pflichtquellen
 
-Über dem Chat steht, eingeklappt, die Auswahl der Pflichtquellen: Quellen, die in dieser Ermittlung gefragt werden
-müssen. Sie ist freiwillig. Ohne Vorgabe wählt das Team die Quellen selbst.
+Unter «Vor dem Start», über dem Chat, steht eingeklappt die Auswahl der Pflichtquellen: Quellen, die in dieser
+Ermittlung gefragt werden müssen. Sie ist freiwillig. Ohne Vorgabe wählt das Team die Quellen selbst.
 
 - **Anwählen.** Jede Quelle des Verzeichnisses ist ein Kasten, in drei Gruppen: mit Schlüssel, ohne Schlüssel, Dark
   Web. Leer lassen, einzeln anwählen, «Alle auswählen» oder «Keine». Neben jedem Namen steht, wofür die Quelle fällig
@@ -592,6 +717,12 @@ wie eine Nachricht.
 
 **Ein Schritt braucht deine Zustimmung.** Das Fenster sagt in Worten, was Claude Code tun will, zu welchem Ziel und
 wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs stehen eingeklappt unter «Einzelheiten».
+Bei einer aktiven Massnahme steht dabei, ob der Fall die Freigabe «Aktive Massnahmen» hat («erteilt durch MUS» oder
+«nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.»).
+
+Unter dem Titel steht der Fall, am Fuss, wie lange die Ermittlung auf die Antwort wartet («höchstens 30 Minuten»). Der
+Fokus bleibt im Fenster (Tab, Umschalt+Tab). Das Fenster nimmt den Fokus nur, wenn eine neue Rückfrage erscheint, und
+ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
 
 | Warum gefragt wird | Was das Fenster sagt | Knöpfe |
 |---|---|---|
@@ -609,7 +740,8 @@ wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs ste
   Ordner vertraut hat: einmal im Terminal im Projektordner `claude` starten, die Frage nach dem Ordner mit Ja
   bestätigen, mit `/exit` beenden. Die Einrichtung und der Start der Oberfläche führen dorthin. Fehlt das Ja trotzdem,
   sagt es die Ansicht «Ermittlung» vor dem Start, und das Fenster nennt die Schritte.
-- **«Erst nachsehen»** blendet das Fenster aus und lässt einen Balken stehen. Die Ermittlung wartet.
+- **«Erst nachsehen»** (oder `Esc`) blendet das Fenster aus und lässt einen Balken stehen. Die Ermittlung wartet. Das
+  Fenster bleibt ausgeblendet, bis eine neue Rückfrage kommt oder der Balken angeklickt wird.
 - Mehrere Rückfragen (Hauptsitzung und Analysten) kommen nacheinander, in der Reihenfolge ihres Eingangs.
 - Eine Rückfrage stellt Claude Code für jeden Aufruf, den die Einstellungen des Projekts weder erlauben noch verbieten.
   Erlaubt sind die passiven Abfragen, die Werkzeuge für Fall, Rapport und Protokoll und das Schreiben der Arbeitsdateien
@@ -623,18 +755,21 @@ wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs ste
   Eine Ausnahme fragt immer: Will Robin eine Seite im offenen Netz über Tor lesen (`allow_clearweb`), ist das eine aktive
   Massnahme. Ohne die Freigabe für aktive Massnahmen lehnt die Oberfläche ab. Mit ihr kommt das Fenster, für jeden
   Aufruf einzeln (bis zum 23.11.2026 genügte die Freigabe, und es kam keines).
-  Den Bereich wählt ihr unter «Bedienen» mit der Freigabe: Ohne ihn sendet der Browser das Formular nicht ab. Ändern
-  lässt er sich dort später, ohne die Freigabe neu zu erteilen. Der Bereich «Personen und Konten» braucht zusätzlich
-  die Freigabe für Kontoabfragen. Gesehen im Browser am 20.11.2026 (Chromium), mit einem erfundenen Fall.
+  Den Bereich wählt ihr unter «Freigaben» (oder «Bedienen») mit der Freigabe: Ohne ihn sendet der Browser das Formular
+  nicht ab. Ändern lässt er sich dort später, ohne die Freigabe neu zu erteilen. Der Bereich «Personen und Konten» braucht zusätzlich
+  die Freigabe für Kontoabfragen. Gesehen im Browser am 20.11.2026 (Chromium), mit einem erfundenen Fall, im Formular von
+  damals unter «Bedienen». Die Karten, die seit dem 30.11.2026 unter «Freigaben» und «Bedienen» stehen, sind im Browser
+  nur im Modus «nur lesen» gesehen. Ihre Formulare sind dort noch nicht geprüft: Ein Agent startet die Oberfläche nur so.
 
 ### Ergebnisse und Archiv
 
-Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat:
+Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Belegen stehen in
+der Leiste:
 
-- **Ansehen:** Rapport, Indikatoren, Rohdaten, Fallübersicht und Suche, je mit einem Satz, was dort zu finden ist.
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und
-  PDF zum Herunterladen. Dazu die Indikatorliste und das Protokoll als CSV und die Befunde als JSON. «Alle Unterlagen neu
-  erzeugen» ruft die Werkzeuge des Projekts auf.
+  PDF zum Herunterladen. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
+  JSON. «Alle Unterlagen neu erzeugen» ruft die Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die
+  Daten, ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt.
 - **Alles mitnehmen:** drei Archive (ZIP).
 
 | Archiv | Inhalt |
@@ -668,7 +803,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 
 | Funktion | Was geschieht | Womit |
 |---|---|---|
-| **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». | `tools/fall.py` (Funktion `freigabe_setzen`) |
+| **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». Eigene Ansicht «Freigaben» (`…/freigaben`), dieselben Karten unter «Bedienen». «Freigabe entziehen» fragt vorher nach: In der Fallakte steht danach nicht mehr, wer sie erteilt hat und auf welcher Grundlage. Im Modus «nur lesen» zeigt die Ansicht die Karten ohne Formular. | `tools/fall.py` (Funktion `freigabe_setzen`) |
 | **Pflichtquellen** | In der Ansicht «Ermittlung»: Quellen, die die Ermittlung abfragen muss. Siehe oben. | `tools/fall.py` (Funktion `pflichtquellen_setzen`) |
 | **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. | `tools/beleg.py` |
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |
@@ -695,7 +830,7 @@ Bedienbar kommt dazu:
 | **Schlüssel eintragen** | Einfügen und speichern. Der Schlüssel geht vom Fenster an den lokalen Server und in `.env`, an die Stelle, an der die Vorlage die Variable führt. Die Datei bleibt nur für das eigene Konto lesbar. |
 | **Schlüssel ersetzen** | Wie eintragen. Den bisherigen Schlüssel zeigt die Seite nicht. |
 | **Schlüssel entfernen** | Nach einer Rückfrage. Die Zeile in `.env` steht danach wieder leer da. |
-| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer von 10 Aufrufen im Monat), fragt die Oberfläche vorher nach. |
+| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer der laut Anbieter 10 Aufrufe im Monat), fragt die Oberfläche vorher nach. |
 | **Kontingent** | Bei Shodan und urlscan.io ein eigener Knopf neben der Testabfrage: Er liest Paket und Rest des Schlüssels, ohne etwas zu verbrauchen. Was jeder Schlüssel kann und kostet, steht in [QUELLEN.md, «Schlüssel und Kontingente»](QUELLEN.md#schlüssel-und-kontingente). |
 | **Ausschalten, einschalten** | Trägt die Quelle in `OSINT_QUELLEN_AUS` ein oder nimmt sie heraus. Ihr Schlüssel bleibt stehen. |
 
@@ -804,21 +939,22 @@ dieser Reihenfolge:
 
 1. Jede laufende Ermittlung wird angehalten. Das steht im Sitzungsprotokoll ihres Falls und damit in der Sicherung.
    Dann wird der Bericht angelegt, im Ordner der Sicherung. Lässt er sich nicht schreiben, geschieht nichts weiter.
-2. Fallakten und Sitzungsprotokolle werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` im Benutzerordner. Es
-   enthält jede Datei unter `faelle/` ausser dem Musterfall, die Sitzungsprotokolle unter `protokoll/` und, falls
-   vorhanden, den Ordner `intern/`. `INHALT.txt` nennt je Datei die Prüfsumme. Unter Linux und macOS sind Archiv und
+2. Fallakten, Sitzungsprotokolle und die Fall-DB werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` im
+   Benutzerordner. Es enthält jede Datei unter `faelle/` ausser dem Musterfall, die Sitzungsprotokolle unter `protokoll/`
+   und, falls vorhanden, die Ordner `intern/` und `db/` (die Fall-DB). `INHALT.txt` nennt je Datei die Prüfsumme. Unter Linux und macOS sind Archiv und
    Bericht nur für das eigene Konto lesbar. Unter Windows gelten die Rechte des Ordners: Im Benutzerordner sind das das
    eigene Konto, die Administratoren und das System.
 3. Die Sicherung wird geprüft: Jede Datei im Archiv hat die Prüfsumme ihrer Quelle, und keine Quelle hat sich seit dem
    Lesen verändert. **Scheitert das, wird nichts gelöscht**, und die Oberfläche läuft weiter.
-4. Gelöscht werden: die Container und Abbilder von Web-Check und Robin, die Schlüsseldatei, Fallakten und
-   Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes.
+4. Gelöscht werden: die Container und Abbilder von Web-Check und Robin, die Schlüsseldatei, Fallakten,
+   Sitzungsprotokolle und Fall-DB im Projekt, die Einstellungen des Arbeitsplatzes.
 5. Die Oberfläche beendet sich. Das Fenster zeigt, was gelöscht wurde, wo die Sicherung liegt und was bleibt. Ein Helfer
    entfernt danach den Projektordner selbst, mit Code und Python-Umgebung, und hängt das Ergebnis an den Bericht im
    Ordner der Sicherung.
 
 **Was bleibt:** die Sicherung, die Ablage des Sachbearbeiters (Klartext, Zuordnungstabellen, Fehlerprotokoll), Claude
 Code mit seinen eigenen Gesprächsverläufen, und was die Einrichtung im System installiert hat (Docker, Tor, ein Browser).
+Wer auch das entfernen will: «Vollständig deinstallieren», gleich darunter.
 
 **Warum es keinen Weg ohne Sicherung gibt.** Fallakten und Protokolle sind Beweismittel. Ein einzelner Fall lässt sich
 nur löschen, solange in ihm nichts abgefragt wurde. Dieselbe Regel gilt hier: Was abgefragt wurde, verlässt den Rechner
@@ -853,6 +989,59 @@ unter Windows der leere Ordner zurück. Auch das steht im Bericht, mit dem Befeh
 entfernt der Helfer (Rohdaten sind es mit Absicht). Rechte ändert er dabei nie durch einen Verweis hindurch: Das Ziel
 eines Verweises liegt vielleicht ausserhalb des Projektordners. Läuft die Oberfläche oder das Werkzeug nach zwei
 Minuten noch, räumt er nichts weg und schreibt in den Bericht, wie es von Hand geht.
+
+### Vollständig deinstallieren
+
+Unter «Arbeitsplatz löschen» steht, ebenso eingeklappt, der Abschnitt **«Vollständig deinstallieren»** (seit dem
+30.11.2026, Auftrag des Eigentümers vom selben Tag). Er tut alles, was «Alles löschen» tut, und dazu:
+
+- **Docker:** auch die Volumes ohne Namen, die in den Containern von Web-Check und Robin hingen, übrig gebliebene
+  Container der Prüfung von Robin und das Netz, das Docker Compose für Web-Check angelegt hat (`<Ordnername>_default`).
+  Das Netz nur, wenn Web-Check daran hängt und kein fremder Container, auch kein angehaltener. Name und Label allein
+  genügen nicht: Eine fremde Anwendung in einem Ordner mit demselben Namen bekommt von Docker Compose dasselbe. Ihr Netz
+  und ihre Volumes bleiben, und der Bericht nennt ein solches Netz mit dem Befehl von Hand. Nie über einen Sammelbefehl:
+  Fremde Container, Abbilder, Volumes und Netze bleiben. Eigene Tor-Dienste bei Docker hat der Arbeitsplatz nicht:
+  Robin bringt sein Tor im eigenen Container mit.
+- **Claude Code:** die Gesprächsverläufe, die Claude Code zu diesem Projektordner führt (unter `~/.claude/projects`, auch
+  die eines Unterordners, wenn die Verläufe selbst sagen, dass sie dort liefen), was nach diesen Sitzungen benannt ist,
+  den Eintrag zu diesem Ordner in `~/.claude.json` und seine Zeilen im Verlauf der Eingaben. Alles davon kommt vorher in
+  ein **zweites geprüftes Archiv** im Ordner der Sicherung (`claude-verlauf-….zip`). Hat Claude Code seit der Sicherung
+  weitergeschrieben, bleiben die Verläufe, und die Zeile sagt warum. Eure Anmeldung und was Claude Code zu anderen
+  Ordnern führt, bleiben.
+- **Was die Einrichtung im System installiert hat**, aber nur, was im **Verzeichnis der Installationen** steht. Das führt
+  die Einrichtung seit dem 30.11.2026 ausserhalb des Projekts (`tools/verzeichnis.py`), und sie trägt nur ein, was vorher
+  fehlte, was sie installiert hat und was danach da war: Pakete (etwa Tor, pdftotext, Chromium, Docker, die Pakete für
+  venv und pip), Chromium als
+  Snap, Dienste, die sie eingeschaltet hat, die Aufnahme des Kontos in die Gruppe `docker`, Claude Code. Was es schon
+  vorher gab, steht nicht darin und bleibt.
+- **Was trotz Eintrag bleibt:** ein Paket, bei dessen Entfernen die Paketverwaltung etwas Fremdes mitnähme. Docker samt
+  Gruppe und Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft gibt. Claude Code, solange es Verläufe zu
+  anderen Ordnern führt. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz eingerichtet ist.
+
+Die Oberfläche fragt **nie nach einem Passwort** (sudo): Ihr Server hängt an einem Terminal, in das niemand schaut. Was
+im System ein Passwort bräuchte, bleibt deshalb hier stehen, und der Plan sagt das schon vorher. Ganz ohne Rest geht es
+am Terminal: `./setup.sh --deinstallieren`, unter Windows `.\setup.cmd --deinstallieren`. Dort fragt sudo einmal nach
+dem Passwort.
+
+Die Bestätigung ist dieselbe wie bei «Alles löschen»: den Namen des Projektordners von Hand eintippen, dann die Rückfrage.
+Scheitert eine der beiden Sicherungen, ist nichts gelöscht, und die Oberfläche läuft weiter. Sonst beendet sie sich, und
+das Fenster zeigt den **Bericht**, so wie er im Ordner der Sicherung liegt. Seine letzte Zeile (ob der Projektordner
+verschwunden ist) schreibt der Helfer wenige Sekunden später dazu. Der Bericht wird nach jedem Schritt fortgeschrieben:
+Bricht der Vorgang mittendrin ab, steht darin, was schon entfernt ist, was noch offen ist und mit welchem Befehl es von
+Hand ginge. Den Rest erledigt dann ein neuer Aufruf am Terminal (`./setup.sh --deinstallieren`).
+
+Der Bericht nennt **jeden Ort, der bleibt**, mit dem Befehl, mit dem es von Hand ginge: was nicht im Verzeichnis steht
+oder trotz Eintrag bleibt, Konto und Einstellungen von Claude Code, Python, mitinstallierte Abhängigkeiten. Die Sicherung
+und die Ablage nennt er ohne Befehl. Sie sind Beweismittel und Klartext: Wer sie entfernt, tut das von Hand, bewusst und
+nach den Regeln der Dienststelle. Eine Option, sie mitzulöschen, gibt es nicht.
+
+Am Terminal:
+
+```bash
+python3 tools/loeschen.py deinstallieren         # zeigt, was entfernt würde und was bleibt, ändert nichts
+./setup.sh --deinstallieren                      # deinstalliert, nach der Eingabe des Ordnernamens (dasselbe: tools/loeschen.py deinstallieren jetzt)
+./setup.sh --deinstallieren --sicherung <Ordner> # mit einem eigenen Ordner für die Sicherung
+```
 
 ### Fehlerprotokoll
 
@@ -1164,5 +1353,10 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
   Schlüssel, Pfade und die Muster der PII-Prüfung. Namen und frei formulierte Angaben erkennt sie nicht: Deshalb steht
   auf der Seite, dass vor dem Weitergeben durchzusehen ist. Nicht geprüft ist auch die Zwischenablage in anderen
   Browsern als Chromium. Gibt ein Browser sie nicht frei, sagt es die Seite, und «Als Datei speichern» geht immer.
+- **Bedienbare Bildschirme seit dem Umbau.** Die Prüfungen im Browser vom 19.11.2026 unter «Quellen verwalten», «Alles
+  abschalten» und «Fehlerprotokoll» galten der früheren Gestaltung. Seit dem Umbau der Oberfläche (28. bis 30.11.2026)
+  sind diese Bildschirme im Browser nur im Modus «nur lesen» gesehen, ihre Formulare und Knöpfe nicht: Ein Agent startet
+  die Oberfläche nur so. Dasselbe gilt für Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat, Rückfrage-Fenster und die
+  Formulare unter «Freigaben» und «Bedienen». Die Selbsttests prüfen ihr HTML und die Aktionen am Server, nicht das Bild.
 
 Was geprüft ist und was nicht, mit Datum, steht im README unter «Stand der Prüfung und Grenzen».

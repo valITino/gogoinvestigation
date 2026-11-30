@@ -20,10 +20,12 @@ python3 tools/pseudo_messen.py --pruefen   # nur nach Änderungen an der lokalen
 Die CI baut den Musterfall auf drei Systemen und vergleicht ihn Byte für Byte. Ändert er sich gewollt, gehören
 die neuen Dateien unter `faelle/MUSTER-2026-001/` und die PDFs unter `muster/` in denselben Pull Request
 (`python3 tools/pdf.py MUSTER-2026-001 --nach muster` und `python3 tools/anhang.py MUSTER-2026-001 --nach muster`).
-Zum Musterfall gehören auch die Datenblätter (`rapport/Datenblaetter.html`). Sie tragen den Stil der Oberfläche in sich:
-Nach einer Änderung an `tools/ui/app.css` oder an einem Darsteller also `python3 tools/musterfall.py` laufen lassen.
-Was nur die Bedienung braucht (Akten-Eingang, Chat, Rückfrage, Ergebnisse), steht deshalb in `tools/ui/bedienung.css`:
-Diese Datei geht nicht in die Datenblätter ein.
+Zum Musterfall gehören auch die Datenblätter (`rapport/Datenblaetter.html`). Sie tragen neben dem Stil des
+Abschlussrapports (`tools/_html.py`) die Datei `tools/anhang_stil.css` in sich: Nach einer Änderung an einer der beiden
+oder an einem Darsteller also `python3 tools/musterfall.py` laufen lassen.
+`tools/anhang_stil.css` ist der Stand von `tools/ui/app.css` vor der Neugestaltung der Oberfläche, Byte für Byte.
+Die beiden Stildateien der Oberfläche (`tools/ui/app.css`, `tools/ui/bedienung.css`) gehen nicht in die Datenblätter
+ein und lassen sich ändern, ohne dass sich der Musterfall ändert.
 
 ## Eine Quelle hinzufügen
 

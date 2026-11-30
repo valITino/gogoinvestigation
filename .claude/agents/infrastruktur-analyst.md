@@ -1,7 +1,7 @@
 ---
 name: infrastruktur-analyst
 description: Klärt die Infrastruktur hinter IP-Adressen und Domains eines Falls. Hosting und Betreiber, offene Dienste, Zertifikate, VPN/Proxy/Tor, Missbrauchsmeldungen, weitere Domains auf demselben Server. Einsetzen, sobald ein Fall IPs oder Domains enthält.
-tools: Read, Grep, Glob, mcp__osint__fall_status, mcp__osint__shodan_host, mcp__osint__shodan_internetdb, mcp__osint__shodan_dns, mcp__osint__shodan_suche, mcp__osint__shodan_kontingent, mcp__osint__spur_kontext, mcp__osint__spur_kontingent, mcp__osint__ip_einordnung, mcp__osint__ipapi_kontingent, mcp__osint__abuseipdb_pruefen, mcp__osint__abuseipdb_meldungen, mcp__osint__virustotal_ip, mcp__osint__virustotal_domain, mcp__osint__virustotal_beziehungen, mcp__osint__virustotal_kontingent, mcp__osint__webcheck_passiv, mcp__osint__wayback_verlauf, mcp__osint__urlscan_suche, mcp__osint__urlscan_ergebnis, mcp__osint__urlscan_kontingent
+tools: Read, Grep, Glob, mcp__osint__fall_status, mcp__osint__fall_suche, mcp__osint__shodan_host, mcp__osint__shodan_internetdb, mcp__osint__shodan_dns, mcp__osint__shodan_suche, mcp__osint__shodan_kontingent, mcp__osint__spur_kontext, mcp__osint__spur_kontingent, mcp__osint__ip_einordnung, mcp__osint__ipapi_kontingent, mcp__osint__abuseipdb_pruefen, mcp__osint__abuseipdb_meldungen, mcp__osint__virustotal_ip, mcp__osint__virustotal_domain, mcp__osint__virustotal_beziehungen, mcp__osint__virustotal_kontingent, mcp__osint__webcheck_passiv, mcp__osint__wayback_verlauf, mcp__osint__urlscan_suche, mcp__osint__urlscan_ergebnis, mcp__osint__urlscan_kontingent
 model: claude-mythos-5-2
 skills:
   - ermittlungsstandard
@@ -51,7 +51,7 @@ hältst dich an den Ermittlungsstandard.
     die Einträge gebraucht werden.
   - AbuseIPDB: Für eine Zeitachse zuerst `abuseipdb_pruefen` mit `meldungen` bis 100. `abuseipdb_meldungen` hat nur
     100 Abfragen am Tag.
-  - ipapi.is: 1'000 Abfragen am Tag, je `ip_einordnung` eine. Bei vielen IP-Adressen vorher `ipapi_kontingent` (kostet nichts).
+  - ipapi.is: 1'000 Abfragen am Tag, je `ip_einordnung` eine. Bei vielen IP-Adressen vorher `ipapi_kontingent` (kostete in der Prüfung nichts).
     Weist ipapi.is eine Abfrage ab, fragt das Gateway dort bis zu seinem Neustart nicht mehr: Für jede weitere IP nennt der
     `quellenstand` den Grund, die Stimme fehlt dann, melde das. Nach einem leeren Tageskontingent zeigt `ipapi_kontingent`
     weiter den Stand. Nach einer Sperre ruht auch `ipapi_kontingent`: nicht wiederholen.

@@ -4,10 +4,13 @@
 #   ./setup.sh                              im Terminal: Ein Assistent fragt, zeigt eine Übersicht und richtet dann ein
 #   ./setup.sh --ohne-rueckfragen           nichts fragen (so läuft es auch ohne Terminal, etwa in einem Skript)
 #   ./setup.sh --nur-pruefen                nur zeigen, was vorhanden ist und was fehlt
+#   ./setup.sh --deinstallieren             den Arbeitsplatz vollständig entfernen, samt dem, was die Einrichtung installiert hat
 #   ./setup.sh --hilfe                      alle Optionen
 #
 # Dieses Skript sorgt nur für ein brauchbares Python (3.10 oder neuer) und übergibt dann an
 # tools/einrichten.py. Dort steht alles Weitere, für Linux, macOS und Windows gemeinsam.
+# --deinstallieren übergibt an tools/loeschen.py (deinstallieren jetzt): Es sichert vorher, fragt nach und
+# verlangt ein Terminal. Python installiert es dafür nie nach.
 # Unter Windows ohne WSL: setup.cmd
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -28,13 +31,22 @@ esac
 
 DARF=1      # darf dieses Skript Python nachinstallieren?
 FRAGEN=0    # vorher fragen? Nur im Terminal, und nicht wenn ohne Rückfragen gewünscht
+DEINSTALLIEREN=0
+REST=()     # die Optionen ohne --deinstallieren, für tools/loeschen.py (etwa --sicherung <Ordner>)
 if [ -t 0 ] && [ -t 1 ] && [ -z "${CI:-}" ]; then FRAGEN=1; fi
 for arg in "$@"; do
   case "$arg" in
     --nur-pruefen|--nichts-installieren|--vorschau|--hilfe|--help|-h) DARF=0 ;;
     --ohne-rueckfragen|--ja|-y) FRAGEN=0 ;;
+    --deinstallieren) DEINSTALLIEREN=1; DARF=0; continue ;;
   esac
+  REST+=("$arg")
 done
+
+if [ "$DEINSTALLIEREN" = 1 ] && { [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ]; }; then
+  fehler "Den Arbeitsplatz deinstallieren entscheidet ein Mensch am Terminal, nie Claude Code." \
+    "Was geschähe, ohne etwas zu ändern:  python3 tools/loeschen.py deinstallieren"
+fi
 
 python_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; }
 
@@ -105,4 +117,8 @@ if [ -z "$PYTHON" ]; then
     "Danach ./setup.sh erneut starten.${LOG:+ Meldungen der Paketverwaltung: $LOG}"
 fi
 
+if [ "$DEINSTALLIEREN" = 1 ]; then
+  # Sichern, nachfragen, entfernen: alles in tools/loeschen.py. Es prüft selbst noch einmal, dass ein Mensch am Terminal sitzt
+  exec "$PYTHON" tools/loeschen.py deinstallieren jetzt ${REST[@]+"${REST[@]}"}
+fi
 exec "$PYTHON" tools/einrichten.py "$@"

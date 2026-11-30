@@ -65,6 +65,12 @@ Werten: «ja», «kein Hinweis», «nicht geprüft». Prüfe an der Rohdatei der
 Ein von Hand erfasster Beleg ist die Angabe eines Menschen, keine protokollierte Abfrage. Als zweite, unabhängige
 Quelle für `hoch` zählt er nur, wenn er eine andere Quelle nennt als die Abfragen.
 
+**Bezüge zu anderen Fällen.** Nennt ein Befund einen anderen Fall, prüfe an der Rohdatei der Auswertung von `fall_bezuege`
+oder `fall_suche` (`details.bezuege`): Fall-ID, Wert, Bewertung dort und Stärke stehen so da. Ein schwacher Bezug
+(gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform) ist keine Feststellung, auch nicht als Nebensatz in einer
+Feststellung über einen starken Bezug zum selben Fall: Er gehört in einen eigenen Befund als Hypothese. Kein Text schliesst aus einem Bezug auf dieselbe Person, und kein Text
+löst den «[Platzhalter]» im Titel des anderen Falls auf. Die Akte des anderen Falls liest du nicht.
+
 Prüfe ebenso: Kennzahlen der Indikatoren gegen die Rohdaten, jede Beziehung, jeden Zeitpunkt der Zeitachse, und ob
 die Zusammenfassung und die Kernaussagen von den Befunden gedeckt sind. Prüfe, ob fehlgeschlagene und abgelehnte
 Abfragen des Protokolls unter `luecken` erwähnt sind.

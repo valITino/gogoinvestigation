@@ -24,9 +24,9 @@ darüber, wann was wo und wozu abgefragt wurde.
 
 ![Abschlussrapport des Musterfalls](docs/bilder/abschlussrapport.png)
 
-**Muster ansehen:** [Abschlussrapport (PDF, 20 Seiten)](muster/Abschlussrapport.pdf) ·
+**Muster ansehen:** [Abschlussrapport (PDF, 22 Seiten)](muster/Abschlussrapport.pdf) ·
 [Ermittlungsprotokoll (PDF, 29 Seiten)](muster/Ermittlungsprotokoll.pdf) ·
-[Datenblätter (PDF, 95 Seiten)](muster/Datenblaetter.pdf) ·
+[Datenblätter (PDF, 96 Seiten)](muster/Datenblaetter.pdf) ·
 [was der Musterfall zeigt](muster/README.md). Der Fall ist frei erfunden.
 
 ## Inhalt
@@ -39,6 +39,7 @@ darüber, wann was wo und wozu abgefragt wurde.
 - [Pseudonymisieren ohne LLM: der Rückfall](#pseudonymisieren-ohne-llm-der-rückfall)
 - [Das Ermittler-Team](#das-ermittler-team)
 - [Blockchain-Analyse](#blockchain-analyse)
+- [Fall-DB: Bezüge zwischen Fällen](#fall-db-bezüge-zwischen-fällen)
 - [Quellen](#quellen)
 - [Schutzmechanismen](#schutzmechanismen)
 - [Fehler beheben](#fehler-beheben)
@@ -230,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 178 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 202 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -334,10 +335,10 @@ Für den Fall, dass ein Rechner den Arbeitsplatz nicht mehr führen soll. Was ge
 
 1. Der Bericht wird angelegt, im Ordner der Sicherung. Lässt er sich nicht schreiben, geschieht nichts.
 2. Was läuft, wird beendet: die Oberfläche samt laufender Ermittlung.
-3. Fallakten und Sitzungsprotokolle werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` in eurem Benutzerordner, mit
-   der Prüfsumme jeder Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt
+3. Fallakten, Sitzungsprotokolle und die Fall-DB (`db/`) werden gesichert: ein Archiv im Ordner `OSINT-Sicherung` in
+   eurem Benutzerordner, mit der Prüfsumme jeder Datei. Das Archiv wird geprüft, bevor irgendetwas gelöscht wird. Scheitert die Sicherung, bleibt
    alles, wie es ist.
-4. Gelöscht werden: die Schlüsseldatei, Fallakten und Sitzungsprotokolle im Projekt, die Einstellungen des Arbeitsplatzes,
+4. Gelöscht werden: die Schlüsseldatei, Fallakten, Sitzungsprotokolle und Fall-DB im Projekt, die Einstellungen des Arbeitsplatzes,
    die Container und Abbilder von Web-Check und Robin, und am Schluss der Projektordner selbst.
 
 Fallakten und Protokolle sind Beweismittel. Einen Weg, sie ohne Sicherung zu löschen, gibt es deshalb nicht. Wer auch die
@@ -355,12 +356,77 @@ woran es liegt, und ändert nichts.
 
 Es bleiben: die Sicherung, die Ablage des Sachbearbeiters (Klartext und Zuordnungstabellen), Claude Code mit seinen eigenen
 Gesprächsverläufen, und was die Einrichtung im System installiert hat (Docker, Tor, ein Browser). Ein Bericht im Ordner
-der Sicherung nennt, was gelöscht wurde und wo alles Übrige liegt.
+der Sicherung nennt, was gelöscht wurde und wo alles Übrige liegt. Wer auch das entfernen will: «Vollständig
+deinstallieren», gleich hier unten.
 
 Löschen kann nur ein Mensch: am Terminal, wo er zur Bestätigung den Namen des Projektordners eintippt, oder im bedienbaren
 Fenster der Oberfläche auf der Seite «Arbeitsplatz», dort ebenso. Ohne Terminal und aus Claude Code heraus zeigt das
 Werkzeug nur den Plan. Den Projektordner selbst entfernt ein kleiner Helfer, sobald das Werkzeug beendet ist. Steht noch
 ein Terminal in dem Ordner, bleibt unter Windows der leere Ordner zurück, und der Bericht sagt es.
+
+**Vollständig deinstallieren**
+
+```bash
+python3 tools/loeschen.py deinstallieren         # zeigt, was entfernt würde und was bleibt. Ändert nichts
+./setup.sh --deinstallieren                      # deinstalliert vollständig (unter Windows: .\setup.cmd --deinstallieren)
+./setup.sh --deinstallieren --sicherung <Ordner> # mit einem eigenen Ordner für die Sicherung (am besten ein vollständiger Pfad)
+```
+
+`./setup.sh --deinstallieren` ruft `python3 tools/loeschen.py deinstallieren jetzt` auf. Es tut alles, was «Alles löschen»
+tut, in derselben Reihenfolge und mit derselben Bestätigung (den Namen des Projektordners eintippen), und dazu:
+
+1. **Gesichert** werden mit den Fallakten auch die Gesprächsverläufe, die Claude Code zu diesem Projektordner führt, sein
+   Eintrag zu diesem Ordner in `~/.claude.json` und seine Zeilen im Verlauf der Eingaben: ein zweites Archiv im Ordner der
+   Sicherung (`claude-verlauf-….zip`), mit der Prüfsumme jeder Datei, geprüft, bevor irgendetwas gelöscht wird. Scheitert
+   eine der beiden Sicherungen, bleibt alles, wie es ist.
+2. **Bei Docker** gehen auch die Volumes ohne Namen aus den Containern von Web-Check und Robin, übrig gebliebene
+   Container der Prüfung von Robin und das Netz, das Docker Compose für Web-Check angelegt hat (`<Ordnername>_default`).
+   Das Netz nur, wenn der Container von Web-Check daran hängt und kein fremder Container, auch kein angehaltener: Name und
+   Label allein beweisen nichts, denn eine fremde Anwendung in einem Ordner mit demselben Namen bekommt von Docker Compose
+   dasselbe. Ein solches Netz bleibt, und der Bericht nennt es mit dem Befehl von Hand. Volumes, die nur dieses Label
+   tragen, gehören nie dazu (die `docker-compose.yml` des Arbeitsplatzes legt keine an). Nie über einen Sammelbefehl:
+   Fremde Container, Abbilder, Volumes und Netze bleiben.
+3. **Claude Code:** Die gesicherten Verläufe werden gelöscht, der Eintrag in `~/.claude.json` ebenso. Eure Anmeldung und
+   was Claude Code zu anderen Ordnern führt, bleiben.
+4. **Im System** wird entfernt, was die Einrichtung nachweislich selbst installiert hat, und nur das. Dafür führt sie seit
+   dem 30.11.2026 das **Verzeichnis der Installationen** (`tools/verzeichnis.py`), ausserhalb des Projekts: unter Linux
+   und WSL `~/.local/state/osint-arbeitsplatz/installiert.json`, unter macOS `~/Library/Application Support/osint-arbeitsplatz/`,
+   unter Windows `%LOCALAPPDATA%\osint-arbeitsplatz\`. Eingetragen wird nur, was die Paketverwaltung vorher nicht kannte und
+   danach kennt (Tor, pdftotext, Chromium, Docker, die Pakete für venv und pip, unter Windows Git), Chromium als Snap, ein Dienst, den die Einrichtung
+   eingeschaltet hat und der vorher aus war, die Aufnahme des Kontos in die Gruppe `docker` und Claude Code, wenn es vorher
+   fehlte. Keine Schlüssel, keine Angaben aus einem Fall. Was es schon vorher gab, steht nicht darin und bleibt. Zuletzt
+   entfernt die Deinstallation das Verzeichnis selbst.
+5. **Trotz Eintrag bleibt**, was noch anderem dient: ein Paket, bei dessen Entfernen die Paketverwaltung etwas Fremdes
+   mitnähme (apt spielt es im Plan und unmittelbar vor dem Entfernen noch einmal durch, unter Fedora und openSUSE prüft es
+   vorher `rpm -e --test`). Docker samt Gruppe und Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft
+   gibt. Claude Code, solange es Verläufe zu anderen Ordnern führt. Die Gesprächsverläufe zu diesem Ordner, wenn Claude
+   Code seit der Sicherung darin weitergeschrieben hat. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz
+   eingerichtet ist.
+
+Je System: unter Linux und WSL entfernt es Pakete über die Paketverwaltung (apt, dnf, yum, pacman, zypper, apk) und den
+Snap über `snap`, schaltet Dienste über systemd oder OpenRC aus und nimmt das Konto mit `gpasswd` aus der Gruppe. Dafür
+fragt sudo einmal nach dem Passwort. Unter macOS über Homebrew: erst `brew services stop`, dann `brew uninstall`, nie mit
+sudo und nie als root. Unter Windows über `winget uninstall` (ein älteres winget ohne `--disable-interactivity` bekommt den
+einfachen Aufruf). Claude Code entfernt es überall so, wie sein Installer es angelegt hat (`~/.local/bin/claude` und
+`~/.local/share/claude`).
+
+Es bleiben, und der Bericht nennt jeden dieser Orte mit dem Befehl, mit dem es von Hand ginge: die Sicherung und die
+Ablage (Beweismittel und Klartext: ohne Befehl, die entfernt nur ein Mensch, bewusst), Konto und Einstellungen von Claude
+Code (`~/.claude`, `~/.claude.json`), Python selbst (die Pakete für venv und pip entfernt es, wenn die Einrichtung sie
+installiert hat), was die Paketverwaltung mit einem Paket zusammen installiert hat, was nicht im Verzeichnis steht und was
+trotz Eintrag bleibt. Eine Option, auch Sicherung und Ablage zu löschen, gibt es nicht.
+
+Bricht die Deinstallation ab, nachdem schon etwas entfernt ist (Strg+C, während sudo oder apt laufen, oder ein Fehler),
+sagt der Bericht im Ordner der Sicherung, was geschah, was noch offen ist und mit welchem Befehl es von Hand ginge. Er
+wird dafür nach jedem Schritt fortgeschrieben, auch ein Absturz lässt ihn also nicht beim Stand «Gelöscht ist noch
+nichts». Den Rest erledigt ein neuer Aufruf von `./setup.sh --deinstallieren`: Er sichert, was noch da ist, prüft wieder,
+was anderem dient, und fragt wieder nach. Bricht sie während einer der beiden Sicherungen ab, ist nichts gelöscht, und
+weder eine halbe Sicherung noch der angefangene Bericht bleiben liegen.
+
+In der Oberfläche steht dasselbe auf der Seite «Arbeitsplatz» unter «Arbeitsplatz löschen». Sie fragt nie nach einem
+Passwort: Was im System eines bräuchte, bleibt dort stehen, und der Plan sagt es vorher. Deinstallieren kann nur ein
+Mensch, am Terminal oder im bedienbaren Fenster. Die Einstellungen des Projekts verbieten Claude Code die Befehle, und das
+Werkzeug selbst läuft ohne Terminal und aus Claude Code heraus nicht.
 
 ### Windows
 
@@ -413,16 +479,16 @@ Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schl�
 | Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen mit Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher), sonst `SPUR_HISTORISCH=0`. Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. |
 | AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | Kostenlos: 1'000 Abfragen `check` und 100 Abfragen `reports` am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze mit demselben Schlüssel zusammen. Kostenlose Pläne sind laut Nutzungsbedingungen nicht für gewerbliche Zwecke: vor echten Fällen klären oder das Abo Basic lösen. |
 | proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. Im Konto keine eigenen Regeln und Listen führen (sie verändern die Antwort) und den Schalter «Dashboard API» aus lassen. |
-| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. 1'000 Abfragen am Tag, den Stand zeigt `ipapi_kontingent` (kostet nichts). Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is bis zum Neustart nicht mehr: Der Anbieter sperrt Anschlüsse, die weiterfragen. Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht ausgeführt» im Protokoll. Nur `ipapi_kontingent` geht nach einem leeren Tageskontingent weiter hinaus und zeigt den Stand. |
-| urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16. und 28.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag (Rücksetzung 00:00 UTC), Suche über 365 Tage. Die Nutzungsbedingungen nennen nur «personal, non-commercial use»: vor echten Fällen klären. |
-| urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | Kostenlos am 28.11.2026: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung mit dem Anbieter einholen. |
+| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. 1'000 Abfragen am Tag, den Stand zeigt `ipapi_kontingent` (kostete in der Prüfung am 28.11.2026 nichts, der Anbieter sagt es nicht). Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is bis zum Neustart nicht mehr: Der Anbieter sperrt Anschlüsse, die weiterfragen. Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht ausgeführt» im Protokoll. Nur `ipapi_kontingent` geht nach einem leeren Tageskontingent weiter hinaus und zeigt den Stand. |
+| urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16. und 28.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag (Rücksetzung 00:00 UTC), Suche am 16.11.2026 über 365 Tage. Die Nutzungsbedingungen nennen nur «personal, non-commercial use»: vor echten Fällen klären. |
+| urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | Kostenlos, am 28.11.2026 an einer Suche gesehen: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag. Ob diese Zahlen für alle Werkzeuge zusammen gelten, ist offen: mit einem gemeinsamen Kontingent rechnen. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung mit dem Anbieter einholen. |
 | ransomware.live | `RANSOMWARE_LIVE_API_KEY` | [my.ransomware.live](https://my.ransomware.live) | API PRO: 60 Anfragen je Minute (gesehen am 28.11.2026). Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung, darum hier nur mit `RANSOMWARE_LIVE_V2=1`. Die Bedingungen verlangen die Quellenangabe mit Verweis: Rapport und Datenblätter nennen Quelle und Adresse, als Text. |
-| Telegram über RapidAPI | `RAPIDAPI_KEY` | [rapidapi.com](https://rapidapi.com), APIs «Telegram Channel» und «Telegram Scraper API» abonnieren | Nur für Kanal-Stammdaten und Kontoabfragen. Drittanbieter unbekannter Herkunft, vor dem Einsatz prüfen. Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld. |
-| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, dann gedrosselt. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
-| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), kostenlos | TRON läuft auch ohne, dann stark gedrosselt oder abgewiesen: Der Anbieter sichert den Zugang ohne Schlüssel nicht zu. Für Geldflüsse über viele Stationen braucht es den Schlüssel. |
+| Telegram über RapidAPI | `RAPIDAPI_KEY` | [rapidapi.com](https://rapidapi.com), APIs «Telegram Channel» und «Telegram Scraper API» abonnieren | Nur für Kanal-Stammdaten und Kontoabfragen. Ob «Telegram Channel» noch angeboten wird, ist offen (ohne Browser nicht prüfbar): vor dem Abonnieren im Browser nachsehen. Drittanbieter unbekannter Herkunft, vor dem Einsatz prüfen. Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld. |
+| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, über die öffentlichen Instanzen gedrosselt oder abgewiesen. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
+| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), Schlüssel in der Konsole (Preis nicht belegt) | TRON läuft auch ohne, dann stark gedrosselt oder abgewiesen: Der Anbieter sichert den Zugang ohne Schlüssel nicht zu. Für Geldflüsse über viele Stationen braucht es den Schlüssel. |
 | Etherscan | `ETHERSCAN_API_KEY` | [etherscan.io/apidashboard](https://etherscan.io/apidashboard), kostenlos | Weitere Ketten (Polygon, Arbitrum) und die Gegenprüfung von Ethereum-Transaktionen. Gnosis, Base, BNB Smart Chain und Optimism verlangen dort ein bezahltes Abo (Gnosis und Base so gesehen am 16.11.2026, Optimism am 28.11.2026). 100'000 Credits am Tag, den Stand zeigt `etherscan_kontingent`. Die Bedingungen lizenzieren die Pakete Free, Lite und Standard nur für «Personal & Research use»: vor echten Fällen klären. Die verlangte Angabe «Powered by Etherscan.io APIs» setzen Rapport und Datenblätter. |
 | Tronscan | `TRONSCAN_API_KEY` | [Anleitung von Tronscan](https://docs.tronscan.org/getting-started/api-keys), kostenlos | Namen von Börsen und Diensten für TRON-Adressen. Ohne ihn endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt». Grenzen des Schlüssels: nicht belegt. Die Nutzungsbedingungen vom 4.1.2022 verlangen für fremde Anwendungen eine schriftliche Zustimmung: vor echten Fällen klären. |
-| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. 10 Aufrufe im Monat, einer je Adresse, darum nur auf ausdrücklichen Wunsch. Die Bedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es einen eigenen Zugang auf Anfrage. |
+| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. Laut Anbieter 10 Aufrufe im Monat (der Dienst meldete am 30.11.2026 eigene, nicht dokumentierte Zahlen), einer je Adresse, darum nur auf ausdrücklichen Wunsch. Die Bedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es einen eigenen Zugang auf Anfrage. |
 | Iknaio GraphSense | `IKNAIO_API_KEY` | [iknaio.com/packages](https://iknaio.com/packages), Antragsteller werden geprüft | Etiketten und Cluster für Bitcoin, Ethereum, TRON. Nicht geprüft: Ein Schlüssel lag nie vor. Die Bedingungen untersagen, den Zugang Dritten zu geben und Daten zu veröffentlichen: vor echten Fällen klären. |
 | Shodan InternetDB, RIPEstat, Wayback Machine, Ahmia-Sperrliste, Telegram-Kanalvorschau, 4chan, Mastodon | keine | | Laufen sofort. |
 | Bitcoin (mempool.space), Krypto-Zuordnung (OFAC, TRM Labs, Ransomwhere, WalletExplorer), Krypto-Kurse (DefiLlama, EZB) | keine | | Laufen sofort. |
@@ -498,7 +564,7 @@ python3 tools/fall.py neu 2026-0412 --titel "Phishing Kundenportal" --kuerzel AB
 ```
 
 **3. Freigaben erteilen, falls nötig.** Drei Dinge sind standardmässig aus und werden pro Fall freigegeben: in der
-Oberfläche unter «Bedienen» oder am Terminal:
+Oberfläche unter «Freigaben» oder am Terminal:
 
 ```bash
 python3 tools/fall.py freigabe 2026-0412 darkweb       --durch "Kürzel/Funktion" --vermerk "Grundlage" --bereich ransomware_malware
@@ -517,7 +583,7 @@ Der Befehl verlangt eine Bestätigung am Terminal. Ein Agent kann sich keine Fre
 **Dark Web: der Untersuchungsbereich.** Robin sucht nur in einem Bereich, den ein Mensch gewählt hat. Fehlt die Angabe,
 fragt es nach, und eine laufende Ermittlung erreicht euch dafür nicht: Es würde nie gesucht. Deshalb gehört der Bereich
 zur Freigabe `darkweb`, in der Oberfläche als Auswahl, am Terminal mit `--bereich`. Die Ermittlung übernimmt ihn
-unverändert. Ändern lässt er sich später, ohne die Freigabe neu zu erteilen: in der Oberfläche unter «Bedienen», am
+unverändert. Ändern lässt er sich später, ohne die Freigabe neu zu erteilen: in der Oberfläche unter «Freigaben», am
 Terminal mit `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>`.
 
 | Bereich | Wofür |
@@ -611,6 +677,7 @@ python3 tools/anhang.py 2026-0412              # Datenblätter aller Indikatoren
 python3 tools/audit_pruefen.py 2026-0412       # Protokollkette prüfen
 python3 tools/musterfall.py                    # Musterfall neu bauen
 python3 tools/loeschen.py                      # zeigt, was «Alles löschen» entfernen würde (löschen: … alles)
+python3 tools/loeschen.py deinstallieren       # zeigt, was «Vollständig deinstallieren» entfernen würde (./setup.sh --deinstallieren)
 ```
 
 In Claude Code: `/ermittlung <Fall-ID> [Dokument]`, `/abschlussrapport <Fall-ID>`, `/protokoll <Fall-ID>`.
@@ -631,14 +698,18 @@ Ein Befehl, auf Linux, macOS und Windows. Dahinter steht ein kleiner Server in P
 Standardbibliothek braucht: kein Bauschritt, kein zusätzliches Paket, kein Internet. Beenden mit Strg+C, oder mit
 «Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor),
 und hält mit einem Knopf alles an. Eingeklappt darunter steht «Arbeitsplatz löschen»: Es entfernt den Arbeitsplatz von diesem
-Rechner, nachdem Fallakten und Sitzungsprotokolle gesichert sind. Siehe [Abschalten und einschalten](#einrichten) und
-«Alles löschen» gleich danach.
+Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
+Einrichtung im System installiert hat und was Claude Code zu diesem Ordner führt. Siehe [Abschalten und einschalten](#einrichten),
+«Alles löschen» und «Vollständig deinstallieren» gleich danach.
 
 ![Fallübersicht mit Kennzahlen, Schritten und Arbeitsspur](docs/bilder/oberflaeche-uebersicht.png)
 
-Links die Navigation, oben der Kopf des Falls mit Freigaben und Schrittleiste, rechts die Arbeitsspur: das
-Abfrageprotokoll, laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben.
-Ist die Oberfläche bedienbar, steht darunter ein kleines Chat-Fenster zur Ermittlung.
+Links die Leiste in drei festen Gruppen: oben die Fälle, dazwischen der offene Fall (Ablauf, dann Nachschlagen), unten
+Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall und den Knöpfen zum Fach,
+darunter das Fallband: wie der Fall steht, ein Satz zur Lage und ein Knopf zum nächsten Schritt, aufgeklappt mit
+Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet: die Arbeitsspur (das Abfrageprotokoll,
+laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
+Oberfläche bedienbar ist, der Chat zur Ermittlung. In schmalen Fenstern liegen Leiste und Fach als Lade über der Mitte.
 
 **Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte und die Abdeckung
 Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind so sichtbar wie ein Treffer:
@@ -659,9 +730,12 @@ geliefert, steht «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Ver
 
 ![Datenblatt einer Domain, mit einem Widerspruch zwischen zwei Quellen](docs/bilder/oberflaeche-datenblatt.png)
 
-**Beleg und Rohdatei.** Je Abfrage der Protokolleintrag und die Antwort der Quelle, geordnet von einem
-Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der Quelle». Keine Angabe
-geht verloren. Die Rohdatei steht daneben, mit Prüfsumme und der Auskunft, ob sie noch zur Protokollkette passt.
+**Belege, Beleg und Rohdatei.** Die Ansicht «Belege» zeigt jeden Eintrag des Protokolls, die neuesten zuerst, auch
+Fehlschläge und abgelehnte Abfragen, die keine Rohdatei haben. Kommen während einer Ermittlung Einträge dazu, holt sie
+die Ansicht nach. Je Abfrage der Protokolleintrag und die Antwort der
+Quelle, geordnet von einem Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der
+Quelle». Keine Angabe geht verloren. Zuoberst steht, ob die Rohdatei noch zur Protokollkette passt, zu welchem
+Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben, mit Prüfsumme.
 
 ![Beleg: die Antwort von Shodan, geordnet vom Darsteller](docs/bilder/oberflaeche-beleg.png)
 
@@ -676,8 +750,10 @@ nie anklickbar.
 
 **Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Unter «Ergebnisse» stehen
 Abschlussrapport, Ermittlungsprotokoll und Datenblätter, als HTML und PDF, mit dem Vermerk, ob sie noch zum Stand
-der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben, jede
-Ansicht hat eine feste Adresse und lässt sich drucken. Die Oberfläche folgt der hellen oder dunklen Einstellung des Systems:
+der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben (nicht
+auf Bildschirmen mit echten Angaben), Kennungen brechen nicht um, lange Werte stehen in der Mitte gekürzt und ganz im
+Schild. Jede Ansicht hat eine feste Adresse und lässt sich drucken. Die Oberfläche folgt der hellen oder dunklen
+Einstellung des Systems, oder der Wahl am Fuss der Leiste:
 
 ![Datenblatt einer Wallet-Adresse in der dunklen Darstellung](docs/bilder/oberflaeche-dunkel.png)
 
@@ -685,6 +761,8 @@ Ansicht hat eine feste Adresse und lässt sich drucken. Die Oberfläche folgt de
 Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Neuer Fall: Akten hineinziehen, jede Datei geprüft, mit Auswahl](docs/bilder/oberflaeche-neu.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Akten hineinziehen.** Unter «Neuer Fall»: einzelne Dateien, ein ganzer Ordner oder ein ZIP. Gelesen werden Text,
   Word, PDF, OpenDocument, Excel, PowerPoint, RTF, E-Mail (.eml, die Anhänge werden eigene Dokumente), CSV und JSON.
@@ -700,28 +778,36 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Der lokale Bildschirm der Pseudonymisierung, mit erfundenen Angaben](docs/bilder/oberflaeche-klartext.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Fall anlegen.** Fall-ID und Titel. In den Fall kommt von jedem Dokument die Textfassung, nie das Original, unter
   einem neutralen Namen (`rapport-01.txt`, `beilage-01.txt`). Welche Datei wie heisst, hält die Ablage ausserhalb des
   Projekts fest.
-- **Ermitteln mit Chat.** Unter «Ermittlung»: Vorgaben eintragen, wenn es welche gibt, und starten. Die Oberfläche
+- **Ermitteln mit Chat.** Unter «Ermittlung»: Oben steht «Vor dem Start» (Akten, Freigaben, Pflichtquellen, Quellen,
+  Abrechnung, je mit dem Weg dorthin), darunter das Feld für Vorgaben und «Ermittlung starten». Die Oberfläche
   steuert Claude Code mit `/ermittlung <Fall-ID>`. Über dem Verlauf steht die Lage in einem Satz. Der Verlauf zeigt
   jeden Schritt in Worten: wer im Team, welche Quelle, was sie gefragt wird, wozu, mit Beleg und Ergebnis. Antworten
   der Ermittlung erscheinen formatiert, mit Überschriften, Listen und Tabellen. Eine Nachricht an die Ermittlung wartet
-  auf das Ende des laufenden Auftrags oder unterbricht ihn. Anhalten und fortsetzen geht jederzeit. Derselbe Chat steht
-  in den übrigen Ansichten klein am Rand.
+  auf das Ende des laufenden Auftrags oder unterbricht ihn. Anhalten und fortsetzen geht jederzeit. Unter den Knöpfen
+  steht, was sie tun. Derselbe Chat steht in den übrigen Ansichten im Fach rechts, hinter dem Knopf «Chat» der
+  Kopfzeile. Gestartet wird nur unter «Ermittlung».
 - **Was in den Chat darf.** Jede Eingabe geht durch die PII-Prüfung. Sperrt sie eine Angabe der Täterseite (eine
   Rufnummer, ein Konto), lässt sich die Nachricht bewusst doch senden: «Trotzdem senden». Das Sitzungsprotokoll hält
   es fest. Angaben zu Geschädigten gehören nie in den Chat.
 
 ![Ermittlung: Lage, Schritte in Worten mit Zweck, formatierte Antwort](docs/bilder/oberflaeche-ermittlung.png)
 
-- **Pflichtquellen.** Über dem Chat, eingeklappt: anwählen, welche Quellen die Ermittlung abfragen muss. Leer lassen,
+*Das Bild zeigt den Stand vor dem Umbau.*
+
+- **Pflichtquellen.** Unter «Vor dem Start», eingeklappt: anwählen, welche Quellen die Ermittlung abfragen muss. Leer lassen,
   einzeln anwählen oder «Alle auswählen». Was nicht eingerichtet ist, ist gesperrt und nennt den Grund. Der Start der
   Ermittlung übernimmt die Auswahl. Die Kopfzeile zeigt den Stand («8 von 11 erfüllt, 3 offen»). Aufgeklappt steht je
   Quelle, für welche Indikatoren sie gefragt wurde, mit Beleg, und was noch offen ist. Derselbe Stand steht in der
   Fallübersicht und im Abschlussrapport.
 
 ![Pflichtquellen: Auswahl in drei Gruppen und der Stand laut Protokoll, am Musterfall](docs/bilder/oberflaeche-pflichtquellen.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Rückfragen.** Braucht die Ermittlung etwas von euch, erscheint ein Fenster, in jeder Ansicht. Stellt sie eine
   Frage (Werkzeug `AskUserQuestion`), lässt sie sich dort beantworten: mit einer Auswahl oder einer eigenen Antwort.
@@ -738,7 +824,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Rückfrage: Das Fenster sagt in Worten, was geschehen soll und warum gefragt wird](docs/bilder/oberflaeche-rueckfrage.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Frage der Ermittlung: eine Antwort wählen, mehrere, oder eine eigene schreiben](docs/bilder/oberflaeche-frage.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Ergebnisse.** Rapport, Protokoll und Datenblätter ansehen, als HTML und PDF einzeln herunterladen oder alles als
   ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes Archiv
@@ -751,13 +841,21 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Akten eines Falls: Dokumente im Eingang auswählen, entfernen, verschieben](docs/bilder/oberflaeche-akten.png)
 
-- **Bedienen.** Freigaben, Abklärung von Hand, Dokumente einzeln erzeugen, Zurückführen, einen Fall löschen, solange
-  nichts abgefragt wurde. Per Klick oder Formular, über die bestehenden Werkzeuge. Jeder Schritt steht im
-  Sitzungsprotokoll, mit Zeit und dem Vermerk «über die Oberfläche».
+*Das Bild zeigt den Stand vor dem Umbau.*
+
+- **Freigaben und Bedienen.** Die Ansicht «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen»:
+  erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar lassen sie sich dort erteilen und entziehen
+  (mit Rückfrage). «Bedienen» sammelt alles: Freigaben, Abklärung von Hand, Dokumente einzeln erzeugen, Zurückführen,
+  einen Fall löschen, solange nichts abgefragt wurde. Per Klick oder Formular, über die bestehenden Werkzeuge. Jeder
+  Schritt steht im Sitzungsprotokoll, mit Zeit und dem Vermerk «über die Oberfläche».
 
 ![Bedienen: Freigaben, hier das Dark Web mit dem gewählten Untersuchungsbereich](docs/bilder/oberflaeche-bedienen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Zurückführen: der Rapport mit echten Angaben, nur auf diesem Bildschirm (erfundene Angaben)](docs/bilder/oberflaeche-zurueck.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Quellen verwalten.** Die Seite «Quellen» zeigt je Quelle, ob sie bereit ist, wofür sie taugt und welche Werkzeuge
   sie trägt, mit Suche und Filter. Dort lässt sich ein Schlüssel eintragen, ersetzen oder entfernen und eine Quelle
@@ -768,10 +866,14 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Quellen: Stand je Quelle, Filter, Schlüssel eintragen, Quelle ausschalten](docs/bilder/oberflaeche-quellen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Rückfragen vor heiklen Schritten.** Entfernen, Löschen und Abschalten fragen in einem eigenen Fenster nach. Der Knopf
   zum Bestätigen heisst wie der Schritt, der Fokus steht auf «Abbrechen», und die Taste Esc bricht ab.
 
 ![Rückfrage vor dem Entfernen eines Schlüssels: eigenes Fenster, der Fokus steht auf «Abbrechen»](docs/bilder/oberflaeche-dialog.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Fehlerprotokoll.** Was bei der Oberfläche schiefgeht, steht an einem Ort: eine Ansicht, die sich nicht aufbauen
   liess, eine Ermittlung, die mit einem Fehler endet, eine Abfrage mit Fehlschlag, ein Werkzeug, das abstürzt. Die
@@ -781,15 +883,27 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Fehlerprotokoll: Zahlen, kopieren und speichern, Einträge mit Einzelheiten](docs/bilder/oberflaeche-fehlerprotokoll.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Arbeitsplatz löschen.** Auf der Seite «Arbeitsplatz», eingeklappt: entfernt den Arbeitsplatz von diesem Rechner. Der
-  Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten und Sitzungsprotokolle werden vorher in ein Archiv
+  Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten, Sitzungsprotokolle und Fall-DB werden vorher in ein Archiv
   ausserhalb des Projekts gesichert, und das Archiv wird geprüft. Zur Bestätigung tippt ihr den Namen des Projektordners
   ein. Danach beendet sich die Oberfläche und sagt, wo Sicherung und Bericht liegen. Siehe «Alles löschen» unter
   [Einrichten](#einrichten).
 
 ![Arbeitsplatz löschen: der Plan, was bleibt, und die Bestätigung von Hand](docs/bilder/oberflaeche-loeschen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Nach dem Löschen: was gelöscht wurde, wo die Sicherung liegt, was bleibt](docs/bilder/oberflaeche-geloescht.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
+
+- **Vollständig deinstallieren.** Gleich darunter, ebenso eingeklappt: wie «Arbeitsplatz löschen», dazu was der
+  Arbeitsplatz bei Docker sonst angelegt hat, die Gesprächsverläufe von Claude Code zu diesem Ordner (vorher gesichert)
+  und was die Einrichtung nachweislich im System installiert hat. Nach einem Passwort fragt die Oberfläche nie: Was eines
+  bräuchte, bleibt, und der Bericht nennt den Befehl. Danach zeigt das Fenster den Bericht. Siehe «Vollständig
+  deinstallieren» unter [Einrichten](#einrichten).
 
 Die Sitzung von Claude Code läuft im Projektordner und ohne Schalter, die Einstellungen, Hooks oder MCP-Server
 abschalten. Berechtigungen und Protokoll-Hooks gelten wie am Terminal, die Modelle bleiben, wie das Projekt sie
@@ -1231,6 +1345,39 @@ Gegen die echten Dienste, mit Adressen, die seit Jahren öffentlich bekannt sind
 python3 tools/krypto_live.py --ausfuehrlich
 ```
 
+## Fall-DB: Bezüge zwischen Fällen
+
+Kam die Server-IP, die Wallet oder die Domain dieses Falls schon in einem früheren Fall vor? Das beantwortet die Fall-DB,
+das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Einzelheiten: [docs/FALL_DB.md](docs/FALL_DB.md).
+
+- **Was sie enthält.** Je Fall eine JSON-Datei unter `db/faelle/` mit den technischen Indikatoren der Täterseite (Typ, Wert
+  wie im Fall, normalisierter Wert, Bewertung, Rolle, Belege), daraus ein Suchindex in SQLite (`db/index.sqlite`, Python
+  `sqlite3`, keine neue Abhängigkeit, Volltext über FTS5 mit Rückfall). `db/` bleibt auf dem Rechner und steht nicht im Repository.
+- **Was nie hineinkommt.** Werte mit einem Platzhalter: `[PERSON_01]` in zwei Fällen ist nicht dieselbe Person, deshalb wird ein
+  Platzhalter nie verglichen. Als Platzhalter gilt auch die Form ohne Klammern mit jedem Typ (`HEIMATORT_01`, `@NAME_03`), mit
+  Bindestrich (`[PERSON-01]`) und in Prozent-Schreibweise (`%5BPERSON_01%5D`). Interne und reservierte IP-Adressen
+  (`192.168.1.1`, `127.0.0.1`), die Seite der Geschädigten, Texte aus Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall.
+- **Wann ein Fall hineinkommt.** Sobald sein Rapport erzeugt ist: `tools/rapport.py` nimmt ihn auf oder bringt ihn auf den Stand.
+  Wird ein Fall mit `tools/fall.py loeschen` entfernt, verschwindet er auch aus der Fall-DB, samt seinem MISP-Export unter `db/misp/`.
+- **Der Abgleich.** `/ermittlung` ruft nach der IOC-Extraktion und vor dem Rapport `fall_bezuege` auf. Das Gateway vergleicht die
+  Indikatoren mit allen anderen Fällen, ohne Abfrage nach aussen, und schreibt eine Auswertung mit Beleg `P-…` (Quelle «Fall-DB»).
+  `fall_suche` sucht einen einzelnen Wert. **Stark**: derselbe Wert. **Abgeleitet**: der Rechner einer URL ist eine Domain des
+  anderen Falls. **Schwach**: dasselbe /24-Netz oder dasselbe AS (das AS nur, wenn es im Fall belegt ist), oder derselbe
+  Kontoname ohne bekannte Plattform. Schwache Bezüge sind Hinweise, nie Feststellungen. Ein Bezug sagt nie, dass dieselbe Person
+  dahintersteht. Ein Konto aus einer Adresse heisst nach seinem Namen, nicht nach dem ersten Teil des Pfads: `t.me/s/kanal_eins`
+  ist `telegram:kanal_eins`, ein Beitrag oder ein Video ergibt kein Konto.
+- **Im Rapport.** Abschnitt 7 enthält «Bezüge zu anderen Fällen» aus dem jüngsten Abgleich, mit Beleg, Stärke und einer Erklärung
+  in einfachen Worten. Ohne Treffer steht «Keine» mit dem Stand der Fall-DB. Ein Befund, der einen Bezug nennt («im Fall …», «in
+  früheren Fällen», «in der Falldatenbank»), braucht den Beleg dieses Abgleichs: Sonst meldet `rapport.py` einen Mangel. «In einem
+  anderen Verfahren» oder eine unbekannte Fall-ID ohne Beleg ergibt einen Hinweis, ebenso ein schwacher Bezug in einer Feststellung.
+- **«Im Hintergrund».** Ein eigener Dienst ist nicht nötig: Aufnahme und Abgleich laufen sofort, der Abgleich im Gateway, das
+  während jeder Ermittlung ohnehin läuft. 5'000 erfundene Fälle mit 150'000 Indikatoren gleicht es in 64 bis 74 ms ab (gemessen am
+  30.11.2026).
+- **Für den Sachbearbeiter.** `python3 tools/db.py stand`, `suchen <Wert>`, `bezuege <Fall-ID>`, `aufnehmen`, `entfernen` (nur am
+  Terminal), `neu-aufbauen` und `misp <Fall-ID>`: der Fall als Ereignis im MISP-Format (Verteilung nur eigene Organisation, TLP als
+  Tag, Vorgabe amber), damit sich später eine MISP-Instanz füttern lässt. Agenten ist `tools/db.py` verboten, ebenso Lesen und
+  Schreiben unter `db/`.
+
 ## Quellen
 
 So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUELLEN.md](docs/QUELLEN.md).
@@ -1290,6 +1437,7 @@ Technisch erzwungen, nicht nur dem Modell aufgetragen:
 | Kein selbst geschriebener Beleg | Abklärungen von Hand erfasst nur der Sachbearbeiter, am Terminal oder in der Oberfläche. Das Werkzeug verlangt ein Terminal, die Berechtigungen verbieten den Befehl für Agenten. | `tools/beleg.py`, `.claude/settings.json` |
 | Klartext bleibt beim Sachbearbeiter | `tools/pseudonymisieren.py` und `tools/reidentifizieren.py` laufen nur an einem Terminal und nicht aus Claude Code heraus. Die Berechtigungen verbieten beide Befehle für Agenten. Dokument, Zuordnungstabelle und Ausgabe müssen ausserhalb des Projektordners liegen. Das Pseudonymisieren sperrt sich selbst jede Netzverbindung. | `.claude/settings.json`, `tools/pseudonymisieren.py` |
 | Etiketten nur aus der geprüften Liste | Das Gateway liest die lokale Etikettenliste nur, wenn ihre Prüfsumme zum Verzeichnis passt. Sonst gilt sie als «nicht geprüft». | `gateway/krypto_listen.py` |
+| Platzhalter nie über Fälle hinweg | Die Fall-DB nimmt keinen Wert mit Platzhalter auf, sucht keinen und vergleicht keinen, auch nicht ohne Klammern (`HEIMATORT_01`) oder in Prozent-Schreibweise. Im Titel eines anderen Falls erscheint er als «[Platzhalter]». Agenten lesen und schreiben `db/` nicht und gleichen nur über das Gateway ab, mit Beleg. | `gateway/falldb.py`, `.claude/settings.json` |
 | Protokoll und Rohdaten für die Schreibwerkzeuge gesperrt | Die Berechtigungen verbieten `Edit` und `Write` auf `fall.json`, Protokoll, Rohdaten und Eingang. Ein Shell-Befehl, der dort schreibt, steht auf keiner Erlaubt-Liste: Claude Code fragt dafür den Menschen. Veränderungen zeigt die Kette. | `.claude/settings.json` |
 | Die Oberfläche ändert nur für den Sachbearbeiter | Ändernde Anfragen brauchen das Geheimnis des Starts (nur im Speicher des Servers und im Browserfenster). Ohne Terminal oder aus Claude Code gestartet, läuft sie «nur lesen». Eine hochgeladene Datei nimmt der Server erst an, wenn das Geheimnis stimmt: Den Inhalt einer abgewiesenen Anfrage verwirft er, ohne ihn auszuwerten. Sie ruft die bestehenden Werkzeuge auf und schreibt nie selbst in Protokoll, Rohdaten, Eingang oder `fall.json`. Die Ablage mit Klartext und Zuordnungstabellen liegt ausserhalb des Projekts. Die Vorgabe `OSINT-Ablage` im Benutzerordner sperren die Berechtigungen für Agenten. | `tools/ui/bedienung.py`, `tools/oberflaeche.py`, `.claude/settings.json` |
 | Die Oberfläche führt nichts Fremdes aus | Der Server hört nur auf 127.0.0.1 und weist fremde Host-Köpfe ab. Inhalte aus Quellen erscheinen als Text, Rohdateien als Text oder Bild, eine Content-Security-Policy verbietet alles von aussen. Adressen aus dem Fall sind nie anklickbar. | `tools/ui/server.py`, `tools/ui/seiten.py` |
@@ -1369,6 +1517,8 @@ Was ihr wissen müsst:
 | Ein neu eingetragener Schlüssel wirkt in der laufenden Ermittlung nicht | Das Gateway liest Schlüssel und Schalter bei seinem Start | Die Ermittlung anhalten und fortsetzen, oder die nächste starten |
 | «Alles löschen» bricht ab mit «Während der Sicherung hat sich … verändert» | Eine Sitzung von Claude Code schreibt noch in eine Fallakte | Die Sitzung beenden (`/exit` oder «Anhalten» in der Oberfläche) und noch einmal versuchen. Gelöscht wurde nichts |
 | Nach «Alles löschen» steht der Projektordner noch da, leer oder mit Resten | Ein Terminal steht noch in dem Ordner, oder ein Programm hielt Dateien offen | Der Bericht im Ordner `OSINT-Sicherung` nennt den Grund und den Befehl. Das Terminal in einen anderen Ordner wechseln, dann den Ordner von Hand entfernen |
+| Nach «Vollständig deinstallieren» sind Docker, Claude Code oder ein Paket noch da | Es dient noch anderem (fremde Container, Abbilder oder Volumes, Verläufe zu anderen Ordnern, ein weiterer Arbeitsplatz), die Paketverwaltung hätte Fremdes mitgenommen, oder es stand nicht im Verzeichnis der Installationen (es war schon vorher da, oder die Einrichtung lief vor dem 30.11.2026) | Der Bericht im Ordner `OSINT-Sicherung` nennt je Punkt den Grund und den Befehl von Hand. Vorher klären, ob das Fremde noch gebraucht wird |
+| In der Oberfläche bleibt beim Deinstallieren stehen, was die Einrichtung im System installiert hat | Dafür braucht es das Passwort (sudo), und die Oberfläche fragt nie danach | Am Terminal deinstallieren: `./setup.sh --deinstallieren`. Ist der Projektordner schon fort, nennt der Bericht die Befehle von Hand |
 | «Alles löschen» zeigt keinen Knopf, sondern «So lässt sich der Arbeitsplatz nicht löschen» (am Terminal: «So geht es nicht») | In den Fallakten liegt ein Verweis auf einen anderen Ort, einer der Ordner `faelle`, `protokoll`, `intern` ist selbst ein Verweis, oder die Ablage liegt im Projektordner | Die Zeile nennt den Grund. Von Hand klären, was hinter dem Verweis liegt, oder die Ablage an einen Ort ausserhalb verschieben. Geändert wurde nichts |
 | Einrichtung oder `pruefen.py` meldet «Proxy … antwortet nicht», die Testabfragen werden ausgelassen | In `.env` steht ein Proxy, hinter dem nichts läuft, etwa Tor, das nicht gestartet ist | `./setup.sh` und «Prüfen und auffrischen»: Ist Tor gewählt, installiert und startet die Einrichtung es. Oder «Einstellungen ändern», «Proxy», «Kein Proxy» |
 | «Tor läuft, baut aber noch keine Verbindungen auf» | Tor ist eben gestartet (bis zwei Minuten), oder das Netz lässt Tor nicht zu | kurz warten, dann `python3 tools/pruefen.py --live`. Bleibt es dabei: ohne Proxy oder mit einem eigenen arbeiten |
@@ -1399,7 +1549,7 @@ Was ihr wissen müsst:
 | Robin erscheint nicht | Docker fehlte bei der Einrichtung | Docker starten, Einrichtung erneut ausführen |
 | `rapport.py` meldet «Pflichtquelle …: nicht abgefragt für …» oder «… im Fall nie abgefragt» | Eine vorgegebene Quelle wurde für einen passenden Indikator nie gefragt, eine Suchquelle im ganzen Fall nie | Die Ermittlung fortsetzen: Sie holt die Abfrage nach. Fehlt dafür eine Freigabe oder ein Schlüssel: erteilen, einrichten oder die Quelle aus der Vorgabe nehmen (`python3 tools/fall.py quellen <Fall-ID>`, oder in der Oberfläche) |
 | Robin meldet `tor_bootstrapping` | Tor startet noch (bis zwei Minuten nach Beginn der Sitzung), oder das Netz lässt Tor nicht zu | Kurz warten und noch einmal fragen. Ob Tor an diesem Rechner überhaupt hochkommt, zeigt `python3 tools/pruefen.py --live`: Es startet Robin und fragt nach. Bleibt es dabei: Der Container muss das Tor-Netz direkt erreichen, siehe `docs/QUELLEN.md` |
-| Robin sucht nicht und meldet `needs_domain` | Der Fall hat die Freigabe `darkweb` aus der Zeit vor dem 20.11.2026, ohne Untersuchungsbereich | Den Bereich wählen: in der Oberfläche unter «Bedienen», am Terminal `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>` |
+| Robin sucht nicht und meldet `needs_domain` | Der Fall hat die Freigabe `darkweb` aus der Zeit vor dem 20.11.2026, ohne Untersuchungsbereich | Den Bereich wählen: in der Oberfläche unter «Freigaben», am Terminal `python3 tools/fall.py freigabe <Fall-ID> darkweb --bereich <Bereich>` |
 | `python3 tools/dienste.py` zeigt «Ablage von Robin» | Ein Docker-Volume aus einer früheren Einrichtung. Robin verwendet es nicht mehr | Ist es leer, entfernt es die nächste Einrichtung. Sonst ansehen und von Hand entfernen: `docker volume rm robin-investigations` |
 | «Protokoll … ABWEICHUNGEN» | Protokoll oder Rohdatei wurde verändert | Nicht reparieren. Vorfall klären. |
 
@@ -1419,7 +1569,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 178 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 202 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1704,6 +1854,81 @@ PowerShell 7:
   verlangt einen Menschen, aufgerufen wurden die Funktionen dahinter. Windows und macOS: Dort läuft derselbe Selbsttest
   in der CI, gesehen ist dort nichts. Unter Windows bleibt der leere Ordner zurück, solange ein Terminal darin steht.
   Die Rechte von Archiv und Bericht unter Windows: Dort gelten die des Ordners, eingeschränkt wird nichts.
+- «Vollständig deinstallieren» gibt es seit dem 30.11.2026, als Befehl (`tools/loeschen.py deinstallieren`,
+  `./setup.sh --deinstallieren`, `.\setup.cmd --deinstallieren`) und als Knopf auf der Seite «Arbeitsplatz». Anlass war der
+  Auftrag des Eigentümers vom selben Tag. Seither führt die Einrichtung das Verzeichnis der Installationen
+  (`tools/verzeichnis.py`). Vier Selbsttests gelten dem, alle gegen eine nachgestellte Umgebung: Paketverwaltung, Docker,
+  systemd, sudo und `gpasswd` sind Attrappen, Benutzerordner, Ordner von Claude Code und Verzeichnis liegen in einem
+  Wegwerf-Ordner. Kein Test fragt eine echte Paketverwaltung, auch die älteren nicht mehr. Der erste prüft das
+  Verzeichnis: Ort je System, eingetragen wird nur, was vorher fehlte und danach da ist (Paket, Snap, Dienst, Gruppe,
+  Claude Code), ein Konto, das schon in der Gruppe stand, und ein Dienst, der schon lief, nicht. Kein Schlüssel und kein
+  fremdes Feld in der Datei, Rechte 600, ein von Hand ergänztes Paket gilt beim Lesen nicht. Der zweite das Werkzeug: der
+  Plan ändert nichts, beide Sicherungen vor jedem Löschen (scheitert die der Verläufe, bleibt alles), fremde Container,
+  Abbilder und Volumes bleiben, auch das Volume einer fremden Anwendung mit demselben Label des Compose-Projekts. Das Netz
+  `<Ordnername>_default` geht nur, wenn Web-Check daran hängt und kein fremder Container, sonst nennt es der Bericht. Ein
+  Netz mit demselben Label, aber anderem Namen bleibt. Verläufe eines Ordners mit ähnlichem Namen bleiben,
+  `~/.claude.json` behält alles ausser dem Eintrag zu diesem Ordner, apt nimmt nichts Fremdes mit, Docker und Claude Code
+  bleiben, solange sie anderem dienen, alles bleibt bei einem weiteren Arbeitsplatz, der Bericht nennt jeden Ort, der
+  bleibt, am Terminal geschieht ohne Terminal, aus Claude Code heraus und ohne den Namen des Ordners nichts, und die
+  Verbote für Claude Code greifen auch mit `--sicherung` vor dem Befehl, mit vollem Pfad und für `setup.cmd` aus Git
+  Bash. Der dritte prüft je System und den Abbruch: dnf und zypper lassen ein Paket stehen, das ein anderes braucht
+  (`rpm -e --test`), apt wird unmittelbar vor dem Entfernen noch einmal gefragt, Homebrew stoppt den Dienst vor dem Paket,
+  nie mit sudo und nie als root, winget erkennt «nicht installiert» und fällt für ein älteres winget auf den einfachen
+  Aufruf zurück. Verläufe, in die Claude Code nach der Sicherung schrieb, bleiben. Ein Abbruch mit Strg+C während apt
+  hinterlässt einen Bericht mit dem Stand, den offenen Schritten und den Befehlen von Hand, am Terminal eine Meldung statt
+  eines Tracebacks. Ein Abbruch während einer Sicherung lässt nichts liegen. Und `setup.sh` hält mit `CLAUDECODE` an,
+  bevor es nach Python sucht (ausgeführt wird dafür nur dieser Abschnitt des Skripts, nie das Skript). Der vierte den
+  Knopf: ohne Geheimnis 403, ohne den Namen des Ordners eine Absage, nie mit Rückfrage nach einem Passwort, danach der
+  Bericht im Fenster.
+  Eine unabhängige Gegenprüfung am selben Tag fand Lücken, die die ersten 31 Gegenproben nicht abdeckten: Ein Volume einer
+  fremden Anwendung in einem gleichnamigen Ordner galt allein wegen des Labels als eigenes und wäre entfernt worden, ebenso
+  ihr Netz, und der Bericht hätte es als «Volumes ohne Namen von Web-Check und Robin» verbucht. Für dnf, zypper, Homebrew,
+  winget, die Probe beim Entfernen und die Prüfung «weitergeschrieben» gab es keinen Test, der rot wird. Nach einem
+  Abbruch während apt sagte der Bericht weiter «Gelöscht ist noch nichts». Alles das ist behoben und hat einen Test. Zu
+  jedem Punkt eine Gegenprobe (die Korrektur in einer Wegwerfkopie zurückgenommen): die 31 alten und 25 neue, 56 von 56
+  wurden rot, die Probe ohne Änderung blieb grün.
+  **Gesehen** in der Prüfumgebung (30.11.2026, Linux): die vier Selbsttests und die verwandten älteren grün, die 56
+  Gegenproben rot. Die Probe des Prüfers mit dem fremden Compose-Projekt («osint») nach der Nachbesserung: Volume und Netz
+  bleiben, der Bericht nennt das Netz mit `docker network rm`. Seine Probe mit Strg+C während apt: Der Bericht sagt
+  «ABGEBROCHEN», nennt die offenen Schritte und die Befehle von Hand. Ein Lauf am nachgestellten Terminal (Wegwerf-Ordner,
+  alle Programme Attrappen): der Plan, die Bestätigung, die Zeilen, der Bericht mit jedem Ort, der bleibt. Ein Bild des
+  Abschnitts in der Oberfläche, aus der Ansicht ohne Server gerendert. Die Namen, unter denen Claude Code in dieser
+  Umgebung seine Verläufe führt (`~/.claude/projects/<Ordner mit Bindestrichen>/<Sitzung>.jsonl`, `~/.claude/session-env/<Sitzung>`).
+  **Nicht geprüft:** die Deinstallation an einem echten, eingerichteten Arbeitsplatz. Eine echte Paketverwaltung (apt,
+  dnf, yum, pacman, zypper, apk, Homebrew, winget), ein echter Snap, systemd, OpenRC, `gpasswd` und ein echtes Docker:
+  Was sie antworten, ist nachgestellt. Insbesondere nicht gesehen: ob `docker ps -a --filter network=…` an einem echten
+  Docker auch angehaltene Container nennt, ob `rpm -e --test` über `sudo -n` die Abhängigkeiten so meldet wie
+  nachgestellt, was winget für «nicht installiert» und für einen unbekannten Schalter genau zurückgibt. Ob
+  `dnf remove --setopt=clean_requirements_on_remove=0` unter dnf5 dasselbe tut. Die Startskripte mit `--deinstallieren`
+  an einem echten Terminal, unter Windows und macOS gar nicht. Die Prüfung auf Claude Code in `setup.ps1` (hier gibt es
+  kein PowerShell). Ob Claude Code die Verbote mit `*` in der Mitte so anwendet wie `fnmatch` im Test. Wie andere
+  Fassungen von Claude Code ihre Verläufe ablegen (`todos`, `file-history`, `debug`, `history.jsonl` sind aus früheren
+  Fassungen bekannt, hier nicht gesehen). Der Abschnitt in der laufenden, bedienbaren Oberfläche im Browser.
+  **Nach dem Zusammenführen mit dem Umbau der Oberfläche** (30.11.2026): Der Abschnitt nimmt die Bausteine des Umbaus,
+  dieselben wie «Arbeitsplatz löschen»: eingeklappter Gefahrenbereich mit rotem Rand, wenn er offen ist, Feld für den
+  Namen des Ordners, Knopf im Rang 2 mit roter Schrift, Rückfrage im roten Fenster mit gefülltem Knopf und dem Fokus auf
+  «Abbrechen». Der Bericht im Fenster danach steht auf den Farbrollen des Umbaus statt auf den alten Farben. Dabei
+  behoben: Im Plan und unter «Was bleibt» trennte der Browser `./setup.sh --deinstallieren` mitten im Schalter, schon bei
+  1440 px («./setup.sh -» am Ende der Zeile, «-deinstallieren» in der nächsten). Der Befehl steht jetzt als Befehl da und
+  bricht nicht mehr um. Der vierte Selbsttest prüft beides, fünf Gegenproben dazu wurden rot, die Probe ohne Änderung
+  blieb grün. **Gesehen** (Linux, Prüfumgebung, Chromium ohne Fenster): die Seite «Arbeitsplatz» in der Schale der
+  lesenden Oberfläche, hell und dunkel, bei 1440 und 700 px. Den bedienbaren Teil hat der Browser dafür als Antwort des
+  Servers eingesetzt, gerendert aus der Ansicht mit Attrappen, abgeschickt wurde nichts. Dazu die Rückfrage beider
+  Bereiche und der Bericht im Fenster (ein Bericht aus dem Lauf an Attrappen). Kein Querüberlauf, kein Fehler in der
+  Konsole. **Nicht geprüft:** dasselbe in der bedienbaren Oberfläche selbst. Die Bilder unter `docs/bilder` zeigen den
+  Abschnitt nicht.
+  **Nach der Prüfung des Zusammenführens mit der Fall-DB** (30.11.2026): Behoben war nur der eine Befehl. Die Befehle
+  hinter «Von Hand» brachen weiter am Bindestrich um, auf der Seite (bei 900 und 800 px «sudo apt-» am Ende der Zeile,
+  «get remove …» in der nächsten) und im Fenster nach der Deinstallation in jeder Breite («rm -» | «f ~/.local/bin/claude»),
+  im Bericht dort auch «apt-get autoremove». Jetzt hält ein Schalter («-f», «--now») und hinter «von Hand» jedes Wort mit
+  Bindestrich zusammen, auf der Seite und im Fenster nach derselben Regel. Ein Pfad darf weiter umbrechen. Der Bericht im
+  Fenster bricht nicht mehr um: Seine Zeilen stehen wie in der Datei, und der Kasten rollt für sich seitlich, auch mit der
+  Tastatur. Dazu nennen Rückfragen, Absätze und Plan beider Wege die Fall-DB in dem, was vorher gesichert wird: Gesichert
+  hat das Werkzeug sie schon, gesagt haben es die Texte nicht. **Gesehen** (wie oben, hell und dunkel, bei 1440, 1280,
+  1100, 1024, 900, 800 und 700 px): vorher 4 getrennte Befehlswörter auf der Seite, 14 in den Listen und 28 im Bericht des
+  Fensters, nachher keines. Kein Querüberlauf, kein Fehler in der Konsole. Am Bindestrich umbrechen nur noch Wörter im
+  Fliesstext («Python-Umgebung», «Fall-DB»). 18 Gegenproben zum erweiterten Test wurden rot, die Probe ohne Änderung blieb
+  grün. **Nicht geprüft:** wie oben die bedienbare Oberfläche selbst, und Windows.
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
   Terminal ablehnt, und erbten bis dahin die Eingabe dessen, der die Tests startet. **Gesehen** am 19.11.2026 in der
   Prüfumgebung, an einem nachgestellten Terminal und ohne die Variablen von Claude Code: Auf dem Stand vor dieser
@@ -1907,7 +2132,14 @@ PowerShell 7:
   Recherchiert haben Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle, kein Mensch. Ein zweiter,
   getrennter Auftrag hat die Angaben für sechs Schlüssel am 28.11.2026 an den Seiten der Anbieter nachgeprüft (Shodan,
   VirusTotal, Spur, AbuseIPDB, proxycheck.io, Tronscan): von 44 Aussagen 42 bestätigt, eine unklar, eine Empfehlung
-  verworfen. Für die übrigen zehn stand diese zweite Prüfung am 30.11.2026 aus.
+  verworfen. Für die übrigen zehn (ipapi.is, urlquery, urlscan.io, ransomware.live, RapidAPI, Chainabuse, Etherscan,
+  Blockscout, TronGrid, Iknaio) folgte sie am 30.11.2026: von 186 Aussagen 147 bestätigt, 6 widerlegt, 27 unklar,
+  6 nicht prüfbar (fünf, weil sich Seiten von RapidAPI und TronGrid ohne Browser nicht lesen lassen, eine, weil die
+  Grenze von TronGrid ohne Schlüssel nur in der Antwort des Dienstes steht). Berichtigt sind die
+  widerlegten: ipapi.is setzt den Tageszähler um 00:00 UTC zurück, die Bedingungen von urlquery stehen unter einer
+  anderen Adresse, einen privaten Scan bei urlscan.io sieht jeder, der seine Kennung kennt, Chainabuse nennt Grenze
+  und Rest in Kopfzeilen, und TronGrid kostet mehr Abfragen, als dastand. Die unklaren sind als Beobachtung mit Datum
+  oder als «nicht belegt» gekennzeichnet.
   Was sich danach am Gateway geändert hat, ist in drei Runden gegengeprüft worden, je mit getrennten Aufträgen für Kern,
   IP-Einordnung, Krypto und Web, Verzeichnis und Doku. Runde 1: 63 Befunde (4 hoch, 16 mittel, 43 niedrig), ein zweiter
   Auftrag prüfte jeden am Code nach: 59 bestätigt, 3 unklar, 1 widerlegt. Runde 2 prüfte die Korrekturen: 53 Befunde,
@@ -1964,15 +2196,48 @@ PowerShell 7:
   urlscan.io, urlquery (v1 und v2), ransomware.live und Blockscout; urlscan.io mit 397 Treffern und `has_more`
   falsch; `ip_einordnung` für 8.8.8.8 und 185.220.101.1 (mit Tatzeit 14.11.2026) am 28. und 29.11.2026 mit dem neuen
   Wortlaut, darunter Antworten aus dem Fall-Cache mit der Zeit je Quelle. `tools/pruefen.py --live`: 22 von 23
-  befragten Quellen antworteten.
-  **Nicht geprüft:** Spur, RapidAPI und Iknaio (kein Schlüssel), Chainabuse (10 Aufrufe im Monat, nicht abgefragt),
-  Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
+  befragten Quellen antworteten. Chainabuse am 30.11.2026 mit einer Abfrage: HTTP 200 mit den Kopfzeilen
+  ratelimit-limit 750 und ratelimit-remaining 500, deren Bedeutung der Anbieter nicht dokumentiert.
+  **Nicht geprüft:** Spur, RapidAPI und Iknaio (am 30.11.2026 kein Schlüssel beim Eigentümer), Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
   Chainabuse oder Etherscan wegen Drossel, «server too busy», HTTP 503 mit `Retry-After` an einem echten Dienst: nur
   gegen Attrappen nach den Unterlagen der Anbieter. Die Wayback Machine war am 28.11.2026 nicht erreichbar. Was
   proxycheck.io und AbuseIPDB mit «Tor» meinen (Ausgang oder jeder Knoten), ist nicht belegt; ExoneraTor ist nicht
-  abgefragt. Die zweite Prüfung der Anbieterangaben für zehn Schlüssel (RapidAPI, ransomware.live, Etherscan,
-  Chainabuse, ipapi.is, urlquery, urlscan.io, Blockscout, TronGrid, Iknaio) steht aus. Windows und macOS: Dort laufen
+  abgefragt. Windows und macOS: Dort laufen
   die Selbsttests in der CI.
+- Die Fall-DB (Auftrag des Eigentümers vom 30.11.2026, [docs/FALL_DB.md](docs/FALL_DB.md)), Stand 30.11.2026. 14
+  Selbsttests gelten ihr: die Normalisierung je Typ, Platzhalter und Geschädigtenseite (nie aufgenommen, nie gesucht, nie
+  verglichen, im Titel verdeckt), die drei Stärken an zwei Wegwerf-Fällen (das AS nur mit Beleg aus einer gelungenen
+  Auswertung), `fall_bezuege` und `fall_suche` im Gateway (Auswertung mit Beleg, Kette gültig, nichts geht hinaus, vom
+  anderen Fall nur die vereinbarten Angaben), der Index (Neuaufbau gleich laufender Aufnahme, fehlender und veralteter
+  Index, ohne FTS5 dieselben Treffer), Löschen und Sicherung, der Abschnitt im Rapport samt Prüfregel und Aufnahme, der
+  Export im MISP-Format gegen die Pflichtfelder, Berechtigungen und Doku. In 30 Gegenproben war je eine Regel
+  zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall zeigt
+  einen Abgleich mit einem erfundenen früheren Fall.
+  *Nachbesserung nach der Gegenprüfung vom 30.11.2026* (fünf Selbsttests mehr, einer erweitert). Behoben: Ein Konto aus einer
+  Adresse hiess nach dem ersten Teil des Pfads (`t.me/s/kanal_eins` und `t.me/s/kanal_zwei` waren beide `telegram:s`, ebenso
+  Einladungen, YouTube-Kanäle und Facebook-Profile), und das ergab starke Bezüge zwischen verschiedenen Kanälen. Platzhalter
+  ohne Klammern mit anderen Typen (`HEIMATORT_01`), mit Bindestrich und in Prozent-Schreibweise wurden aufgenommen und
+  verglichen. `192.168.1.1`, `127.0.0.1` und «admin» ohne Plattform ergaben starke Bezüge. Ein MISP-Export unter `db/misp/`
+  blieb nach dem Löschen des Falls liegen. Die Prüfregel erkannte «in zwei früheren Fällen», «Falldatenbank» und «Verfahren
+  dieses Arbeitsplatzes» nicht. Dem TLP-Tag fehlte `id` (SHALL in der MISP-RFC), der Test prüfte nur die MUST-Felder. Die
+  Plattform eines Kontos kam auch aus Wörtern wie «Session» oder «Signal» mitten im Satz. Im Musterfall stand der schwache
+  Bezug in einer Feststellung (B-14), jetzt als Hypothese B-15. Ein Index, der sich nicht aufbauen liess, brach `fall_bezuege`
+  ab statt einer Meldung. Für fünf Zusagen der Doku, die kein Test hielt, gibt es jetzt einen. 27 Gegenproben zu diesen
+  Korrekturen: alle rot, der unveränderte Stand grün; dazu fünf Gegenproben des Prüfers, von denen vier jetzt rot werden (die
+  fünfte trifft eine Stelle, die es nicht mehr gibt: den Fall deckt eine eigene Gegenprobe).
+  **Gesehen** (Linux, Prüfumgebung): 181 von 181 Selbsttests bestanden, der Musterfall bei zwei Läufen bytegleich, B-15 als
+  Hypothese und der Abschnitt im PDF des Rapports, die Proben des Prüfers mit dem neuen Code (verschiedene Kanäle getrennt,
+  Platzhalter abgewiesen, kein Bezug über interne Adressen, kein MISP-Export nach dem Löschen), die Messung mit 1'000 und
+  5'000 erfundenen Fällen (Abgleich in 14 und 64 bis 74 ms, Neuaufbau von 5'000 Fällen 3,7 bis 4,2 s gegen 3,3 bis 3,6 s vorher),
+  die Pflichtfelder in der MISP-RFC (raw.md, am 30.11.2026 nachgelesen).
+  **Nicht geprüft:** der Import in eine echte MISP-Instanz (keine bereit: Ob MISP die lokalen Nummern «0» und die Farben der
+  TLP-Tags so annimmt, ist offen), eine Ermittlung mit dem echten Claude Code, die `fall_bezuege` selbst aufruft, ein
+  SQLite ohne FTS5 (nur nachgestellt), Windows und macOS (dort laufen die Selbsttests in der CI), die Suche in der
+  Oberfläche (folgt in einem eigenen Paket). Zur Nachbesserung: ob echte Dokumente Kontoadressen in Formen enthalten, die
+  die Tabelle in docs/FALL_DB.md nicht kennt (geprüft sind nur die dort genannten, mit erfundenen Namen); wie oft echte
+  Gruppennamen ganz in Grossbuchstaben mit `_Nummer` geschrieben sind und deshalb als Platzhalter wegfallen; ob die neuen
+  Hinweise der Prüfregel bei echten Befunden zu oft anschlagen (geprüft an erfundenen Sätzen); ob MISP die `id` «0» am Tag
+  annimmt.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum
@@ -1995,8 +2260,58 @@ PowerShell 7:
   Nicht geprüft: Firefox und Safari, ein Bildschirmleser, Fälle mit mehr als rund tausend Protokolleinträgen
   (gemessen an einem Fall mit 1058 Einträgen: jede Ansicht unter einer Sekunde), und die Darsteller der Werkzeuge,
   zu denen keine echte Antwort vorlag (siehe [docs/OBERFLAECHE.md](docs/OBERFLAECHE.md)).
+- Der Umbau der Oberfläche (Lieferung A des Bauplans vom 23.11.2026, gebaut vom 28. bis 30.11.2026): Leiste in drei festen
+  Gruppen, Kopfzeile mit Pfad und Suche, Fallband mit Lage und nächstem Schritt, Fach für Arbeitsspur und Chat, Startseite,
+  Fallübersicht, die Ansichten «Freigaben» und «Belege», «Vor dem Start» der Ermittlung. Die Selbsttests prüfen das HTML des
+  Servers und Bruchstücke des Skripts. Wie sich das Skript im Browser verhält, zeigt nur ein Durchgang.
+  **Gesehen** (30.11.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; für das Bild von Robin
+  an einem erfundenen Fall mit gestellten Antworten): 173 Selbsttests bestanden. Bei 1440, 1280, 1200, 900 und 700 px Breite
+  je 225 Ansichten geöffnet, mit 11'140 sichtbaren Tabellenzellen: kein Querüberlauf der Mitte oder der Seite, keine Kennung
+  und kein Befehl über mehr als eine Zeile. Breite Tabellen rollen für sich seitlich, die erste Spalte bleibt stehen: bei
+  1440 px in 9 Ansichten (Abdeckung, Berichte von urlquery, Scans von urlscan.io, Stationen, Enden und Transaktionen des
+  Geldflusses), bei 1280 px in 15 (dazu die Rohdaten), bei 1200 px in 18, bei 900 px in 26,
+  bei 700 px in 69. «Belege» rollt ab 1280 px nicht mehr. Tastatur und Fokus, 21
+  Prüfpunkte: Sprungverweis, die Reihenfolge Leiste, Kopfzeile, Fallband, Mitte, ein sichtbarer Rahmen an jedem Ziel auf diesem Weg,
+  Markierung, Pfad und Ansage in 23 Adressen, Rückweg, Fach, Menü und Fallband mit Eingabe und Esc, Hilfezeichen, Sortieren,
+  Darstellung. Hell und dunkel. Druck: zwölf Ansichten als PDF auf A4, Leiste, Kopfzeile, Fach, Reiter und Formulare fallen
+  weg, «Belege» und «Rohdaten» passen in die Breite. 200 % Vergrösserung (nachgestellt mit 720 × 450 Pixeln in doppelter
+  Dichte): 21 Ansichten ohne Querüberlauf, die Leiste liegt hinter «Menü». Reduzierte Bewegung: keine Animation und kein
+  Übergang, auch nicht an den Punkten «läuft» und am Ladebalken. Kein Fehler in der Konsole, keine Anfrage nach aussen.
+  Dabei behoben: «Belege» war bei 1280 px 3 px zu breit und rollte seitlich. In «Rohdaten» lief die Grösse über bis zu
+  vier Zeilen, im Druck brach der Name des Werkzeugs mitten im Wort um. Im Kopf von Beleg und Rohdatei brach eine Prüfsumme
+  als Ziel bei 1280, 1200 und 900 px um, bei 700 px auch SHA-256 und Kettenwert. Mit offenem Fach brachen in der
+  Fallübersicht «Gegenprüfung» und «Abschlussrapport» mitten im Wort um. Bei reduzierter Bewegung pulsierten die Punkte
+  «läuft» weiter.
+  **Nachbesserung nach einer unabhängigen Prüfung** (30.11.2026, gleiche Umgebung): Mit Tab und mit Umschalt+Tab durch
+  alle Ziele von 22 Ansichten, bei 1440 und 700 px Breite (1466, 1442, 1215 und 1204 Ziele): Jedes Ziel hat einen sichtbaren
+  Rahmen, steht im Fenster und liegt unter nichts. Je drei Stellen fasst die Messung nicht, sie sind im Bild angesehen: zwei
+  Bänder im Geldfluss, an deren Ecke die Beschriftung einer Station liegt (der Rahmen ist ganz zu sehen), und das
+  gespeicherte Dokument im Rahmen, in dem das Ziel selbst den Rahmen trägt. Bei 700 px weiter 225 Ansichten ohne
+  Querüberlauf und ohne umgebrochene Kennung. Dabei behoben: In Tabellen, die seitlich rollen, lag die stehende erste
+  Spalte über Zielen mit Fokus (bei 1440 px 12 Zellen der Abdeckung und 3 Werte im Datenblatt I-01). Rückwärts lag der
+  klebende Tabellenkopf über Zielen, zum Beispiel über Belegen im Rapport und im Datenblatt. Der Satz zur Lage steht
+  gekürzt ganz im Schild. «Einfach erklärt» im Rapport ist so breit wie der Lesetext (72 Zeichen). Unter 760 px zeigt das
+  Fallband nur die Marke «MUSTER», die Zustandsmarke und darunter den Knopf. «läuft» auf «Arbeitsplatz» trägt den
+  gezeichneten Punkt. Neu aufgenommen sind die Bilder von Robin (mit Titel und Blättern), «Ergebnisse» (mit PDF, im
+  Wegwerf-Projekt mit `tools/pdf.py` und `tools/anhang.py` erzeugt), «Rapport» (neue Breite von «Einfach erklärt») und
+  «Graf» (ohne sichtbaren Unterschied). Bei 200 % stehen Kopfzeile (81 px) und Fallband (89 px) weiter fest über der Mitte
+  (280 von 450 px), so wie es der Bauplan vorsieht.
+  **Nachgemessen** (30.11.2026, gleiche Umgebung, nach dem Zusammenführen mit dem Paket «Schlüssel und Kontingente»): Im
+  Datenblatt brachen in den Tabellen «Berichte» von urlquery und «Scans» von urlscan.io die Werte zu AS und Titel
+  Buchstabe für Buchstabe um («Beispiel Hosting AG»). Die Spalten waren 28 und 37 px breit, eine Zeile bis 496 px hoch.
+  Vor dem Umbau waren es 99 und 203 px, weil die Kennungen daneben umbrachen. Jetzt brechen solche Werte nur zwischen den
+  Wörtern um, die Zeilen sind höchstens 116 px hoch, und die Tabelle rollt für sich seitlich. Danach alle 225 Ansichten in
+  fünf Breiten neu gemessen: Die Zahlen oben sind die nach dieser Korrektur, kein Querüberlauf, keine umgebrochene
+  Kennung, keine Fehler in der Konsole, keine Anfrage nach aussen.
+  **Nicht geprüft:** die bedienbare Oberfläche nach dem Umbau, also Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat,
+  Rückfrage-Fenster, die Formulare unter «Freigaben» und «Bedienen» und die Meldungen nach einer Handlung: Ein Agent startet
+  die Oberfläche nur mit `--nur-lesen`. Die 14 Bilder der bedienbaren Oberfläche zeigen deshalb den Stand vor dem Umbau.
+  Firefox und Safari, ein Bildschirmleser, die Vergrösserung des Browsers selbst (nur nachgestellt), Windows und macOS (dort
+  laufen die Selbsttests in der CI). In der Druckansicht, die Playwright mit 688 px Breite nachstellt, waren die Tabellen
+  «Indikatoren» und die eines Datenblatts breiter als die Seite (834 und 767 px). Im PDF stehen sie innerhalb der Seite.
+  Woher der Unterschied kommt, ist nicht geklärt.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
-  17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen»: Jede der 33 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
+  17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
   Startcode gilt einmal. Das Geheimnis steht in keiner Datei des Projekts und in keiner Umgebung. Ohne Terminal oder aus
   Claude Code gestartet, gibt es kein POST. Der Akten-Eingang mit erfundenen Dokumenten: einzelne Dateien, ein Ordner,

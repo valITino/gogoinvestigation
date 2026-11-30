@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 from datetime import datetime
 
 from gateway import pflichtquellen as pq, plattform, robin
@@ -19,21 +20,25 @@ from tools import _pseudo as ps
 from tools._html import TYPEN as INDIKATOR_TYPEN
 from tools.pii_pruefung import pruefen as pii_pruefen
 from tools.ui import daten, fehlerbuch
-from tools.ui.seiten import esc, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht, tabelle
+from tools.ui.seiten import (FREIGABE_NAME, esc, freigabe_was, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht,
+                             quellen_zahlen, tabelle)
 from tools.ui.worte import AB_WANN
 
-KLARTEXT_BAND = ('<div class="klartext-band" role="note"><b>lokal, Klartext</b> Dieser Bildschirm zeigt echte Angaben. Sie bleiben auf diesem Rechner: '
+# Das Band steht auf jedem Bildschirm mit echten Angaben und bleibt beim Rollen oben stehen. Das Schloss füllt das Skript ein (Symbol, kein Schriftzeichen).
+# An diesem Band erkennt das Skript einen Klartext-Bildschirm: Dort gibt es kein Fach, keinen Chat, kein Suchfeld und kein CSV
+KLARTEXT_BAND = ('<div class="klartext-band" role="note"><span class="sym" data-sym="schloss" aria-hidden="true"></span><b>lokal, Klartext</b> '
+                 "Dieser Bildschirm zeigt echte Angaben. Sie bleiben auf diesem Rechner: "
                  "im Speicher der Oberfläche und in der Ablage ausserhalb des Projektordners. Kein Sprachmodell sieht sie, und sie stehen in keinem Protokoll.</div>")
-NUR_LESEN = ('<p class="banner">Die Oberfläche läuft im Modus «nur lesen». Bedienen lässt sie sich, wenn der Sachbearbeiter sie selbst an einem Terminal '
+# Beide Sätze sind Auskunft, kein Mangel: grau, nicht gelb. Gelb heisst in der Oberfläche «braucht dich»
+NUR_LESEN = ('<p class="banner auskunft">Die Oberfläche läuft im Modus «nur lesen». Bedienen lässt sie sich, wenn der Sachbearbeiter sie selbst an einem Terminal '
              "startet (<code>python3 tools/oberflaeche.py</code>) und das Browserfenster benutzt, das sich dabei öffnet.</p>")
-OHNE_GEHEIMNIS = ('<p class="banner">Dieses Fenster kann nur lesen. Hochladen, ordnen und entfernen lässt sich aus dem Browserfenster, das die Oberfläche '
+OHNE_GEHEIMNIS = ('<p class="banner auskunft">Dieses Fenster kann nur lesen. Hochladen, ordnen und entfernen lässt sich aus dem Browserfenster, das die Oberfläche '
                   "beim Start geöffnet hat.</p>")
-FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
 STAND_MARKE = {"sauber": ("gut", "✓ bereit"), "personendaten": ("kritisch", "✕ Personendaten"), "nicht_lesbar": ("leer", "– nicht lesbar"),
                "risiko": ("warnung", "! Risiko übernommen")}
 RISIKO_FRAGE = ("Das Risiko übernehmen? Die gewählten Dateien gehen dann so in den Fall, wie sie sind. Die gesperrten Angaben stehen im Klartext in der "
                 "Fallakte und gehen an das Sprachmodell. Kürzel und Begründung stehen im Register des Falls und im Sitzungsprotokoll.")
-STATUS_WORT = {"aus": "nicht gestartet", "laeuft": "läuft", "wartet": "wartet auf eine Antwort", "angehalten": "angehalten", "beendet": "beendet", "fehler": "abgebrochen"}
+STATUS_WORT = {"aus": "nicht gestartet", "laeuft": "läuft", "wartet": "wartet auf dich", "angehalten": "angehalten", "beendet": "beendet", "fehler": "abgebrochen"}
 STATUS_FARBE = {"laeuft": "gut", "wartet": "warnung", "fehler": "kritisch"}
 PFLICHT_STAND_KOPF = "<h3>Stand laut Protokoll</h3>"
 OHNE_VERTRAUEN = ('<details class="hinweis-vertrauen"><summary><b>Claude Code vertraut diesem Projektordner noch nicht.</b> Es fragt dann bei jedem Werkzeug '
@@ -88,6 +93,12 @@ AUFNEHMEN_HINWEIS = '<p class="klein" data-aufnehmen-hinweis>Aufgenommen wird, w
 
 
 ALLE = '<input type="checkbox" data-alle aria-label="Alle auswählen" title="Alle auswählen">'
+
+
+def ohne_csv(tabelle_html: str) -> str:
+    """Kennzeichnet eine Tabelle, die echte Angaben zeigt (Dateinamen im Akten-Eingang, Klartext neben Platzhaltern): Das Skript baut dort
+    keinen Knopf «CSV». Die Datei läge sonst im Ordner für Downloads, ausserhalb der geschützten Ablage."""
+    return tabelle_html.replace("<table ", "<table data-ohne-csv ", 1)
 
 
 # --------------------------------------------------------------------------- Akten-Eingang: neuer Fall und weitere Dokumente
@@ -176,7 +187,7 @@ def akten_seite(bedienung, ziel: str) -> str:
                  '<button type="button" data-korb="rolle-auswahl" data-rolle="beilage">Als Beilage</button> '
                  '<button type="button" data-korb="entfernen" data-frage="Die gewählten Dateien aus dem Akten-Eingang entfernen? Sie werden aus dem Speicher der Oberfläche gelöscht.">Entfernen</button>'
                  + verschieben + "</div>"
-                 + tabelle([ALLE, "Datei", "Art", "Grösse", "PII-Prüfung", "Pseudonymisierung", "Rolle"], zeilen, "Akten-Eingang", klasse="daten auswahltabelle")
+                 + ohne_csv(tabelle([ALLE, "Datei", "Art", "Grösse", "PII-Prüfung", "Pseudonymisierung", "Rolle"], zeilen, "Akten-Eingang", klasse="daten auswahltabelle"))
                  + '<div class="ergebnis" data-korb-ergebnis aria-live="polite"></div>' + risiko + '</div>')
         hinweise = []
         if pii:
@@ -360,7 +371,7 @@ def klartext_seite(pseudo, kennung: str) -> str:
            + knopf("Alle offenen stehen lassen", art="alle_verwerfen") if kandidaten else "<p class='klein'>Keine offenen Kandidaten.</p>")
         + "<h2>Ergänzen</h2><p class='klein'>Steht eine Angabe noch im Text, die niemand erkannt hat: hier eintragen. Sie wird im ganzen Dokument ersetzt.</p>" + ergaenzen
         + "<h2>Angaben und Platzhalter</h2>"
-        + (tabelle(["Platzhalter", "Klartext", "Typ", "ersetzt", ""], zeilen, "Zuordnung", klasse="schlicht") if zeilen else "<p class='klein'>Noch keine Angabe erkannt.</p>")
+        + (ohne_csv(tabelle(["Platzhalter", "Klartext", "Typ", "ersetzt", ""], zeilen, "Zuordnung", klasse="schlicht")) if zeilen else "<p class='klein'>Noch keine Angabe erkannt.</p>")
         + "<h2>Übernehmen</h2><p class='klein'>Das Ergebnis geht in die PII-Prüfung. Besteht es, ersetzt es die Datei im Akten-Eingang, und der Klartext verlässt den Speicher. "
           "Die Zuordnungstabelle entsteht in der Ablage ausserhalb des Projekts, sobald die Akten in den Fall aufgenommen sind.</p>"
         + abschluss + verwerfen + "</div></div>")
@@ -395,9 +406,12 @@ def ermittlung_feld(fall_id: str, stand: dict | None, verfuegbar: str = "", klar
     vertraut dem Projektordner noch nicht) und was die Ermittlung zu den Dokumenten gemeldet hat."""
     stand = stand or {"status": "aus"}
     status = stand.get("status")
-    h = [f'<div class="ermittlung" data-status="{esc(status)}"><p class="stand"><span class="marke z-{STATUS_FARBE.get(status, "leer")}">Ermittlung: {esc(STATUS_WORT.get(status, status))}</span>'
-         + (f' <span class="klein">Sitzung <span class="mono">{esc(stand.get("sitzung") or "")}</span></span>' if stand.get("sitzung") else "")
-         + (f' <span class="klein">Modell laut Claude Code: <span class="mono">{esc(stand.get("modell"))}</span></span>' if stand.get("modell") else "") + "</p>"]
+    # Eine Marke für den Stand. Sitzung und Modell sind Technik: Sie stehen eingeklappt unter «Einzelheiten»
+    technik = [f'Sitzung <span class="mono">{esc(stand.get("sitzung"))}</span>' if stand.get("sitzung") else "",
+               f'Modell laut Claude Code: <span class="mono">{esc(stand.get("modell"))}</span>' if stand.get("modell") else ""]
+    technik = [t for t in technik if t]
+    h = [f'<div class="ermittlung" data-status="{esc(status)}"><p class="stand"><span class="marke z-{STATUS_FARBE.get(status, "leer")}">Ermittlung: {esc(STATUS_WORT.get(status, status))}</span></p>'
+         + (f'<details class="mehr"><summary>Einzelheiten</summary><p class="klein">{" · ".join(technik)}</p></details>' if technik else "")]
     if verfuegbar:
         h.append(f'<p class="banner">{esc(verfuegbar)}</p>')
     elif stand.get("ordner") is False and status not in ("laeuft", "wartet"):
@@ -452,10 +466,13 @@ def _frage_felder(fragen: list[dict]) -> str:
     return "".join(h)
 
 
-def rueckfrage_dialog(fragen: list[dict]) -> str:
+def rueckfrage_dialog(fragen: list[dict], frist_min: int | None = None, freigaben: list[dict] | None = None) -> str:
     """Die Rückfrage, die als nächste zu beantworten ist, als Dialog. Er erscheint in jeder Ansicht, über allem anderen.
     Zwei Arten: Die Ermittlung stellt dem Sachbearbeiter eine Frage, oder ein Schritt braucht seine Zustimmung. Was getan
-    werden soll und warum gefragt wird, steht in Worten da (tools/ui/worte.py). Die Eingabe im Wortlaut steht unter «Einzelheiten»."""
+    werden soll und warum gefragt wird, steht in Worten da (tools/ui/worte.py). Die Eingabe im Wortlaut steht unter «Einzelheiten».
+    `frist_min`: so lange wartet die Ermittlung auf die Antwort (tools/ui/sitzung.py, WARTEZEIT). `freigaben`: die Freigaben des Falls,
+    zu dem die Rückfrage gehört (daten.Fall.freigaben). Bei einer aktiven Massnahme sagt der Dialog damit, ob die Freigabe erteilt ist.
+    Ohne die zwei Angaben fehlen die zwei Sätze."""
     if not fragen:
         return ""
     from tools.ui import worte as wo
@@ -463,8 +480,9 @@ def rueckfrage_dialog(fragen: list[dict]) -> str:
     weitere = len(fragen) - 1 + int(frage.get("weitere") or 0)
     fall, kennung = str(frage.get("fall") or ""), str(frage.get("id") or "")
     danach = (f" Danach {'folgt eine weitere Rückfrage' if weitere == 1 else f'folgen {weitere} weitere Rückfragen'}." if weitere > 0 else "")
+    frist = f" Die Ermittlung wartet höchstens {int(frist_min)} Minuten auf die Antwort." if frist_min else ""
     wer = f' · {esc(wo.team(str(frage["wer"])))}' if frage.get("wer") else ""
-    kopfzeile = f'<p class="klein">Fall <span class="mono">{esc(fall)}</span>{wer}</p>'
+    kopfzeile = f'<p class="kennzeile">Fall <span class="mono">{esc(fall)}</span>{wer}</p>'
     einzelheiten = (f'<details class="einzelheiten"><summary>Einzelheiten: die Eingabe im Wortlaut</summary><p class="klein">Werkzeug <span class="mono">{esc(frage.get("werkzeug") or "")}</span></p>'
                     f'<pre class="rohtext">{esc(frage.get("eingabe") or "")}</pre></details>')
     if frage.get("art") == "frage":
@@ -477,11 +495,17 @@ def rueckfrage_dialog(fragen: list[dict]) -> str:
                 + formular("ermittlung_antworten", "", "Nicht beantworten", verborgen={"fall": fall, "frage": kennung, "erlauben": ""}, danach="rueckfrage", klasse="klein-form still")
                 + "<p class='klein'>Deine Antwort liest das Sprachmodell. Angaben zu Geschädigten, zur Verfasserin oder zum Verfasser und zur Dienststelle gehören nicht "
                   "hinein: Platzhalter wie im Dokument. Ohne Antwort trifft die Ermittlung selbst eine Annahme und nennt sie. Frage und Antwort stehen im "
-                  "Sitzungsprotokoll." + danach + "</p>" + einzelheiten + "</div>")
+                  "Sitzungsprotokoll." + frist + danach + "</p>" + einzelheiten + "</div>")
     z = frage.get("worte") or {}
     art = str(z.get("art") or "sonst")
     angaben = "".join(f"<dt>{esc(name)}</dt><dd{klasse}>{esc(wert)}</dd>" for name, wert, klasse in (
         ("Ziel", z.get("ziel") or "", ' class="mono"'), ("Zweck laut Ermittlung", z.get("zweck") or "", "")) if wert)
+
+    # Bei einer aktiven Massnahme: ob der Fall die Freigabe dafür hat. Ohne sie führt das Gateway den Aufruf nicht aus, auch wenn hier erlaubt wird
+    aktiv = next((f for f in freigaben or [] if f.get("name") == "aktiv"), None) if art == "aktiv" else None
+    freigabe = ("" if aktiv is None else
+                f'<p class="freigabe-stand">Freigabe «{esc(FREIGABE_NAME["aktiv"])}» für diesen Fall: '
+                + (f'erteilt durch {esc(aktiv.get("durch") or "–")}.</p>' if aktiv.get("erteilt") else "nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.</p>"))
 
     def knopf(text: str, klasse: str, **mehr) -> str:
         return formular("ermittlung_antworten", "", text, verborgen={"fall": fall, "frage": kennung, **mehr}, danach="rueckfrage", klasse="klein-form " + klasse)
@@ -492,14 +516,14 @@ def rueckfrage_dialog(fragen: list[dict]) -> str:
     return (f'<div class="rueckfrage art-{esc(art)}" role="alertdialog" aria-modal="true" aria-labelledby="rueckfrage-titel">'
             f'<h3 id="rueckfrage-titel">{esc(ZUSTIMMUNG_TITEL.get(art, ZUSTIMMUNG_TITEL["sonst"]))}</h3>' + kopfzeile
             + f'<p class="satz">{esc(z.get("satz") or frage.get("werkzeug") or "")}</p>'
-            + (f'<dl class="angaben">{angaben}</dl>' if angaben else "")
+            + (f'<dl class="angaben">{angaben}</dl>' if angaben else "") + freigabe
             + (f'<p><b>Warum die Frage kommt:</b> {esc(z["grund"])}</p>' if z.get("grund") else "")
             + ('<details class="beheben"><summary>So entfällt die Frage künftig</summary><ol>' + "".join(f"<li>{esc(s)}</li>" for s in z["beheben"]) + "</ol></details>"
                if z.get("beheben") else "")
             + (f'<p class="banner">{esc(z["rat"])}</p>' if z.get("rat") else "")
             + f'<div class="knopfzeile">{knoepfe}</div>'
             + (f'<p class="klein">{esc(z["folge"])}</p>' if z.get("folge") else "")
-            + "<p class='klein'>Die Antwort steht im Sitzungsprotokoll, mit Zeit und dem Vermerk, dass sie über die Oberfläche kam." + danach + "</p>"
+            + "<p class='klein'>Die Antwort steht im Sitzungsprotokoll, mit Zeit und dem Vermerk, dass sie über die Oberfläche kam." + frist + danach + "</p>"
             + einzelheiten + "</div>")
 
 
@@ -532,7 +556,7 @@ def pflicht_feld(fall: daten.Fall, arbeitet: bool = False) -> str:
             "<p class='klein'>Was du hier anwählst, muss die Ermittlung abfragen: jede Quelle für jeden Indikator aus den Akten, zu dem sie passt. "
             "Der Rapport lässt sich erst abschliessen, wenn das Protokoll es zeigt. Leer heisst: Das Team wählt die Quellen selbst. "
             "Weitere Quellen fragt es in jedem Fall nach eigenem Ermessen. Eine Pflichtquelle ersetzt keine Freigabe: Freigaben erteilst du unter "
-            f'<a href="{pfad(fall.id, "bedienen")}">Bedienen</a>.</p>'
+            f'<a href="{pfad(fall.id, "freigaben")}">Freigaben</a>.</p>'
             '<div class="knopfzeile"><button type="button" class="klein-knopf" data-pflicht-alle>Alle auswählen</button> '
             '<button type="button" class="klein-knopf" data-pflicht-keine>Keine</button> <span class="klein" data-pflicht-zahl></span></div>'
             f'<div class="pflicht-gruppen">{spalten}</div>'
@@ -543,62 +567,143 @@ def pflicht_feld(fall: daten.Fall, arbeitet: bool = False) -> str:
 
 def chat_feld(fall_id: str) -> str:
     """Der Platz des Chats in der Ansicht «Ermittlung». Das Skript der Oberfläche baut ihn auf: Verlauf, Eingabe, Knöpfe.
-    Derselbe Chat steht in den anderen Ansichten des Falls klein am rechten Rand."""
+    Derselbe Chat steht in den anderen Ansichten des Falls im Fach rechts, hinter dem Knopf «Chat» der Kopfzeile."""
     return f'<section class="chat gross" data-chat data-fall="{esc(fall_id)}" aria-label="Chat mit der Ermittlung"></section>'
 
 
+def _vor_zeile(zeichen: str, farbe: str, name: str, satz: str, verweis: str = "", ziel: str = "") -> str:
+    """Eine Zeile von «Vor dem Start»: Zeichen, Name, Satz (HTML) und der Weg dorthin. Das Zeichen steht nie allein: Der Satz sagt in Worten, was gilt."""
+    return (f'<li class="vor-zeile"><span class="vor-zeichen z-{farbe}" aria-hidden="true">{esc(zeichen)}</span><b class="vor-name">{esc(name)}</b>'
+            f'<span class="vor-satz">{satz}</span>' + (f'<a class="vor-weg" href="{esc(ziel)}">{esc(verweis)}</a>' if verweis and ziel else "") + "</li>")
+
+
+def vor_dem_start(fall: daten.Fall, arbeitet: bool, abrechnung: str = "") -> str:
+    """«Vor dem Start» in der Ansicht «Ermittlung»: was die Ermittlung vorfindet, je Zeile Zeichen, Name, Satz und der Weg dorthin. Akten,
+    Freigaben, die Auswahl der Pflichtquellen (eingeklappt, wie sie war), Quellen, Abrechnung. Solange eine Ermittlung arbeitet, trägt der
+    Block das Merkmal data-arbeitet: Dann bleibt nur die Auswahl der Pflichtquellen stehen. Sie ruht und zeigt den Stand laut Protokoll.
+    Das Skript führt das Merkmal mit dem Stand des Chats nach."""
+    fid = fall.id
+    geprueft, ungeprueft = eingang_stand(fall.pfad)
+    n = len(geprueft) + len(ungeprueft)
+    dokumente = f"{n} {'Dokument' if n == 1 else 'Dokumente'} im Fall"
+    if ungeprueft:
+        akten = ("✕", "kritisch", f"{dokumente}, davon {len(ungeprueft)} nicht durch die PII-Prüfung gegangen (von Hand kopiert oder nachträglich verändert).",
+                 "Ansehen und bereinigen")
+    elif n:
+        akten = ("✓", "gut", f"{dokumente}, geprüft.", "Zu den Akten")
+    else:
+        akten = ("○", "leer", "Im Fall liegt noch kein Dokument.", "Akten aufnehmen")
+    # Freigaben: die erteilten beim Namen, mit «durch wen». Dark Web ohne Untersuchungsbereich sucht nicht: Das steht eigens da
+    freigaben = fall.freigaben()
+    ohne_bereich = any(f["erteilt"] and f["name"] == "darkweb" and not f.get("bereich") for f in freigaben)
+    erteilt = [FREIGABE_NAME[f["name"]] + (f' (durch {f["durch"]})' if f["durch"] else "") for f in freigaben
+               if f["erteilt"] and not (f["name"] == "darkweb" and not f.get("bereich"))]
+    satz = (f'{", ".join(erteilt)} erteilt.' if erteilt else "") + (" Dark Web ist erteilt, aber ohne Untersuchungsbereich: So sucht Robin nicht." if ohne_bereich else "")
+    frei = ("!", "warnung", satz.strip()) if ohne_bereich else ("✓", "gut", satz) if erteilt else ("○", "leer", "keine erteilt (freiwillig)")
+    q = quellen_zahlen()
+    quellen = (f'{q["bereit"]} von {q["alle"]} bereit' + (f' · {len(q["fehlt"])} ohne Schlüssel' if q["fehlt"] else "")
+               + (f' · {q["aus"]} ausgeschaltet' if q["aus"] else ""))
+    zeilen = [_vor_zeile(akten[0], akten[1], "Akten", esc(akten[2]), akten[3], pfad(fid, "akten")),
+              _vor_zeile(frei[0], frei[1], "Freigaben", esc(frei[2]), "Zu den Freigaben", pfad(fid, "freigaben")),
+              f'<li class="vor-pflicht">{pflicht_feld(fall, arbeitet)}</li>',
+              _vor_zeile("○" if q["fehlt"] or q["aus"] else "✓", "leer" if q["fehlt"] or q["aus"] else "gut", "Quellen", esc(quellen), "Zu den Quellen", "#/quellen")]
+    if abrechnung:      # der Wortlaut «Abrechnung: …» bleibt, wie ihn tools/ui/sitzung.py bildet. Er ist Auskunft, kein Zustand: ohne Zeichen
+        zeilen.append(f'<li class="vor-zeile" id="abrechnung"><span class="vor-zeichen" aria-hidden="true"></span><span class="vor-satz vor-ganz">{esc(abrechnung)}</span></li>')
+    return (f'<section class="vor-start" data-vor-start{" data-arbeitet" if arbeitet else ""} aria-labelledby="vor-start-titel">'
+            f'<h2 id="vor-start-titel">Vor dem Start</h2><ul class="vor-start-liste">{"".join(zeilen)}</ul></section>')
+
+
 def ermittlung_seite(fall: daten.Fall, bedienung, stand: dict | None, verfuegbar: str = "", abrechnung: str = "") -> str:
-    kopf = "<h1>Ermittlung</h1><p class='unter'>Starten, zusehen, eingreifen. Jeder Schritt erscheint im Verlauf, jede Abfrage in der Arbeitsspur.</p>"
+    """Die Ansicht «Ermittlung», in der Reihenfolge des Gebrauchs: der Stand (eine Marke), was vor dem Start zu wissen ist, der Chat mit
+    Feld und Startknopf, wer woran arbeitet. Was beim Start geschieht, steht eingeklappt am Fuss, im Wortlaut wie bisher."""
+    kopf = "<h1>Ermittlung</h1>"
     if bedienung is None:
         return kopf + NUR_LESEN
     fid = fall.id
+    arbeitet = (stand or {}).get("status") in ("laeuft", "wartet")
     return "\n".join([
         kopf, f'<div id="ermittlung" data-fall="{esc(fid)}">{ermittlung_feld(fid, stand, verfuegbar, fall.klartext_stellen())}</div>',
-        pflicht_feld(fall, (stand or {}).get("status") in ("laeuft", "wartet")), chat_feld(fid),
+        vor_dem_start(fall, arbeitet, abrechnung), chat_feld(fid),
         f'<div id="ermittlung-wer" data-ohne-leiste>{wer_tafel(stand)}</div>',
+        '<details class="mehr start-erklaert"><summary>Was beim Start geschieht</summary>'
         "<p class='klein'>Was du hier schreibst, liest das Sprachmodell. Angaben zu Geschädigten, zur Verfasserin oder zum Verfasser und zur Dienststelle gehören nicht "
         "hierher: Platzhalter wie im Dokument. Die Oberfläche prüft jede Eingabe. Sperrt sie eine Angabe der Täterseite (eine Rufnummer, ein Konto), lässt sich die "
         "Nachricht bewusst doch senden. Arbeitet die Ermittlung gerade, wartet eine Nachricht auf das Ende des laufenden Auftrags, oder sie unterbricht ihn.</p>"
         f"<p class='klein'>Die Oberfläche startet Claude Code im Projektordner mit <code>/ermittlung {esc(fid)}</code>. Berechtigungen, das Gateway und die Protokoll-Hooks "
-        "gelten wie am Terminal. Die Modelle bleiben, wie das Projekt sie festlegt.</p>"
-        + (f"<p class='klein' id='abrechnung'>{esc(abrechnung)}</p>" if abrechnung else "")])
+        "gelten wie am Terminal. Die Modelle bleiben, wie das Projekt sie festlegt.</p></details>"])
 
 
-# --------------------------------------------------------------------------- Bedienen eines Falls
+# --------------------------------------------------------------------------- Freigaben und Bedienen eines Falls
 
-def bedienen_seite(fall: daten.Fall, bedienung) -> str:
+FREIGABEN_SATZ = "Aktive Massnahmen, Dark Web und Kontoabfragen sind aus, bis der Sachbearbeiter sie mit seinem Namen und der Grundlage freigibt."
+
+
+def freigaben_karten(fall: daten.Fall, bedienbar: bool, ebene: str = "h2") -> str:
+    """Je Freigabe eine Karte: Name, Zustandsmarke und was sie erlaubt. Erteilt: durch wen, wann, auf welcher Grundlage, beim Dark Web der
+    Untersuchungsbereich. `bedienbar`: dazu die Formulare. Erteilen fragt vorher nach. Entziehen auch, rot und mit dem Fokus auf «Abbrechen»:
+    Es löscht in der Fallakte, wer erteilt hat und auf welcher Grundlage. `ebene`: die Überschrift der Karte (h2 auf der Seite «Freigaben»,
+    h3 unter «Bedienen», wo die Freigaben ein Teil unter anderen sind)."""
+    fid = fall.id
+    # Dark Web: Robin sucht nur in einem Untersuchungsbereich, den ein Mensch gewählt hat. Der Sachbearbeiter wählt ihn mit der Freigabe
+    bereiche = [(k, f"{n}: {wofuer}" + (" (braucht zusätzlich die Freigabe «Kontoabfragen»)" if k == robin.BEREICH_MIT_PERSONENBEZUG else ""))
+                for k, (n, wofuer) in robin.BEREICHE.items()]
+    karten = []
+    for f in fall.freigaben():
+        name = FREIGABE_NAME.get(f["name"], f["name"])
+        dunkel = f["name"] == "darkweb"
+        was = freigabe_was(f["name"])         # ohne den Namen davor: Er steht in der Überschrift der Karte
+        teile = []
+        if f["erteilt"]:
+            marke = '<span class="marke z-gut">✓ erteilt</span>'
+            teile.append(f'<p class="klein">durch {esc(f["durch"])}' + (f' am {esc(daten.rapport.zeit_zeigen(f["am"]))}' if f["am"] else "")
+                         + f' · Grundlage: {esc(f["vermerk"])}</p>')
+            if dunkel:
+                gewaehlt = f.get("bereich") or ""
+                teile.append(f'<p class="klein">Untersuchungsbereich: <b>{esc(robin.BEREICHE[gewaehlt][0])}</b></p>' if gewaehlt else
+                             '<p class="banner">Kein Untersuchungsbereich gewählt. So sucht Robin nicht: Es fragt danach, und die Ermittlung erreicht dich dafür nicht.</p>')
+                if bedienbar:
+                    teile.append(formular("freigabe", wahl("bereich", "Untersuchungsbereich", bereiche, gewaehlt or "threat_intel"), "Bereich ändern" if gewaehlt else "Bereich wählen",
+                                          verborgen={"fall": fid, "art": "darkweb", "bereich_aendern": "1"}, danach="neu-laden", klasse="klein-form"))
+            if bedienbar:
+                teile.append(formular("freigabe", "", "Freigabe entziehen", verborgen={"fall": fid, "art": f["name"], "entziehen": "1"}, danach="neu-laden",
+                                      klasse="klein-form entziehen", gefahr=True,
+                                      frage=f"Freigabe «{name}» für Fall {fid} entziehen? In der Fallakte steht danach nicht mehr, wer sie erteilt hat und auf welcher "
+                                            "Grundlage" + (", und der Untersuchungsbereich entfällt mit ihr." if dunkel else ".")))
+        else:
+            marke = '<span class="marke z-leer">○ nicht erteilt</span>'
+            if bedienbar:
+                teile.append(formular("freigabe", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True)
+                                      + feld("vermerk", "Grundlage (Auftrag, Verfügung)", pflicht=True)
+                                      + (wahl("bereich", "Untersuchungsbereich (worin Robin suchen darf)", [("", "bitte wählen")] + bereiche, pflicht=True) if dunkel else "")
+                                      + "</div>", "Freigabe erteilen", verborgen={"fall": fid, "art": f["name"]}, danach="neu-laden",
+                                      frage=f"Freigabe «{name}» für Fall {fid} erteilen? {was}"))
+        karten.append(f'<div class="karte freigabe-karte{" erteilt" if f["erteilt"] else ""}"><{ebene} class="freigabe-kopf">{esc(name)} {marke}</{ebene}>'
+                      f'<p class="klein freigabe-was">{esc(was)}</p>' + "".join(teile) + "</div>")
+    return "".join(karten)
+
+
+def bedienen_seite(fall: daten.Fall, bedienung, teil: str = "") -> str:
+    """Die Seite «Bedienen» mit allen Teilen (Freigaben, Abklärung von Hand, Dokumente, Zurückführen, Fall löschen), oder mit `teil="freigaben"`
+    die Seite «Freigaben» allein. Die Seite «Freigaben» zeigt auch im Modus «nur lesen» die drei Karten, dann ohne Formular."""
+    if teil == "freigaben":
+        h = ["<h1>Freigaben</h1>", f"<p class='unter'>{FREIGABEN_SATZ}</p>"]
+        if bedienung is None:
+            h.append(NUR_LESEN)
+        h.append(freigaben_karten(fall, bedienung is not None))
+        if bedienung is not None:
+            h.append(f'<p class="klein weitere-schritte">Weitere Schritte unter <a href="{pfad(fall.id, "bedienen")}">Bedienen</a>: '
+                     "Abklärung von Hand erfassen, Unterlagen einzeln erzeugen, Zurückführen, Fall löschen.</p>")
+        return "\n".join(h)
     kopf = "<h1>Bedienen</h1><p class='unter'>Freigaben, Abklärung von Hand, Dokumente, Zurückführen. Jeder Schritt steht im Sitzungsprotokoll, mit dem Vermerk «über die Oberfläche».</p>"
     if bedienung is None:
         return kopf + NUR_LESEN
     fid = fall.id
-    h = [kopf, f'<p><a class="knopf" href="{pfad(fid, "akten")}">Akten</a> <a class="knopf" href="{pfad(fid, "ermittlung")}">Ermittlung</a> '
-               f'<a class="knopf" href="{pfad(fid, "ergebnisse")}">Ergebnisse</a></p>']
-    h.append("<h2>Freigaben</h2><p class='klein'>Drei Dinge sind aus, bis der Sachbearbeiter sie freigibt. Eine Freigabe braucht, wer sie verantwortet, und ihre Grundlage.</p>")
-    # Dark Web: Robin sucht nur in einem Untersuchungsbereich, den ein Mensch gewählt hat. Der Sachbearbeiter wählt ihn hier.
-    bereiche = [(k, f"{n}: {wofuer}" + (" (braucht zusätzlich die Freigabe «Kontoabfragen»)" if k == robin.BEREICH_MIT_PERSONENBEZUG else ""))
-                for k, (n, wofuer) in robin.BEREICHE.items()]
-    for f in fall.freigaben():
-        name = FREIGABE_NAME.get(f["name"], f["name"])
-        dunkel = f["name"] == "darkweb"
-        if f["erteilt"]:
-            zusatz = ""
-            if dunkel:
-                gewaehlt = f.get("bereich") or ""
-                zusatz = ((f'<p class="klein">Untersuchungsbereich: <b>{esc(robin.BEREICHE[gewaehlt][0])}</b></p>' if gewaehlt else
-                           '<p class="banner">Kein Untersuchungsbereich gewählt. So sucht Robin nicht: Es fragt danach, und die Ermittlung erreicht dich dafür nicht.</p>')
-                          + formular("freigabe", wahl("bereich", "Untersuchungsbereich", bereiche, gewaehlt or "threat_intel"), "Bereich ändern" if gewaehlt else "Bereich wählen",
-                                     verborgen={"fall": fid, "art": "darkweb", "bereich_aendern": "1"}, danach="neu-laden", klasse="klein-form"))
-            h.append(f'<div class="karte"><h4>{esc(name)} <span class="marke z-gut">✓ erteilt</span></h4><p class="klein">durch {esc(f["durch"])} am {esc(daten.rapport.zeit_zeigen(f["am"]))} · Grundlage: {esc(f["vermerk"])}</p>'
-                     + zusatz
-                     + formular("freigabe", "", "Freigabe entziehen", verborgen={"fall": fid, "art": f["name"], "entziehen": "1"}, danach="neu-laden", klasse="klein-form") + "</div>")
-        else:
-            h.append(f'<div class="karte"><h4>{esc(name)} <span class="marke z-leer">○ nicht erteilt</span></h4><p class="klein">{esc(daten.rapport.FREIGABE_TEXT[f["name"]])}</p>'
-                     + formular("freigabe", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True) + feld("vermerk", "Grundlage (Auftrag, Verfügung)", pflicht=True)
-                                + (wahl("bereich", "Untersuchungsbereich (worin Robin suchen darf)", [("", "bitte wählen")] + bereiche, pflicht=True) if dunkel else "") + "</div>",
-                                "Freigabe erteilen", verborgen={"fall": fid, "art": f["name"]}, danach="neu-laden",
-                                frage=f"Freigabe «{name}» für Fall {fid} erteilen? {daten.rapport.FREIGABE_TEXT[f['name']]}") + "</div>")
+    # Jeder Teil ein Block. Die Wege zu Akten, Ermittlung und Ergebnissen stehen in der Leiste: Bis zum 30.11.2026 wiederholten sie drei Knöpfe hier oben
+    h = [kopf]
+    h.append("<section class='teil'><h2>Freigaben</h2><p class='klein'>Drei Dinge sind aus, bis der Sachbearbeiter sie freigibt. Eine Freigabe braucht, wer sie "
+             "verantwortet, und ihre Grundlage.</p>" + freigaben_karten(fall, True, "h3") + "</section>")
     typen = [(k, v[0]) for k, v in INDIKATOR_TYPEN.items() if k in ("ip", "domain", "url", "hash", "wallet", "sonstiges")]
-    h.append("<h2>Abklärung von Hand erfassen</h2><p class='klein'>Für Quellen ohne Schnittstelle: Was die Quelle zum Indikator sagt, wann und wer es abgeklärt hat. "
+    h.append("<section class='teil'><h2>Abklärung von Hand erfassen</h2><p class='klein'>Für Quellen ohne Schnittstelle: Was die Quelle zum Indikator sagt, wann und wer es abgeklärt hat. "
              "Der Eintrag geht über <code>tools/beleg.py</code> in die Kette und ist überall als «von Hand erfasst» gekennzeichnet. Keine Personendaten.</p>"
              + formular("beleg", '<div class="felder-raster">' + feld("indikator", "Indikator", pflicht=True, platzhalter="203.0.113.7") + wahl("typ", "Typ", typen, "ip")
                         + feld("quelle", "Quelle", pflicht=True, platzhalter="Spur, Weboberfläche") + feld("abgeklaert", "Abgeklärt am", pflicht=True, platzhalter="16.11.2026 14:30")
@@ -607,19 +712,19 @@ def bedienen_seite(fall: daten.Fall, bedienung) -> str:
                         + feld("anon_art", "Art (bei «ja»)", platzhalter="VPN") + feld("dienst", "Dienst (bei «ja»)")
                         + '<div class="feld"><label><input type="checkbox" name="residential" value="1"> Residential Proxy</label></div>'
                         + feld("wortlaut", "Wortlaut der Auskunft", art="mehrzeilig", pflicht=True, breit=True) + "</div>",
-                        "Beleg erfassen", verborgen={"fall": fid}, danach="neu-laden"))
-    h.append("<h2>Dokumente erzeugen</h2><div class='knopfzeile'>"
+                        "Beleg erfassen", verborgen={"fall": fid}, danach="neu-laden") + "</section>")
+    h.append("<section class='teil'><h2>Dokumente erzeugen</h2><div class='knopfzeile'>"
              + "".join(formular("dokumente", "", titel, verborgen={"fall": fid, "was": name}, klasse="klein-form") for name, titel in
                        (("rapport", "Abschlussrapport"), ("protokoll", "Ermittlungsprotokoll"), ("anhang", "Datenblätter"), ("pdf", "alle als PDF"), ("kette", "Kette prüfen")))
-             + f'</div><p class="klein">Ansehen und holen: <a href="{pfad(fid, "ergebnisse")}">Ergebnisse</a>.</p>')
-    h.append("<h2>Zurückführen</h2><p class='klein'>Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. "
-             f'<a href="{pfad(fid, "zurueck")}">Zum Bildschirm «Zurückführen»</a>.</p>')
+             + f'</div><p class="klein">Ansehen und holen: <a href="{pfad(fid, "ergebnisse")}">Ergebnisse</a>.</p></section>')
+    h.append("<section class='teil'><h2>Zurückführen</h2><p class='klein'>Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. "
+             f'<a href="{pfad(fid, "zurueck")}">Zum Bildschirm «Zurückführen»</a>.</p></section>')
     from tools import fall as fallwerkzeug
     grund = fallwerkzeug.loeschbar(fid)
-    h.append("<h2>Fall löschen</h2>" + (f"<p class='klein'>{esc(grund)}</p>" if grund else
+    h.append("<section class='teil gefahr-teil'><h2>Fall löschen</h2>" + (f"<p class='klein'>{esc(grund)}</p>" if grund else
              "<p class='klein'>In diesem Fall wurde noch nichts abgefragt. Er lässt sich löschen, zum Beispiel nach einer falschen Fall-ID.</p>"
              + formular("fall_loeschen", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True) + "</div>", "Fall löschen",
-                        verborgen={"fall": fid}, danach="#/", frage=f"Fall {fid} mit allen Dokumenten in seinem Eingang löschen?", gefahr=True)))
+                        verborgen={"fall": fid}, danach="#/", frage=f"Fall {fid} mit allen Dokumenten in seinem Eingang löschen?", gefahr=True)) + "</section>")
     return "\n".join(h)
 
 
@@ -650,23 +755,31 @@ def arbeitsplatz_seite(bedienung) -> str:
     stand = dienste.stand(False)
     zeilen = [[esc(was), f'<span class="marke z-{farbe.get(zeichen, "leer")}">{esc(wie)}</span>'] for zeichen, was, wie in dienste.stand_zeilen(stand)]
     laufend = sorted(fall for fall, sitzung in (bedienung.ermittlungen.items() if bedienung is not None else ()) if sitzung.laeuft())
-    zeilen.insert(0, ["Oberfläche", '<span class="marke z-gut">läuft</span>' + ("" if bedienung is not None else " <span class='klein'>im Modus «nur lesen»</span>")])
-    zeilen.insert(1, ["Ermittlung", f'<span class="marke z-gut">läuft</span> {esc(", ".join(laufend))}' if laufend else '<span class="marke z-leer">läuft keine</span>'])
+    # «läuft» trägt wie überall den gezeichneten Punkt (Klasse z-laeuft), nicht die grüne Pille von «erfüllt»
+    zeilen.insert(0, ["Oberfläche", '<span class="marke z-laeuft">läuft</span>' + ("" if bedienung is not None else " <span class='klein'>im Modus «nur lesen»</span>")])
+    zeilen.insert(1, ["Ermittlung", f'<span class="marke z-laeuft">läuft</span> {esc(", ".join(laufend))}' if laufend else '<span class="marke z-leer">läuft keine</span>'])
     knopf = (formular("abschalten", "<p>Hält laufende Ermittlungen an, stoppt Robin und Web-Check und beendet die Oberfläche. Gelöscht wird nichts: Fallakten, Schlüssel "
                       "und Einstellungen bleiben. Eine angehaltene Ermittlung lässt sich später fortsetzen.</p>", "Alles abschalten",
                       danach="abgeschaltet", klasse="abschalten", frage=ABSCHALTEN_FRAGE, gefahr=True)
              if bedienung is not None else NUR_LESEN)
     return ("<h1>Arbeitsplatz</h1><p class='unter'>Was zu diesem Arbeitsplatz gehört und gerade läuft.</p>"
             + "<div data-ohne-leiste>" + tabelle(["Was", "Stand"], zeilen, "Was läuft") + "</div>"      # eine Handvoll Zeilen: ohne Filter und CSV
+            # Der Satz zu den Adressen stand bis zum 30.11.2026 dauernd unter der Navigation
+            + "<h2>Schutz dieser Oberfläche</h2><p class='klein'>Die Oberfläche antwortet nur auf diesem Rechner und lädt nichts von aussen. "
+              "Adressen aus dem Fall sind nie anklickbar: URLs, Domains und Onion-Adressen stehen als Text da. Was aus einer Quelle stammt, wird nie ausgeführt. "
+              "Ändern lässt sich etwas nur aus dem Browserfenster, das die Oberfläche beim Start geöffnet hat.</p>"
             + "<h2>Alles abschalten</h2>" + knopf
             + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. "
               f"Am Terminal schaltet <code>{dienste.PY} tools/dienste.py aus</code> auch Tor ab, <code>{dienste.PY} tools/dienste.py ein</code> schaltet "
               f"Web-Check und Tor wieder ein. Die Oberfläche startet wieder mit <code>{dienste.PY} tools/oberflaeche.py</code>. Docker selbst bleibt an.</p>"
-            + arbeitsplatz_loeschen(bedienung, stand))
+            + arbeitsplatz_loeschen(bedienung, stand)
+            + arbeitsplatz_deinstallieren(bedienung, stand))
 
 
-LOESCHEN_FRAGE = ("Den Arbeitsplatz von diesem Rechner löschen? Fallakten und Sitzungsprotokolle werden zuerst gesichert. Danach verschwinden Schlüssel, "
-                  "Fallakten, Einstellungen und der Projektordner. Das lässt sich nicht rückgängig machen.")
+# Was vor dem Löschen gesichert wird, nennt jeder Text vollständig, so wie tools/loeschen.py es sichert (SICHERN_AUCH): Bis zum
+# 30.11.2026 fehlte in Rückfrage und Absatz die Fall-DB (db/), obwohl beide Wege sie sichern
+LOESCHEN_FRAGE = ("Den Arbeitsplatz von diesem Rechner löschen? Fallakten, Sitzungsprotokolle und die Fall-DB werden zuerst gesichert. Danach verschwinden "
+                  "Schlüssel, Fallakten, Fall-DB, Einstellungen und der Projektordner. Das lässt sich nicht rückgängig machen.")
 
 
 def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
@@ -692,11 +805,86 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
                          + "</div>",
                          "Alles löschen", danach="abgeschaltet", klasse="loeschen", frage=LOESCHEN_FRAGE, gefahr=True)
     return (kopf + '<details class="gefahrenbereich"><summary>Den Arbeitsplatz von diesem Rechner entfernen</summary>'
-            "<p>Für den Fall, dass dieser Rechner den Arbeitsplatz nicht mehr führen soll. Zuerst werden Fallakten und Sitzungsprotokolle in ein Archiv "
-            "ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und das Archiv wird geprüft. Erst dann wird gelöscht. Scheitert die Sicherung, "
+            "<p>Für den Fall, dass dieser Rechner den Arbeitsplatz nicht mehr führen soll. Zuerst werden Fallakten, Sitzungsprotokolle und die Fall-DB "
+            "in ein Archiv ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und das Archiv wird geprüft. Erst dann wird gelöscht. Scheitert die Sicherung, "
             "bleibt alles, wie es ist. Fallakten und Protokolle sind Beweismittel: Einen Weg, sie ohne Sicherung zu löschen, gibt es nicht.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
             + f"<p class='klein'>Dasselbe am Terminal: <code>{loeschen.PY} tools/loeschen.py alles</code>. Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
+              "</details>")
+
+
+DEINSTALLIEREN_FRAGE = ("Den Arbeitsplatz vollständig deinstallieren? Fallakten, Sitzungsprotokolle, die Fall-DB und die Gesprächsverläufe von Claude Code "
+                        "zu diesem Ordner werden zuerst gesichert. Danach verschwinden der Projektordner, was der Arbeitsplatz bei Docker angelegt hat, und was "
+                        "die Einrichtung im System installiert hat. Das lässt sich nicht rückgängig machen.")
+_VON_HAND = re.compile(r"\b[Vv]on Hand\b")
+
+
+def befehle_zusammen(text: str, ganze: tuple[str, ...] = ()) -> str:
+    """`text` als HTML, in dem kein Befehl zum Abschreiben mitten im Schalter umbricht (Baustein .zusammen, white-space:nowrap).
+    Ein ganzer Befehl aus `ganze` steht als <code class="zusammen">. Sonst hält ein Wort zusammen, wenn es ein Schalter ist («-f»,
+    «--now», «--ablage») oder hinter «von Hand» steht und einen Bindestrich hat («apt-get», «poppler-utils», «Remove-Item»). Ein Wort
+    mit / oder \\ ist ein Pfad: Es darf weiter umbrechen, sonst liefe ein langer Pfad quer über die Seite. Bis zum 30.11.2026 trennte
+    der Browser die Befehle hinter «Von Hand» am Bindestrich: «rm -» am Zeilenende, «f ~/.local/bin/claude» in der nächsten Zeile.
+    Dieselbe Regel gilt im Fenster nach der Deinstallation (befehleZusammen in app.js)."""
+    hand = _VON_HAND.search(text)
+    ab = hand.end() if hand else len(text) + 1
+    teile = re.split("(" + "|".join(re.escape(g) for g in ganze) + ")", text) if ganze else [text]
+    aus: list[str] = []
+    stelle = 0
+    for i, teil in enumerate(teile):
+        if i % 2:
+            aus.append(f'<code class="zusammen">{esc(teil)}</code>')
+        else:
+            for m in re.finditer(r"\s+|\S+", teil):
+                wort = m.group()
+                halten = (not wort.isspace() and "/" not in wort and "\\" not in wort
+                          and ((len(wort) > 1 and wort.startswith("-")) or ("-" in wort and stelle + m.start() >= ab)))
+                aus.append(f'<span class="zusammen">{esc(wort)}</span>' if halten else esc(wort))
+        stelle += len(teil)
+    return "".join(aus)
+
+
+def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
+    """Der Abschnitt «Vollständig deinstallieren» der Seite «Arbeitsplatz», gleich gebaut wie «Arbeitsplatz löschen»: eingeklappt, mit
+    dem Plan (was entfernt wird, was bleibt), demselben Feld für die Bestätigung von Hand und dem Knopf. Im Modus «nur lesen» nur
+    der Hinweis auf den Weg. `stand`: was läuft, wenn die Seite es schon erfragt hat."""
+    from tools import loeschen
+    kopf = "<h2>Vollständig deinstallieren</h2>"
+    # Der Befehl am Terminal steht als Befehl da und bricht nie um (Baustein .zusammen). Bis zum 30.11.2026 trennte der Browser ihn im
+    # Fliesstext mitten im Schalter: «./setup.sh -» am Ende der Zeile, «-deinstallieren» am Anfang der nächsten. Ebenso jeden Befehl
+    # hinter «Von Hand» (befehle_zusammen)
+    roh = f"{loeschen.SETUP} --deinstallieren"
+    als_befehl = f'<code class="zusammen">{esc(roh)}</code>'
+
+    def mit_befehl(text: str) -> str:
+        return befehle_zusammen(text, (roh,))
+
+    if bedienung is None:
+        return (kopf + "<p class='klein'>Den Arbeitsplatz samt dem, was die Einrichtung im System installiert hat, entfernen kann nur der Sachbearbeiter: "
+                f"in der bedienbaren Oberfläche oder am Terminal mit {als_befehl}. Was dabei geschähe, zeigt "
+                f'<code class="zusammen">{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>')
+    p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage, deinstallieren=True, interaktiv=False)
+    plan = ("<div data-ohne-leiste>"
+            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + mit_befehl(wie)]
+                                                 for zeichen, was, wie in loeschen.plan_zeilen_deinstallieren(p)], "Was entfernt wird") + "</div>")
+    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {mit_befehl(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
+    if p["hindernis"]:
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {esc(p["hindernis"])}</p>'
+    else:
+        knopf = formular("arbeitsplatz_deinstallieren", '<div class="felder-raster">'
+                         + feld("ordnername", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
+                         + "</div>",
+                         "Vollständig deinstallieren", danach="abgeschaltet", klasse="loeschen", frage=DEINSTALLIEREN_FRAGE, gefahr=True)
+    return (kopf + '<details class="gefahrenbereich"><summary>Den Arbeitsplatz und was dazugehört von diesem Rechner entfernen</summary>'
+            "<p>Wie «Alles löschen», und dazu: was der Arbeitsplatz bei Docker sonst angelegt hat, die Gesprächsverläufe von Claude Code zu diesem Ordner "
+            "und was die Einrichtung nachweislich im System installiert hat. Zuerst werden Fallakten, Sitzungsprotokolle, die Fall-DB und die "
+            "Gesprächsverläufe in Archive ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und die Archive werden geprüft. Erst dann wird entfernt. Scheitert eine "
+            "Sicherung, bleibt alles, wie es ist. Was es schon vor der Einrichtung gab, bleibt. Sicherung und Ablage bleiben ebenfalls: Sie entfernt nur "
+            "ein Mensch, von Hand.</p>"
+            "<p class='klein'>Nach einem Passwort (sudo) fragt die Oberfläche nie. Was im System eines bräuchte, bleibt hier stehen, und der Bericht nennt den "
+            f"Befehl dafür. Ganz ohne Rest geht es am Terminal: {als_befehl}.</p>"
+            + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
+            + f"<p class='klein'>Was geschähe, am Terminal und ohne etwas zu ändern: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>"
               "</details>")
 
 
@@ -748,9 +936,9 @@ def fehler_kopf(bedienung, claude: str = "") -> str:
 def fehler_lesen(bedienbar: bool) -> str:
     """Das Fehlerprotokoll für ein Fenster ohne Geheimnis: nur, wo es zu sehen ist. Einträge zeigt der Server nur dem Fenster des Starts."""
     return FEHLER_UNTER + (
-        '<p class="banner">Dieses Fenster kann nur lesen. Das Fehlerprotokoll zeigt die Oberfläche in dem Browserfenster, das sie beim Start geöffnet hat.</p>'
+        '<p class="banner auskunft">Dieses Fenster kann nur lesen. Das Fehlerprotokoll zeigt die Oberfläche in dem Browserfenster, das sie beim Start geöffnet hat.</p>'
         if bedienbar else
-        '<p class="banner">Die Oberfläche läuft im Modus «nur lesen» und führt kein Fehlerprotokoll. Was schiefgeht, steht im Terminal, in dem sie läuft.</p>')
+        '<p class="banner auskunft">Die Oberfläche läuft im Modus «nur lesen» und führt kein Fehlerprotokoll. Was schiefgeht, steht im Terminal, in dem sie läuft.</p>')
 
 
 def _fehler_eintrag(e: dict, dieser: bool) -> str:

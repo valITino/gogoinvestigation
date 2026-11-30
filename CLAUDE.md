@@ -80,8 +80,10 @@ die Angaben der Täterseite (Namen, Rufnummern, Konten, E-Mail-Adressen, Benutze
 - Prüfregeln von `tools/rapport.py` umgehen. Fehlt ein Beleg, wird die Aussage herabgestuft oder gestrichen.
 - Den Arbeitsplatz abschalten oder wieder einschalten (`tools/dienste.py aus`, `tools/dienste.py ein`, der Knopf «Alles abschalten»).
   Das entscheidet der Sachbearbeiter. Zeigen, was läuft, ist erlaubt: `python3 tools/dienste.py`.
-- Den Arbeitsplatz löschen (`tools/loeschen.py alles`, der Knopf «Alles löschen»), eine Sicherung der Fallakten anfassen oder
-  Fallakten, Protokolle und Schlüssel auf einem anderen Weg entfernen. Auch das entscheidet nur der Sachbearbeiter.
+- Den Arbeitsplatz löschen oder deinstallieren (`tools/loeschen.py alles`, `tools/loeschen.py deinstallieren`, `./setup.sh --deinstallieren`,
+  die Knöpfe «Alles löschen» und «Vollständig deinstallieren»), eine Sicherung der Fallakten anfassen, Fallakten, Protokolle, Schlüssel,
+  Gesprächsverläufe oder was die Einrichtung installiert hat auf einem anderen Weg entfernen, oder das Verzeichnis der Installationen
+  (`tools/verzeichnis.py`) ändern. Auch das entscheidet nur der Sachbearbeiter.
 
 ## Ohne Wächter
 
@@ -112,6 +114,7 @@ Prüfung gegen die Sperrliste), steht das im Beleg, und das Ermittlungsprotokoll
 | `faelle/<Fall-ID>/arbeitsstand/` | Indikatorliste, Plan, Befundmeldungen des Teams. Dazu `verlauf-oberflaeche-….txt`: der Chat aus der Oberfläche, eine Lesehilfe und kein Beleg. |
 | `faelle/<Fall-ID>/befunde.json` | Strukturierte Befunde. Grundlage des Rapports. |
 | `faelle/<Fall-ID>/rapport/` | Abschlussrapport, Ermittlungsprotokoll, Indikatorliste, Datenblätter. |
+| `db/` | Fall-DB: `db/faelle/<Fall-ID>.json` je Fall die technischen Indikatoren der Täterseite (ohne Platzhalter), `db/index.sqlite` der Suchindex daraus. Schreibt nur das Werkzeug (`tools/rapport.py`, `tools/db.py`), nicht im Repository. Agenten lesen und schreiben `db/` nie, sie gleichen über `fall_bezuege` ab. |
 | `gateway/` | MCP-Server mit allen Quellen. `tools/` Werkzeuge für Fall, Rapport, Protokoll. |
 
 ## Ablauf
@@ -129,6 +132,14 @@ wird für jeden Indikator aus den Eingangsdokumenten abgefragt, zu dem sie passt
 Weitere Quellen bleiben erlaubt. Eine Pflichtquelle ersetzt keine Freigabe und keinen Zweck (Grundsätze 3, 4 und 6), und
 eine fehlgeschlagene Abfrage wird nicht wiederholt: Sie gilt als gefragt und gehört unter Lücken. Was nie gefragt wurde,
 meldet `tools/rapport.py` als Mangel.
+
+**Bezüge zu anderen Fällen.** Nach der IOC-Extraktion und vor dem Rapport ruft `/ermittlung` `fall_bezuege` auf: Das Gateway
+vergleicht die Indikatoren des Falls mit der Fall-DB (`db/`), ohne Abfrage nach aussen, und schreibt eine Auswertung mit
+Beleg. Ein Bezug heisst, ein Wert kam auch in einem anderen Fall vor, nicht dass dieselbe Person dahintersteht. Schwache
+Bezüge (gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform) sind Hinweise, nie Feststellungen, und stehen in einem
+eigenen Befund als Hypothese. Platzhalter werden nie über Fälle hinweg verglichen, in keiner Form (`[PERSON_01]`, `HEIMATORT_01`,
+`%5BPERSON_01%5D`): `[PERSON_01]` in zwei Fällen ist nicht dieselbe Person. Interne Adressen (`192.168.1.1`) ebenso wenig. Ist der
+Rapport erzeugt, nimmt `tools/rapport.py` den Fall in die Fall-DB auf. Einzelheiten: `docs/FALL_DB.md`.
 
 Das Team (Subagenten unter `.claude/agents/`): `infrastruktur-analyst`, `malware-url-analyst`, `darkweb-analyst`,
 `socmint-analyst`, `blockchain-analyst`, `gegenpruefer`, `rapportfuehrer`. Der gemeinsame Massstab steht im Skill `ermittlungsstandard`.
@@ -152,6 +163,8 @@ python3 tools/audit_pruefen.py <Fall-ID>                            Protokollket
 python3 tools/pruefen.py                                            Einrichtung prüfen
 python3 tools/dienste.py                                            Zeigt, was läuft (Oberfläche, Web-Check, Robin, Tor). Abschalten und einschalten nur der Sachbearbeiter
 python3 tools/loeschen.py                                           Zeigt, was «Alles löschen» entfernen würde. Löschen nur der Sachbearbeiter
+                                                                    («Vollständig deinstallieren», tools/loeschen.py deinstallieren: nur er, auch das Zeigen)
+python3 tools/db.py stand|suchen <Wert>|bezuege <Fall-ID>|misp <Fall-ID>   Fall-DB: nur der Sachbearbeiter (für Agenten gesperrt, sie nehmen fall_bezuege)
 ```
 
 Unter Windows heisst der Interpreter `python` statt `python3`. Die Einrichtung selbst (`./setup.sh`, unter Windows
