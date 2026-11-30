@@ -1,6 +1,6 @@
 {
   "fall_id": "MUSTER-2026-001",
-  "stand": "2026-11-12T08:10:41Z",
+  "stand": "2026-11-12T08:10:52Z",
   "zusammenfassung": [
     "Die Phishing-Seite, über die am 29.09.2026 Zugangsdaten der [ORG_01] abgegriffen wurden, lag auf einem gemieteten Server in den Niederlanden. Die Domain wurde drei Tage vor der Tat registriert. Derselbe Server lieferte die Phishing-E-Mail ein und ist das Ziel der angehängten Schadsoftware.",
     "Die Anmeldung mit den erbeuteten Zugangsdaten kam über einen kommerziellen VPN-Dienst. Die Adresse führt deshalb nicht zu einem Anschlussinhaber. Die im Erpresserschreiben genannte Gruppe ist bekannt und betreibt die genannte Leak-Seite. Ein technischer Zusammenhang zwischen Phishing und Erpressung ist bisher nicht belegt.",
@@ -42,6 +42,13 @@
       "sicherheit": "mittel",
       "befunde": [
         "B-11"
+      ]
+    },
+    {
+      "text": "Der Server kam schon in einem früheren Fall dieses Arbeitsplatzes vor. Das ist ein Ansatz, kein Beleg für dieselben Täter.",
+      "sicherheit": "mittel",
+      "befunde": [
+        "B-14"
       ]
     }
   ],
@@ -485,6 +492,24 @@
         "P-0086"
       ],
       "gegenpruefung": "bestaetigt"
+    },
+    {
+      "id": "B-14",
+      "titel": "Der Server 203.0.113.7 kam schon im Fall MUSTER-2025-017 vor",
+      "art": "feststellung",
+      "sicherheit": "mittel",
+      "text": "Die Fall-DB dieses Arbeitsplatzes führt die IP-Adresse 203.0.113.7 auch im Fall MUSTER-2025-017 («Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)», aufgenommen am 20.11.2025), dort bewertet als bösartig. Im selben Fall steht eine URL auf der Domain rechnung-portal.example (abgeleiteter Bezug, auch in der Suche zu I-09). Die Anmelde-IP 198.51.100.23 liegt im selben Netz und beim selben Netzbetreiber wie eine Anmelde-IP jenes Falls. Das ist nur ein Hinweis.",
+      "erlaeuterung": "Derselbe Server taucht in einem früheren Fall dieses Arbeitsplatzes auf. Das ist ein Ansatz, beide Fälle zusammen anzusehen, etwa für ein gemeinsames Editionsbegehren beim Hosting-Anbieter. Es heisst nicht, dass dieselben Täter dahinterstehen: Ein gemieteter Server kann den Mieter wechseln, und mehrere Gruppen können denselben Anbieter nutzen.",
+      "indikatoren": [
+        "I-03",
+        "I-09",
+        "I-04"
+      ],
+      "belege": [
+        "P-0093",
+        "P-0092"
+      ],
+      "gegenpruefung": "bestaetigt"
     }
   ],
   "beziehungen": [
@@ -731,6 +756,10 @@
       "prioritaet": "mittel"
     },
     {
+      "text": "Fall MUSTER-2025-017 beiziehen und prüfen, ob sich die Editionsbegehren an den Hosting-Anbieter zusammenlegen lassen.",
+      "prioritaet": "mittel"
+    },
+    {
       "text": "Freigabe für aktive Massnahmen und Dark-Web-Recherche prüfen, um den Stand der Phishing-Seite und der Leak-Seite zu dokumentieren.",
       "prioritaet": "mittel"
     },
@@ -771,6 +800,10 @@
     {
       "begriff": "Editionsbegehren",
       "erklaerung": "Aufforderung einer Behörde an ein Unternehmen, bestimmte Unterlagen oder Daten herauszugeben."
+    },
+    {
+      "begriff": "Fall-DB",
+      "erklaerung": "Verzeichnis der technischen Indikatoren früherer Fälle dieses Arbeitsplatzes. Der Abgleich zeigt, ob ein Wert schon in einem anderen Fall vorkam. Platzhalter werden nie verglichen."
     },
     {
       "begriff": "Hash (SHA-256)",

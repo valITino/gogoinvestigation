@@ -1,0 +1,125 @@
+{
+  "fall_id": "MUSTER-2026-001",
+  "quelle_dokumente": [
+    "rapport_pseudonymisiert.md"
+  ],
+  "indikatoren": [
+    {
+      "id": "I-01",
+      "typ": "domain",
+      "wert": "kundenportal-sicher.example",
+      "herkunft": "Rapport Ziff. 2",
+      "rolle": "Phishing-Domain",
+      "abfragen": true
+    },
+    {
+      "id": "I-02",
+      "typ": "url",
+      "wert": "https://kundenportal-sicher.example/login",
+      "herkunft": "Rapport Ziff. 2",
+      "rolle": "Phishing-Seite",
+      "abfragen": true
+    },
+    {
+      "id": "I-03",
+      "typ": "ip",
+      "wert": "203.0.113.7",
+      "herkunft": "Rapport Ziff. 5",
+      "rolle": "Server der Täter",
+      "abfragen": true
+    },
+    {
+      "id": "I-04",
+      "typ": "ip",
+      "wert": "198.51.100.23",
+      "herkunft": "Rapport Ziff. 3",
+      "rolle": "Anmeldung mit erbeuteten Zugangsdaten",
+      "abfragen": true
+    },
+    {
+      "id": "I-05",
+      "typ": "hash",
+      "wert": "d55be28ccdc9c4a065fbbe7ee97d07e964faf02268afa64c47a046d95e3719f4",
+      "herkunft": "Rapport Ziff. 4",
+      "rolle": "Mailanhang",
+      "abfragen": true,
+      "anmerkung": "Dateiname «Rechnung_Q3.pdf.exe»"
+    },
+    {
+      "id": "I-06",
+      "typ": "email",
+      "wert": "rechnung@kundenportal-sicher.example",
+      "herkunft": "Rapport Ziff. 2",
+      "rolle": "Absender der Phishing-Mail",
+      "abfragen": true
+    },
+    {
+      "id": "I-07",
+      "typ": "gruppe",
+      "wert": "MusterLocker",
+      "herkunft": "Rapport Ziff. 6",
+      "rolle": "Unterzeichner des Erpresserschreibens",
+      "abfragen": true
+    },
+    {
+      "id": "I-08",
+      "typ": "onion",
+      "wert": "o4zs5d56ycwedt5m3mx6etfbskmbh6vnsfqd7npwgik4e5bnmrdqaaad.onion",
+      "herkunft": "Rapport Ziff. 6",
+      "rolle": "Im Erpresserschreiben genannte Adresse",
+      "abfragen": true
+    },
+    {
+      "id": "I-09",
+      "typ": "domain",
+      "wert": "rechnung-portal.example",
+      "herkunft": "Pivot aus P-0031 (frühere Namensauflösungen von I-03)",
+      "rolle": "Weitere Domain auf demselben Server",
+      "abfragen": true
+    },
+    {
+      "id": "I-10",
+      "typ": "wallet",
+      "wert": "17vP8p4M6YWDDNMazPmj6sVUVmXn1qo54L",
+      "herkunft": "Rapport Ziff. 7",
+      "rolle": "Zahlungsadresse aus dem Erpresserschreiben (Bitcoin)",
+      "abfragen": true,
+      "anmerkung": "Bitcoin, 0.5 BTC laut Erpresserschreiben"
+    },
+    {
+      "id": "I-11",
+      "typ": "transaktion",
+      "wert": "ef68e6113c48a3faa8e30811f4cfc17c7890a9b42a52ba0e4a578003bbb7eb2f",
+      "herkunft": "Rapport Ziff. 7",
+      "rolle": "Lösegeldzahlung der [ORG_01] (Bitcoin)",
+      "abfragen": true,
+      "anmerkung": "Bitcoin, Zahlung vom 03.10.2026 laut Auszug"
+    },
+    {
+      "id": "I-12",
+      "typ": "wallet",
+      "wert": "1Fj4fnGt3tqk3TJd9eeFZMfWJxFEtxXWLg",
+      "herkunft": "Geldfluss P-0075 (erste Station nach der Zahlungsadresse)",
+      "rolle": "Mutmassliche Einzahlungsadresse bei einer Börse",
+      "abfragen": true
+    },
+    {
+      "id": "I-13",
+      "typ": "wallet",
+      "wert": "19uHVM1eMUHnmbudt5213JVgjZTVd5xHd",
+      "herkunft": "Geldfluss P-0075 (zweite Station)",
+      "rolle": "Adresse, auf der ein Teil des Lösegelds unbewegt liegt",
+      "abfragen": true
+    }
+  ],
+  "nur_im_haus_abfragbar": [
+    "Name der [ORG_01] auf der Opferliste der Gruppe (ransomware.live)"
+  ],
+  "fragen_aus_dem_auftrag": [
+    "Wer betreibt die Phishing-Seite?",
+    "Wer meldete sich mit den erbeuteten Zugangsdaten an?",
+    "Was ist der Mailanhang?",
+    "Besteht ein Bezug zur genannten Gruppe?",
+    "Wohin ging das Lösegeld?"
+  ]
+}

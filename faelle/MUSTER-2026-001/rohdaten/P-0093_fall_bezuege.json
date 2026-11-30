@@ -1,0 +1,209 @@
+{
+ "werkzeug": "fall_bezuege",
+ "parameter": {
+  "fall": "MUSTER-2026-001"
+ },
+ "grundlage": [],
+ "befund": {
+  "fall_db": {
+   "andere_faelle": 1,
+   "zuletzt_aufgenommen": "2025-11-20T16:40:00+01:00"
+  },
+  "verglichen": 13,
+  "ausgelassen": {},
+  "zahlen": {
+   "stark": 1,
+   "abgeleitet": 1,
+   "schwach": 1
+  },
+  "bezuege": [
+   {
+    "staerke": "stark",
+    "art": "gleicher Wert",
+    "hier": {
+     "id": "I-03",
+     "typ": "ip",
+     "wert": "203.0.113.7"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "ip",
+     "wert": "203.0.113.7",
+     "bewertung": "boesartig"
+    }
+   },
+   {
+    "staerke": "abgeleitet",
+    "art": "Domain ist der Rechner einer URL des anderen Falls",
+    "hier": {
+     "id": "I-09",
+     "typ": "domain",
+     "wert": "rechnung-portal.example"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "url",
+     "wert": "https://rechnung-portal.example/zahlung",
+     "bewertung": "verdaechtig"
+    }
+   },
+   {
+    "staerke": "schwach",
+    "art": "gleiches Netz 198.51.100.0/24 und gleiches AS (AS64501)",
+    "hier": {
+     "id": "I-04",
+     "typ": "ip",
+     "wert": "198.51.100.23"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "ip",
+     "wert": "198.51.100.77",
+     "bewertung": "verdaechtig"
+    }
+   }
+  ],
+  "erklaerung": "Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle. «stark»: derselbe Wert. «abgeleitet»: Der Rechner einer URL ist eine Domain oder IP-Adresse des anderen Falls. «schwach»: nur dasselbe Netz oder derselbe Netzbetreiber (AS). Das teilen sich oft viele Unbeteiligte."
+ },
+ "details": {
+  "verglichen": [
+   {
+    "id": "I-01",
+    "typ": "domain",
+    "wert": "kundenportal-sicher.example",
+    "normal": "kundenportal-sicher.example"
+   },
+   {
+    "id": "I-02",
+    "typ": "url",
+    "wert": "https://kundenportal-sicher.example/login",
+    "normal": "https://kundenportal-sicher.example/login"
+   },
+   {
+    "id": "I-03",
+    "typ": "ip",
+    "wert": "203.0.113.7",
+    "normal": "203.0.113.7"
+   },
+   {
+    "id": "I-04",
+    "typ": "ip",
+    "wert": "198.51.100.23",
+    "normal": "198.51.100.23"
+   },
+   {
+    "id": "I-05",
+    "typ": "hash",
+    "wert": "d55be28ccdc9c4a065fbbe7ee97d07e964faf02268afa64c47a046d95e3719f4",
+    "normal": "d55be28ccdc9c4a065fbbe7ee97d07e964faf02268afa64c47a046d95e3719f4"
+   },
+   {
+    "id": "I-06",
+    "typ": "email",
+    "wert": "rechnung@kundenportal-sicher.example",
+    "normal": "rechnung@kundenportal-sicher.example"
+   },
+   {
+    "id": "I-07",
+    "typ": "gruppe",
+    "wert": "MusterLocker",
+    "normal": "musterlocker"
+   },
+   {
+    "id": "I-08",
+    "typ": "onion",
+    "wert": "o4zs5d56ycwedt5m3mx6etfbskmbh6vnsfqd7npwgik4e5bnmrdqaaad.onion",
+    "normal": "o4zs5d56ycwedt5m3mx6etfbskmbh6vnsfqd7npwgik4e5bnmrdqaaad.onion"
+   },
+   {
+    "id": "I-09",
+    "typ": "domain",
+    "wert": "rechnung-portal.example",
+    "normal": "rechnung-portal.example"
+   },
+   {
+    "id": "I-10",
+    "typ": "wallet",
+    "wert": "17vP8p4M6YWDDNMazPmj6sVUVmXn1qo54L",
+    "normal": "17vP8p4M6YWDDNMazPmj6sVUVmXn1qo54L"
+   },
+   {
+    "id": "I-11",
+    "typ": "transaktion",
+    "wert": "ef68e6113c48a3faa8e30811f4cfc17c7890a9b42a52ba0e4a578003bbb7eb2f",
+    "normal": "ef68e6113c48a3faa8e30811f4cfc17c7890a9b42a52ba0e4a578003bbb7eb2f"
+   },
+   {
+    "id": "I-12",
+    "typ": "wallet",
+    "wert": "1Fj4fnGt3tqk3TJd9eeFZMfWJxFEtxXWLg",
+    "normal": "1Fj4fnGt3tqk3TJd9eeFZMfWJxFEtxXWLg"
+   },
+   {
+    "id": "I-13",
+    "typ": "wallet",
+    "wert": "19uHVM1eMUHnmbudt5213JVgjZTVd5xHd",
+    "normal": "19uHVM1eMUHnmbudt5213JVgjZTVd5xHd"
+   }
+  ],
+  "bezuege": [
+   {
+    "staerke": "stark",
+    "art": "gleicher Wert",
+    "hier": {
+     "id": "I-03",
+     "typ": "ip",
+     "wert": "203.0.113.7"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "ip",
+     "wert": "203.0.113.7",
+     "bewertung": "boesartig"
+    }
+   },
+   {
+    "staerke": "abgeleitet",
+    "art": "Domain ist der Rechner einer URL des anderen Falls",
+    "hier": {
+     "id": "I-09",
+     "typ": "domain",
+     "wert": "rechnung-portal.example"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "url",
+     "wert": "https://rechnung-portal.example/zahlung",
+     "bewertung": "verdaechtig"
+    }
+   },
+   {
+    "staerke": "schwach",
+    "art": "gleiches Netz 198.51.100.0/24 und gleiches AS (AS64501)",
+    "hier": {
+     "id": "I-04",
+     "typ": "ip",
+     "wert": "198.51.100.23"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "ip",
+     "wert": "198.51.100.77",
+     "bewertung": "verdaechtig"
+    }
+   }
+  ]
+ }
+}
