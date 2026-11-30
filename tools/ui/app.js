@@ -2056,13 +2056,15 @@ function rapportEinrichten(rapport, a) {
       if (k.dataset.analysten) k.append(el("p", { klasse: "klein nicht-drucken", text: "Abfragen durch: " + k.dataset.analysten.split(" ").join(", ") }));
     }
   }
-  const graf = $('svg[aria-label="Beziehungsgraf der Indikatoren"]', rapport);
-  if (graf) grafEinrichten(graf, fall);
+  // Der Graf hat je Gruppe (und je Teil einer grossen Gruppe) ein eigenes Bild: jedes lässt sich für sich bedienen
+  for (const graf of $$('svg[aria-label="Beziehungsgraf der Indikatoren"]', rapport)) grafEinrichten(graf, fall);
   const fluss = $('svg[aria-label="Geldfluss vom Start zu den Enden"]', rapport);
   if (fluss) flussEinrichten(fluss, fall, JSON.parse(rapport.dataset.fluesse || "[]"));
   const achse = $("ol.zeitachse", rapport);
   if (achse) zeitachseEinrichten(achse, JSON.parse(rapport.dataset.zeitachse || "[]"));
 }
+
+const ZUG_AB = 4;       // Pixel: Ab so viel Bewegung mit gedrückter Taste verschiebt der Zeiger das Bild, darunter ist es ein Klick
 
 function schwenkbar(svg, leiste) {
   const start = svg.getAttribute("viewBox").split(/\s+/).map(Number);
@@ -2074,15 +2076,26 @@ function schwenkbar(svg, leiste) {
   knopf("←", "Nach links", () => { box[0] -= box[2] * 0.15; setzen(); }); knopf("→", "Nach rechts", () => { box[0] += box[2] * 0.15; setzen(); });
   knopf("↑", "Nach oben", () => { box[1] -= box[3] * 0.15; setzen(); }); knopf("↓", "Nach unten", () => { box[1] += box[3] * 0.15; setzen(); });
   knopf("Ganz", "Ganzes Bild zeigen", () => { box = start.slice(); setzen(); });
-  let zug = null;
+  // Den Zeiger übernimmt das Bild erst, wenn er sich bewegt. Übernähme es ihn schon beim Drücken, ginge auch ein Klick ohne Bewegung an das
+  // Bild und nie an den Knoten darunter: Bis zum 30.11.2026 öffnete ein Mausklick auf eine Karte deshalb kein Datenblatt, nur Enter tat es
+  let zug = null, gezogen = false;
   svg.style.cursor = "grab";
-  svg.addEventListener("pointerdown", (e) => { zug = { x: e.clientX, y: e.clientY, box: box.slice() }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointerdown", (e) => { zug = { x: e.clientX, y: e.clientY, box: box.slice(), id: e.pointerId, fest: false }; gezogen = false; });
   svg.addEventListener("pointermove", (e) => {
-    if (!zug) return;
+    if (!zug || e.pointerId !== zug.id) return;
+    if (!e.buttons) { zug = null; return; }        // losgelassen, ohne dass das Bild es erfahren hat (ausserhalb, vor dem ersten Zug)
+    if (!zug.fest) {
+      if (Math.hypot(e.clientX - zug.x, e.clientY - zug.y) < ZUG_AB) return;
+      zug.fest = true; gezogen = true;
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { /* Zeiger schon fort: Das Bild folgt ihm trotzdem, solange er darüber ist */ }
+    }
     const mass = box[2] / svg.clientWidth;
     box[0] = zug.box[0] - (e.clientX - zug.x) * mass; box[1] = zug.box[1] - (e.clientY - zug.y) * mass; setzen();
   });
-  svg.addEventListener("pointerup", () => { zug = null; });
+  const loslassen = () => { zug = null; };
+  svg.addEventListener("pointerup", loslassen); svg.addEventListener("pointercancel", loslassen);
+  // Wer gezogen hat, wollte verschieben: Der Klick am Ende eines Zugs öffnet kein Datenblatt, auch wenn er über einem Knoten endet
+  svg.addEventListener("click", (e) => { if (gezogen) { gezogen = false; e.stopPropagation(); e.preventDefault(); } }, true);
   svg.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 0.9 : 1.1); } }, { passive: false });
 }
 
@@ -2090,13 +2103,22 @@ function grafEinrichten(svg, fall) {
   const leiste = el("div", { klasse: "bildleiste nicht-drucken", role: "group", "aria-label": "Beziehungsgraf bedienen" });
   svg.before(leiste);
   schwenkbar(svg, leiste);
-  const gruppen = $$("g", svg).map(g => ({ g, titel: (g.querySelector("title") || {}).textContent || "" }));
-  const knoten = gruppen.filter(x => /^I-\d+ · /.test(x.titel));
-  const kanten = gruppen.filter(x => /^I-\d+ .* I-\d+$/.test(x.titel) && !/ · /.test(x.titel));
+  // Knoten sind die Gruppen mit der Klasse «knoten» (auch die Einträge einer Sammelkarte), Linien und ihre Beschriftungen
+  // tragen in data-ids die Indikatoren, die sie verbinden. Anschlusskarten (Indikator aus einem anderen Teil) sind keine Knoten.
+  // Eine Linie zu einer Sammelkarte (oder zu einer Anschlusskarte für mehrere) nennt in data-nabe den Indikator am anderen
+  // Ende: Sie verschwindet erst, wenn er oder alle Einträge ausgeblendet sind, nicht schon mit einem einzelnen Eintrag.
+  const gruppen = $$("g", svg).map(g => ({ g, titel: (g.querySelector(":scope > title") || {}).textContent || "" }));
+  const knoten = gruppen.filter(x => x.g.classList.contains("knoten") && /^I-\d+ · /.test(x.titel));
+  const kanten = gruppen.filter(x => x.g.dataset.ids);
   const aus = new Set();
+  const verdeckt = (g) => {
+    const ids = g.dataset.ids.split(" "), nabe = g.dataset.nabe;
+    if (!nabe) return ids.some(i => aus.has(i));
+    return aus.has(nabe) || ids.filter(i => i !== nabe).every(i => aus.has(i));
+  };
   const zeigen = () => {
     for (const k of knoten) k.g.style.display = aus.has(k.titel.split(" ")[0]) ? "none" : "";
-    for (const k of kanten) { const ids = k.titel.match(/I-\d+/g) || []; k.g.style.display = ids.some(i => aus.has(i)) ? "none" : ""; }
+    for (const k of kanten) k.g.style.display = verdeckt(k.g) ? "none" : "";
   };
   const wahl = el("details", { klasse: "ausblenden" }, el("summary", { text: "Teile ausblenden" }));
   for (const k of knoten) {

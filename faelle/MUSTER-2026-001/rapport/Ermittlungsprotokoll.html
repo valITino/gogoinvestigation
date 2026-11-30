@@ -56,7 +56,13 @@ svg{display:block;max-width:100%;height:auto}
 svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--tinte)}
 svg .zweit{fill:var(--tinte-2)} svg .leise{fill:var(--gedaempft)}
 .legende{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--tinte-2);margin:8px 0}
-.legende span{white-space:nowrap}
+.legende span{white-space:nowrap} .graf>.legende{break-after:avoid}
+.graf-bilder{display:flex;flex-wrap:wrap;gap:0 32px;align-items:flex-start}
+.graf-bild{margin:10px 0}
+figcaption.graf-kopf{margin:0 0 6px} .graf-kopf b{color:var(--tinte);font-weight:600}
+.graf-liste{columns:2 300px;column-gap:28px;list-style:none;padding:0;margin:8px 0;font-size:13.5px}
+.graf-liste li{break-inside:avoid;margin:0 0 6px}
+table.verbindungen td.zahl{width:3em}
 .zeitachse{list-style:none;padding:0;margin:14px 0}
 .zeitachse li{display:grid;grid-template-columns:170px 18px 1fr;gap:0 10px;margin:0;position:relative}
 .zeitachse time{font-variant-numeric:tabular-nums;color:var(--tinte-2);font-size:13px;padding-top:1px;text-align:right}
