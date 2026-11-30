@@ -196,7 +196,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 132 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 167 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1385,7 +1385,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 132 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 167 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1807,6 +1807,77 @@ PowerShell 7:
   einen Seitentext so durchreicht, dass der frühere Ausdruck für die Verweisliste ins Rechnen kam (der unklare Befund):
   Der Ausdruck ist trotzdem neu gefasst. Windows und macOS: Dort laufen die Selbsttests in der CI, gesehen ist dort
   nichts. Eine Gegenprüfung durch Sprachmodelle findet Fehler, sie belegt nicht, dass keine mehr da sind.
+- Die Schlüssel der Quellen sind vom 23. bis 29.11.2026 einzeln recherchiert und, wo ein Schlüssel eingetragen war, am
+  echten Dienst geprüft worden: Rate, Kontingent, Kosten je Abfrage, Bedeutung von HTTP 429, Bedingungen des Anbieters.
+  Recherchiert haben Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle, kein Mensch. Ein zweiter,
+  getrennter Auftrag hat die Angaben für sechs Schlüssel am 28.11.2026 an den Seiten der Anbieter nachgeprüft (Shodan,
+  VirusTotal, Spur, AbuseIPDB, proxycheck.io, Tronscan): von 44 Aussagen 42 bestätigt, eine unklar, eine Empfehlung
+  verworfen. Für die übrigen zehn stand diese zweite Prüfung am 30.11.2026 aus.
+  Was sich danach am Gateway geändert hat, ist in drei Runden gegengeprüft worden, je mit getrennten Aufträgen für Kern,
+  IP-Einordnung, Krypto und Web, Verzeichnis und Doku. Runde 1: 63 Befunde (4 hoch, 16 mittel, 43 niedrig), ein zweiter
+  Auftrag prüfte jeden am Code nach: 59 bestätigt, 3 unklar, 1 widerlegt. Runde 2 prüfte die Korrekturen: 53 Befunde,
+  einer widerlegt. Runde 3 prüfte alles seit Runde 2: 18 Befunde, ein zweiter Auftrag bestätigte 17 und widerlegte einen.
+  Alle bestätigten Befunde sind behoben. Zu jeder Korrektur gehört ein Selbsttest, der ohne sie rot wird: In den
+  Gegenproben der Runden 2 und 3 (je eine Korrektur zurückgenommen) wurden 109 von 109 Fehlfassungen erkannt.
+  **Gefunden und behoben:**
+  - *Kern.* Ein «kein Treffer» galt im Fall so lange wie ein Treffer: Ein Scan, der noch lief, blieb 30 Tage «nicht
+    vorhanden». Die Wartezeit, die eine Quelle bei HTTP 429 nennt, stand nicht in der Meldung, ein Datum oder eine
+    unlesbare Angabe führte zu einem verfrühten zweiten Versuch, und HTTP 503 mit «Retry-After: 3600» wurde nach zwei
+    Sekunden wiederholt. Die E-Mail-Adresse des eigenen Kontos blieb in der Rohdatei, wenn die Quelle sie als Liste,
+    hinter einer Byte-Order-Mark, mitten in einem Text oder mit einer Zeichenfolge wie `\u0040` schrieb. Fragte das
+    Gateway eine Quelle nach einer Abweisung nicht mehr, stand für die übrigen Ziele nichts im Protokoll: Eine
+    Pflichtquelle blieb «offen» und verhinderte den Rapport, ohne dass sich die Abfrage nachholen liess. Jetzt steht für
+    jedes Ziel ein Eintrag «nicht gefragt (ausgesetzt)» mit Verweis auf die Abweisung, und er gilt als gefragt und
+    gescheitert.
+  - *IP-Einordnung.* Der Text schrieb «ist laut A und B der Ausgang eines Anonymisierungsdienstes», auch wenn keine
+    oder nur eine Quelle eine Rolle nennt, und für einen Tor-Eingang «ist ein Ausgang des Tor-Netzes». Jetzt heisst es
+    «gehört laut A und B zu einem Anonymisierungsdienst», und die Rolle steht bei der Quelle, die sie nennt, für die
+    Art, zu der sie genannt ist: Der Ausgang eines VPN ist kein Ausgang des Tor-Netzes. Führt proxycheck.io eine
+    Adresse als «anonym» ohne Art und Dienst (so gesehen für 8.8.8.8), nannte der Ansatzpunkt trotzdem einen «Betreiber
+    des Dienstes». ipapi.is: Ein Satellitenanschluss, ein DNS-Resolver und ein Mail-Gateway zählten als
+    Anonymisierungsdienst, «Tor» galt als Ausgang, obwohl der Anbieter damit jeden Knoten meint, und ein VPN beim
+    Zugangsanbieter als «Anschluss eines Unbeteiligten». Spur: Ein Firmenzugang zählte als Anonymisierungsdienst, die
+    Rolle eines von mehreren Tunneln galt für die ganze Adresse, eine Antwort für einen anderen Tag, eine leere und eine
+    für eine andere Adresse zählten für den Wert, und das Merkmal CALLBACK_PROXY allein ergab einen «Dienst» samt
+    «Betreiber». Eine Tatzeit ohne Uhrzeit erschien mit einer Uhrzeit, die in keinem Dokument stand. Eine Antwort aus
+    dem Fall-Cache galt als Auskunft «von jetzt»: Der Text nennt nun die Zeit je Quelle.
+  - *Rapport.* Er bildete zur IP eigene Sätze («ist laut A, B der Ausgang …»), auch für einen Eingang, einen
+    Tor-Knoten ohne genannte Rolle und einen gelöschten Eintrag, und nannte hinter «laut» jede befragte Quelle. Jetzt
+    übernimmt er den Ansatzpunkt des Gateways, nennt nur die Quellen, die die Adresse führen, und setzt Merkmal und
+    Zugang einer Firma zu jeder Empfehlung, die die Adresse betrifft.
+  - *Krypto.* Lehnte Etherscan eine Kette ab (kostenloser Schlüssel), brachen danach `krypto_transaktion` mit
+    Gegenprüfung und `krypto_geldfluss` auf dieser Kette ganz ab, obwohl Blockscout sie bedient. Nach einer Abweisung
+    (HTTP 403, 429) fragte der Geldfluss dieselbe Quelle bei jeder weiteren Station. Bei welcher Adresse eine Quelle der
+    Zuordnung ausfiel, stand nur für Chainabuse da: Jetzt steht «nicht geprüft» je Adresse bei jeder Quelle. Chainabuse:
+    Nach einer Abweisung fielen auch Adressen weg, deren Antwort schon im Fall lag, und eine sechs Tage alte Antwort trug
+    das Datum von heute. Rapport, Ermittlungsprotokoll und Oberfläche nannten eine nach einer Abweisung ausgesetzte
+    Abfrage «gefragt» oder schrieben sie Robin zu. Ein Beleg der Ablehnung galt über Fallakten hinweg.
+  - *Web.* urlscan.io: `has_more` sagt nicht, ob Treffer fehlen (gesehen: 397 Treffer, einer gezeigt, `has_more`
+    falsch). Fehlte die Gesamtzahl, hiess es fest «keine weiteren». Jede Antwort mit HTTP 400 hiess «Suchausdruck
+    berichtigen».
+  - *Verzeichnis und Doku.* Die Quellenangabe im Rapport erschien auch, wenn jede Abfrage beim Anbieter gescheitert
+    war. Mehrere Sätze sagten mehr zu, als der Code hielt (Kopfzeilen im Protokoll bei jeder Abfrage, «wiederholt
+    nie»). RapidAPI Telegram liess sich als Pflichtquelle nie erfüllen. `fall_status` nannte die Grenzen eines
+    Schlüssels auch ohne Schlüssel und zählte jeden Protokolleintrag als Abfrage. Das Datenblatt der IP-Einordnung las
+    Felder, die es nicht gibt, und liess sich als gespeichertes Dokument nicht rollen.
+
+  **Gesehen** (28. bis 30.11.2026, Linux, Prüfumgebung, mit den eingetragenen Schlüsseln): 167 Selbsttests bestanden,
+  auch wie unter WSL und mit den schlichten Zeichen der Windows-Konsole. Über das Gateway am echten Dienst: die
+  Kontoabfragen von Shodan (plan «oss», 0 Query-Credits), VirusTotal (240 je Stunde, 500 je Tag), ipapi.is (1000 je
+  Tag, die E-Mail-Adresse des Kontos ersetzt), urlscan.io (Grenzen je Aktion, Tag, Stunde, Minute) und Etherscan
+  (100'000 Credits je Tag, Optimism im kostenlosen Paket abgelehnt); die Kopfzeilen zu Grenze und Rest bei AbuseIPDB,
+  urlscan.io, urlquery (v1 und v2), ransomware.live und Blockscout; urlscan.io mit 397 Treffern und `has_more`
+  falsch; `ip_einordnung` für 8.8.8.8 und 185.220.101.1 (mit Tatzeit 14.11.2026) am 28. und 29.11.2026 mit dem neuen
+  Wortlaut, darunter Antworten aus dem Fall-Cache mit der Zeit je Quelle. `tools/pruefen.py --live`: 22 von 23
+  befragten Quellen antworteten.
+  **Nicht geprüft:** Spur, RapidAPI und Iknaio (kein Schlüssel), Chainabuse (10 Aufrufe im Monat, nicht abgefragt),
+  Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
+  Chainabuse oder Etherscan wegen Drossel, «server too busy», HTTP 503 mit `Retry-After` an einem echten Dienst: nur
+  gegen Attrappen nach den Unterlagen der Anbieter. Die Wayback Machine war am 28.11.2026 nicht erreichbar. Was
+  proxycheck.io und AbuseIPDB mit «Tor» meinen (Ausgang oder jeder Knoten), ist nicht belegt; ExoneraTor ist nicht
+  abgefragt. Die zweite Prüfung der Anbieterangaben für zehn Schlüssel (RapidAPI, ransomware.live, Etherscan,
+  Chainabuse, ipapi.is, urlquery, urlscan.io, Blockscout, TronGrid, Iknaio) steht aus. Windows und macOS: Dort laufen
+  die Selbsttests in der CI.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum
