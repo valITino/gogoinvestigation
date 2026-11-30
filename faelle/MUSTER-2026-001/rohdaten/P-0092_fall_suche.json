@@ -40,7 +40,7 @@
     }
    }
   ],
-  "erklaerung": "Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle. «stark»: derselbe Wert. «abgeleitet»: Der Rechner einer URL ist eine Domain oder IP-Adresse des anderen Falls. «schwach»: nur dasselbe Netz oder derselbe Netzbetreiber (AS). Das teilen sich oft viele Unbeteiligte."
+  "erklaerung": "Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle. «stark»: derselbe Wert. «abgeleitet»: Der Rechner einer URL ist eine Domain oder IP-Adresse des anderen Falls. «schwach»: nur dasselbe Netz oder derselbe Netzbetreiber (AS), oder derselbe Kontoname ohne bekannte Plattform. Das teilen sich oft viele Unbeteiligte."
  },
  "details": {
   "bezuege": [

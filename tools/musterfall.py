@@ -598,6 +598,7 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
     vpn = ein_login["anonymisierung"]
     # Der Bezug zum früheren Fall: Fall, Titel und Datum der Aufnahme aus dem Ergebnis von fall_bezuege
     frueher = next(b["dort"] for b in k["db_bezuege"]["befund"]["bezuege"] if b["staerke"] == "stark")
+    schwach = next(b for b in k["db_bezuege"]["befund"]["bezuege"] if b["staerke"] == "schwach")
     return {
         "fall_id": FALL, "stand": stand,
         "zusammenfassung": [
@@ -781,13 +782,22 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
             {"id": "B-14", "titel": f"Der Server {IP_SERVER} kam schon im Fall {frueher['fall']} vor", "art": "feststellung", "sicherheit": "mittel",
              "text": f"Die Fall-DB dieses Arbeitsplatzes führt die IP-Adresse {IP_SERVER} auch im Fall {frueher['fall']} («{frueher['titel']}», "
                      f"aufgenommen am {tag(frueher['aufgenommen'])}), dort bewertet als {rapport.STATUS[frueher['bewertung']][0].lower()}. Im selben Fall "
-                     f"steht eine URL auf der Domain {DOMAIN2} (abgeleiteter Bezug, auch in der Suche zu I-09). Die Anmelde-IP {IP_LOGIN} liegt "
-                     "im selben Netz und beim selben Netzbetreiber wie eine Anmelde-IP jenes Falls. Das ist nur ein Hinweis.",
+                     f"steht eine URL auf der Domain {DOMAIN2} (abgeleiteter Bezug, auch in der Suche zu I-09).",
              "erlaeuterung": "Derselbe Server taucht in einem früheren Fall dieses Arbeitsplatzes auf. Das ist ein Ansatz, beide Fälle zusammen "
                              "anzusehen, etwa für ein gemeinsames Editionsbegehren beim Hosting-Anbieter. Es heisst nicht, dass dieselben "
                              "Täter dahinterstehen: Ein gemieteter Server kann den Mieter wechseln, und mehrere Gruppen können denselben "
                              "Anbieter nutzen.",
-             "indikatoren": ["I-03", "I-09", "I-04"], "belege": [p["db_bezuege"], p["db_suche"]], "gegenpruefung": "bestaetigt"}],
+             "indikatoren": ["I-03", "I-09"], "belege": [p["db_bezuege"], p["db_suche"]], "gegenpruefung": "bestaetigt"},
+            # Der schwache Bezug ist ein Hinweis, nie eine Feststellung: ein eigener Befund als Hypothese. Bis zum 30.11.2026 stand er in
+            # B-14 (Befund der Gegenprüfung). Die Art des Bezugs (Netz, AS) kommt aus dem Ergebnis von fall_bezuege
+            {"id": "B-15", "titel": f"Die Anmelde-IP {IP_LOGIN} liegt im selben Netz wie eine Anmelde-IP aus Fall {schwach['dort']['fall']}",
+             "art": "hypothese", "sicherheit": "tief",
+             "text": f"Laut Fall-DB liegt die Anmelde-IP {IP_LOGIN} nahe bei der Adresse {schwach['dort']['wert']} aus Fall "
+                     f"{schwach['dort']['fall']}: {schwach['art']}. Das ist ein schwacher Bezug, also nur ein Hinweis.",
+             "erlaeuterung": "Zwei Adressen im selben Netz gehören oft demselben Anbieter. Die Anmelde-IP dieses Falls ist der Ausgang eines "
+                             "VPN-Dienstes (B-04), den viele Kunden zugleich nutzen. Dass die Täter beider Fälle über denselben Anbieter "
+                             "kamen, ist möglich, aber nicht belegt. Für ein Editionsbegehren taugt der Hinweis nicht.",
+             "indikatoren": ["I-04"], "belege": [p["db_bezuege"]], "gegenpruefung": "bestaetigt"}],
         "beziehungen": [
             {"von": "I-01", "nach": "I-03", "art": "zeigt auf", "sicherheit": "hoch", "belege": [p["vt_domain"], p["shodan_server"]]},
             {"von": "I-02", "nach": "I-01", "art": "liegt auf", "sicherheit": "hoch", "belege": [p["uq_bericht"]]},
