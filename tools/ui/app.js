@@ -1803,6 +1803,38 @@ function tabellenBreite(wurzel = $("#mitte")) {
   huellen.forEach(h => h.classList.remove("rollt"));
   const breit = huellen.filter(h => { const t = $("table", h); return t && t.offsetWidth > h.clientWidth + 1; });
   breit.forEach(h => h.classList.add("rollt"));
+  // Wie breit die stehende erste Spalte ist: So weit hält die Hülle links frei, wenn der Browser ein Ziel hineinrollt (Stilregel .tabelle-breit.rollt)
+  for (const h of breit) { const erste = ($("table", h).rows[0] || { cells: [] }).cells[0]; h.style.setProperty("--erste-spalte", (erste ? erste.offsetWidth : 0) + "px"); }
+}
+
+function fokusFrei(e) {
+  // Ein Ziel mit Fokus in der Mitte liegt nie unter etwas, das klebt: unter der stehenden ersten Spalte einer Tabelle, die seitlich rollt, oder (rückwärts
+  // mit Umschalt+Tab) unter einem Tabellenkopf oder einer Filterleiste, die oben klebt. Der Browser rollt ein Ziel nur, wenn es aus der rollenden Fläche
+  // ragt, nicht wenn etwas Klebendes darüber liegt. Dann rollt die Hülle zurück, bis das Ziel rechts neben der Spalte steht, oder die Mitte, bis es unter
+  // dem Kopf steht, je mit 8 px für den Rahmen. Geprüft gleich beim Fokus und nochmals vor dem nächsten Bild, nachdem der Browser selbst gerollt hat.
+  // Bis zum 30.11.2026 lagen die Spalte über Zellen der Abdeckung und über Werten im Datenblatt, die Köpfe über Belegen, die den Fokus hatten
+  const ziel = e.target instanceof Element ? e.target : null, mitte = $("#mitte");
+  if (!ziel || ziel === mitte || !mitte.contains(ziel)) return;
+  const freilegen = () => {
+    if (document.activeElement !== ziel) return;
+    // seitlich: Das Ziel steht rechts neben der ersten Spalte, auch wenn es zuvor ganz links ausserhalb der Hülle lag
+    const huelle = ziel.closest(".tabelle-breit.rollt"), zelle = ziel.closest("td, th"), erste = zelle && zelle.parentElement.cells[0];
+    if (huelle && zelle && zelle !== erste && getComputedStyle(erste).position === "sticky") {
+      const fehlt = erste.getBoundingClientRect().right + 8 - ziel.getBoundingClientRect().left;
+      if (fehlt > 0) huelle.scrollLeft -= fehlt;
+    }
+    // oben: Was an der linken oberen Ecke des Ziels liegt (im sichtbaren Teil der Mitte gesucht), darf nicht kleben
+    const r = ziel.getBoundingClientRect(), m = mitte.getBoundingClientRect();
+    const oben = document.elementFromPoint(Math.min(Math.max(r.left, m.left) + 8, r.right - 1), r.top + Math.min(r.height / 2, 8));
+    if (!oben || ziel.contains(oben) || oben.contains(ziel)) return;
+    let kleber = oben;
+    while (kleber && kleber !== mitte && getComputedStyle(kleber).position !== "sticky") kleber = kleber.parentElement;
+    if (!kleber || kleber === mitte || !mitte.contains(kleber) || kleber === erste) return;
+    const k = kleber.getBoundingClientRect();
+    if (k.bottom > r.top) mitte.scrollTop -= k.bottom + 8 - r.top;
+  };
+  freilegen();
+  requestAnimationFrame(freilegen);
 }
 
 /* ---------- Was jede Ansicht bekommt ---------- */
@@ -2129,6 +2161,7 @@ $("#mitte").addEventListener("blur", (e) => e.target.removeAttribute("data-sprun
 addEventListener("keydown", tasteEsc);
 document.addEventListener("keydown", rueckfrageFokus);
 document.addEventListener("visibilitychange", sichtbarkeitGeaendert);
+document.addEventListener("focusin", fokusFrei);
 fachEinrichten();
 schildEinrichten();
 anmelden().then(() => { addEventListener("hashchange", laden); laden(); rueckfragenHolen(); });

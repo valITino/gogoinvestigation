@@ -63,7 +63,11 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 **Schmale Fenster.** Unter 1280 px Breite liegt das Fach als Lade über der Mitte. Unter 1100 px wird auch die Leiste zur
 Lade, mit denselben Wörtern, geöffnet über den Knopf «Menü»; der Satz zur Lage steht dann nur im aufgeklappten Fallband.
-Unter 760 px steht die Kopfzeile in zwei Zeilen, und breite Tabellen rollen für sich seitlich. `Esc` schliesst, was obenauf
+Ist der Satz länger als sein Platz im Band, steht er gekürzt da und ganz im Schild, wenn die Maus darauf bleibt.
+Unter 760 px steht die Kopfzeile in zwei Zeilen, und breite Tabellen rollen für sich seitlich. Das Fallband zeigt dann nur
+die Zustandsmarke und darunter den Knopf. «laut Akte», Freigaben und Schritte stehen im aufgeklappten Fallband. In einer
+Tabelle, die seitlich rollt, bleibt die erste Spalte stehen. Bekommt ein Ziel daneben den Fokus, rollt die Tabelle so, dass
+es rechts neben dieser Spalte steht und nicht darunter. `Esc` schliesst, was obenauf
 liegt: ein eigenes Fenster, das Rückfrage-Fenster (es blendet aus, beantwortet nichts), die Lade des Fachs, die Lade der
 Leiste, das aufgeklappte Fallband, das Schild, die oberste Meldung. Arbeitsspur, Chat und Fallband fragen den Server nicht, solange das Browserfenster im Hintergrund ist.
 
@@ -1289,5 +1293,10 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
   Schlüssel, Pfade und die Muster der PII-Prüfung. Namen und frei formulierte Angaben erkennt sie nicht: Deshalb steht
   auf der Seite, dass vor dem Weitergeben durchzusehen ist. Nicht geprüft ist auch die Zwischenablage in anderen
   Browsern als Chromium. Gibt ein Browser sie nicht frei, sagt es die Seite, und «Als Datei speichern» geht immer.
+- **Bedienbare Bildschirme seit dem Umbau.** Die Prüfungen im Browser vom 19.11.2026 unter «Quellen verwalten», «Alles
+  abschalten» und «Fehlerprotokoll» galten der früheren Gestaltung. Seit dem Umbau der Oberfläche (28. bis 30.11.2026)
+  sind diese Bildschirme im Browser nur im Modus «nur lesen» gesehen, ihre Formulare und Knöpfe nicht: Ein Agent startet
+  die Oberfläche nur so. Dasselbe gilt für Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat, Rückfrage-Fenster und die
+  Formulare unter «Freigaben» und «Bedienen». Die Selbsttests prüfen ihr HTML und die Aktionen am Server, nicht das Bild.
 
 Was geprüft ist und was nicht, mit Datum, steht im README unter «Stand der Prüfung und Grenzen».

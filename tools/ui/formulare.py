@@ -754,8 +754,9 @@ def arbeitsplatz_seite(bedienung) -> str:
     stand = dienste.stand(False)
     zeilen = [[esc(was), f'<span class="marke z-{farbe.get(zeichen, "leer")}">{esc(wie)}</span>'] for zeichen, was, wie in dienste.stand_zeilen(stand)]
     laufend = sorted(fall for fall, sitzung in (bedienung.ermittlungen.items() if bedienung is not None else ()) if sitzung.laeuft())
-    zeilen.insert(0, ["Oberfläche", '<span class="marke z-gut">läuft</span>' + ("" if bedienung is not None else " <span class='klein'>im Modus «nur lesen»</span>")])
-    zeilen.insert(1, ["Ermittlung", f'<span class="marke z-gut">läuft</span> {esc(", ".join(laufend))}' if laufend else '<span class="marke z-leer">läuft keine</span>'])
+    # «läuft» trägt wie überall den gezeichneten Punkt (Klasse z-laeuft), nicht die grüne Pille von «erfüllt»
+    zeilen.insert(0, ["Oberfläche", '<span class="marke z-laeuft">läuft</span>' + ("" if bedienung is not None else " <span class='klein'>im Modus «nur lesen»</span>")])
+    zeilen.insert(1, ["Ermittlung", f'<span class="marke z-laeuft">läuft</span> {esc(", ".join(laufend))}' if laufend else '<span class="marke z-leer">läuft keine</span>'])
     knopf = (formular("abschalten", "<p>Hält laufende Ermittlungen an, stoppt Robin und Web-Check und beendet die Oberfläche. Gelöscht wird nichts: Fallakten, Schlüssel "
                       "und Einstellungen bleiben. Eine angehaltene Ermittlung lässt sich später fortsetzen.</p>", "Alles abschalten",
                       danach="abgeschaltet", klasse="abschalten", frage=ABSCHALTEN_FRAGE, gefahr=True)

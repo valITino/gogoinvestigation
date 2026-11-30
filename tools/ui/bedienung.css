@@ -136,8 +136,11 @@ p.rueckweg a:hover{color:var(--tinte);text-decoration:underline}
 /* ---------- Tabellen: Kennungen in Zellen brechen nicht um. Ein Wert aus einer Quelle steht auf einer Zeile, ein langer ist in der Mitte
    gekürzt (app.js, kuerzen): Die Mitte steht weiter im Dokument, nur ohne Grösse. Filter, Sortieren, CSV und Kopieren nehmen den ganzen Wert ---------- */
 @media screen{td .mono,td code,td.kennung,td .kennung{white-space:nowrap;overflow-wrap:normal}}
-/* Bleibt eine Tabelle trotzdem breiter als die Mitte, rollt sie für sich seitlich, und ihre erste Spalte bleibt stehen (app.js, tabellenBreite) */
-.tabelle-breit.rollt{overflow-x:auto;--kleb-oben:0px}
+/* Bleibt eine Tabelle trotzdem breiter als die Mitte, rollt sie für sich seitlich, und ihre erste Spalte bleibt stehen (app.js, tabellenBreite).
+   Ein Ziel mit Fokus rollt der Browser nur in die Hülle, nicht neben die stehende Spalte: Links bleibt deshalb ihre Breite frei (--erste-spalte,
+   vom Skript gemessen), dazu 8 px für den Rahmen. Steht das Ziel schon in der Hülle, rollt der Browser gar nicht: Das übernimmt app.js
+   (fokusFrei). Bis zum 30.11.2026 lag die Spalte über Zellen der Abdeckung und Werten im Datenblatt mit Fokus */
+.tabelle-breit.rollt{overflow-x:auto;--kleb-oben:0px;scroll-padding-left:calc(var(--erste-spalte,0px) + var(--a-2))}
 .tabelle-breit.rollt td:first-child,.tabelle-breit.rollt th:first-child{position:sticky;left:0;z-index:1}
 .tabelle-breit.rollt td:first-child{background:var(--flaeche)}
 .tabelle-breit.rollt tr:hover>td:first-child{background:var(--flaeche-2)}
@@ -245,8 +248,11 @@ ul.freigaben li .klein{display:block;margin-top:2px;font-size:var(--g-1);line-he
   form.suche{flex:1 1 140px}
   form.suche input{width:100%}
   #leiste p.auskunft{padding-left:16px;padding-right:16px}
-  /* Fallband: die Zustandsmarke, darunter der Knopf (der leere Block nach dem Feld bricht die Zeile) */
+  /* Fallband: die Zustandsmarke, darunter der Knopf (der leere Block nach dem Feld bricht die Zeile). «laut Akte», Freigaben und Schritte stehen
+     nur aufgeklappt (Bauplan 3.6). Bis zum 30.11.2026 standen sie auch hier und füllten das Band bei 200 % Vergrösserung. Die Warnung
+     «! Dark Web: Bereich fehlt» bleibt stehen */
   #kopf{padding:0 16px}
+  details.fallstand>summary>.klein,.freigaben-kurz:not(.z-warnung),.schritt-kurz{display:none}
   .fallzeile{flex-wrap:wrap;row-gap:6px;padding:6px 0}
   .fallzeile::after{content:"";order:8;flex-basis:100%}
   .fallzeile>.knopf{order:9;margin-left:0}

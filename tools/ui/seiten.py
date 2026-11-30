@@ -438,7 +438,8 @@ def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
     knopf = (f'<a class="knopf haupt" data-naechster="{esc(stand["ziel"])}" href="{pfad(fall.id, stand["ziel"])}">{esc(stand["knopf"])}</a>'
              if stand["knopf"] and stand["ziel"] else "")
     # data-fall und data-titel: Im Druck stehen Fall-ID und Titel vor der Zeile (Stilregel), auch wenn das Feld zugeklappt ist.
-    # Der Satz steht im Feld nochmals ganz: Das Band kürzt ihn, wenn er nicht in die Zeile passt, und zeigt ihn in schmalen Fenstern nicht
+    # Der Satz steht im Feld nochmals ganz: Das Band kürzt ihn, wenn er nicht in die Zeile passt, und zeigt ihn in schmalen Fenstern nicht.
+    # Gekürzt steht er ganz im Schild beim Zeiger (data-schild, wie Pfad und Titel). Bis zum 30.11.2026 brach er bei 1360 px ohne Schild ab
     return (f'<div class="fallzeile" data-fall="{esc(fall.id)}" data-titel="{esc(d.get("titel") or "")}">{muster}<details class="fallstand"><summary>{marke}'
             + (' <span class="klein">laut Akte</span>' if stand["laut_akte"] else "")
             + f' {kurz} <span class="schritt-kurz">{sum(1 for s in schritte if s["erledigt"])} von {len(schritte)} Schritten</span></summary>'
@@ -448,7 +449,7 @@ def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
             f'<ul class="freigaben" aria-label="Freigaben">{"".join(zeilen)}</ul>'
             f'<p><a href="{pfad(fall.id, ZIEL_FREIGABEN)}">Freigaben ansehen</a></p>'
             f'<p class="klein">{kette_zeile}</p>{laut_akte}{hinweise}</div></details>'
-            f'<p class="lage-satz" role="status">{esc(stand["satz"])}</p>{knopf}</div>')
+            f'<p class="lage-satz" role="status" data-schild="{esc(stand["satz"])}">{esc(stand["satz"])}</p>{knopf}</div>')
 
 
 # --------------------------------------------------------------------------- Ansichten

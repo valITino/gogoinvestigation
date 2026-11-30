@@ -1950,7 +1950,7 @@ PowerShell 7:
   und kein Befehl über mehr als eine Zeile. Breite Tabellen rollen für sich seitlich, die erste Spalte bleibt stehen: bei
   1440 px in 8 Ansichten (Abdeckung, Scans von urlscan.io, Stationen des Geldflusses), bei 1280 px in 15 (dazu die Rohdaten),
   bei 700 px in 69. «Belege» rollt ab 1280 px nicht mehr. Tastatur und Fokus, 21
-  Prüfpunkte: Sprungverweis, die Reihenfolge Leiste, Kopfzeile, Fallband, Mitte, ein sichtbarer Rahmen an jedem Ziel,
+  Prüfpunkte: Sprungverweis, die Reihenfolge Leiste, Kopfzeile, Fallband, Mitte, ein sichtbarer Rahmen an jedem Ziel auf diesem Weg,
   Markierung, Pfad und Ansage in 23 Adressen, Rückweg, Fach, Menü und Fallband mit Eingabe und Esc, Hilfezeichen, Sortieren,
   Darstellung. Hell und dunkel. Druck: zwölf Ansichten als PDF auf A4, Leiste, Kopfzeile, Fach, Reiter und Formulare fallen
   weg, «Belege» und «Rohdaten» passen in die Breite. 200 % Vergrösserung (nachgestellt mit 720 × 450 Pixeln in doppelter
@@ -1961,6 +1961,20 @@ PowerShell 7:
   als Ziel bei 1280, 1200 und 900 px um, bei 700 px auch SHA-256 und Kettenwert. Mit offenem Fach brachen in der
   Fallübersicht «Gegenprüfung» und «Abschlussrapport» mitten im Wort um. Bei reduzierter Bewegung pulsierten die Punkte
   «läuft» weiter.
+  **Nachbesserung nach einer unabhängigen Prüfung** (30.11.2026, gleiche Umgebung): Mit Tab und mit Umschalt+Tab durch
+  alle Ziele von 22 Ansichten, bei 1440 und 700 px Breite (1466, 1442, 1215 und 1204 Ziele): Jedes Ziel hat einen sichtbaren
+  Rahmen, steht im Fenster und liegt unter nichts. Je drei Stellen fasst die Messung nicht, sie sind im Bild angesehen: zwei
+  Bänder im Geldfluss, an deren Ecke die Beschriftung einer Station liegt (der Rahmen ist ganz zu sehen), und das
+  gespeicherte Dokument im Rahmen, in dem das Ziel selbst den Rahmen trägt. Bei 700 px weiter 225 Ansichten ohne
+  Querüberlauf und ohne umgebrochene Kennung. Dabei behoben: In Tabellen, die seitlich rollen, lag die stehende erste
+  Spalte über Zielen mit Fokus (bei 1440 px 12 Zellen der Abdeckung und 3 Werte im Datenblatt I-01). Rückwärts lag der
+  klebende Tabellenkopf über Zielen, zum Beispiel über Belegen im Rapport und im Datenblatt. Der Satz zur Lage steht
+  gekürzt ganz im Schild. «Einfach erklärt» im Rapport ist so breit wie der Lesetext (72 Zeichen). Unter 760 px zeigt das
+  Fallband nur die Marke «MUSTER», die Zustandsmarke und darunter den Knopf. «läuft» auf «Arbeitsplatz» trägt den
+  gezeichneten Punkt. Neu aufgenommen sind die Bilder von Robin (mit Titel und Blättern), «Ergebnisse» (mit PDF, im
+  Wegwerf-Projekt mit `tools/pdf.py` und `tools/anhang.py` erzeugt), «Rapport» (neue Breite von «Einfach erklärt») und
+  «Graf» (ohne sichtbaren Unterschied). Bei 200 % stehen Kopfzeile (81 px) und Fallband (89 px) weiter fest über der Mitte
+  (280 von 450 px), so wie es der Bauplan vorsieht.
   **Nicht geprüft:** die bedienbare Oberfläche nach dem Umbau, also Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat,
   Rückfrage-Fenster, die Formulare unter «Freigaben» und «Bedienen» und die Meldungen nach einer Handlung: Ein Agent startet
   die Oberfläche nur mit `--nur-lesen`. Die 14 Bilder der bedienbaren Oberfläche zeigen deshalb den Stand vor dem Umbau.

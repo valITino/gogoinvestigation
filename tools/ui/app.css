@@ -388,6 +388,8 @@ details.technik>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--
 .zeitleiste svg{margin:var(--a-1) 0 var(--a-3)}
 .einfach{margin:var(--a-3) 0;padding:2px 0 2px var(--a-3);border-left:3px solid var(--achse);color:var(--tinte-2)}
 .einfach b{color:var(--tinte)}
+/* «Einfach erklärt» ist für Leser ohne Technik: höchstens 72 Zeichen wie der Lesetext, dazu Einzug und Linie. Bis zum 30.11.2026 lief er über die ganze Breite */
+.rapport .einfach{max-width:calc(72ch + var(--a-3) + 3px)}
 figure{margin:var(--a-4) 0}
 figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
 .zeitachse time{font-size:var(--g-2);line-height:var(--z-4)}
