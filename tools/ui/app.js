@@ -206,6 +206,21 @@ function abgeschaltet(daten) {
   try { sessionStorage.removeItem("geheimnis"); } catch (e) { /* ohne Speicher gibt es nichts zu räumen */ }
   const liste = el("ul");
   for (const punkt of daten.punkte || []) liste.append(el("li", { text: punkt }));
+  if (daten.deinstalliert) {
+    // «Vollständig deinstallieren»: Die Seite zeigt den Bericht, so wie er im Ordner der Sicherung liegt. Seine letzte Zeile (der
+    // Projektordner) schreibt der Helfer, sobald die Oberfläche beendet ist
+    const bleibt = el("ul");
+    for (const punkt of daten.bleibt || []) bleibt.append(el("li", { text: punkt }));
+    document.body.replaceChildren(el("main", { klasse: "abgeschaltet" }, el("h1", { text: "Arbeitsplatz deinstalliert" }),
+      el("p", { text: daten.meldung || "Der Arbeitsplatz ist von diesem Rechner deinstalliert." }), liste,
+      el("h2", { text: "Was bleibt" }), bleibt,
+      el("h2", { text: "Bericht" }), el("p", {}, "Er liegt hier: ", el("code", { text: daten.bericht || "" }),
+        ". Die letzte Zeile, ob der Projektordner verschwunden ist, kommt in wenigen Sekunden dazu."),
+      el("pre", { klasse: "bericht", text: daten.bericht_text || "" }),
+      el("p", { text: "Dieses Fenster kann geschlossen werden." })));
+    document.title = "Deinstalliert · OSINT-Arbeitsplatz";
+    return;
+  }
   if (daten.geloescht) {
     // «Alles löschen»: Der Arbeitsplatz ist weg. Die Seite sagt, was gelöscht wurde, wo die Sicherung liegt und was bleibt
     const bleibt = el("ul");

@@ -815,6 +815,7 @@ dieser Reihenfolge:
 
 **Was bleibt:** die Sicherung, die Ablage des Sachbearbeiters (Klartext, Zuordnungstabellen, Fehlerprotokoll), Claude
 Code mit seinen eigenen Gesprächsverläufen, und was die Einrichtung im System installiert hat (Docker, Tor, ein Browser).
+Wer auch das entfernen will: «Vollständig deinstallieren», gleich darunter.
 
 **Warum es keinen Weg ohne Sicherung gibt.** Fallakten und Protokolle sind Beweismittel. Ein einzelner Fall lässt sich
 nur löschen, solange in ihm nichts abgefragt wurde. Dieselbe Regel gilt hier: Was abgefragt wurde, verlässt den Rechner
@@ -849,6 +850,53 @@ unter Windows der leere Ordner zurück. Auch das steht im Bericht, mit dem Befeh
 entfernt der Helfer (Rohdaten sind es mit Absicht). Rechte ändert er dabei nie durch einen Verweis hindurch: Das Ziel
 eines Verweises liegt vielleicht ausserhalb des Projektordners. Läuft die Oberfläche oder das Werkzeug nach zwei
 Minuten noch, räumt er nichts weg und schreibt in den Bericht, wie es von Hand geht.
+
+### Vollständig deinstallieren
+
+Unter «Arbeitsplatz löschen» steht, ebenso eingeklappt, der Abschnitt **«Vollständig deinstallieren»** (seit dem
+30.11.2026, Auftrag des Eigentümers vom selben Tag). Er tut alles, was «Alles löschen» tut, und dazu:
+
+- **Docker:** auch die Volumes ohne Namen, die in den Containern von Web-Check und Robin hingen, das Netz, das Docker
+  Compose für diesen Ordner angelegt hat (`<Ordnername>_default`), und übrig gebliebene Container der Prüfung von Robin.
+  Erkannt wird alles an Name oder Label, nie über einen Sammelbefehl: Fremde Container, Abbilder, Volumes und Netze
+  bleiben. Eigene Tor-Dienste bei Docker hat der Arbeitsplatz nicht: Robin bringt sein Tor im eigenen Container mit.
+- **Claude Code:** die Gesprächsverläufe, die Claude Code zu diesem Projektordner führt (unter `~/.claude/projects`, auch
+  die eines Unterordners, wenn die Verläufe selbst sagen, dass sie dort liefen), was nach diesen Sitzungen benannt ist,
+  den Eintrag zu diesem Ordner in `~/.claude.json` und seine Zeilen im Verlauf der Eingaben. Alles davon kommt vorher in
+  ein **zweites geprüftes Archiv** im Ordner der Sicherung (`claude-verlauf-….zip`). Hat Claude Code seit der Sicherung
+  weitergeschrieben, bleiben die Verläufe, und die Zeile sagt warum. Eure Anmeldung und was Claude Code zu anderen
+  Ordnern führt, bleiben.
+- **Was die Einrichtung im System installiert hat**, aber nur, was im **Verzeichnis der Installationen** steht. Das führt
+  die Einrichtung seit dem 30.11.2026 ausserhalb des Projekts (`tools/verzeichnis.py`), und sie trägt nur ein, was vorher
+  fehlte, was sie installiert hat und was danach da war: Pakete (etwa Tor, pdftotext, Chromium, Docker), Chromium als
+  Snap, Dienste, die sie eingeschaltet hat, die Aufnahme des Kontos in die Gruppe `docker`, Claude Code. Was es schon
+  vorher gab, steht nicht darin und bleibt.
+- **Was trotz Eintrag bleibt:** ein Paket, bei dessen Entfernen die Paketverwaltung etwas Fremdes mitnähme. Docker samt
+  Gruppe und Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft gibt. Claude Code, solange es Verläufe zu
+  anderen Ordnern führt. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz eingerichtet ist.
+
+Die Oberfläche fragt **nie nach einem Passwort** (sudo): Ihr Server hängt an einem Terminal, in das niemand schaut. Was
+im System ein Passwort bräuchte, bleibt deshalb hier stehen, und der Plan sagt das schon vorher. Ganz ohne Rest geht es
+am Terminal: `./setup.sh --deinstallieren`, unter Windows `.\setup.cmd --deinstallieren`. Dort fragt sudo einmal nach
+dem Passwort.
+
+Die Bestätigung ist dieselbe wie bei «Alles löschen»: den Namen des Projektordners von Hand eintippen, dann die Rückfrage.
+Scheitert eine der beiden Sicherungen, ist nichts gelöscht, und die Oberfläche läuft weiter. Sonst beendet sie sich, und
+das Fenster zeigt den **Bericht**, so wie er im Ordner der Sicherung liegt. Seine letzte Zeile (ob der Projektordner
+verschwunden ist) schreibt der Helfer wenige Sekunden später dazu.
+
+Der Bericht nennt **jeden Ort, der bleibt**, mit dem Befehl, mit dem es von Hand ginge: was nicht im Verzeichnis steht
+oder trotz Eintrag bleibt, Konto und Einstellungen von Claude Code, Python, mitinstallierte Abhängigkeiten. Die Sicherung
+und die Ablage nennt er ohne Befehl. Sie sind Beweismittel und Klartext: Wer sie entfernt, tut das von Hand, bewusst und
+nach den Regeln der Dienststelle. Eine Option, sie mitzulöschen, gibt es nicht.
+
+Am Terminal:
+
+```bash
+python3 tools/loeschen.py deinstallieren         # zeigt, was entfernt würde und was bleibt, ändert nichts
+./setup.sh --deinstallieren                      # deinstalliert, nach der Eingabe des Ordnernamens (dasselbe: tools/loeschen.py deinstallieren jetzt)
+./setup.sh --deinstallieren --sicherung <Ordner> # mit einem eigenen Ordner für die Sicherung
+```
 
 ### Fehlerprotokoll
 

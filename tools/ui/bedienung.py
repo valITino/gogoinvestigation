@@ -1236,7 +1236,30 @@ class Bedienung:
                            if r["gelungen"] else
                            "Der Arbeitsplatz ist gelöscht, aber nicht alles liess sich entfernen. Die Zeilen unten nennen, was bleibt und wie es von Hand geht."}
 
+    # ---- 11. Arbeitsplatz: vollständig deinstallieren
+    def arbeitsplatz_deinstallieren(self, d: dict) -> dict:
+        """«Vollständig deinstallieren» (tools/loeschen.py): alles, was «Alles löschen» tut, dazu die Gesprächsverläufe von Claude Code
+        zu diesem Ordner (vorher gesichert), weitere Reste bei Docker und was die Einrichtung nachweislich im System installiert hat.
+        Dieselbe Bestätigung: der Name des Projektordners, von Hand eingetippt. Nach einem Passwort (sudo) fragt die Oberfläche nie:
+        Was eines bräuchte, bleibt und steht im Bericht. Scheitert eine Sicherung, ist nichts gelöscht, und die Oberfläche läuft weiter."""
+        from tools import loeschen
+        name = PROJEKT.resolve().name
+        if " ".join(str(d.get("ordnername") or "").split()) != name:
+            raise Fehler(f"Zur Bestätigung bitte den Namen des Projektordners eintippen: {name}. Es wurde nichts geändert.")
+        faelle = self.alles_anhalten("«Vollständig deinstallieren» in der Oberfläche")
+        try:
+            r = loeschen.ausfuehren(PROJEKT, None, weg="Oberfläche", aus_oberflaeche=True, ablage=self.ablage, deinstallieren=True, interaktiv=False)
+        except loeschen.Fehler as e:
+            raise Fehler(f"{e} Gelöscht wurde nichts." + (f" Die Ermittlung ist angehalten ({', '.join(faelle)}) und lässt sich fortsetzen." if faelle else "")) from e
+        punkte = ([f"Ermittlung angehalten: {', '.join(faelle)}."] if faelle else []) + [f"{was}: {wie}" for _, was, wie in r["zeilen"]]
+        return {"abgeschaltet": True, "geloescht": True, "deinstalliert": True, "gelungen": r["gelungen"], "punkte": punkte,
+                "bleibt": [f"{was}: {wo}" for was, wo in r["bleibt"]], "bericht": r["bericht"], "bericht_text": r.get("bericht_text") or "",
+                "meldung": "Der Arbeitsplatz ist von diesem Rechner deinstalliert. Die Oberfläche beendet sich jetzt, danach verschwindet der Projektordner."
+                           if r["gelungen"] else
+                           "Der Arbeitsplatz ist deinstalliert, aber nicht alles liess sich entfernen. Der Bericht unten nennt, was bleibt und wie es von Hand geht."}
+
 
 AKTIONEN = ("korb_entfernen", "korb_rolle", "korb_verschieben", "korb_umbenennen", "korb_risiko", "korb_pseudo", "korb_aufnehmen", "pseudo_entscheid", "pseudo_uebernehmen", "pseudo_verwerfen",
             "eingang_entfernen", "eingang_pruefen", "eingang_verschieben", "eingang_nachbessern", "fall_loeschen", "freigabe", "pflichtquellen", "beleg", "dokumente",
-            "zurueckfuehren", "quelle_testen", "quelle_schluessel", "quelle_schalten", "fehler_melden", "fehler_leeren", "abschalten", "arbeitsplatz_loeschen")
+            "zurueckfuehren", "quelle_testen", "quelle_schluessel", "quelle_schalten", "fehler_melden", "fehler_leeren", "abschalten", "arbeitsplatz_loeschen",
+            "arbeitsplatz_deinstallieren")

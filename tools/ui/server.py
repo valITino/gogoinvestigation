@@ -278,6 +278,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
                     # Erst antworten, dann enden: serve_forever() kehrt zurück, und wer den Server gestartet hat, räumt auf.
                     # Aus einem eigenen Faden, denn shutdown() wartet auf die Schleife, in der diese Anfrage noch steckt.
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
+                elif weg[2] == "arbeitsplatz_deinstallieren" and antwort.get("abgeschaltet"):      # ebenso: Danach entfernt der Helfer den Ordner
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return None
             # Ansichten, die echte Angaben zeigen können: nur per POST und nur mit Geheimnis
             if weg == ["api", "klartext", "pseudo"]:

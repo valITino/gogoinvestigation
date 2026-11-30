@@ -40,6 +40,7 @@ main.abgeschaltet h1{margin-bottom:10px}
 main.abgeschaltet li{margin:4px 0;overflow-wrap:anywhere}
 main.abgeschaltet h2{font-size:16px;margin:16px 0 4px;padding:0;border:0}
 main.abgeschaltet code{overflow-wrap:anywhere}
+main.abgeschaltet pre.bericht{max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;padding:10px 12px;border:1px solid var(--rand);border-radius:6px}
 /* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
 details.gefahrenbereich{max-width:104ch;border:1px solid var(--rand);border-radius:10px;padding:10px 14px;margin:8px 0 14px}
 details.gefahrenbereich[open]{border-color:var(--kritisch,#b3261e)}

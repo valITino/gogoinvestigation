@@ -196,7 +196,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 167 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 170 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -321,12 +321,62 @@ woran es liegt, und ändert nichts.
 
 Es bleiben: die Sicherung, die Ablage des Sachbearbeiters (Klartext und Zuordnungstabellen), Claude Code mit seinen eigenen
 Gesprächsverläufen, und was die Einrichtung im System installiert hat (Docker, Tor, ein Browser). Ein Bericht im Ordner
-der Sicherung nennt, was gelöscht wurde und wo alles Übrige liegt.
+der Sicherung nennt, was gelöscht wurde und wo alles Übrige liegt. Wer auch das entfernen will: «Vollständig
+deinstallieren», gleich hier unten.
 
 Löschen kann nur ein Mensch: am Terminal, wo er zur Bestätigung den Namen des Projektordners eintippt, oder im bedienbaren
 Fenster der Oberfläche auf der Seite «Arbeitsplatz», dort ebenso. Ohne Terminal und aus Claude Code heraus zeigt das
 Werkzeug nur den Plan. Den Projektordner selbst entfernt ein kleiner Helfer, sobald das Werkzeug beendet ist. Steht noch
 ein Terminal in dem Ordner, bleibt unter Windows der leere Ordner zurück, und der Bericht sagt es.
+
+**Vollständig deinstallieren**
+
+```bash
+python3 tools/loeschen.py deinstallieren         # zeigt, was entfernt würde und was bleibt. Ändert nichts
+./setup.sh --deinstallieren                      # deinstalliert vollständig (unter Windows: .\setup.cmd --deinstallieren)
+./setup.sh --deinstallieren --sicherung <Ordner> # mit einem eigenen Ordner für die Sicherung (am besten ein vollständiger Pfad)
+```
+
+`./setup.sh --deinstallieren` ruft `python3 tools/loeschen.py deinstallieren jetzt` auf. Es tut alles, was «Alles löschen»
+tut, in derselben Reihenfolge und mit derselben Bestätigung (den Namen des Projektordners eintippen), und dazu:
+
+1. **Gesichert** werden mit den Fallakten auch die Gesprächsverläufe, die Claude Code zu diesem Projektordner führt, sein
+   Eintrag zu diesem Ordner in `~/.claude.json` und seine Zeilen im Verlauf der Eingaben: ein zweites Archiv im Ordner der
+   Sicherung (`claude-verlauf-….zip`), mit der Prüfsumme jeder Datei, geprüft, bevor irgendetwas gelöscht wird. Scheitert
+   eine der beiden Sicherungen, bleibt alles, wie es ist.
+2. **Bei Docker** gehen auch die Volumes ohne Namen aus den Containern von Web-Check und Robin, das Netz, das Docker
+   Compose für diesen Ordner angelegt hat, und übrig gebliebene Container der Prüfung von Robin. Erkannt an Name oder
+   Label, nie über einen Sammelbefehl: Fremde Container, Abbilder, Volumes und Netze bleiben.
+3. **Claude Code:** Die gesicherten Verläufe werden gelöscht, der Eintrag in `~/.claude.json` ebenso. Eure Anmeldung und
+   was Claude Code zu anderen Ordnern führt, bleiben.
+4. **Im System** wird entfernt, was die Einrichtung nachweislich selbst installiert hat, und nur das. Dafür führt sie seit
+   dem 30.11.2026 das **Verzeichnis der Installationen** (`tools/verzeichnis.py`), ausserhalb des Projekts: unter Linux
+   und WSL `~/.local/state/osint-arbeitsplatz/installiert.json`, unter macOS `~/Library/Application Support/osint-arbeitsplatz/`,
+   unter Windows `%LOCALAPPDATA%\osint-arbeitsplatz\`. Eingetragen wird nur, was die Paketverwaltung vorher nicht kannte und
+   danach kennt (Tor, pdftotext, Chromium, Docker, unter Windows Git), Chromium als Snap, ein Dienst, den die Einrichtung
+   eingeschaltet hat und der vorher aus war, die Aufnahme des Kontos in die Gruppe `docker` und Claude Code, wenn es vorher
+   fehlte. Keine Schlüssel, keine Angaben aus einem Fall. Was es schon vorher gab, steht nicht darin und bleibt. Zuletzt
+   entfernt die Deinstallation das Verzeichnis selbst.
+5. **Trotz Eintrag bleibt**, was noch anderem dient: ein Paket, bei dessen Entfernen die Paketverwaltung etwas Fremdes
+   mitnähme (apt spielt es vorher durch, unter Fedora und openSUSE prüft es `rpm -e --test`). Docker samt Gruppe und
+   Dienst, solange es Container, Abbilder oder Volumes anderer Herkunft gibt. Claude Code, solange es Verläufe zu anderen
+   Ordnern führt. Und alles, wenn auf diesem Rechner ein weiterer Arbeitsplatz eingerichtet ist.
+
+Je System: unter Linux und WSL entfernt es Pakete über die Paketverwaltung (apt, dnf, yum, pacman, zypper, apk) und den
+Snap über `snap`, schaltet Dienste über systemd oder OpenRC aus und nimmt das Konto mit `gpasswd` aus der Gruppe. Dafür
+fragt sudo einmal nach dem Passwort. Unter macOS über Homebrew (`brew uninstall`, `brew services stop`), ohne Passwort.
+Unter Windows über `winget uninstall`. Claude Code entfernt es überall so, wie sein Installer es angelegt hat
+(`~/.local/bin/claude` und `~/.local/share/claude`).
+
+Es bleiben, und der Bericht nennt jeden dieser Orte mit dem Befehl, mit dem es von Hand ginge: die Sicherung und die
+Ablage (Beweismittel und Klartext: ohne Befehl, die entfernt nur ein Mensch, bewusst), Konto und Einstellungen von Claude
+Code (`~/.claude`, `~/.claude.json`), Python, was die Paketverwaltung mit einem Paket zusammen installiert hat, was nicht im
+Verzeichnis steht und was trotz Eintrag bleibt. Eine Option, auch Sicherung und Ablage zu löschen, gibt es nicht.
+
+In der Oberfläche steht dasselbe auf der Seite «Arbeitsplatz» unter «Arbeitsplatz löschen». Sie fragt nie nach einem
+Passwort: Was im System eines bräuchte, bleibt dort stehen, und der Plan sagt es vorher. Deinstallieren kann nur ein
+Mensch, am Terminal oder im bedienbaren Fenster. Die Einstellungen des Projekts verbieten Claude Code die Befehle, und das
+Werkzeug selbst läuft ohne Terminal und aus Claude Code heraus nicht.
 
 ### Windows
 
@@ -577,6 +627,7 @@ python3 tools/anhang.py 2026-0412              # Datenblätter aller Indikatoren
 python3 tools/audit_pruefen.py 2026-0412       # Protokollkette prüfen
 python3 tools/musterfall.py                    # Musterfall neu bauen
 python3 tools/loeschen.py                      # zeigt, was «Alles löschen» entfernen würde (löschen: … alles)
+python3 tools/loeschen.py deinstallieren       # zeigt, was «Vollständig deinstallieren» entfernen würde (./setup.sh --deinstallieren)
 ```
 
 In Claude Code: `/ermittlung <Fall-ID> [Dokument]`, `/abschlussrapport <Fall-ID>`, `/protokoll <Fall-ID>`.
@@ -597,8 +648,9 @@ Ein Befehl, auf Linux, macOS und Windows. Dahinter steht ein kleiner Server in P
 Standardbibliothek braucht: kein Bauschritt, kein zusätzliches Paket, kein Internet. Beenden mit Strg+C, oder mit
 «Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor),
 und hält mit einem Knopf alles an. Eingeklappt darunter steht «Arbeitsplatz löschen»: Es entfernt den Arbeitsplatz von diesem
-Rechner, nachdem Fallakten und Sitzungsprotokolle gesichert sind. Siehe [Abschalten und einschalten](#einrichten) und
-«Alles löschen» gleich danach.
+Rechner, nachdem Fallakten und Sitzungsprotokolle gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
+Einrichtung im System installiert hat und was Claude Code zu diesem Ordner führt. Siehe [Abschalten und einschalten](#einrichten),
+«Alles löschen» und «Vollständig deinstallieren» gleich danach.
 
 ![Fallübersicht mit Kennzahlen, Schritten und Arbeitsspur](docs/bilder/oberflaeche-uebersicht.png)
 
@@ -756,6 +808,12 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 ![Arbeitsplatz löschen: der Plan, was bleibt, und die Bestätigung von Hand](docs/bilder/oberflaeche-loeschen.png)
 
 ![Nach dem Löschen: was gelöscht wurde, wo die Sicherung liegt, was bleibt](docs/bilder/oberflaeche-geloescht.png)
+
+- **Vollständig deinstallieren.** Gleich darunter, ebenso eingeklappt: wie «Arbeitsplatz löschen», dazu was der
+  Arbeitsplatz bei Docker sonst angelegt hat, die Gesprächsverläufe von Claude Code zu diesem Ordner (vorher gesichert)
+  und was die Einrichtung nachweislich im System installiert hat. Nach einem Passwort fragt die Oberfläche nie: Was eines
+  bräuchte, bleibt, und der Bericht nennt den Befehl. Danach zeigt das Fenster den Bericht. Siehe «Vollständig
+  deinstallieren» unter [Einrichten](#einrichten).
 
 Die Sitzung von Claude Code läuft im Projektordner und ohne Schalter, die Einstellungen, Hooks oder MCP-Server
 abschalten. Berechtigungen und Protokoll-Hooks gelten wie am Terminal, die Modelle bleiben, wie das Projekt sie
@@ -1335,6 +1393,8 @@ Was ihr wissen müsst:
 | Ein neu eingetragener Schlüssel wirkt in der laufenden Ermittlung nicht | Das Gateway liest Schlüssel und Schalter bei seinem Start | Die Ermittlung anhalten und fortsetzen, oder die nächste starten |
 | «Alles löschen» bricht ab mit «Während der Sicherung hat sich … verändert» | Eine Sitzung von Claude Code schreibt noch in eine Fallakte | Die Sitzung beenden (`/exit` oder «Anhalten» in der Oberfläche) und noch einmal versuchen. Gelöscht wurde nichts |
 | Nach «Alles löschen» steht der Projektordner noch da, leer oder mit Resten | Ein Terminal steht noch in dem Ordner, oder ein Programm hielt Dateien offen | Der Bericht im Ordner `OSINT-Sicherung` nennt den Grund und den Befehl. Das Terminal in einen anderen Ordner wechseln, dann den Ordner von Hand entfernen |
+| Nach «Vollständig deinstallieren» sind Docker, Claude Code oder ein Paket noch da | Es dient noch anderem (fremde Container, Abbilder oder Volumes, Verläufe zu anderen Ordnern, ein weiterer Arbeitsplatz), die Paketverwaltung hätte Fremdes mitgenommen, oder es stand nicht im Verzeichnis der Installationen (es war schon vorher da, oder die Einrichtung lief vor dem 30.11.2026) | Der Bericht im Ordner `OSINT-Sicherung` nennt je Punkt den Grund und den Befehl von Hand. Vorher klären, ob das Fremde noch gebraucht wird |
+| In der Oberfläche bleibt beim Deinstallieren stehen, was die Einrichtung im System installiert hat | Dafür braucht es das Passwort (sudo), und die Oberfläche fragt nie danach | Am Terminal deinstallieren: `./setup.sh --deinstallieren`. Ist der Projektordner schon fort, nennt der Bericht die Befehle von Hand |
 | «Alles löschen» zeigt keinen Knopf, sondern «So lässt sich der Arbeitsplatz nicht löschen» (am Terminal: «So geht es nicht») | In den Fallakten liegt ein Verweis auf einen anderen Ort, einer der Ordner `faelle`, `protokoll`, `intern` ist selbst ein Verweis, oder die Ablage liegt im Projektordner | Die Zeile nennt den Grund. Von Hand klären, was hinter dem Verweis liegt, oder die Ablage an einen Ort ausserhalb verschieben. Geändert wurde nichts |
 | Einrichtung oder `pruefen.py` meldet «Proxy … antwortet nicht», die Testabfragen werden ausgelassen | In `.env` steht ein Proxy, hinter dem nichts läuft, etwa Tor, das nicht gestartet ist | `./setup.sh` und «Prüfen und auffrischen»: Ist Tor gewählt, installiert und startet die Einrichtung es. Oder «Einstellungen ändern», «Proxy», «Kein Proxy» |
 | «Tor läuft, baut aber noch keine Verbindungen auf» | Tor ist eben gestartet (bis zwei Minuten), oder das Netz lässt Tor nicht zu | kurz warten, dann `python3 tools/pruefen.py --live`. Bleibt es dabei: ohne Proxy oder mit einem eigenen arbeiten |
@@ -1385,7 +1445,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 167 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 170 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1609,6 +1669,34 @@ PowerShell 7:
   verlangt einen Menschen, aufgerufen wurden die Funktionen dahinter. Windows und macOS: Dort läuft derselbe Selbsttest
   in der CI, gesehen ist dort nichts. Unter Windows bleibt der leere Ordner zurück, solange ein Terminal darin steht.
   Die Rechte von Archiv und Bericht unter Windows: Dort gelten die des Ordners, eingeschränkt wird nichts.
+- «Vollständig deinstallieren» gibt es seit dem 30.11.2026, als Befehl (`tools/loeschen.py deinstallieren`,
+  `./setup.sh --deinstallieren`, `.\setup.cmd --deinstallieren`) und als Knopf auf der Seite «Arbeitsplatz». Anlass war der
+  Auftrag des Eigentümers vom selben Tag. Seither führt die Einrichtung das Verzeichnis der Installationen
+  (`tools/verzeichnis.py`). Drei Selbsttests gelten dem, alle gegen eine nachgestellte Umgebung: Paketverwaltung, Docker,
+  systemd, sudo und `gpasswd` sind Attrappen, Benutzerordner, Ordner von Claude Code und Verzeichnis liegen in einem
+  Wegwerf-Ordner. Kein Test fragt eine echte Paketverwaltung, auch die älteren nicht mehr. Der erste prüft das
+  Verzeichnis: Ort je System, eingetragen wird nur, was vorher fehlte und danach da ist (Paket, Snap, Dienst, Gruppe,
+  Claude Code), ein Konto, das schon in der Gruppe stand, und ein Dienst, der schon lief, nicht. Kein Schlüssel und kein
+  fremdes Feld in der Datei, Rechte 600, ein von Hand ergänztes Paket gilt beim Lesen nicht. Der zweite das Werkzeug: der
+  Plan ändert nichts, beide Sicherungen vor jedem Löschen (scheitert die der Verläufe, bleibt alles), fremde Container,
+  Abbilder, Volumes und ein fremdes Netz mit demselben Label bleiben, Verläufe eines Ordners mit ähnlichem Namen bleiben,
+  `~/.claude.json` behält alles ausser dem Eintrag zu diesem Ordner, apt nimmt nichts Fremdes mit, Docker und Claude Code
+  bleiben, solange sie anderem dienen, alles bleibt bei einem weiteren Arbeitsplatz, der Bericht nennt jeden Ort, der
+  bleibt, und am Terminal geschieht ohne Terminal, aus Claude Code heraus und ohne den Namen des Ordners nichts. Der
+  dritte den Knopf: ohne Geheimnis 403, ohne den Namen des Ordners eine Absage, nie mit Rückfrage nach einem Passwort,
+  danach der Bericht im Fenster. Zu jedem dieser Punkte eine Gegenprobe (die Korrektur in einer Wegwerfkopie
+  zurückgenommen): 31 von 31 wurden rot.
+  **Gesehen** in der Prüfumgebung (30.11.2026, Linux): die drei Selbsttests und die verwandten älteren grün. Ein Lauf am
+  nachgestellten Terminal (Wegwerf-Ordner, alle Programme Attrappen): der Plan, die Bestätigung, die Zeilen, der Bericht
+  mit jedem Ort, der bleibt. Ein Bild des Abschnitts in der Oberfläche, aus der Ansicht ohne Server gerendert. Die Namen,
+  unter denen Claude Code in dieser Umgebung seine Verläufe führt (`~/.claude/projects/<Ordner mit Bindestrichen>/<Sitzung>.jsonl`,
+  `~/.claude/session-env/<Sitzung>`).
+  **Nicht geprüft:** die Deinstallation an einem echten, eingerichteten Arbeitsplatz. Eine echte Paketverwaltung (apt,
+  dnf, yum, pacman, zypper, apk, Homebrew, winget), ein echter Snap, systemd, OpenRC, `gpasswd` und ein echtes Docker:
+  Was sie antworten, ist nachgestellt. Ob `dnf remove --setopt=clean_requirements_on_remove=0` unter dnf5 dasselbe tut.
+  Die Startskripte mit `--deinstallieren` an einem echten Terminal, unter Windows und macOS gar nicht. Wie andere
+  Fassungen von Claude Code ihre Verläufe ablegen (`todos`, `file-history`, `debug`, `history.jsonl` sind aus früheren
+  Fassungen bekannt, hier nicht gesehen). Der Abschnitt in der laufenden, bedienbaren Oberfläche im Browser.
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
   Terminal ablehnt, und erbten bis dahin die Eingabe dessen, der die Tests startet. **Gesehen** am 19.11.2026 in der
   Prüfumgebung, an einem nachgestellten Terminal und ohne die Variablen von Claude Code: Auf dem Stand vor dieser
@@ -1901,7 +1989,7 @@ PowerShell 7:
   (gemessen an einem Fall mit 1058 Einträgen: jede Ansicht unter einer Sekunde), und die Darsteller der Werkzeuge,
   zu denen keine echte Antwort vorlag (siehe [docs/OBERFLAECHE.md](docs/OBERFLAECHE.md)).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
-  17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen»: Jede der 33 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
+  17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
   Startcode gilt einmal. Das Geheimnis steht in keiner Datei des Projekts und in keiner Umgebung. Ohne Terminal oder aus
   Claude Code gestartet, gibt es kein POST. Der Akten-Eingang mit erfundenen Dokumenten: einzelne Dateien, ein Ordner,

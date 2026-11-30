@@ -26,6 +26,9 @@ Optionen:
     --ohne-mythos             die Erklärung zurücknehmen: alles läuft auf Claude Fable 5.2
     --env-von DATEI           Schlüssel aus einer vorbereiteten Datei nach .env übernehmen
     --testen                  am Ende je eingerichteter Quelle eine harmlose Testabfrage senden
+    --deinstallieren          den Arbeitsplatz vollständig von diesem Rechner entfernen, samt dem, was die Einrichtung
+                              im System installiert hat. Fallakten und Gesprächsverläufe werden vorher gesichert, und
+                              es fragt nach. Was geschähe, ohne etwas zu ändern: python3 tools/loeschen.py deinstallieren
     --hilfe                   diese Hilfe
 
 Im Assistenten sind die Optionen die Vorgaben der Fragen. Auf einem schon eingerichteten Arbeitsplatz
@@ -40,7 +43,8 @@ Ablauf:
     4. Web-Check starten und Robin-Abbild laden, wenn Docker läuft
     5. Claude Code: MCP-Server freischalten, Mythos freischalten (wenn erklärt), Anmeldung prüfen
     6. Musterfall bauen und Einrichtung prüfen
-    Was die Einrichtung dabei im System installiert, hält sie ausserhalb des Projekts fest (tools/verzeichnis.py).
+    Was die Einrichtung dabei im System installiert, hält sie ausserhalb des Projekts fest (tools/verzeichnis.py):
+    Nur das entfernt «Vollständig deinstallieren» später wieder.
     Auf Wunsch danach: Anmeldung bei Claude Code, Testabfragen an die Quellen, Claude Code einmal starten (der Mensch
     bestätigt dort den Projektordner), die Oberfläche öffnen. Am Schluss steht jeder Schritt, der noch zu tun ist.
 
@@ -2017,6 +2021,10 @@ class Assistent:
 
 def main(argv: list[str]) -> int:
     plattform.utf8()
+    if "--deinstallieren" in argv:
+        # Die Deinstallation ist ein eigenes Werkzeug. Es verlangt selbst ein Terminal, läuft nicht aus Claude Code und fragt nach
+        from tools import loeschen      # erst hier: Es lädt dieses Modul
+        return loeschen.main(["deinstallieren", loeschen.JETZT, *(x for x in argv if x != "--deinstallieren")])
     p = argparse.ArgumentParser(add_help=False)
     for name in ("nur-pruefen", "nichts-installieren", "docker-installieren", "ohne-docker", "ohne-webcheck", "ohne-robin",
                  "mythos", "ohne-mythos", "schlicht", "vorschau", "testen"):

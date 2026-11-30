@@ -662,7 +662,8 @@ def arbeitsplatz_seite(bedienung) -> str:
             + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. "
               f"Am Terminal schaltet <code>{dienste.PY} tools/dienste.py aus</code> auch Tor ab, <code>{dienste.PY} tools/dienste.py ein</code> schaltet "
               f"Web-Check und Tor wieder ein. Die Oberfläche startet wieder mit <code>{dienste.PY} tools/oberflaeche.py</code>. Docker selbst bleibt an.</p>"
-            + arbeitsplatz_loeschen(bedienung, stand))
+            + arbeitsplatz_loeschen(bedienung, stand)
+            + arbeitsplatz_deinstallieren(bedienung, stand))
 
 
 LOESCHEN_FRAGE = ("Den Arbeitsplatz von diesem Rechner löschen? Fallakten und Sitzungsprotokolle werden zuerst gesichert. Danach verschwinden Schlüssel, "
@@ -697,6 +698,46 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
             "bleibt alles, wie es ist. Fallakten und Protokolle sind Beweismittel: Einen Weg, sie ohne Sicherung zu löschen, gibt es nicht.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
             + f"<p class='klein'>Dasselbe am Terminal: <code>{loeschen.PY} tools/loeschen.py alles</code>. Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
+              "</details>")
+
+
+DEINSTALLIEREN_FRAGE = ("Den Arbeitsplatz vollständig deinstallieren? Fallakten, Sitzungsprotokolle und die Gesprächsverläufe von Claude Code zu diesem Ordner "
+                        "werden zuerst gesichert. Danach verschwinden der Projektordner, was der Arbeitsplatz bei Docker angelegt hat, und was die Einrichtung "
+                        "im System installiert hat. Das lässt sich nicht rückgängig machen.")
+
+
+def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
+    """Der Abschnitt «Vollständig deinstallieren» der Seite «Arbeitsplatz», gleich gebaut wie «Arbeitsplatz löschen»: eingeklappt, mit
+    dem Plan (was entfernt wird, was bleibt), demselben Feld für die Bestätigung von Hand und dem Knopf. Im Modus «nur lesen» nur
+    der Hinweis auf den Weg. `stand`: was läuft, wenn die Seite es schon erfragt hat."""
+    from tools import loeschen
+    kopf = "<h2>Vollständig deinstallieren</h2>"
+    if bedienung is None:
+        return (kopf + "<p class='klein'>Den Arbeitsplatz samt dem, was die Einrichtung im System installiert hat, entfernen kann nur der Sachbearbeiter: "
+                f"in der bedienbaren Oberfläche oder am Terminal mit <code>{loeschen.SETUP} --deinstallieren</code>. Was dabei geschähe, zeigt "
+                f"<code>{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>")
+    p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage, deinstallieren=True, interaktiv=False)
+    plan = ("<div data-ohne-leiste>"
+            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + esc(wie)]
+                                                 for zeichen, was, wie in loeschen.plan_zeilen_deinstallieren(p)], "Was entfernt wird") + "</div>")
+    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {esc(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
+    if p["hindernis"]:
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {esc(p["hindernis"])}</p>'
+    else:
+        knopf = formular("arbeitsplatz_deinstallieren", '<div class="felder-raster">'
+                         + feld("ordnername", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
+                         + "</div>",
+                         "Vollständig deinstallieren", danach="abgeschaltet", klasse="loeschen", frage=DEINSTALLIEREN_FRAGE, gefahr=True)
+    return (kopf + '<details class="gefahrenbereich"><summary>Den Arbeitsplatz und was dazugehört von diesem Rechner entfernen</summary>'
+            "<p>Wie «Alles löschen», und dazu: was der Arbeitsplatz bei Docker sonst angelegt hat, die Gesprächsverläufe von Claude Code zu diesem Ordner "
+            "und was die Einrichtung nachweislich im System installiert hat. Zuerst werden Fallakten, Sitzungsprotokolle und Gesprächsverläufe in Archive "
+            "ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und die Archive werden geprüft. Erst dann wird entfernt. Scheitert eine "
+            "Sicherung, bleibt alles, wie es ist. Was es schon vor der Einrichtung gab, bleibt. Sicherung und Ablage bleiben ebenfalls: Sie entfernt nur "
+            "ein Mensch, von Hand.</p>"
+            "<p class='klein'>Nach einem Passwort (sudo) fragt die Oberfläche nie. Was im System eines bräuchte, bleibt hier stehen, und der Bericht nennt den "
+            f"Befehl dafür. Ganz ohne Rest geht es am Terminal: <code>{loeschen.SETUP} --deinstallieren</code>.</p>"
+            + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
+            + f"<p class='klein'>Was geschähe, am Terminal und ohne etwas zu ändern: <code>{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>"
               "</details>")
 
 
