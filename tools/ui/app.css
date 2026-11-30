@@ -1,169 +1,473 @@
-/* Gestaltung der Oberfläche. Baut auf dem Stil des Abschlussrapports auf (/basis.css aus tools/_html.py):
-   dieselben Farben, dieselben Schriften, dieselben Bausteine. Hier steht nur, was die Oberfläche zusätzlich braucht. */
+/* Gestaltung der Oberfläche: Farbrollen, Schrift, Masse und die Bausteine, die jede Ansicht braucht.
+   Geladen nach /basis.css (dem Stil der Dokumente aus tools/_html.py) und vor bedienung.css (Gerüst, Formulare, Chat, Fenster).
+   /basis.css bleibt das Netz: Eine Klasse des Rapports, die hier fehlt, sieht aus wie im Dokument.
+   Die Datei gehört allein der Oberfläche: Die Datenblätter der Akte tragen tools/anhang_stil.css in sich, nicht diese Datei.
 
-:root[data-farbe="dunkel"]{--flaeche:#1a1a19;--seite:#0d0d0d;--tinte:#f0efec;--tinte-2:#c3c2b7;--gedaempft:#898781;
-  --raster:#2c2c2a;--achse:#383835;--rand:rgba(255,255,255,.10);--serie:#3987e5;--serie-hell:#0d366b;--marke:#3a3214;
-  --kat-1:#3987e5;--kat-2:#d95926;--kat-3:#199e70;color-scheme:dark}
-:root[data-farbe="hell"]{--flaeche:#fcfcfb;--seite:#f9f9f7;--tinte:#0b0b0b;--tinte-2:#52514e;--gedaempft:#898781;
-  --raster:#e1e0d9;--achse:#c3c2b7;--rand:rgba(11,11,11,.10);--serie:#2a78d6;--serie-hell:#cde2fb;--marke:#fff4cc;
-  --kat-1:#2a78d6;--kat-2:#eb6834;--kat-3:#1baf7a;color-scheme:light}
+   Was die Selbsttests an dieser Datei festhalten:
+   - Die drei Regeln für die Art einer Karte (Feststellung, Bewertung, Hypothese) stehen vor jeder anderen Nennung dieser Klassen.
+   - Es gibt genau einen Block für den Druck, ganz am Ende. Davor steht sein Schlüsselwort nirgends, auch nicht in einem Kommentar.
+   - Keine Adresse nach aussen: Die Content-Security-Policy lässt weder Schrift noch Bild von einem fremden Server zu. */
 
-html,body{height:100%}
-body{overflow:hidden}
-.sprung{position:absolute;left:-999px;top:0;background:var(--flaeche);padding:8px 12px;z-index:9}
-.sprung:focus{left:8px;top:8px}
-#rahmen{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;height:100vh}
-#nav{border-right:1px solid var(--rand);padding:16px 14px;overflow:auto;background:var(--flaeche)}
-#nav .marke-app{font-weight:650;margin-bottom:14px}
-#nav ul{list-style:none;padding:0;margin:0 0 18px}
-#nav li{margin:2px 0}
-#nav li.unter a{padding-left:20px}
-#nav li.gruppe{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--tinte-2);margin:12px 0 4px;padding:0 8px;overflow-wrap:anywhere}
-#nav a{display:block;padding:5px 8px;border-radius:6px;text-decoration:none}
-#nav a:hover{background:var(--seite)}
-#nav a[aria-current]{background:var(--serie-hell);font-weight:600}
-#haupt{display:flex;flex-direction:column;min-width:0;height:100vh}
-#kopf{border-bottom:1px solid var(--rand);background:var(--flaeche);padding:10px 24px 8px}
-#kopf:empty{display:none}
-#mitte{flex:1;overflow:auto;padding:22px 28px 60px;background:var(--flaeche);outline:none}
-#mitte>h1:first-child{margin-top:0}
-#spur{border-left:1px solid var(--rand);background:var(--flaeche);display:flex;flex-direction:column;height:100vh;min-width:0}
-#spur[hidden]{display:none}
-#rahmen:has(#spur[hidden]){grid-template-columns:210px minmax(0,1fr)}
-#spur h2{font-size:15px;margin:0;padding:14px 14px 8px;border:0}
+/* ---------- Farbrollen in fünf Stufen: hell, dunkel nach dem System, dunkel und hell nach dem Schalter, am Ende der Druck ----------
+   Die ersten 18 Namen sind die der Dokumente: Das SVG und die style-Attribute des Rapports nennen sie. Darunter die der Oberfläche.
+   Blau (--serie…) heisst: Das löst etwas aus oder führt wohin. Ort und Auswahl zeigt die Tinte, Zustände haben ihre eigene Farbe.
+   --…-text ist Schrift, --…-hell die weiche Fläche dazu, der blosse Name eine Füllung (Punkt, Knoten, Zelle). --warnung ist nie Schrift. */
+:root{
+  --flaeche:#ffffff;--seite:#f1f3f6;--tinte:#14171c;--tinte-2:#434a56;--gedaempft:#5c6470;
+  --raster:#e4e7ec;--achse:#c4c9d2;--rand:rgba(20,23,28,.12);
+  --serie:#1d5fd0;--serie-hell:#e3ecfb;
+  --gut:#1a7f37;--warnung:#f2a900;--kritisch:#c8322b;--neutral:#6b7280;--marke:#fdf1d0;
+  --kat-1:#1d5fd0;--kat-2:#c2531a;--kat-3:#0f7f6a;
+  --flaeche-2:#f6f7f9;--erhoben:#ffffff;--auswahl:#e9ecf1;--rand-bedien:#78808d;
+  --serie-text:#1a56bd;--serie-stark:#184fb0;--auf-serie:#ffffff;
+  --gut-text:#156c2f;--gut-hell:#e3f4e7;
+  --warnung-text:#855600;--warnung-hell:#fdf1d0;
+  --kritisch-text:#b3261e;--kritisch-hell:#fdeceb;
+  --neutral-text:#4b5360;--neutral-hell:#eef0f3;
+  --gefahr:#b3261e;--klartext:#6534c2;--klartext-hell:#f1ebfd;
+  --schatten-1:0 4px 16px rgba(13,16,20,.12);--schatten-2:0 16px 48px rgba(13,16,20,.28);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --flaeche:#15181d;--seite:#0e1014;--tinte:#e8eaee;--tinte-2:#b6bcc6;--gedaempft:#939ba8;
+  --raster:#262b33;--achse:#3a414c;--rand:rgba(255,255,255,.12);
+  --serie:#2c66d8;--serie-hell:#16294d;
+  --gut:#1f8443;--warnung:#f2b320;--kritisch:#cf3f37;--neutral:#6c7482;--marke:#382c0b;
+  --kat-1:#78aaff;--kat-2:#e07a3f;--kat-3:#2bb39a;
+  --flaeche-2:#1b1f26;--erhoben:#20252d;--auswahl:#262c36;--rand-bedien:#737c8a;
+  --serie-text:#82b1ff;--serie-stark:#2459c4;--auf-serie:#ffffff;
+  --gut-text:#62cf8b;--gut-hell:#11301e;
+  --warnung-text:#f0c14b;--warnung-hell:#382c0b;
+  --kritisch-text:#ff9088;--kritisch-hell:#3c1614;
+  --neutral-text:#b6bcc6;--neutral-hell:#232830;
+  --gefahr:#c0352d;--klartext:#b9a0f7;--klartext-hell:#241a3d;
+  --schatten-1:0 4px 16px rgba(0,0,0,.40);--schatten-2:0 16px 48px rgba(0,0,0,.60);
+  color-scheme:dark;
+}}
+:root[data-farbe="dunkel"]{
+  --flaeche:#15181d;--seite:#0e1014;--tinte:#e8eaee;--tinte-2:#b6bcc6;--gedaempft:#939ba8;
+  --raster:#262b33;--achse:#3a414c;--rand:rgba(255,255,255,.12);
+  --serie:#2c66d8;--serie-hell:#16294d;
+  --gut:#1f8443;--warnung:#f2b320;--kritisch:#cf3f37;--neutral:#6c7482;--marke:#382c0b;
+  --kat-1:#78aaff;--kat-2:#e07a3f;--kat-3:#2bb39a;
+  --flaeche-2:#1b1f26;--erhoben:#20252d;--auswahl:#262c36;--rand-bedien:#737c8a;
+  --serie-text:#82b1ff;--serie-stark:#2459c4;--auf-serie:#ffffff;
+  --gut-text:#62cf8b;--gut-hell:#11301e;
+  --warnung-text:#f0c14b;--warnung-hell:#382c0b;
+  --kritisch-text:#ff9088;--kritisch-hell:#3c1614;
+  --neutral-text:#b6bcc6;--neutral-hell:#232830;
+  --gefahr:#c0352d;--klartext:#b9a0f7;--klartext-hell:#241a3d;
+  --schatten-1:0 4px 16px rgba(0,0,0,.40);--schatten-2:0 16px 48px rgba(0,0,0,.60);
+  color-scheme:dark;
+}
+:root[data-farbe="hell"]{
+  --flaeche:#ffffff;--seite:#f1f3f6;--tinte:#14171c;--tinte-2:#434a56;--gedaempft:#5c6470;
+  --raster:#e4e7ec;--achse:#c4c9d2;--rand:rgba(20,23,28,.12);
+  --serie:#1d5fd0;--serie-hell:#e3ecfb;
+  --gut:#1a7f37;--warnung:#f2a900;--kritisch:#c8322b;--neutral:#6b7280;--marke:#fdf1d0;
+  --kat-1:#1d5fd0;--kat-2:#c2531a;--kat-3:#0f7f6a;
+  --flaeche-2:#f6f7f9;--erhoben:#ffffff;--auswahl:#e9ecf1;--rand-bedien:#78808d;
+  --serie-text:#1a56bd;--serie-stark:#184fb0;--auf-serie:#ffffff;
+  --gut-text:#156c2f;--gut-hell:#e3f4e7;
+  --warnung-text:#855600;--warnung-hell:#fdf1d0;
+  --kritisch-text:#b3261e;--kritisch-hell:#fdeceb;
+  --neutral-text:#4b5360;--neutral-hell:#eef0f3;
+  --gefahr:#b3261e;--klartext:#6534c2;--klartext-hell:#f1ebfd;
+  --schatten-1:0 4px 16px rgba(13,16,20,.12);--schatten-2:0 16px 48px rgba(13,16,20,.28);
+  color-scheme:light;
+}
 
-button,select,input[type=search]{font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:3px 9px}
-button{cursor:pointer}
-button:hover{background:var(--seite)}
-:focus-visible{outline:2px solid var(--serie);outline-offset:2px}
-button[aria-pressed="true"]{background:var(--serie-hell);border-color:var(--serie)}
-.farbwahl{font-size:13px;margin-bottom:10px}
+/* ---------- Schrift und Masse ----------
+   Nur Schriftfolgen des Systems, nichts wird geladen. svg text behält die Regel aus /basis.css: Python rechnet die Breite der
+   Beschriftungen mit festen Faktoren (tools/_html.py). Sieben Stufen auf ganzen Pixeln, --g-n ist die Grösse, --z-n die Zeile dazu.
+   Die kleinste Schrift ist 12 px. Keine Versalien, keine Sperrung. */
+:root{
+  --schrift:system-ui,-apple-system,"Segoe UI Variable Text","Segoe UI",Roboto,"Noto Sans","Liberation Sans",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
+  --g-1:12px;--z-1:16px;--g-2:13px;--z-2:20px;--g-3:14px;--z-3:22px;--g-4:15px;--z-4:24px;
+  --g-5:16px;--z-5:22px;--g-6:20px;--z-6:26px;--g-7:22px;--z-7:28px;
+  --a-1:4px;--a-2:8px;--a-3:12px;--a-4:16px;--a-5:24px;--a-6:32px;--a-7:48px;
+  --r-1:3px;--r-2:6px;--r-3:8px;--r-rund:999px;
+  --dauer-1:120ms;--dauer-2:180ms;
+}
 
-/* Kopf des Falls und Schrittleiste */
-.fallkopf{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;justify-content:space-between}
-.fallid{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600}
-.falltitel{font-weight:600}
-.freigaben{display:flex;flex-wrap:wrap;gap:6px}
-.schritte{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:8px 0 0;font-size:13px}
-.schritte li{display:flex;align-items:center;gap:6px;border:1px solid var(--achse);border-radius:999px;padding:1px 10px 1px 3px;margin:0;color:var(--tinte-2)}
-.schritte .nr{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--raster);font-size:11px;color:var(--tinte)}
-.schritte .erledigt .nr{background:var(--gut);color:#fff}
-.schritte .aktuell{border-color:var(--serie);background:var(--serie-hell);color:var(--tinte);font-weight:600}
-.schritte .uebersprungen{border-style:dashed}
+body{background:var(--seite);color:var(--tinte);font:400 var(--g-3)/var(--z-3) var(--schrift)}
+h1{margin:0 0 var(--a-1);font:650 var(--g-7)/var(--z-7) var(--schrift);letter-spacing:-.01em;overflow-wrap:anywhere}
+h1 .mono{font:500 18px/var(--z-7) var(--mono);letter-spacing:0}
+h2{margin:28px 0 var(--a-2);padding:0;border:0;font:650 var(--g-5)/var(--z-5) var(--schrift)}
+h3{margin:var(--a-5) 0 var(--a-2);font:650 14px/20px var(--schrift)}
+h4{margin:var(--a-4) 0 var(--a-1);font:650 13px/18px var(--schrift)}
+h3 .klein,h4 .klein{font-weight:400}
+p{margin:var(--a-2) 0}
+ul,ol{margin:var(--a-2) 0;padding-left:var(--a-5)}
+li{margin:var(--a-1) 0}
+a{color:var(--serie-text);text-decoration:underline;text-decoration-color:currentColor;text-decoration-thickness:1px;text-underline-offset:2px}
+a:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
+code,.mono{font:var(--g-2)/var(--z-2) var(--mono);overflow-wrap:anywhere}
+td code,td .mono,th .mono,.klein .mono,.klein code,.mono.klein{font-size:var(--g-1);line-height:var(--z-1)}
+.unter{margin:0 0 var(--a-4);color:var(--tinte-2)}
+.klein{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+p.kennzeile{margin:0 0 var(--a-4);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.keine{color:var(--tinte-2)}
+summary{cursor:pointer}
+time,.zahl{font-variant-numeric:tabular-nums}
+/* Kennungen brechen nie um: Belege, Fall-ID, und der Verweis, mit dem die erste Spalte einer Tabelle beginnt */
+.beleg,.fallid,td:first-child>a:first-child{white-space:nowrap}
+.beleg{font:var(--g-1)/var(--z-1) var(--mono)}
+:focus-visible{outline:2px solid var(--serie-text);outline-offset:2px}
+@keyframes puls{50%{opacity:.25}}
 
-/* Zustände: Zeichen und Wort, Farbe kommt dazu */
-.z-gut{color:var(--gut)} .z-kritisch{color:var(--kritisch)} .z-warnung{color:#a86e00} .z-neutral{color:var(--tinte-2)} .z-leer{color:var(--gedaempft)}
-:root[data-farbe="dunkel"] .z-warnung{color:var(--warnung)}
-@media (prefers-color-scheme:dark){:root:not([data-farbe="hell"]) .z-warnung{color:var(--warnung)}}
-.marke.z-gut,.marke.z-kritisch,.marke.z-warnung,.marke.z-neutral,.marke.z-leer{border-color:currentColor}
-.marke.z-boesartig{color:var(--kritisch);border-color:currentColor} .marke.z-verdaechtig{color:#a86e00;border-color:currentColor}
-.marke.z-unauffaellig{color:var(--gut);border-color:currentColor} .marke.z-unbekannt{color:var(--tinte-2)}
-.marke.art{background:var(--seite);font-weight:600}
+/* ---------- Karten: Feststellung, Bewertung und Hypothese sehen verschieden aus ----------
+   Über data-art gilt dasselbe für die Karten des Rapports, die keine Klasse der Art tragen. */
+.karte{margin:var(--a-3) 0;padding:var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche)}
+.karte.art-feststellung,.karte[data-art="feststellung"]{border-left:3px solid var(--tinte)}
+.karte.art-bewertung,.karte[data-art="bewertung"]{border-left:3px solid var(--kat-2)}
+.karte.art-hypothese,.karte[data-art="hypothese"]{border-left:3px dashed var(--gedaempft)}
+.karte.hypothese,.karte.art-hypothese{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed}
+.karte.ziel{outline:2px solid var(--tinte);outline-offset:-1px}
+.karte h3,.karte h4{margin:0 0 var(--a-2)}
+.karte .zeile{display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;margin:var(--a-2) 0 0}
+details.belege{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2)}
+details.belege summary{color:var(--tinte-2)}
 
-/* Werte, Felder, Bäume */
-.w{overflow-wrap:anywhere} .w.leer{color:var(--gedaempft);font-style:italic}
-.orig,.einheit{font-size:12px;color:var(--tinte-2)}
-dl.felder{display:grid;grid-template-columns:minmax(170px,28%) 1fr;gap:0;margin:8px 0 14px;font-size:13.5px}
-dl.felder dt{color:var(--tinte-2);padding:5px 12px 5px 0;border-bottom:1px solid var(--raster)}
-dl.felder dd{margin:0;padding:5px 0;border-bottom:1px solid var(--raster);min-width:0}
-details.lang>summary{cursor:pointer;overflow-wrap:anywhere}
-details.lang[open]>summary{color:var(--tinte-2);font-size:12px}
-ul.baum{list-style:none;padding-left:16px;margin:2px 0;font-size:13px;border-left:1px solid var(--raster)}
-ul.baum li{margin:1px 0}
-ul.baum .k{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:var(--tinte-2)}
-ul.baum summary{cursor:pointer}
-td>.k{font-weight:600;overflow-wrap:anywhere}
-.hilfe{display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--achse);border-radius:50%;font-size:11px;color:var(--tinte-2);cursor:help;font-weight:400}
-.hilfe.offen::after{content:attr(data-text);display:block;position:absolute;max-width:340px;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:8px 10px;
-  font-size:13px;color:var(--tinte);z-index:5;margin-top:4px;box-shadow:0 4px 14px rgba(0,0,0,.18);white-space:normal;text-align:left}
-.keine{color:var(--tinte-2)} h4{font-size:14px;margin:16px 0 4px}
-pre.rohtext{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--seite);border:1px solid var(--rand);border-radius:8px;padding:12px;max-height:70vh;overflow:auto}
-img.rohbild{max-width:100%;border:1px solid var(--rand);border-radius:8px}
-iframe.dokument{width:100%;height:78vh;border:1px solid var(--rand);border-radius:8px;background:#fff}
-details.technik{margin:10px 0} details.technik>summary{cursor:pointer;color:var(--tinte-2);font-size:13px}
+/* ---------- Knopf in drei Rängen ----------
+   Rang 1 gefüllt (.haupt): der nächste Schritt, höchstens einer je Bildschirm. Rang 2: alles andere, was etwas auslöst.
+   Rang 3 leise: Einzelheiten, kopieren, CSV, zurücknehmen. Verweise im Text sind unterstrichen, Knöpfe nie. */
+button,a.knopf,label.knopf{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:5px var(--a-3);
+  border:1px solid var(--rand-bedien);border-radius:var(--r-2);background:var(--flaeche);color:var(--tinte);
+  font:600 var(--g-3)/20px var(--schrift);text-decoration:none;cursor:pointer;transition:background-color var(--dauer-1),border-color var(--dauer-1)}
+button:hover,a.knopf:hover,label.knopf:hover{background:var(--flaeche-2)}
+button.haupt,a.knopf.haupt{background:var(--serie);border-color:transparent;color:var(--auf-serie)}
+button.haupt:hover,a.knopf.haupt:hover{background:var(--serie-stark)}
+.leise,button.verweis,button.klein-knopf,.tabellenleiste button{min-height:28px;padding:3px var(--a-2);border-color:transparent;background:none;color:var(--serie-text)}
+.leise:hover,button.verweis:hover,button.klein-knopf:hover,.tabellenleiste button:hover{background:var(--flaeche-2)}
+button.klein-knopf,.tabellenleiste button{font-size:var(--g-2)}
+/* im Satz: 28 px Trefferfläche, ohne die Zeile höher zu machen */
+button.verweis{margin:-4px 0;font:inherit;font-weight:600;vertical-align:baseline}
+button.gefahr{border-color:var(--kritisch-text);color:var(--kritisch-text)}
+button:disabled{opacity:.5;cursor:not-allowed}
+[inert]{opacity:.5}
+/* Filter: gedrückt heisst umgekehrt (Tinte als Fläche). Blau bleibt der Handlung vorbehalten */
+button[aria-pressed]{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
+button[aria-pressed="true"],button[aria-pressed="true"]:hover{background:var(--tinte);border-color:var(--tinte);color:var(--flaeche)}
 
-/* Tabellen */
-.tabellenleiste{display:flex;gap:8px;align-items:center;margin:10px 0 0}
-.tabellenleiste input{width:220px;max-width:50%}
+/* ---------- Formularfeld ---------- */
+input[type=text],input[type=search],input[type=password],input:not([type]),select,textarea{min-height:32px;padding:5px var(--a-2);border:1px solid var(--rand-bedien);
+  border-radius:var(--r-2);background:var(--flaeche);color:var(--tinte);font:400 var(--g-3)/20px var(--schrift)}
+input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--serie-text)}
+input[type=checkbox],input[type=radio]{accent-color:var(--tinte)}
+::placeholder{color:var(--gedaempft);opacity:1}
+.feld label{display:block;margin-bottom:var(--a-1);font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+.feld label .klein{font-size:var(--g-1);line-height:var(--z-1);font-weight:400;color:var(--gedaempft)}
+.feld>.klein{margin-top:var(--a-1);font-size:var(--g-1);line-height:var(--z-1)}
+.feld input[type=text],.feld input[type=password],.feld input:not([type]),.feld textarea,.feld select{width:100%}
+.feld input[type=password]{font-family:var(--mono);font-size:var(--g-2)}
+.feld.breit{grid-column:1/-1}
+
+/* ---------- Zustand, Art, Filter: drei Formen ----------
+   Eine Pille ohne Rand sagt etwas (Zustand). Ein Rechteck mit Rand ordnet ein (Art). Ein Knopf lässt sich drücken (Filter, oben). */
+.marke{display:inline-block;height:20px;padding:0 6px;border:1px solid var(--achse);border-radius:var(--r-1);background:none;
+  color:var(--tinte-2);font:500 var(--g-1)/18px var(--schrift);white-space:nowrap}
+.marke.muster{border-style:dashed}
+.marke.z-gut,.marke.z-warnung,.marke.z-kritisch,.marke.z-neutral,.marke.z-boesartig,.marke.z-verdaechtig,.marke.z-unauffaellig,.marke.z-unbekannt,.marke.z-laeuft{
+  height:22px;padding:0 var(--a-2);border:0;border-radius:var(--r-rund);line-height:22px}
+.marke.z-gut,.marke.z-unauffaellig{background:var(--gut-hell);color:var(--gut-text)}
+.marke.z-warnung,.marke.z-verdaechtig{background:var(--warnung-hell);color:var(--warnung-text)}
+.marke.z-kritisch,.marke.z-boesartig{background:var(--kritisch-hell);color:var(--kritisch-text)}
+.marke.z-neutral,.marke.z-unbekannt,.marke.z-laeuft{background:var(--neutral-hell);color:var(--neutral-text)}
+.marke.z-leer{height:22px;padding:0 var(--a-2);border:1px dashed var(--achse);border-radius:var(--r-rund);line-height:20px;color:var(--neutral-text)}
+.marke.z-laeuft::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--gut);animation:puls 1.6s ease-in-out infinite}
+.z-gut{color:var(--gut-text)} .z-kritisch{color:var(--kritisch-text)} .z-warnung{color:var(--warnung-text)} .z-neutral{color:var(--neutral-text)} .z-leer{color:var(--gedaempft)}
+.punkt{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;vertical-align:-1px}
+/* Gelb auf Weiss trägt allein zu wenig: der gelbe Punkt bekommt einen Rand in der Schriftfarbe der Warnung */
+.punkt[style*="--warnung"]{box-shadow:inset 0 0 0 1px var(--warnung-text)}
+
+/* ---------- Kachel, Kennfeld, Banner, Leerzustand ---------- */
+.kacheln{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--a-3);margin:var(--a-4) 0 var(--a-3)}
+.kachel{padding:var(--a-3) var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche)}
+a.kachel{display:block;color:inherit;text-decoration:none;transition:border-color var(--dauer-1)}
+a.kachel:hover{border-color:var(--tinte-2)}
+.kachel .wert{font:650 var(--g-6)/var(--z-6) var(--schrift);font-variant-numeric:tabular-nums}
+.kachel .name{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.kachel .zusatz{font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+.kachel.k-warnung{border-left:3px solid var(--warnung)} .kachel.k-kritisch{border-left:3px solid var(--kritisch)}
+.kopf{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--a-1) var(--a-5);margin:var(--a-4) 0 var(--a-2);padding:var(--a-3) var(--a-4);
+  border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
+.kopf div{padding:2px 0;min-width:0;overflow-wrap:anywhere}
+/* Im Kopf eines Protokolleintrags (Beleg, Rohdatei) läuft das Ziel über zwei Spalten des Rasters, ab fünf Spalten über drei: Eine Domain bräche sonst
+   nach gut 20 Zeichen um, eine Prüfsumme (64 Zeichen) passt so auf eine Zeile. Gemessen wird die Breite des Kastens selbst, nicht die des Fensters:
+   Ab 384 px fasst er zwei Spalten, ab 996 px fünf (180 px je Spalte, 24 px Abstand). Passt das Ziel in einer Zeile nicht mehr hinein, füllt das
+   nächste Feld die Lücke (dense). Ein langes Ziel (.lang: über 48 Zeichen, seiten.ZIEL_ZWEI_SPALTEN) läuft über drei Spalten, sobald es drei gibt
+   (ab 588 px): Bis zum 30.11.2026 brach eine Prüfsumme bei vier Spalten (1280, 1200 und 900 px Fensterbreite) auf zwei Zeilen um */
+.kopf:has(>.kopf-breit){grid-auto-flow:row dense;container-type:inline-size}
+@container (min-width:384px){.kopf>.kopf-breit{grid-column:span 2}}
+@container (min-width:588px){.kopf>.kopf-breit.lang{grid-column:span 3}}
+@container (min-width:996px){.kopf>.kopf-breit{grid-column:span 3}}
+.kopf b{display:block;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+/* Banner in drei Stufen: Achtung (Vorgabe, auch die Banner des Rapports), Auskunft, Fehler. Zeichen und Farbe, nie Farbe allein */
+.banner{position:relative;margin:0 0 var(--a-4);padding:var(--a-2) var(--a-3) var(--a-2) 34px;border:0;border-left:3px solid var(--warnung);border-radius:var(--r-2);
+  background:var(--warnung-hell);color:var(--tinte);font-weight:500}
+.banner::before{content:"!";position:absolute;left:var(--a-3);top:var(--a-2);width:12px;font-weight:700;text-align:center;color:var(--warnung-text)}
+.banner.auskunft{border-left-color:var(--achse);background:var(--neutral-hell)}
+.banner.auskunft::before{content:"i";color:var(--neutral-text)}
+.banner.fehler,.z-kritisch>.banner{border-left-color:var(--kritisch);background:var(--kritisch-hell)}
+.banner.fehler::before,.z-kritisch>.banner::before{content:"✕";color:var(--kritisch-text)}
+/* Leerzustand: ein Satz, höchstens eine Handlung. Als Absatz oder Block, damit die Marke «leer» eines Werts (.w.leer) unberührt bleibt */
+p.leer,div.leer{margin:var(--a-4) 0;padding:var(--a-5);border:1px dashed var(--achse);border-radius:var(--r-2);color:var(--tinte-2);text-align:center}
+
+/* ---------- Lage, Fortschritt, «Braucht dich», Reiter: Bausteine der Startseite und der Fallübersicht ---------- */
+/* Seitenkopf: links Titel und Kennzeile, rechts die Handlung */
+.seitenkopf{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--a-3) var(--a-5);margin:0 0 var(--a-5)}
+.seitenkopf h1{margin:0}
+.seitenkopf p.kennzeile{margin:var(--a-1) 0 0}
+.seitenkopf>.knopf{flex:none}
+p.nichts{margin:var(--a-2) 0 var(--a-4);color:var(--tinte-2)}
+/* Block «Lage» der Fallübersicht: das Zeichen gross, Zeichen und Wort, der Satz, rechts die Knöpfe. Darunter der Fortschritt in sechs Feldern */
+section.lage{margin:var(--a-4) 0 var(--a-5);padding:var(--a-4) var(--a-5);border-radius:var(--r-2);background:var(--flaeche-2)}
+section.lage.s-kritisch{background:var(--kritisch-hell)}
+section.lage.s-achtung{background:var(--warnung-hell)}
+section.lage .haupt{min-height:40px;padding:9px var(--a-4)}
+.lage-kopf{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--a-3) var(--a-4)}
+.lage-zeichen{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--r-rund);background:var(--flaeche);
+  font:700 var(--g-6)/1 var(--schrift)}
+.lage-zeichen.z-gut{background:var(--gut-hell)} .lage-zeichen.z-warnung{background:var(--flaeche)} .lage-zeichen.z-kritisch{background:var(--flaeche)}
+.lage-zeichen.z-leer{border:1px dashed var(--achse);background:none}
+.lage-zeichen.z-laeuft::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--gut);animation:puls 1.6s ease-in-out infinite}
+.lage-text{flex:1 1 320px;min-width:0}
+p.lage-wort{margin:0;font-size:var(--g-2);line-height:var(--z-2)}
+p.lage-aussage{margin:var(--a-1) 0 0;font:600 var(--g-6)/var(--z-6) var(--schrift);overflow-wrap:anywhere}
+p.lage-unter{margin:var(--a-1) 0 0;color:var(--tinte-2)}
+.lage-knoepfe{flex:none;display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin-left:auto}
+section.lage>p.klein{margin:var(--a-2) 0 0}
+ol.fortschritt{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--a-2);margin:var(--a-4) 0 0;padding:0;list-style:none}
+ol.fortschritt li{display:flex;flex-direction:column;margin:0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche);
+  font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2);min-width:0;overflow-wrap:anywhere}
+ol.fortschritt .nr{font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--gedaempft);font-variant-numeric:tabular-nums}
+ol.fortschritt .name{font-weight:600}
+ol.fortschritt .klein{margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+ol.fortschritt li.erledigt{color:var(--tinte)}
+ol.fortschritt li.erledigt .wort{color:var(--gut-text)}
+ol.fortschritt li[aria-current="step"]{border-color:var(--tinte);color:var(--tinte)}
+ol.fortschritt li.uebersprungen{border-style:dashed}
+ul.braucht-dich{margin:var(--a-3) 0 var(--a-4);padding:0;list-style:none}
+ul.braucht-dich>li{display:flex;flex-wrap:wrap;gap:var(--a-2) var(--a-3);align-items:center;margin:var(--a-2) 0;padding:var(--a-2) var(--a-3);
+  border:1px solid var(--achse);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--flaeche)}
+ul.braucht-dich>li.s-kritisch{border-left-color:var(--kritisch)}
+ul.braucht-dich .bd-satz{flex:1 1 280px;min-width:0}
+ul.braucht-dich>li>.knopf:last-child{margin-left:auto}
+/* Kennzahlen: eine Kachel, die an eine Stelle derselben Ansicht führt, ist ein Knopf und sieht aus wie die übrigen */
+.kachel>span{display:block}
+button.kachel{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:0;width:100%;min-height:0;padding:var(--a-3) var(--a-4);border-color:var(--achse);
+  color:inherit;font:inherit;text-align:left;transition:border-color var(--dauer-1)}
+button.kachel:hover{border-color:var(--tinte-2);background:var(--flaeche)}
+section.offene ul.punkte{margin:var(--a-1) 0 var(--a-2)}
+section.offene h3 .klein{font-weight:400}
+details.punkte-mehr>summary,details.mehr>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+details.mehr{margin:var(--a-1) 0 var(--a-2)}
+p.weitere-schritte{margin-top:var(--a-6);padding-top:var(--a-3);border-top:1px solid var(--raster)}
+@media (max-width:1100px){ol.fortschritt{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Ist das Fach offen, wird die Mitte schmal, ohne dass sich das Fenster ändert: Gemessen wird der Block selbst. Unter 800 px stehen die sechs Felder
+   in zwei Reihen. Bis zum 30.11.2026 brachen dort «Gegenprüfung» und «Abschlussrapport» mitten im Wort um */
+section.lage{container-type:inline-size}
+@container (max-width:800px){ol.fortschritt{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){ol.fortschritt{grid-template-columns:repeat(2,minmax(0,1fr))}}
+nav.reiter{display:flex;flex-wrap:wrap;gap:var(--a-4);margin:var(--a-3) 0;border-bottom:1px solid var(--raster)}
+nav.reiter>a{padding:6px 0;border-bottom:2px solid transparent;color:var(--tinte-2);text-decoration:none}
+nav.reiter>a:hover{color:var(--tinte)}
+nav.reiter>a[aria-current]{border-bottom-color:var(--tinte);color:var(--tinte);font-weight:600}
+
+/* ---------- Tabelle ----------
+   Der Tabellenkopf klebt oben in der Fläche, die rollt. Diese Fläche nennt in --kleb-oben, wie weit ihr Innenabstand zurückzunehmen ist:
+   Ein klebendes Element hält sonst den Innenabstand ein, und darüber liefe der Inhalt sichtbar durch. */
+table{width:100%;margin:var(--a-2) 0 var(--a-3);border-collapse:separate;border-spacing:0;font-size:var(--g-2);line-height:var(--z-2)}
+th{position:sticky;top:var(--kleb-oben,0px);z-index:2;padding:var(--a-2) var(--a-3) var(--a-2) 0;border-bottom:1px solid var(--achse);background:var(--flaeche-2);color:var(--tinte-2);
+  font:600 var(--g-1)/var(--z-1) var(--schrift);text-align:left;vertical-align:bottom}
+td{padding:var(--a-2) var(--a-3) 7px 0;border-bottom:1px solid var(--raster);vertical-align:top}
+th:first-child,td:first-child{padding-left:var(--a-3)}
+tr:hover>td{background:var(--flaeche-2)}
+td.zahl,th.zahl{text-align:right;font-variant-numeric:tabular-nums}
+th.nachweis,td.nachweis{font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+td .marke{vertical-align:top}
+td time{white-space:nowrap}
+/* Liste der Indikatoren: Die Spalte «Wert» ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach wenigen Zeichen um */
+table[data-name="Indikatoren"] td:nth-child(3){min-width:28ch}
+/* Liste der Fälle: Umbrechen darf der Titel, nicht der nächste Schritt und nicht die Köpfe */
+table[data-name="Fälle"] th,table[data-name="Fälle"] td:nth-child(4){white-space:nowrap}
+/* Suche: «Treffer» und «Auszug» sind roher Text aus Protokoll und Rohdaten, oft ohne Umbruchstelle (Prüfsumme, JSON in einer Zeile).
+   Sie brechen notfalls mitten im Wort um. Sonst wird die Tabelle breiter als die Mitte, und die ganze Ansicht rollt quer */
+table[data-name="Suche"] td:nth-child(2),table[data-name="Suche"] td:nth-child(3){overflow-wrap:anywhere}
+table[data-name="Suche"] td:nth-child(2){min-width:28ch}
+/* Belege: Die Meldung einer Quelle (Fehlschlag, abgelehnt) steht am Bildschirm auf einer Zeile, am Ende gekürzt. Ganz steht sie im Schild (Zeiger und
+   Fokus, vom Server gesetzt), im Beleg und im Druck. Gekürzt wird auf eine Zeile in der Breite, die die Spalte ohnehin hat: Sie verlangt keine
+   Mindestbreite, und die Tabelle wird nicht breiter. Bis zum 30.11.2026 wurde eine Zeile der Liste so hoch wie ihre Meldung, bis 156 px */
+@media screen{table[data-name="Belege"] .meldung{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}}
+/* Belege: sieben Spalten, die Kennungen brechen nicht um. Mit 8 px statt 12 px Abstand zwischen den Spalten passt die Liste ab 1280 px in die Mitte:
+   Bis zum 30.11.2026 war sie dort 3 px zu breit und rollte für sich seitlich */
+table[data-name="Belege"] td,table[data-name="Belege"] th{padding-right:var(--a-2)}
+/* Rohdaten: Eine Grösse bricht nur vor der Klammer um («1272 Bytes» / «(1.2 kB)»), nie zwischen Zahl und Einheit. Bis zum 30.11.2026 lief sie
+   in der schmalen Spalte über drei und vier Zeilen */
+.zusammen{white-space:nowrap}
+/* Breite Tabellen rollen seitlich: die Abdeckung immer, unter 1100 px alle. Sonst rollt nur die Mitte, und der Tabellenkopf klebt oben */
+.tabelle-breit{overflow-x:visible}
+.tabelle-breit:has(table.abdeckung){overflow-x:auto;--kleb-oben:0px}
+@media (max-width:1100px){.tabelle-breit{overflow-x:auto;--kleb-oben:0px}}
+.tabellenleiste{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin:var(--a-3) 0 0}
+.tabellenleiste input{width:240px;max-width:50%;min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+.tabellenleiste button{order:3;margin-left:auto}
 th .sortieren{all:unset;cursor:pointer;display:inline}
-th .sortieren:focus-visible{outline:2px solid var(--serie);outline-offset:2px}
-th[aria-sort="ascending"] .sortieren::after{content:" ▲";font-size:10px}
-th[aria-sort="descending"] .sortieren::after{content:" ▼";font-size:10px}
-table.felder-tab td:first-child{color:var(--tinte-2);width:20%}
+th .sortieren:focus-visible{outline:2px solid var(--serie-text);outline-offset:2px}
+th[aria-sort] .sortieren{color:var(--tinte)}
+th[aria-sort="ascending"] .sortieren::after{content:" ▲";font-size:12px}
+th[aria-sort="descending"] .sortieren::after{content:" ▼";font-size:12px}
+table.felder-tab td:first-child{width:20%;color:var(--tinte-2)}
+/* Abdeckung Indikator × Quelle: Zellen von 24 px, die erste Spalte bleibt beim seitlichen Rollen stehen */
 table.abdeckung th .hoch{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-weight:600}
-table.abdeckung td,table.abdeckung th{padding:4px 5px;text-align:center}
-table.abdeckung td:first-child,table.abdeckung th:first-child,table.abdeckung td:nth-child(2),table.abdeckung th:nth-child(2){text-align:left;white-space:nowrap}
-.zelle{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:4px;font-weight:700;border:1px solid transparent}
-.zelle.z-leer{border-color:var(--raster)} .zelle.z-passt-nicht{background:var(--raster);opacity:.45}
+table.abdeckung td,table.abdeckung th{padding:var(--a-1);text-align:center;vertical-align:middle}
+table.abdeckung th{vertical-align:bottom}
+table.abdeckung td:first-child,table.abdeckung th:first-child,table.abdeckung td:nth-child(2),table.abdeckung th:nth-child(2){padding-right:var(--a-3);text-align:left;white-space:nowrap}
+table.abdeckung td:first-child,table.abdeckung th:first-child{position:sticky;left:0;padding-left:var(--a-2)}
+table.abdeckung td:first-child{z-index:1;background:var(--flaeche)}
+table.abdeckung tr:hover>td:first-child{background:var(--flaeche-2)}
+table.abdeckung th:first-child{z-index:3}
+.zelle{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid transparent;border-radius:var(--r-1);font-size:var(--g-2);font-weight:700;line-height:1;vertical-align:middle}
+.zelle.z-gut{background:var(--gut);color:#ffffff} .zelle.z-kritisch{background:var(--kritisch);color:#ffffff} .zelle.z-neutral{background:var(--neutral);color:#ffffff}
+.zelle.z-warnung{background:var(--warnung);color:#0b0b0b;box-shadow:inset 0 0 0 1px var(--warnung-text)}
+.zelle.z-leer{border-color:var(--raster);color:var(--gedaempft)} .zelle.z-passt-nicht{background:var(--raster);opacity:.45}
 .zelle .nur-text{position:absolute;left:-9999px}
 td>a:has(.zelle){text-decoration:none}
+.legende{display:flex;flex-wrap:wrap;gap:6px var(--a-4);margin:var(--a-2) 0;font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.legende span{white-space:nowrap}
+.legende .zelle{margin-right:var(--a-1)}
 
-/* Karten: Feststellung, Bewertung und Hypothese sehen verschieden aus */
-.karte.art-feststellung{border-left:4px solid var(--serie)}
-.karte.art-bewertung{border-left:4px double var(--kat-2)}
-.karte.art-hypothese{border-style:dashed}
-.karte.ziel{box-shadow:0 0 0 2px var(--serie)}
-.karte h4{margin:0 0 6px}
-details.belege{margin-top:8px;font-size:13px} details.belege summary{cursor:pointer;color:var(--tinte-2)}
+/* ---------- Werte, Felder, Bäume ---------- */
+.w{overflow-wrap:anywhere} .w.leer{color:var(--gedaempft);font-style:italic}
+/* In den Tabellen eines Datenblatts bricht ein Wert mit Wörtern («Beispiel Hosting AG») nur zwischen den Wörtern um. Mit «anywhere» zählt für die
+   Breite der Spalte nur ein Buchstabe: Neben den Kennungen, die nicht umbrechen, blieben «AS» und «Titel» 28 und 37 px breit, und eine Zeile wurde
+   bis 496 px hoch (gemessen am 30.11.2026, Datenblatt I-01 bei 1440 px). Wird die Tabelle so breiter als die Mitte, rollt sie für sich seitlich */
+table.daten td .w:not(.kennung){overflow-wrap:break-word}
+.orig,.einheit{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+dl.felder{display:grid;grid-template-columns:minmax(170px,28%) 1fr;gap:0;margin:var(--a-2) 0 var(--a-4);font-size:var(--g-2);line-height:var(--z-2)}
+dl.felder dt{padding:6px var(--a-3) 5px 0;border-bottom:1px solid var(--raster);color:var(--tinte-2)}
+dl.felder dd{margin:0;padding:6px 0 5px;border-bottom:1px solid var(--raster);min-width:0;overflow-wrap:anywhere}
+/* Unter 760 px: Die Spalte der Namen wird schmaler, damit eine Prüfsumme (64 Zeichen) auf einer Zeile Platz hat, auch im Titel eines Datenblatts.
+   Bis zum 30.11.2026 brach sie bei 700 px in Beleg, Rohdatei und Datenblatt auf zwei Zeilen um */
+@media screen and (max-width:759px){
+  dl.felder{grid-template-columns:minmax(120px,22%) 1fr}
+  h1 .mono{font-size:15px}
+}
+details.lang>summary{overflow-wrap:anywhere}
+details.lang[open]>summary{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+ul.baum{margin:2px 0;padding-left:var(--a-4);border-left:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+ul.baum li{margin:1px 0}
+ul.baum .k{font:var(--g-1)/var(--z-2) var(--mono);color:var(--tinte-2)}
+td>.k{font-weight:600;overflow-wrap:anywhere}
+/* Das Fenster der Hilfe steht unter dem Zeichen, links an ihm ausgerichtet: Die Zeile mit dem Zeichen und, was darüber steht, bleiben frei */
+.hilfe{position:relative;display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--rand-bedien);border-radius:50%;
+  font:400 var(--g-1)/1 var(--schrift);color:var(--tinte-2);cursor:help;vertical-align:1px}
+.hilfe.offen::after{content:attr(data-text);display:block;position:absolute;top:calc(100% + var(--a-1));left:0;z-index:30;width:max-content;
+  max-width:min(340px,calc(100vw - 2 * var(--a-4)));padding:var(--a-2) var(--a-3);
+  border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-1);
+  font:400 var(--g-2)/var(--z-2) var(--schrift);color:var(--tinte);white-space:normal;text-align:left}
+pre.rohtext{max-height:70vh;margin:var(--a-2) 0;padding:var(--a-3);overflow:auto;border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
+  font:var(--g-1)/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+img.rohbild{max-width:100%;border:1px solid var(--achse);border-radius:var(--r-2)}
+/* Das gespeicherte Dokument im Rahmen folgt dem System, nicht dem Schalter: Es steht immer auf weissem Grund mit Haarlinie */
+iframe.dokument{width:100%;height:78vh;border:1px solid var(--achse);border-radius:var(--r-2);background:#ffffff}
+details.technik{margin:var(--a-3) 0}
+details.technik>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
 
-/* Rapport */
-.rapport-leiste,.filterleiste,.bildleiste{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.rapport>h1:first-of-type{margin-top:8px}
-.ausblenden label{display:block;font-size:13px} .ausblenden summary{cursor:pointer}
-.tafel{border:1px solid var(--rand);border-radius:8px;padding:8px 14px;margin:8px 0}
-.zeitleiste svg{margin:4px 0 10px}
-.suchform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 14px}
-.suchform label{flex-basis:100%;color:var(--tinte-2);font-size:13px} .suchform input{flex:1;min-width:220px;padding:6px 10px}
+/* ---------- Rapport: ein Dokument in der Oberfläche ----------
+   Das HTML kommt aus dem Generator (tools/rapport.py) und bleibt Wort für Wort. Lesetext 15 px, höchstens 72 Zeichen breit. */
+.rapport{font-size:var(--g-4);line-height:var(--z-4)}
+.rapport>h1:first-of-type{margin-top:var(--a-2)}
+.rapport h2{margin:36px 0 var(--a-3);padding-top:var(--a-4);border-top:1px solid var(--raster);font-size:19px;line-height:26px}
+.rapport h3{font-size:var(--g-5);line-height:var(--z-5)}
+.rapport p:not(.banner),.rapport li{max-width:72ch}
+.rapport .zeitachse li,.rapport .tabelle-breit li,.rapport td li{max-width:none}
+.rapport-leiste,.filterleiste,.bildleiste{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin:var(--a-2) 0}
+.filterleiste select{min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+.bildleiste button{min-width:28px;min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+.ausblenden label{display:block;font-size:var(--g-2);line-height:var(--z-2)}
+.tafel{margin:var(--a-2) 0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
+.zeitleiste svg{margin:var(--a-1) 0 var(--a-3)}
+.einfach{margin:var(--a-3) 0;padding:2px 0 2px var(--a-3);border-left:3px solid var(--achse);color:var(--tinte-2)}
+.einfach b{color:var(--tinte)}
+/* «Einfach erklärt» ist für Leser ohne Technik: höchstens 72 Zeichen wie der Lesetext, dazu Einzug und Linie. Bis zum 30.11.2026 lief er über die ganze Breite */
+.rapport .einfach{max-width:calc(72ch + var(--a-3) + 3px)}
+figure{margin:var(--a-4) 0}
+figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.zeitachse time{font-size:var(--g-2);line-height:var(--z-4)}
+.fuss{margin-top:var(--a-7);padding-top:var(--a-3);border-top:1px solid var(--raster);font-size:var(--g-1);line-height:18px;color:var(--tinte-2)}
+.suchform{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin:var(--a-2) 0 var(--a-4)}
+.suchform label{flex-basis:100%;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+.suchform input{flex:1;min-width:220px}
 
-/* Arbeitsspur */
-.spurfilter{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;font-size:12px}
-#spurliste{list-style:none;margin:0;padding:0 14px;overflow:auto;flex:1;font-size:13px}
-#spurliste li{border-top:1px solid var(--raster);padding:7px 0;margin:0}
-.spurkopf{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--tinte-2)}
-.spurkopf a{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.spurtext{overflow-wrap:anywhere}
-#spurfuss{border-top:1px solid var(--rand);padding:8px 14px}
+/* ---------- Bewegung und Kontrastmodus ---------- */
+/* Auch die Punkte, die «läuft» anzeigen, und der Ladebalken stehen still: Sie sind ::before, und * allein erreicht sie nicht (bis zum 30.11.2026 pulsierten sie weiter) */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (forced-colors:active){.marke,.zelle,.punkt,button,.knopf,.kachel,.karte{border:1px solid CanvasText}}
 
-@media (max-width:1100px){#rahmen{grid-template-columns:170px minmax(0,1fr)}#spur{display:none}}
-/* Bedienung: Formulare, Rückfrage, der lokale Bildschirm für Klartext */
-form.aktion{margin:10px 0 18px}
-form.aktion.klein-form{display:inline-block;margin:0 6px 6px 0;vertical-align:top}
-form.aktion.klein-form .ergebnis:empty{display:none}
-.felder-raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 16px;margin:10px 0}
-.feld label{display:block;font-size:13px;color:var(--tinte-2);margin-bottom:3px}
-.feld.breit{grid-column:1/-1}
-.feld input[type=text],.feld input:not([type]),.feld textarea,.feld select{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:5px 8px}
-.knoepfe{margin-top:8px} .knoepfe button{padding:6px 14px;font-weight:600}
-.knopfzeile{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start;margin:8px 0}
-.ablegen{border:2px dashed var(--achse);border-radius:10px;padding:18px;text-align:center;margin:10px 0}
-.ablegen.ziel{border-color:var(--serie);background:var(--serie-hell)}
-.ablegen input{display:block;margin:8px auto}
-fieldset.weg{border:1px solid var(--rand);border-radius:8px;margin:10px 0;padding:8px 14px}
-fieldset.weg label{display:block;margin:6px 0}
-.ergebnis .meldung{margin:8px 0;font-weight:600}
-.ergebnis:empty{display:none}
-.rueckfrage{border:2px solid var(--warnung);border-radius:10px;padding:12px 16px;margin:12px 0;background:var(--marke)}
-.rueckfrage h3{margin-top:0}
-#rueckfrage-hinweis{display:block;margin:0;border-radius:0;text-align:center;font-weight:600}
-ol.verlauf{font-size:12.5px;padding-left:18px;max-height:340px;overflow:auto}
-.klartext-band{border:2px solid var(--kritisch);border-left-width:10px;border-radius:8px;padding:10px 14px;margin:10px 0 14px;background:var(--flaeche)}
-.klartext-band b{color:var(--kritisch);text-transform:uppercase;letter-spacing:.04em;margin-right:8px}
-.klartext{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:22px;align-items:start}
-.klartext-rand{position:sticky;top:0;max-height:calc(100vh - 150px);overflow:auto;padding-right:4px}
-pre.dokument{white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--seite);border:1px solid var(--rand);border-radius:8px;padding:14px}
-mark.fund{border-radius:3px;padding:0 2px;color:inherit}
-mark.fund.s-ersetzen{background:var(--serie-hell);outline:1px solid var(--serie)}
-mark.fund.s-offen{background:var(--marke);outline:1px dashed var(--warnung)}
-mark.fund.s-lassen{background:transparent;outline:1px dotted var(--gedaempft);text-decoration:line-through;text-decoration-color:var(--gedaempft)}
-mark.fund.ziel,.ziel>mark{outline:3px solid var(--kritisch)}
-.technik{border-bottom:2px solid var(--gut)}
-ul.entscheide{list-style:none;padding:0;font-size:13px}
-button.verweis{border:0;background:none;padding:0;text-decoration:underline;color:inherit;cursor:pointer}
-ul.entscheide li{border-bottom:1px solid var(--raster);padding:6px 0}
-.ermittlung .marke{font-size:13.5px}
-
+/* ---------- Druck: immer hell, auch wenn der Schalter auf Dunkel steht. Dieser Block ist der einzige für den Druck und steht zuletzt ---------- */
 @media print{
-  body{overflow:visible} #rahmen{display:block;height:auto} #nav,#spur,.sprung,.tabellenleiste,form.aktion,#rueckfrage-hinweis{display:none} #haupt{height:auto;display:block}
-  #mitte{overflow:visible;padding:0} #kopf{padding:0 0 8px} ul.baum details>summary{list-style:none} iframe.dokument{height:auto}
-  table.abdeckung th .hoch{writing-mode:horizontal-tb;transform:none}
+  :root,:root[data-farbe]{
+    --flaeche:#fff;--seite:#fff;--tinte:#14171c;--tinte-2:#434a56;--gedaempft:#5c6470;
+    --raster:#e4e7ec;--achse:#c4c9d2;--rand:rgba(20,23,28,.12);
+    --serie:#1d5fd0;--serie-hell:#e3ecfb;
+    --gut:#1a7f37;--warnung:#f2a900;--kritisch:#c8322b;--neutral:#6b7280;--marke:#fdf1d0;
+    --kat-1:#1d5fd0;--kat-2:#c2531a;--kat-3:#0f7f6a;
+    --flaeche-2:#f6f7f9;--erhoben:#ffffff;--auswahl:#e9ecf1;--rand-bedien:#78808d;
+    --serie-text:#1a56bd;--serie-stark:#184fb0;--auf-serie:#ffffff;
+    --gut-text:#156c2f;--gut-hell:#e3f4e7;
+    --warnung-text:#855600;--warnung-hell:#fdf1d0;
+    --kritisch-text:#b3261e;--kritisch-hell:#fdeceb;
+    --neutral-text:#4b5360;--neutral-hell:#eef0f3;
+    --gefahr:#b3261e;--klartext:#6534c2;--klartext-hell:#f1ebfd;
+    --schatten-1:0 4px 16px rgba(13,16,20,.12);--schatten-2:0 16px 48px rgba(13,16,20,.28);
+    color-scheme:light;
+  }
+  #nav,#spur,#leiste,#rand,#hinweis,.sprung,.tabellenleiste,form.aktion,#rueckfrage-hinweis,#rueckfrage-ebene,.dialog-ebene,.lage-knoepfe{display:none}
+  /* Leisten mit Filtern und Knöpfen tragen .nicht-drucken. Die Regel aus /basis.css verliert gegen jede Regel hier, die display setzt: deshalb nochmals,
+     und mit Vorrang. Ohne ihn gewann jede genauere Regel, so nav.reiter: Bis zum 30.11.2026 standen «Alle Einträge» und «Rohdaten» auf dem Papier */
+  .nicht-drucken{display:none!important}
+  body{background:#fff}
+  a{color:inherit;text-decoration:none}
+  th{position:static}
+  /* Der Tabellenkopf steht auf jeder Folgeseite nochmals (/basis.css). Den Text im Sortierknopf liess Chromium dabei weg: ein graues Band
+     ohne Beschriftung. Ohne eigene Schachtel steht der Text unmittelbar in der Kopfzelle und wird mitgedruckt */
+  th .sortieren{display:contents}
+  tr:hover>td{background:none}
+  /* Papier rollt nicht: Keine Tabelle wird an ihrem Behälter abgeschnitten, auch die Abdeckung nicht (sie rollt am Bildschirm immer) */
+  .tabelle-breit,.tabelle-breit:has(table.abdeckung){overflow:visible}
+  /* Die Abdeckung passt mit allen Spalten auf die Breite einer A4-Seite: Köpfe senkrecht wie am Bildschirm, Zellen 14 px, kleine Schrift.
+     Der Wert des Indikators darf umbrechen, die Kennung bleibt vorn */
+  table.abdeckung{font-size:9px;line-height:12px}
+  table.abdeckung th{font-size:9px;line-height:11px}
+  table.abdeckung td,table.abdeckung th{padding:1px}
+  table.abdeckung td:first-child,table.abdeckung th:first-child{position:static;padding:1px var(--a-1) 1px 0;white-space:normal}
+  table.abdeckung td:first-child .mono{font-size:9px;line-height:12px;overflow-wrap:anywhere}
+  table.abdeckung td:nth-child(2),table.abdeckung th:nth-child(2){padding-right:var(--a-1)}
+  table.abdeckung .zelle{width:14px;height:14px;border-radius:2px;font-size:9px}
+  /* Belege und Rohdaten: sieben Spalten auf der Breite einer A4-Seite, in kleinerer Schrift und mit engeren Zellen. Die Zeit darf zwischen Datum und
+     Uhrzeit umbrechen, die Marke der Art («lokale Liste») zwischen ihren Wörtern. «aus dem Fall-Cache (P-0052)» bleibt eine Zeile: Die Kennung bräche
+     sonst am Bindestrich. Das Ziel behält Platz für 18 Zeichen und bricht an Bindestrich und Punkt um, nicht Zeichen für Zeichen: Bis zum 30.11.2026
+     fiel seine Spalte auf vier Zeichen zusammen, die Tabelle ragte über den Rand, und die Liste der Belege war rund 28 Seitenhöhen lang. Die Meldung
+     steht ganz */
+  table[data-name="Belege"],table[data-name="Rohdaten"]{font-size:11px;line-height:15px}
+  table[data-name="Belege"] td,table[data-name="Belege"] th,table[data-name="Rohdaten"] td,table[data-name="Rohdaten"] th{padding-right:var(--a-2)}
+  table[data-name="Belege"] td .mono,table[data-name="Rohdaten"] td .mono{font-size:10px;line-height:14px}
+  table[data-name="Belege"] td .marke{font-size:10px}
+  table[data-name="Belege"] td .klein{font-size:inherit;line-height:inherit}
+  table[data-name="Belege"] td time,table[data-name="Rohdaten"] td time{white-space:normal}
+  table[data-name="Belege"] td .marke.art{height:auto;white-space:normal}
+  table[data-name="Belege"] td:nth-child(6){min-width:18ch}
+  /* Rohdaten: Das Ziel ist meist kurz (eine Adresse), die Datei lang. Ihr Name füllt die Zeile, statt nach «P-» umzubrechen */
+  table[data-name="Rohdaten"] td:nth-child(4){min-width:14ch}
+  table[data-name="Rohdaten"] td:nth-child(5){min-width:16ch}
+  table[data-name="Rohdaten"] td:nth-child(5) .mono{line-break:anywhere}
+  /* Der Name des Werkzeugs ist kurz und steht auf einer Zeile. Bis zum 30.11.2026 brach er mitten im Wort um («abuseipdb_pr» / «uefen») */
+  table[data-name="Rohdaten"] td:nth-child(3) .mono{white-space:nowrap}
+  ul.baum details>summary{list-style:none}
+  iframe.dokument{height:auto}
+  .hilfe{display:none}
+  .karte,.kachel,.kopf,figure{break-inside:avoid}
 }

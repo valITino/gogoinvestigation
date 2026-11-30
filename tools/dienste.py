@@ -411,7 +411,17 @@ def oberflaeche_soll_enden(port: int) -> bool:
     bitte = _merker(port, "ende")
     if bitte is None or not bitte.exists():
         return False
-    _weg(bitte)
+    # Unter Windows lässt sich eine Datei nicht löschen, solange ein anderer Prozess sie offen hält (ein Virenscanner, der sie eben
+    # prüft). Dann noch einige Male versuchen: Erst dass die Bitte verschwindet, sagt «aus», dass sie angenommen ist und die
+    # Oberfläche Zeit zum Aufräumen braucht
+    for _ in range(40):
+        try:
+            bitte.unlink()
+            break
+        except FileNotFoundError:
+            break
+        except OSError:
+            time.sleep(0.05)
     return True
 
 
@@ -487,8 +497,14 @@ def oberflaeche_beenden(warten: float = 20.0, aufraeumen: float = 60.0) -> list[
         o = {"pid": o["pid"], "port": o["port"]}
         bitte = _merker(o["port"], "ende")
         if bitte is not None:
-            with contextlib.suppress(OSError):
-                bitte.write_text("", encoding="utf-8")
+            # Die Bitte erscheint erst, wenn sie fertig geschrieben ist: Unter Windows könnte die Oberfläche sie sonst sehen, solange
+            # sie hier noch offen ist, und sie nicht löschen (so wahrscheinlich in der CI am 30.11.2026, Windows, PowerShell 5.1)
+            zwischen = bitte.with_name(bitte.name + ".neu")
+            try:
+                zwischen.write_text("", encoding="utf-8")
+                os.replace(zwischen, bitte)
+            except OSError:
+                _weg(zwischen)
         beginn = time.monotonic()
         lage = _lage(o)
         while lage != "weg":

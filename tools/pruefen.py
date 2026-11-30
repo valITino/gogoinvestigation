@@ -439,7 +439,7 @@ def proxy_bereit(env: dict[str, str]) -> str:
 
 def live_plan(bereit: list, mit_knappen: bool = False) -> tuple[list[dict], list]:
     """Welche Testabfragen laufen, und welche Quellen ausgelassen werden: Eine Testabfrage, die ein knappes Kontingent kostet, läuft
-    nicht ungefragt mit (Chainabuse: einer von 10 Aufrufen im Monat)."""
+    nicht ungefragt mit (Chainabuse: einer der laut Anbieter 10 Aufrufe im Monat)."""
     knapp = [q for q in bereit if q.test and q.test_knapp and not mit_knappen]
     return [{"quelle": q.name, "werkzeug": q.test[0], "argumente": q.test[1]} for q in bereit if q.test and q not in knapp], knapp
 

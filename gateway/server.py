@@ -5,9 +5,9 @@ das Protokoll in kern.py, die Quellenliste in quellen.py.
 """
 from __future__ import annotations
 
-from . import (kern, quellen_infrastruktur, quellen_ip, quellen_krypto, quellen_szene, quellen_urlscan,  # noqa: F401  (registrieren die Werkzeuge)
-               quellen_web)
-from . import pflichtquellen, plattform, robin
+from . import (kern, quellen_falldb, quellen_infrastruktur, quellen_ip, quellen_krypto, quellen_szene,  # noqa: F401  (registrieren die Werkzeuge)
+               quellen_urlscan, quellen_web)
+from . import falldb, pflichtquellen, plattform, robin
 from .akte import eingang_stand, extern_lesen, ist_abfrage
 from .kern import FREIGABEN, Fall, einstellung, fall_laden, protokoll_lesen, werkzeug
 from .quellen import QUELLEN, abfrage_werkzeuge
@@ -33,6 +33,8 @@ Regeln:
   stehen die einzelnen Abfragen dahinter. Was sie über mehrere Stationen zuordnen, ist eine Bewertung.
 - Nennt 'fall_status' Pflichtquellen, hat der Sachbearbeiter sie vorgegeben: Jede wird für jeden passenden Indikator aus den
   Eingangsdokumenten abgefragt. Unter 'offen' steht, was noch fehlt. Eine Vorgabe ersetzt keine Freigabe und keinen Zweck.
+- 'fall_bezuege' gleicht den Fall mit den anderen Fällen dieses Arbeitsplatzes ab (Fall-DB, keine Abfrage nach aussen). Ein Bezug
+  sagt, dass ein Wert auch dort vorkam, nicht dass dieselbe Person dahintersteht. Platzhalter werden nie verglichen.
 Zuerst 'fall_status' aufrufen: Es zeigt Freigaben, welche Quellen eingerichtet sind und welche der Sachbearbeiter vorgegeben hat.
 """
 
@@ -98,6 +100,12 @@ async def fall_status(fall: Fall) -> dict:
     # hält an und meldet es. Geprüft wird nur, ob der Proxy selbst eine Verbindung annimmt.
     proxy = einstellung("OSINT_PROXY")
     stumm = await kern.proxy_stumm(proxy)
+    # Die Fall-DB: ob sie bereit ist und wie viele andere Fälle sie für den Abgleich hat (fall_bezuege). Sie liegt auf diesem Rechner
+    db = falldb.stand(ohne=akte.id)
+    fall_db = ({"bereit": True, "andere_faelle": db["andere_faelle"], "zuletzt_aufgenommen": db["zuletzt_aufgenommen"],
+                "hinweis": ("Nach der IOC-Extraktion und vor dem Rapport fall_bezuege aufrufen." if db["andere_faelle"] else
+                            "Die Fall-DB enthält noch keinen anderen Fall. fall_bezuege trotzdem aufrufen: Das Ergebnis «keine» gehört in den Rapport.")}
+               if db.get("bereit") else {"bereit": False, "grund": db.get("grund")})
     return {"fall": akte.id, "titel": akte.daten.get("titel"), "auftrag": akte.daten.get("auftrag"),
             "eroeffnet": akte.daten.get("eroeffnet"), "freigaben": freigaben,
             "eingang": [f"faelle/{akte.id}/eingang/{n}" for n in eingang],
@@ -112,6 +120,7 @@ async def fall_status(fall: Fall) -> dict:
             "protokolleintraege": len(eintraege), "letzte_protokoll_id": eintraege[-1]["id"] if eintraege else None,
             "quellen": quellen,
             **({"pflichtquellen": pflicht} if pflicht else {}),
+            "fall_db": fall_db,
             "proxy_aktiv": bool(proxy),
             **({"proxy_antwortet": False,
                 "proxy_hinweis": f"{plattform.PROXY_STUMM} Keine Abfrage versuchen: anhalten und dem Sachbearbeiter melden. "

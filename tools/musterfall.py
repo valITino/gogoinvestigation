@@ -47,8 +47,8 @@ os.environ["OSINT_ZEITZONE"] = "Europe/Zurich"     # der Musterfall soll auf jed
 
 try:
     import httpx
-    from gateway import (kern, quellen_infrastruktur as infra, quellen_ip as ipq, quellen_krypto as krypto, quellen_szene as szene,
-                         quellen_urlscan as us, quellen_web as web, robin)
+    from gateway import (falldb, kern, quellen_falldb as falldbwerkzeuge, quellen_infrastruktur as infra, quellen_ip as ipq,
+                         quellen_krypto as krypto, quellen_szene as szene, quellen_urlscan as us, quellen_web as web, robin)
     from tools import _kryptowelt as kw, _vorlagen as vorlagen
 except ModuleNotFoundError as e:
     sys.exit(f"Paket '{e.name}' fehlt. Bitte zuerst {plattform.SETUP} ausführen.")
@@ -486,8 +486,10 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
     async def schritt(name: str, agent: str, fn, sekunden: int = 7, **argumente) -> dict:
         zeit = uhr.weiter(sekunden)
         # Wie Claude Code: ein Ereignis vor dem Aufruf (was verlangt wurde), eines danach (was zurückkam), mit derselben Kennung
-        aufruf = {"tool_name": f"mcp__osint__{fn.__name__}", "agent_type": agent, "agent_id": f"agent-{agent}", "tool_use_id": f"toolu_muster_{len(ids) + 1:03d}",
-                  "tool_input": {"fall": FALL, **argumente}, "effort": {"level": "high"}}
+        # Ohne agent ruft die leitende Sitzung selbst auf: Claude Code meldet dann ihren Verlauf und ihren Effort (HAUPT)
+        aufruf = {"tool_name": f"mcp__osint__{fn.__name__}",
+                  **({"agent_type": agent, "agent_id": f"agent-{agent}", "effort": {"level": "high"}} if agent else HAUPT),
+                  "tool_use_id": f"toolu_muster_{len(ids) + 1:03d}", "tool_input": {"fall": FALL, **argumente}}
         hook({"hook_event_name": "PreToolUse", **aufruf}, zeit)
         ergebnis = await fn(FALL, **argumente)
         ids[name] = ergebnis["protokoll_id"]
@@ -588,11 +590,71 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
     await schritt("us_ergebnis", M, us.urlscan_ergebnis, uuid=vorlagen.US_UUID, sekunden=9,
                   zweck="Vorhandenen Scan der Phishing-Seite lesen: Aussehen, Formular und kontaktierte Server, ohne die Seite selbst aufzurufen")
 
+    # Pivots und Stationen des Geldflusses kommen in die Indikatorliste (Phase 4). Der Pivot zur zweiten Domain wird in der Fall-DB gesucht
+    indikatorliste(ids)
+    await schritt("db_suche", A, falldbwerkzeuge.fall_suche, wert=DOMAIN2,
+                  zweck=f"Pivot I-09 aus {ids['vt_aufloesungen']}: Kam die zweite Domain auf dem Server schon in einem früheren Fall vor?")
+
     for agent in (A, M, D, B):
         subagent_ende(uhr.weiter(3), agent, f"agent-{agent}", FABLE if agent == B else MYTHOS, "high")
     for nr, agent in ((1, A), (2, M), (3, D), (5, B)):
         auftrag_ende(nr, uhr.weiter(0), f"agent-{agent}", FABLE if agent == B else MYTHOS)
+    # Vor dem Rapport gleicht die leitende Sitzung alle Indikatoren mit den früheren Fällen des Arbeitsplatzes ab (Fall-DB). Den ersten
+    # Abgleich nach der Extraktion lässt der Musterfall aus: Er stünde vor allen anderen Einträgen, und jede Nummer im Protokoll verschöbe sich
+    await schritt("db_bezuege", None, falldbwerkzeuge.fall_bezuege, sekunden=4,
+                  zweck="Abgleich aller Indikatoren mit den früheren Fällen des Arbeitsplatzes vor dem Rapport")
     return ids, ergebnisse
+
+
+# Ein früherer, ebenso erfundener Fall in der Fall-DB, damit der Musterfall zeigt, wie Bezüge aussehen: dieselbe Server-IP (stark),
+# eine URL auf der zweiten Domain (abgeleitet) und eine Adresse im selben Netz und AS wie die Anmelde-IP (schwach)
+FRUEHER = "MUSTER-2025-017"
+
+
+def frueherer_fall() -> dict:
+    eigene, ausgelassen = falldb.vergleichbar([
+        {"id": "I-01", "typ": "domain", "wert": "webmail-konto-sicher.example", "rolle": "Phishing-Domain", "bewertung": "boesartig", "belege": ["P-0003"]},
+        {"id": "I-02", "typ": "ip", "wert": IP_SERVER, "rolle": "Server der Phishing-Seite", "bewertung": "boesartig", "belege": ["P-0001", "P-0009"]},
+        {"id": "I-03", "typ": "email", "wert": "support@webmail-konto-sicher.example", "rolle": "Absender der Phishing-Mail", "bewertung": "verdaechtig"},
+        {"id": "I-04", "typ": "url", "wert": f"https://{DOMAIN2}/zahlung", "rolle": "Link in einer zweiten Welle", "bewertung": "verdaechtig", "belege": ["P-0011"]},
+        {"id": "I-05", "typ": "ip", "wert": "198.51.100.77", "rolle": "Anmeldung mit erbeuteten Zugangsdaten", "bewertung": "verdaechtig", "belege": ["P-0014"]}],
+        {IP_SERVER: ("AS64500", "P-0009"), "198.51.100.77": ("AS64501", "P-0014")})
+    return {"format": falldb.FORMAT, "fall_id": FRUEHER, "titel": "Phishing gegen Webmail-Kunden der [ORG_01] (Musterfall, erfunden)",
+            "eroeffnet": "2025-11-03T09:12:00+01:00", "aufgenommen": "2025-11-20T16:40:00+01:00", "rapport": "geprueft",
+            "befunde_stand": "2025-11-20T15:58:00Z", "indikatoren": eigene, "ausgelassen": ausgelassen}
+
+
+def indikatorliste(p: dict[str, str] | None = None) -> None:
+    """Die Liste der IOC-Extraktion (arbeitsstand/indikatoren.json): zuerst aus dem Eingangsdokument, mit ``p`` dazu die Pivots und
+    die Stationen des Geldflusses, wie die Ermittlung sie in Phase 4 einträgt."""
+    liste = [
+        {"id": "I-01", "typ": "domain", "wert": DOMAIN, "herkunft": "Rapport Ziff. 2", "rolle": "Phishing-Domain", "abfragen": True},
+        {"id": "I-02", "typ": "url", "wert": URL, "herkunft": "Rapport Ziff. 2", "rolle": "Phishing-Seite", "abfragen": True},
+        {"id": "I-03", "typ": "ip", "wert": IP_SERVER, "herkunft": "Rapport Ziff. 5", "rolle": "Server der Täter", "abfragen": True},
+        {"id": "I-04", "typ": "ip", "wert": IP_LOGIN, "herkunft": "Rapport Ziff. 3", "rolle": "Anmeldung mit erbeuteten Zugangsdaten", "abfragen": True},
+        {"id": "I-05", "typ": "hash", "wert": DATEI, "herkunft": "Rapport Ziff. 4", "rolle": "Mailanhang", "abfragen": True,
+         "anmerkung": "Dateiname «Rechnung_Q3.pdf.exe»"},
+        {"id": "I-06", "typ": "email", "wert": f"rechnung@{DOMAIN}", "herkunft": "Rapport Ziff. 2", "rolle": "Absender der Phishing-Mail", "abfragen": True},
+        {"id": "I-07", "typ": "gruppe", "wert": "MusterLocker", "herkunft": "Rapport Ziff. 6", "rolle": "Unterzeichner des Erpresserschreibens", "abfragen": True},
+        {"id": "I-08", "typ": "onion", "wert": ONION, "herkunft": "Rapport Ziff. 6", "rolle": "Im Erpresserschreiben genannte Adresse", "abfragen": True},
+        {"id": "I-10", "typ": "wallet", "wert": LOESEGELD, "herkunft": "Rapport Ziff. 7", "rolle": "Zahlungsadresse aus dem Erpresserschreiben (Bitcoin)",
+         "abfragen": True, "anmerkung": "Bitcoin, 0.5 BTC laut Erpresserschreiben"},
+        {"id": "I-11", "typ": "transaktion", "wert": ZAHLUNG, "herkunft": "Rapport Ziff. 7", "rolle": "Lösegeldzahlung der [ORG_01] (Bitcoin)",
+         "abfragen": True, "anmerkung": "Bitcoin, Zahlung vom 03.10.2026 laut Auszug"}]
+    if p:
+        liste += [
+            {"id": "I-09", "typ": "domain", "wert": DOMAIN2, "herkunft": f"Pivot aus {p['vt_aufloesungen']} (frühere Namensauflösungen von I-03)",
+             "rolle": "Weitere Domain auf demselben Server", "abfragen": True},
+            {"id": "I-12", "typ": "wallet", "wert": EINZAHLUNG, "herkunft": f"Geldfluss {p['k_fluss']} (erste Station nach der Zahlungsadresse)",
+             "rolle": "Mutmassliche Einzahlungsadresse bei einer Börse", "abfragen": True},
+            {"id": "I-13", "typ": "wallet", "wert": LIEGT, "herkunft": f"Geldfluss {p['k_fluss']} (zweite Station)",
+             "rolle": "Adresse, auf der ein Teil des Lösegelds unbewegt liegt", "abfragen": True}]
+    plattform.text_schreiben(FAELLE / FALL / "arbeitsstand" / "indikatoren.json", json.dumps(
+        {"fall_id": FALL, "quelle_dokumente": ["rapport_pseudonymisiert.md"], "indikatoren": sorted(liste, key=lambda i: i["id"]),
+         "nur_im_haus_abfragbar": ["Name der [ORG_01] auf der Opferliste der Gruppe (ransomware.live)"],
+         "fragen_aus_dem_auftrag": ["Wer betreibt die Phishing-Seite?", "Wer meldete sich mit den erbeuteten Zugangsdaten an?",
+                                    "Was ist der Mailanhang?", "Besteht ein Bezug zur genannten Gruppe?", "Wohin ging das Lösegeld?"]},
+        ensure_ascii=False, indent=2) + "\n")
 
 
 def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
@@ -606,6 +668,9 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
     # Ob eine IP der Ausgang eines Anonymisierungsdienstes ist, steht im Ergebnis von ip_einordnung. Von dort kommt der Wert
     ein_server, ein_login = k["ip_server"]["befund"], k["ip_login"]["befund"]
     vpn = ein_login["anonymisierung"]
+    # Der Bezug zum früheren Fall: Fall, Titel und Datum der Aufnahme aus dem Ergebnis von fall_bezuege
+    frueher = next(b["dort"] for b in k["db_bezuege"]["befund"]["bezuege"] if b["staerke"] == "stark")
+    schwach = next(b for b in k["db_bezuege"]["befund"]["bezuege"] if b["staerke"] == "schwach")
     return {
         "fall_id": FALL, "stand": stand,
         "zusammenfassung": [
@@ -625,7 +690,9 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
             {"text": "Die Anmelde-IP ist ein VPN-Ausgang und identifiziert keine Person.", "sicherheit": "hoch", "befunde": ["B-04"]},
             {"text": "Ob Phishing und Erpressung vom selben Täter stammen, ist offen.", "sicherheit": "tief", "befunde": ["B-08"]},
             {"text": f"Rund {anteil['dienst']['anteil']:.0f} % des Lösegelds landeten bei einer Börse. Dort ist ein Editionsbegehren möglich.",
-             "sicherheit": "mittel", "befunde": ["B-11"]}],
+             "sicherheit": "mittel", "befunde": ["B-11"]},
+            {"text": "Der Server kam schon in einem früheren Fall dieses Arbeitsplatzes vor. Das ist ein Ansatz, kein Beleg für dieselben Täter.",
+             "sicherheit": "mittel", "befunde": ["B-14"]}],
         "indikatoren": [
             {"id": "I-01", "typ": "domain", "wert": DOMAIN, "herkunft": "Rapport Ziff. 2", "rolle": "Phishing-Domain", "bewertung": "boesartig",
              "kennzahlen": {"vt_boesartig": 14, "vt_gesamt": 93},
@@ -783,7 +850,26 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
              "erlaeuterung": "Manche DNS-Dienste weigern sich, bekannte schädliche Namen aufzulösen. Einer von drei geprüften Diensten kennt die "
                              "Domain bereits als schädlich. Das stützt die Einordnung, sagt aber nichts über den Betreiber. Wer einen der beiden "
                              "anderen Dienste nutzt, erreicht die Seite weiterhin.",
-             "indikatoren": ["I-01"], "belege": [p["webcheck_sperrlisten"]], "gegenpruefung": "bestaetigt"}],
+             "indikatoren": ["I-01"], "belege": [p["webcheck_sperrlisten"]], "gegenpruefung": "bestaetigt"},
+            {"id": "B-14", "titel": f"Der Server {IP_SERVER} kam schon im Fall {frueher['fall']} vor", "art": "feststellung", "sicherheit": "mittel",
+             "text": f"Die Fall-DB dieses Arbeitsplatzes führt die IP-Adresse {IP_SERVER} auch im Fall {frueher['fall']} («{frueher['titel']}», "
+                     f"aufgenommen am {tag(frueher['aufgenommen'])}), dort bewertet als {rapport.STATUS[frueher['bewertung']][0].lower()}. Im selben Fall "
+                     f"steht eine URL auf der Domain {DOMAIN2} (abgeleiteter Bezug, auch in der Suche zu I-09).",
+             "erlaeuterung": "Derselbe Server taucht in einem früheren Fall dieses Arbeitsplatzes auf. Das ist ein Ansatz, beide Fälle zusammen "
+                             "anzusehen, etwa für ein gemeinsames Editionsbegehren beim Hosting-Anbieter. Es heisst nicht, dass dieselben "
+                             "Täter dahinterstehen: Ein gemieteter Server kann den Mieter wechseln, und mehrere Gruppen können denselben "
+                             "Anbieter nutzen.",
+             "indikatoren": ["I-03", "I-09"], "belege": [p["db_bezuege"], p["db_suche"]], "gegenpruefung": "bestaetigt"},
+            # Der schwache Bezug ist ein Hinweis, nie eine Feststellung: ein eigener Befund als Hypothese. Bis zum 30.11.2026 stand er in
+            # B-14 (Befund der Gegenprüfung). Die Art des Bezugs (Netz, AS) kommt aus dem Ergebnis von fall_bezuege
+            {"id": "B-15", "titel": f"Die Anmelde-IP {IP_LOGIN} liegt im selben Netz wie eine Anmelde-IP aus Fall {schwach['dort']['fall']}",
+             "art": "hypothese", "sicherheit": "tief",
+             "text": f"Laut Fall-DB liegt die Anmelde-IP {IP_LOGIN} nahe bei der Adresse {schwach['dort']['wert']} aus Fall "
+                     f"{schwach['dort']['fall']}: {schwach['art']}. Das ist ein schwacher Bezug, also nur ein Hinweis.",
+             "erlaeuterung": "Zwei Adressen im selben Netz gehören oft demselben Anbieter. Die Anmelde-IP dieses Falls ist der Ausgang eines "
+                             "VPN-Dienstes (B-04), den viele Kunden zugleich nutzen. Dass die Täter beider Fälle über denselben Anbieter "
+                             "kamen, ist möglich, aber nicht belegt. Für ein Editionsbegehren taugt der Hinweis nicht.",
+             "indikatoren": ["I-04"], "belege": [p["db_bezuege"]], "gegenpruefung": "bestaetigt"}],
         "beziehungen": [
             {"von": "I-01", "nach": "I-03", "art": "zeigt auf", "sicherheit": "hoch", "belege": [p["vt_domain"], p["shodan_server"]]},
             {"von": "I-02", "nach": "I-01", "art": "liegt auf", "sicherheit": "hoch", "belege": [p["uq_bericht"]]},
@@ -838,6 +924,8 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
             {"text": f"Die Adresse {LIEGT} beobachten. Bewegt sich das dort liegende Guthaben, die Verfolgung fortsetzen.", "prioritaet": "mittel"},
             {"text": "Zugangsdaten des Kundenportals zurücksetzen und die Anmeldungen seit dem 29.09.2026 auswerten. Rechner von [PERSON_02] forensisch sichern, falls der Anhang geöffnet wurde.", "prioritaet": "hoch"},
             {"text": f"Abklären, ob zu {DOMAIN2} weitere Anzeigen vorliegen.", "prioritaet": "mittel"},
+            {"text": f"Fall {frueher['fall']} beiziehen und prüfen, ob sich die Editionsbegehren an den Hosting-Anbieter zusammenlegen lassen.",
+             "prioritaet": "mittel"},
             {"text": "Freigabe für aktive Massnahmen und Dark-Web-Recherche prüfen, um den Stand der Phishing-Seite und der Leak-Seite zu dokumentieren.", "prioritaet": "mittel"},
             {"text": "Indikatoren (Anhang indikatoren.csv) an die zuständige Meldestelle und die IT-Sicherheit der [ORG_01] weitergeben.", "prioritaet": "tief"}],
         "glossar": [
@@ -849,6 +937,8 @@ def befunde(p: dict[str, str], k: dict[str, dict], stand: str) -> dict:
             {"begriff": "Börse (Handelsplattform)", "erklaerung": "Unternehmen, bei dem Kunden Kryptowährungen kaufen, verkaufen und verwahren. Es kennt seine Kunden und führt für jeden eigene Einzahlungsadressen."},
             {"begriff": "Anonymisierungsdienst", "erklaerung": "Dienst, der die eigene Internetadresse verbirgt: VPN, Proxy, das Tor-Netz. Bei einem Residential Proxy läuft der Verkehr über den Anschluss eines Dritten, meist ohne dessen Wissen."},
             {"begriff": "Editionsbegehren", "erklaerung": "Aufforderung einer Behörde an ein Unternehmen, bestimmte Unterlagen oder Daten herauszugeben."},
+            {"begriff": "Fall-DB", "erklaerung": "Verzeichnis der technischen Indikatoren früherer Fälle dieses Arbeitsplatzes. Der Abgleich zeigt, ob ein "
+                                                 "Wert schon in einem anderen Fall vorkam. Platzhalter werden nie verglichen."},
             {"begriff": "Hash (SHA-256)", "erklaerung": "Digitaler Fingerabdruck einer Datei. Gleicher Hash bedeutet gleiche Datei, unabhängig vom Dateinamen."},
             {"begriff": "Infostealer", "erklaerung": "Schadsoftware, die gespeicherte Passwörter, Sitzungsdaten und Ähnliches vom Rechner sammelt und an die Täter schickt."},
             {"begriff": "Mischdienst", "erklaerung": "Dienst oder Verfahren, bei dem viele Beteiligte gleich hohe Beträge zusammenlegen und neu verteilen, damit sich nicht mehr sagen lässt, welches Geld von wem kam."},
@@ -885,7 +975,21 @@ def main() -> int:
     if not fallwerkzeug.aufnehmen(FALL, [str(quelle)], None, None):
         print("FEHLER: Das Musterdokument besteht die PII-Prüfung nicht.", file=sys.stderr)
         return 1
+    indikatorliste()        # Phase 1: die Indikatoren aus dem Eingangsdokument
 
+    # Eine eigene Fall-DB nur für diesen Lauf, mit einem erfundenen früheren Fall: Die Fall-DB des Arbeitsplatzes bleibt unberührt,
+    # und der Musterfall fällt auf jedem Rechner gleich aus
+    db_ordner = Path(tempfile.mkdtemp(prefix="musterfall-db-"))
+    os.environ["OSINT_DB"] = str(db_ordner)
+    try:
+        falldb.eintrag_schreiben(frueherer_fall())
+        return _ermitteln_und_erzeugen(pfad)
+    finally:
+        os.environ.pop("OSINT_DB", None)
+        plattform.baum_loeschen(db_ordner)
+
+
+def _ermitteln_und_erzeugen(pfad: Path) -> int:
     # 2. Ermitteln, mit vorgefertigten Antworten und gestellter Uhr
     uhr = Uhr(datetime(2026, 11, 12, 8, 2, 0, tzinfo=timezone.utc))
     kern.uhr, kern.transport = uhr, httpx.MockTransport(antworten)

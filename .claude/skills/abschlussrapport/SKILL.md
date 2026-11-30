@@ -97,6 +97,14 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
 - Jeder Befund hat eine `erlaeuterung`.
 - Jeder Indikator hat `herkunft`. Wer als `boesartig` oder `verdaechtig` gilt, hat einen Beleg.
 - Beziehungen und Zeitpunkte stützen sich auf `belege` oder auf `quelle` (Fundstelle im Eingangsdokument).
+- Aus `beziehungen` zeichnet der Generator den Beziehungsgraf: je Gruppe zusammenhängender Indikatoren ein Bild, eine
+  grosse Gruppe in Teilen, die übrigen Indikatoren als Liste «Ohne Verbindung». Die Stelle einer Beziehung in der
+  Liste ist ihre Nummer (Beziehung 1, 2 …), im Bild, in der Tabelle «Verbindungen» und in den Meldungen des Werkzeugs.
+  Halte `art` kurz (wenige Wörter, etwa «zeigt auf», «liegt auf», «zahlt an»): Eine kurze Art steht an der Linie,
+  eine lange nur als Nummer, ihr Wortlaut dann in der Tabelle. Die Richtung ist `von` → `nach`, wie der Satz «I-02
+  liegt auf I-01». Zeichnen, Anordnen und Kürzen besorgt das Werkzeug, du beschreibst nur die Beziehungen. Viele
+  Indikatoren an einem Indikator fasst es zu Sammelkarten zusammen (dann mit Nummer und Art am Eintrag); das ist
+  gewollt und kein Grund, Beziehungen wegzulassen oder zusammenzulegen.
 - Für den endgültigen Rapport ist jeder Befund gegengeprüft. `widerlegt` darf nicht stehen bleiben.
 - Bei einer Auswertung des Gateways (`krypto_…`) zählen für `hoch` die Quellen, aus denen ihre Tatsachen stammen
   (Feld `quellen` im Protokolleintrag). Ein Geldfluss aus einer Quelle ist also höchstens `mittel`.
@@ -119,6 +127,21 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
 - Hat der Sachbearbeiter Pflichtquellen vorgegeben, prüft das Werkzeug am Protokoll, ob jede für jeden passenden Indikator
   aus den Eingangsdokumenten gefragt wurde. Die Tabelle dazu setzt der Generator in Abschnitt 4, du schreibst sie nicht.
   Ein Hinweis «Pflichtquelle … ist fehlgeschlagen» gehört unter `luecken`, mit dem Beleg.
+
+- **Bezüge zu anderen Fällen.** Den Abschnitt dieses Namens (in Abschnitt 7) setzt der Generator aus der jüngsten Auswertung
+  von `fall_bezuege`: Stärke, Indikator, anderer Fall, Wert und Bewertung dort, Art des Bezugs, Beleg. Ohne Treffer steht
+  «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht abgeglichen». Du schreibst ihn nicht ab. Ein Befund, der einen
+  Bezug nennt (die Fall-ID eines anderen Falls, «in einem früheren Fall», «in zwei früheren Fällen», «in der Falldatenbank»,
+  «in einem Verfahren dieses Arbeitsplatzes»), braucht unter `belege` die Auswertung von `fall_bezuege` oder `fall_suche`, die
+  ihn zeigt. Stammt ein Hinweis auf ein anderes Verfahren aus dem Eingangsdokument, nennt der Befund die Fundstelle. Zeigt die
+  Auswertung zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform), ist der
+  Befund keine Feststellung, sondern eine Hypothese. Gibt es zu einem Fall starke und schwache Bezüge, gehört der schwache in
+  einen eigenen Befund mit `art: "hypothese"` (im Musterfall B-14 und B-15). So schreibst du einen Bezug: «Die IP-Adresse 203.0.113.7 kam
+  auch im Fall 2026-0117 vor (aufgenommen am …), dort bewertet als bösartig.» Die Erläuterung sagt, dass das ein Ansatz ist,
+  beide Fälle zusammen anzusehen, und nicht heisst, dass dieselbe Person dahintersteht. Platzhalter im Titel des anderen
+  Falls stehen als «[Platzhalter]» da und bleiben so. Kam nach dem letzten Abgleich ein Indikator dazu, meldet das Werkzeug
+  einen Hinweis: Dann gleicht die Hauptsitzung noch einmal ab.
+- Ist der Rapport erzeugt, kommt der Fall in die Fall-DB des Arbeitsplatzes (`db/`, nur über das Werkzeug). Der Musterfall nie.
 
 Meldet das Werkzeug einen Mangel, behebst du ihn an der Sache: Beleg nachtragen, Sicherheit senken, Aussage zur
 Hypothese machen oder streichen. Du erfindest keine P-Nummern und verbiegst keine Aussage, damit sie durchgeht.

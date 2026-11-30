@@ -522,7 +522,7 @@ def _us_seite(nr: int, ziel: str = "kundenportal.example.org") -> dict:
 
 def us_suche(frage: str, anzahl: int) -> dict:
     """GET /api/v1/search/. Zähler: total (bei sehr vielen Treffern auf 10000 begrenzt). has_more ist nur dann wahr, nicht schon,
-    wenn weitere Seiten folgen (am 28.11.2026: 397 Treffer, einer gezeigt, has_more false). Das kostenlose Konto sieht 365 Tage weit."""
+    wenn weitere Seiten folgen (am 28.11.2026: 397 Treffer, einer gezeigt, has_more false). Wie weit die Suche zurückreicht, nennt die Antwort (am 16.11.2026: 365 Tage)."""
     if "ohne-treffer" in frage or "neu-" in frage:
         return {"results": [], "total": 0, "took": 3, "has_more": False, "search_date_limit_days": 365}
     treffer = [{"canonical": {"task": {"url": "https://kundenportal.example.org/login"}, "page": {"url": "https://kundenportal.example.org/login"}},

@@ -54,6 +54,24 @@
   "art": "echt"
  },
  {
+  "name": "fall_bezuege",
+  "werkzeug": "fall_bezuege",
+  "quelle": "Gateway",
+  "ziel": "MUSTER-2026-001",
+  "datei": "fall_bezuege.json",
+  "herkunft": "aus dem Musterfall (Auswertung P-0093): Abgleich mit einem erfundenen früheren Fall in einer eigenen Fall-DB",
+  "art": "form"
+ },
+ {
+  "name": "fall_suche",
+  "werkzeug": "fall_suche",
+  "quelle": "Gateway",
+  "ziel": "rechnung-portal.example",
+  "datei": "fall_suche.json",
+  "herkunft": "aus dem Musterfall (Auswertung P-0092): Suche eines Pivots in einer eigenen Fall-DB mit einem erfundenen früheren Fall",
+  "art": "form"
+ },
+ {
   "name": "ip_abruf.abuseipdb",
   "werkzeug": "ip_abruf",
   "quelle": "AbuseIPDB",
