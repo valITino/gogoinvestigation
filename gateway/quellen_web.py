@@ -98,7 +98,7 @@ async def urlquery_suche(fall: Fall, zweck: Zweck,
     abfrage_text, art = uq_abfrage(q, art)
     a = await abfrage(fall, zweck, werkzeug="urlquery_suche", quelle="urlquery", ziel=q, ziel_typ="suchtext",
                       url=f"{UQ}/search/reports/", params={"query": abfrage_text, "limit": limit, "offset": 0},
-                      kopf=_uq_kopf())
+                      kopf=_uq_kopf(), kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     berichte = (a.daten or {}).get("reports") or []
@@ -116,7 +116,7 @@ async def urlquery_bericht(fall: Fall, zweck: Zweck, bericht_id: str) -> dict:
     Weiterleitungen, nachgeladene Dateien, erkannte Phishing-Kits, IDS-Alarme. Passiv."""
     bid = pruef_muster(bericht_id, r"[A-Za-z0-9-]{8,64}", "bericht_id")
     a = await abfrage(fall, zweck, werkzeug="urlquery_bericht", quelle="urlquery", ziel=bid,
-                      ziel_typ="bericht", url=f"{UQ}/report/{bid}", kopf=_uq_kopf())
+                      ziel_typ="bericht", url=f"{UQ}/report/{bid}", kopf=_uq_kopf(), kontingent=True)
     if a.ergebnis != "ok":
         return a.als_dict()
     b = a.daten or {}
@@ -155,7 +155,7 @@ async def urlquery_reputation(fall: Fall, zweck: Zweck, url: str) -> dict:
     """urlquery: Kurzurteil zu einer URL (z. B. phishing, malware, unbekannt). Passiv."""
     u = pruef_url(url)
     a = await abfrage(fall, zweck, werkzeug="urlquery_reputation", quelle="urlquery", ziel=u, ziel_typ="url",
-                      url=f"{UQ}/reputation/check/", params={"query": u}, kopf=_uq_kopf())
+                      url=f"{UQ}/reputation/check/", params={"query": u}, kopf=_uq_kopf(), kontingent=True)
     return a.als_dict(a.daten if a.ergebnis == "ok" else None)
 
 
@@ -168,7 +168,7 @@ async def urlquery_einreichen(fall: Fall, zweck: Zweck, url: str) -> dict:
     u = pruef_url(url)
     a = await abfrage(fall, zweck, werkzeug="urlquery_einreichen", quelle="urlquery", ziel=u, ziel_typ="url",
                       url=f"{UQ}/submit/url", methode="POST", json_koerper={"url": u, "access": "private"},
-                      kopf=_uq_kopf(), art="aktiv", freigabe="aktiv", cache_h=0)
+                      kopf=_uq_kopf(), art="aktiv", freigabe="aktiv", cache_h=0, kontingent=True)
     return a.als_dict(nimm(a.daten, "queue_id", "report_id", "status", "access") if a.ergebnis == "ok" else None)
 
 
@@ -177,7 +177,7 @@ async def urlquery_status(fall: Fall, zweck: Zweck, queue_id: str) -> dict:
     """urlquery: Stand einer Einreichung abfragen. Liefert die report_id, sobald der Bericht fertig ist."""
     qid = pruef_muster(queue_id, r"[A-Za-z0-9-]{8,64}", "queue_id")
     a = await abfrage(fall, zweck, werkzeug="urlquery_status", quelle="urlquery", ziel=qid,
-                      ziel_typ="einreichung", url=f"{UQ}/submit/status/{qid}", kopf=_uq_kopf(), cache_h=0)
+                      ziel_typ="einreichung", url=f"{UQ}/submit/status/{qid}", kopf=_uq_kopf(), cache_h=0, kontingent=True)
     return a.als_dict(nimm(a.daten, "queue_id", "report_id", "status") if a.ergebnis == "ok" else None)
 
 

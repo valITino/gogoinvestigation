@@ -15,7 +15,7 @@ Der Rapport wird nur erzeugt, wenn jede Aussage belegt ist. Geprüft wird unter 
   - Sicherheit 'hoch' stützt sich auf mindestens zwei verschiedene Quellen. Bei einer Auswertung des Gateways
     (Geldfluss, Zuordnung) zählen die Quellen, aus denen ihre Tatsachen stammen.
   - Ein Geldfluss-Diagramm verweist auf eine Auswertung von krypto_geldfluss in der Fallakte.
-  - Jede IP-Adresse trägt den Wert, ob sie der Ausgang eines Anonymisierungsdienstes ist: «ja», «kein Hinweis» oder
+  - Jede IP-Adresse trägt den Wert, ob sie zu einem Anonymisierungsdienst gehört: «ja», «kein Hinweis» oder
     «nicht geprüft». Der Wert muss zu dem passen, was ip_einordnung oder eine von Hand erfasste Abklärung in der
     Fallakte ergeben hat. Eine Empfehlung an einen Zugangsanbieter nennt die betroffene IP und bekommt den Vorbehalt,
     der zum Wert gehört.
@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import pflichtquellen, plattform  # noqa: E402
+from gateway import pflichtquellen, plattform, quellen as quellenverzeichnis  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -80,12 +80,16 @@ def _einmal(werte: list) -> list:
 
 
 def ip_stand(ip: str, protokoll: dict[str, dict], pfad: Path | None) -> dict:
-    """Was die Fallakte zur Frage sagt, ob eine IP der Ausgang eines Anonymisierungsdienstes ist (VPN, Proxy, Tor,
-    Residential Proxy). Gelesen werden die Rohdateien aller Auswertungen von ip_einordnung und aller von Hand erfassten
-    Abklärungen zu dieser Adresse. Nichts davon stammt aus befunde.json.
+    """Was die Fallakte zur Frage sagt, ob eine IP zu einem Anonymisierungsdienst gehört (VPN, Proxy, Tor, Residential Proxy).
+    Gelesen werden die Rohdateien aller Auswertungen von ip_einordnung und aller von Hand erfassten Abklärungen zu dieser
+    Adresse. Nichts davon stammt aus befunde.json.
 
     Führt eine Stimme die Adresse, heisst der Wert «ja», auch wenn eine andere sie nicht führt (dann mit Vermerk
-    «Quellen uneinig»). «kein Hinweis» ist kein «nein». Ohne verwertbare Stimme: «nicht geprüft»."""
+    «Quellen uneinig»). «kein Hinweis» ist kein «nein». Ohne verwertbare Stimme: «nicht geprüft».
+
+    ``quellen`` nennt bei «ja» nur die Quellen, die die Adresse führen, bei «kein Hinweis» die befragten. Rolle (Ausgang,
+    Eingang), gelöschter Eintrag und Ansatzpunkt kommen aus der jüngsten Auswertung des Gateways mit «ja»: Der Rapport bildet
+    dazu keine eigenen Sätze."""
     stimmen: list[dict] = []
     for e in protokoll.values():
         if e.get("ziel") != ip or e.get("ergebnis") != "ok":
@@ -101,10 +105,19 @@ def ip_stand(ip: str, protokoll: dict[str, dict], pfad: Path | None) -> dict:
         if gateway:
             b = roh.get("befund") or {}
             a = b.get("anonymisierung") or {}
+            # «geantwortet» sind alle Quellen, die sich zur Frage geäussert haben, auch die, die die Adresse nicht führen. Hinter
+            # «laut» gehören nur die aus «aussagen»: Bis zum 29.11.2026 standen dort alle
+            fuehrend = [str(x["quelle"]) for x in a.get("aussagen") or [] if isinstance(x, dict) and x.get("quelle")]
             stimmen.append({"beleg": e["id"], "von_hand": False, "wert": a.get("wert"), "vermerk": a.get("vermerk"),
                             "residential": bool(a.get("residential")), "dienste": a.get("dienste") or [], "arten": a.get("arten") or [],
-                            "quellen": a.get("geantwortet") or [], "abfragezeit": b.get("abfragezeit"), "tatzeit": b.get("tatzeit"),
-                            "netz": b.get("netz") or {}, "anschlussart": b.get("anschlussart") or [], "erklaerung": b.get("erklaerung")})
+                            "quellen": a.get("geantwortet") or [], "fuehrend": fuehrend,
+                            "rollen": a.get("rollen") if isinstance(a.get("rollen"), dict) else {}, "rolle": a.get("rolle"),
+                            "rollen_arten": a.get("rollen_arten") if isinstance(a.get("rollen_arten"), dict) else {},
+                            "nur_geloescht": bool(a.get("nur_geloescht")), "firmenzugang": a.get("firmenzugang") or [],
+                            "proxy_netz": a.get("proxy_netz") or [], "abfragezeit": b.get("abfragezeit"),
+                            "aelteste_antwort": b.get("aelteste_antwort"), "tatzeit": b.get("tatzeit"),
+                            "netz": b.get("netz") or {}, "anschlussart": b.get("anschlussart") or [], "erklaerung": b.get("erklaerung"),
+                            "ansatzpunkt": b.get("ansatzpunkt")})
         else:
             a = roh.get("anonymisierung") or {}
             stimmen.append({"beleg": e["id"], "von_hand": True, "wert": a.get("wert"), "residential": bool(a.get("residential")),
@@ -115,39 +128,62 @@ def ip_stand(ip: str, protokoll: dict[str, dict], pfad: Path | None) -> dict:
     wert = "ja" if "ja" in werte else "kein Hinweis" if "kein Hinweis" in werte else "nicht geprüft"
     ja = [s for s in stimmen if s.get("wert") == "ja"]
     uneinig = bool(ja) and ("kein Hinweis" in werte or any(s.get("vermerk") for s in ja))
+    gateway_ja = next((s for s in reversed(ja) if not s["von_hand"]), None)      # die jüngste Auswertung des Gateways mit «ja»
+    bezug = gateway_ja or next((s for s in reversed(stimmen) if not s["von_hand"] and s.get("wert") in IP_WERTE), {})
     return {"wert": wert, "vermerk": "Quellen uneinig" if uneinig else None, "stimmen": stimmen,
             "belege": [s["beleg"] for s in stimmen], "unlesbar": [s["beleg"] for s in stimmen if s.get("wert") not in IP_WERTE],
             "residential": any(s.get("residential") for s in ja), "dienste": _einmal([d for s in ja for d in s.get("dienste") or []]),
             "arten": _einmal([x for s in ja for x in s.get("arten") or []]),
-            "quellen": _einmal([q for s in (ja or stimmen) if s.get("wert") in ("ja", "kein Hinweis") for q in s.get("quellen") or []])}
+            "quellen": (_einmal([q for s in ja for q in s.get("fuehrend") or s.get("quellen") or []]) if ja else
+                        _einmal([q for s in stimmen if s.get("wert") == "kein Hinweis" for q in s.get("quellen") or []])),
+            "ansatzpunkt": (gateway_ja or {}).get("ansatzpunkt"), "rollen": (gateway_ja or {}).get("rollen") or {},
+            "rollen_arten": (gateway_ja or {}).get("rollen_arten") or {},
+            "rolle": (gateway_ja or {}).get("rolle"), "nur_geloescht": bool(ja) and all(s.get("nur_geloescht") for s in ja),
+            "firmenzugang": bezug.get("firmenzugang") or [], "proxy_netz": bezug.get("proxy_netz") or []}
 
 
 def ip_vorbehalt(ip: str, stand: dict, an_zugang: bool) -> str | None:
-    """Der Satz, den der Rapport zu einer Empfehlung setzt, die eine IP betrifft. Fester Wortlaut je Wert, damit er nie fehlt
-    und nie abgeschwächt wird. Eine Person nennt er nie: Eine IP-Adresse identifiziert niemanden."""
+    """Der Satz, den der Rapport zu einer Empfehlung setzt, die eine IP betrifft. Er fehlt nie und wird nie abgeschwächt: Bei
+    «ja» ist es der Ansatzpunkt, den das Gateway zur Auswertung geschrieben hat (fester Wortlaut im Code, in der Rohdatei
+    gesichert). Der Rapport bildet dazu keinen eigenen Satz mehr: Der eigene sagte bis zum 29.11.2026 «ist laut … der Ausgang»,
+    auch wenn keine Quelle eine Rolle nannte, der Eintrag gelöscht war oder die Adresse nur als Eingang geführt wurde.
+    Eine Person nennt er nie: Eine IP-Adresse identifiziert niemanden."""
+    # Nennt eine Quelle für das Netz der Adresse ein Merkmal für Residential Proxies (Spur: CALLBACK_PROXY), zählt das nicht als
+    # Eintrag. Es steht aber bei jeder Empfehlung zu dieser Adresse: Hinter ihr kann ein Unbeteiligter stehen. Ebenso der Zugang einer
+    # Firma: Auch dessen Betreiber kann wissen, wer über die Adresse kam. Der Ansatzpunkt des Gateways nennt beides schon
+    merkmal = (f" {', '.join(str(q) for q in stand['proxy_netz'])} nennt für das Netz der Adresse ein Merkmal für Residential Proxies "
+               "(CALLBACK_PROXY), ohne beobachteten Verkehr von dieser Adresse. Das gehört ins Begehren und in die Würdigung der Antwort."
+               if stand.get("proxy_netz") else "")
+    f = next((x for x in stand.get("firmenzugang") or [] if isinstance(x, dict)), None)
+    firma = (f" {f.get('quelle')} führt die Adresse als Zugang einer Firma ({f.get('art')}, Betreiber: {f.get('betreiber') or 'nicht genannt'}): "
+             "Auch dessen Betreiber kann wissen, wer über die Adresse kam." if f else "")
     if stand["wert"] == "ja":
-        wer = ", ".join(stand["quellen"]) or "den befragten Quellen"
-        if "Tor" in stand["arten"]:
-            t = (f"Zu {ip}: Die Adresse ist laut {wer} ein Ausgang des Tor-Netzes. Ein Begehren an den Netzbetreiber oder an den "
-                 "Betreiber des Ausgangs führt nicht zum Nutzer: Der Ausgang kennt die Herkunft der Verbindungen nicht.")
+        if stand.get("ansatzpunkt"):
+            t = f"Zu {ip}: {stand['ansatzpunkt']}"
         else:
-            dienst = ", ".join(stand["dienste"]) or "von den Quellen nicht benannt"
+            # Nur von Hand erfasst (oder eine Auswertung ohne Ansatzpunkt): Die Abklärung nennt Art und Dienst, keine Rolle
+            wer = ", ".join(stand["quellen"]) or "den befragten Quellen"
             art = f" ({', '.join(stand['arten'])})" if stand["arten"] else ""
-            t = (f"Zu {ip}: Die Adresse ist laut {wer} der Ausgang eines Anonymisierungsdienstes{art}. Zuerst ist der Betreiber des "
-                 f"Dienstes anzugehen ({dienst}): Nur er kann wissen, wer zur Tatzeit über die Adresse kam. Der Netzbetreiber oder "
-                 "Zugangsanbieter nennt nur den Kunden, dem die Adresse zugeteilt ist.")
-        if stand["residential"]:
+            dienst = ", ".join(stand["dienste"]) or "von der Quelle nicht benannt"
+            t = (f"Zu {ip}: Die Adresse gehört laut {wer} zu einem Anonymisierungsdienst{art}. Trifft das zu, nennt der Netzbetreiber "
+                 "oder Zugangsanbieter nur den Kunden, dem die Adresse zugeteilt ist. Wer zur Tatzeit über die Adresse kam, kann nur der "
+                 f"Betreiber des Dienstes wissen ({dienst}).")
+            if "Tor" in stand["arten"]:
+                t += (" Ist die Adresse ein Ausgang des Tor-Netzes, führt auch ein Begehren an dessen Betreiber nicht zum Nutzer: Der "
+                      "Ausgang kennt die Herkunft der Verbindungen nicht.")
+            t += firma + merkmal
+        if stand["residential"] and "Residential Proxy" not in t:
             t += (" Bei einem Residential Proxy läuft der Dienst über das Gerät eines Anschlussinhabers, der davon in der Regel "
                   "nichts weiss. Er ist voraussichtlich unbeteiligt.")
-        if stand["vermerk"]:
-            t += " Die Quellen sind uneinig."
+        if stand["vermerk"] and "uneinig" not in t:
+            t += " Die Abklärungen in der Fallakte sind uneinig, siehe Einordnung der IP-Adressen."
         return t
     if stand["wert"] == "nicht geprüft":
         return (f"Zu {ip}: Ob die Adresse zu einem Anonymisierungsdienst gehört, ist nicht geprüft. {IP_VORBEHALT} Die Abklärung vor "
-                "einem Begehren nachholen: mit dem Werkzeug ip_einordnung, oder von Hand und als Beleg erfasst (tools/beleg.py).")
-    if an_zugang:
+                "einem Begehren nachholen: mit dem Werkzeug ip_einordnung, oder von Hand und als Beleg erfasst (tools/beleg.py)." + firma + merkmal)
+    if an_zugang or merkmal or firma:
         return (f"Zu {ip}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: {', '.join(stand['quellen']) or '–'}). "
-                f"Das ist kein «nein». {IP_VORBEHALT}")
+                f"Das ist kein «nein». {IP_VORBEHALT}" + firma + merkmal)
     return None
 
 
@@ -504,8 +540,9 @@ def ip_abschnitt(indikatoren: list[dict], protokoll: dict[str, dict], pfad: Path
     if not ips:
         return ""
     h = ["<h3>Einordnung der IP-Adressen</h3>"
-         "<p class='klein'>Für jede IP-Adresse ist festgehalten, ob sie der Ausgang eines Anonymisierungsdienstes ist (VPN, Proxy, Tor, "
-         "Residential Proxy). «ja» heisst: Mindestens eine Quelle führt die Adresse. «kein Hinweis» heisst: Die befragten Quellen "
+         "<p class='klein'>Für jede IP-Adresse ist festgehalten, ob sie zu einem Anonymisierungsdienst gehört (VPN, Proxy, Tor, "
+         "Residential Proxy). «ja» heisst: Mindestens eine Quelle führt die Adresse. Ob als Ausgang oder als Eingang des Dienstes, "
+         "steht dabei, wenn eine Quelle es nennt. «kein Hinweis» heisst: Die befragten Quellen "
          "führen sie nicht. Das ist kein «nein». «nicht geprüft» heisst: Keine Quelle konnte dazu befragt werden. "
          f"{esc(IP_VORBEHALT)} Die Auskunft gilt für den Abfragezeitpunkt, nicht ohne Weiteres für die Tatzeit.</p>"
          '<div class="tabelle-breit"><table><tr><th>Nr.</th><th>IP-Adresse und Netz</th><th>Art des Anschlusses</th>'
@@ -520,12 +557,26 @@ def ip_abschnitt(indikatoren: list[dict], protokoll: dict[str, dict], pfad: Path
             zusatz.append("; ".join(x for x in (", ".join(stand["arten"]), ("Dienst: " + ", ".join(stand["dienste"])) if stand["dienste"] else "") if x)
                           or "Art und Dienst von der Quelle nicht benannt")
             zusatz.append("Laut " + ", ".join(stand["quellen"]))
+            je_rolle: dict[str, list[str]] = {}
+            mehrere = len(stand["arten"]) > 1
+            for quelle, rolle in stand["rollen"].items():       # die Rolle steht bei der Quelle, die sie nennt, für die Art, zu der sie sie nennt
+                arten = stand.get("rollen_arten", {}).get(quelle) or []
+                je_rolle.setdefault(str(rolle) + (f" ({', '.join(map(str, arten))})" if mehrere and arten else ""), []).append(str(quelle))
+            zusatz.extend(f"Als {rolle} geführt von {', '.join(wer)}" for rolle, wer in je_rolle.items())
+            if stand["rolle"] == "Eingang":
+                zusatz.append("Als Ausgang führt sie keine Quelle")
+            if stand["nur_geloescht"]:
+                zusatz.append("Eintrag gelöscht: Zum Abfragezeitpunkt führt die Quelle die Adresse nicht mehr")
             if stand["residential"]:
                 zusatz.append("Privat- oder Mobilfunkanschluss: Inhaber voraussichtlich unbeteiligt")
         elif stand["wert"] == "kein Hinweis":
             zusatz.append("Befragt: " + ", ".join(stand["quellen"]))
         else:
             zusatz.append("Keine Quelle konnte befragt werden")
+        if stand["firmenzugang"]:
+            zusatz.append("Als Zugang einer Firma geführt von " + ", ".join(_einmal([str(f.get("quelle")) for f in stand["firmenzugang"] if isinstance(f, dict)])))
+        if stand["proxy_netz"]:
+            zusatz.append(f"Merkmal für Residential Proxies am Netz der Adresse ({', '.join(str(q) for q in stand['proxy_netz'])}), kein Eintrag")
         if stand["vermerk"]:
             zusatz.append(stand["vermerk"])
         for s in stimmen:
@@ -533,6 +584,8 @@ def ip_abschnitt(indikatoren: list[dict], protokoll: dict[str, dict], pfad: Path
                 zusatz.append(f"Von Hand erfasst ({s['beleg']}) durch {s.get('durch') or '?'}")
         arten = "<br>".join(f"{esc(str(x.get('art')))} <span class='klein'>({esc(str(x.get('quelle')))})</span>" for x in letzte.get("anschlussart") or [])
         zeiten = "<br>".join(f"{'von Hand, ' if s['von_hand'] else ''}Abfrage {esc(zeit_zeigen(s.get('abfragezeit')) or '–')}"
+                             # ein Teil der Antworten kam aus dem Fall-Cache: Die Auskunft ist so alt wie die Abfrage von damals
+                             + (f"<br>älteste Antwort {esc(zeit_zeigen(s['aelteste_antwort']))} (Fall-Cache)" if s.get("aelteste_antwort") else "")
                              + (f"<br>Tatzeit {esc(zeit_zeigen(s['tatzeit']))}" if s.get("tatzeit") else "") for s in stimmen[-2:])
         h.append(f"<tr><td class='nw'><a class='beleg' href='#{esc(i.get('id', ''))}'>{esc(i.get('id', ''))}</a></td>"
                  f"<td><span class='mono'>{esc(str(i['wert']))}</span><div class='klein'>{esc(_netz_text(letzte.get('netz') or {})) or '–'}</div></td>"
@@ -563,6 +616,7 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
          "Eingangsdokumenten abzufragen, zu dem sie etwas sagen kann. Suchquellen und Quellen für Gruppen und Konten mindestens einmal. "
          "Die Tabelle zeigt, was das Protokoll dazu enthält.</p>",
          '<div class="tabelle-breit"><table><tr><th>Quelle</th><th>Fällig für</th><th>Stand</th><th>Belege</th></tr>']
+    ausgesetzt = False
     for z in s["zeilen"]:
         text, farbe = PFLICHT_MARKE.get(z["stand"], (z["stand"], None))
         if z["einmal"]:
@@ -570,11 +624,18 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
         else:
             faellig = " ".join(f'<a class="beleg" href="#{esc(i)}">{esc(i)}</a>' for i in z["faellig"]) or "–"
         belege = list(dict.fromkeys(b for i in z["faellig"] for b in z["belege"].get(i, [])[:1]))
+        # Wofür nicht gefragt wurde, weil die Quelle nach einer Abweisung ausgesetzt war, steht nicht unter «Fehlschlag für»: Dort ging
+        # keine Abfrage hinaus. Der Grund der Zeile nennt es mit dem Beleg der Abweisung (pflichtquellen.ausgesetzt_text). Bis zum
+        # 29.11.2026 stand beides zusammen da, mit der Legende «Die Quelle wurde gefragt und hat nicht verwertbar geantwortet»
+        gescheitert = [i for i in z["fehlgeschlagen"] if i not in (z.get("ausgesetzt") or {})]
+        ausgesetzt = ausgesetzt or bool(z.get("ausgesetzt"))
+        if z["stand"] == "fehlgeschlagen" and z.get("ausgesetzt") and not gescheitert:      # gescheitert ist hier keine einzige Abfrage
+            text = "✕ nicht gefragt (ausgesetzt)"
         zusatz = []
         if z["stand"] != "erfuellt" and z["erfuellt"] and not z["einmal"]:
             zusatz.append(f"abgefragt für {len(z['erfuellt'])} von {len(z['faellig'])}")
-        if z["fehlgeschlagen"] and not z["einmal"]:
-            zusatz.append("Fehlschlag für " + ", ".join(z["fehlgeschlagen"]))
+        if gescheitert and not z["einmal"]:
+            zusatz.append("Fehlschlag für " + ", ".join(gescheitert))
         if z["offen"] and not z["einmal"]:
             zusatz.append("nicht abgefragt für " + ", ".join(z["offen"]))
         if z["grund"]:
@@ -583,7 +644,12 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
                  + (f"<div class='klein'>{esc(' · '.join(zusatz))}</div>" if zusatz else "") + "</td>"
                  f"<td>{beleg_links(belege, protokoll) if belege else STRICH}</td></tr>")
     h.append("</table></div><p class='klein'>«Abgefragt» heisst: Zu jedem passenden Indikator steht eine Abfrage bei dieser Quelle im Protokoll, "
-             "mit oder ohne Treffer. «Fehlschlag»: Die Quelle wurde gefragt und hat nicht verwertbar geantwortet. «Entfällt»: Der Fall enthält "
+             "mit oder ohne Treffer. «Fehlschlag»: Die Quelle wurde gefragt und hat nicht verwertbar geantwortet. "
+             + ("«Nicht gefragt»: Hier ging keine Abfrage hinaus. Die Quelle hatte zuvor abgewiesen, und das Gateway hat sie deshalb "
+                "ausgesetzt, je nach Quelle für den Rest des Aufrufs oder bis zum Neustart des Gateways. Der genannte Beleg zeigt die "
+                "Abweisung, der Beleg in der Tabelle den Eintrag, der festhält, dass hier gefragt werden sollte. Für die Vorgabe ist das "
+                "eine Lücke wie ein Fehlschlag. " if ausgesetzt else "")
+             + "«Entfällt»: Der Fall enthält "
              "keinen Indikator, zu dem die Quelle etwas sagen könnte. Weitere Quellen hat das Team nach eigenem Ermessen gefragt.</p>")
     return "\n".join(h)
 
@@ -604,7 +670,9 @@ def kennzahlen(b: dict, eintraege: list[dict]) -> dict:
             "ohne_treffer": sum(1 for e in abfragen if e.get("ergebnis") == "kein_treffer"),
             "fehlgeschlagen": sum(1 for e in abfragen if e.get("ergebnis") == "fehler"),
             "abgelehnt": sum(1 for e in abfragen if e.get("ergebnis") == "abgelehnt"),
-            "nicht_ausgefuehrt": [e for e in eintraege if e.get("ergebnis") == "nicht_ausgefuehrt"],      # Robin: verlangt, es ging nichts hinaus
+            # verlangt, es ging nichts hinaus: Aufrufe von Robin (Tor nicht bereit) und Abfragen des Gateways an eine Quelle, die nach
+            # einer Abweisung ausgesetzt war. Diese tragen den Vermerk «ausgesetzt» (ohne_ausfuehrung_satz nennt beide getrennt)
+            "nicht_ausgefuehrt": [e for e in eintraege if e.get("ergebnis") == "nicht_ausgefuehrt"],
             "befunde": len(befunde),
             "gegengeprueft": sum(1 for f in befunde if f.get("gegenpruefung") in ("bestaetigt", "eingeschraenkt"))}
 
@@ -616,16 +684,34 @@ def abfragen_zusatz(k: dict) -> str:
 
 
 def ohne_ausfuehrung_satz(k: dict) -> str:
-    """Ein Satz zu den Aufrufen, die einen Beleg haben, aber nichts ausgeführt haben (Robin: Tor nicht bereit, Bereich nicht genannt).
-    Leer, wenn es keine gibt. Auch die Oberfläche nimmt ihn von hier."""
-    nie = k["nicht_ausgefuehrt"]
-    if not nie:
-        return ""
-    gruende = Counter((e.get("fehler") or "ohne Meldung").strip() for e in nie)
-    return (f"Verlangt, aber nicht ausgeführt: {len(nie)} {'Aufruf' if len(nie) == 1 else 'Aufrufe'} ({', '.join(e['id'] for e in nie[:12])}{' …' if len(nie) > 12 else ''}). "
-            + " ".join(f"{n}-mal: {g}" for g, n in gruende.most_common(3))
-            + " Sie zählen nicht als Abfrage und belegen keine Suche und keine gelesene Seite. Einzelheiten und weitere nicht ausgeführte "
-              "Aufrufe: Ermittlungsprotokoll, Abschnitte 3 und 4.")
+    """Was einen Beleg hat, aber nicht ausgeführt wurde, in einem Satz je Art. Leer, wenn es nichts davon gibt. Auch die Oberfläche
+    nimmt den Text von hier. Zwei Arten, die an verschiedenen Stellen des Ermittlungsprotokolls stehen:
+
+    - Aufrufe von Robin, die nichts ausführten (Tor nicht bereit, Bereich nicht genannt): Abschnitt 3.
+    - Abfragen des Gateways, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war (Vermerk ``ausgesetzt``):
+      Abschnitt 2. Bis zum 29.11.2026 standen sie im Satz zu Robin: «belegen keine Suche und keine gelesene Seite … Abschnitte 3 und 4»."""
+    nie = [e for e in k["nicht_ausgefuehrt"] if not e.get("ausgesetzt")]
+    ausgesetzt = [e for e in k["nicht_ausgefuehrt"] if e.get("ausgesetzt")]
+    saetze = []
+    if nie:
+        gruende = Counter((e.get("fehler") or "ohne Meldung").strip() for e in nie)
+        saetze.append(f"Verlangt, aber nicht ausgeführt: {len(nie)} {'Aufruf' if len(nie) == 1 else 'Aufrufe'} ({', '.join(e['id'] for e in nie[:12])}{' …' if len(nie) > 12 else ''}). "
+                      + " ".join(f"{n}-mal: {g}" for g, n in gruende.most_common(3))
+                      + " Sie zählen nicht als Abfrage und belegen keine Suche und keine gelesene Seite. Einzelheiten und weitere nicht ausgeführte "
+                        "Aufrufe: Ermittlungsprotokoll, Abschnitte 3 und 4.")
+    if ausgesetzt:
+        quellen = Counter(str(e.get("quelle") or "?") for e in ausgesetzt)
+        wegen = list(dict.fromkeys((e["ausgesetzt"].get("wegen") if isinstance(e["ausgesetzt"], dict) else None) for e in ausgesetzt))
+        belege = [w for w in wegen if w]
+        woher = ((f"Beleg der Abweisung: {', '.join(belege[:6])}{' …' if len(belege) > 6 else ''}" if belege else "")
+                 + ("; " if belege and None in wegen else "") + (pflichtquellen.ANDERE_FALLAKTE if None in wegen else ""))
+        einer = len(ausgesetzt) == 1
+        saetze.append(f"Nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war: {len(ausgesetzt)} {'Eintrag' if einer else 'Einträge'} "
+                      f"({', '.join(e['id'] for e in ausgesetzt[:12])}{' …' if len(ausgesetzt) > 12 else ''}) zu "
+                      f"{', '.join(f'{q} ({n})' if len(quellen) > 1 else q for q, n in quellen.most_common())}. {woher[0].upper() + woher[1:]}. "
+                      f"Es ging nichts hinaus: {'Er zählt' if einer else 'Sie zählen'} nicht als Abfrage. "
+                      f"{'Der Eintrag steht' if einer else 'Jeder dieser Einträge steht'} mit seinem Grund im Ermittlungsprotokoll, Abschnitt 2.")
+    return " ".join(saetze)
 
 
 def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand: dict,
@@ -858,7 +944,11 @@ def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand:
                 if kettenstand.get("letzter_hash_extern") else "") +
              f"Prüfsumme befunde.json: <span class='mono'>{esc(b.get('_sha256', ''))}</span><br>"
              "Einzelnachweis aller Abfragen: <a href='Ermittlungsprotokoll.html'>Ermittlungsprotokoll.html</a>. "
-             f"Prüfung jederzeit wiederholbar mit <code>python3 tools/audit_pruefen.py {esc(fall_id)}</code>.</p>")
+             f"Prüfung jederzeit wiederholbar mit <code>python3 tools/audit_pruefen.py {esc(fall_id)}</code>.</p>"
+             # Wer Ergebnisse dieser Anbieter weitergibt, muss sie nennen: für jede Quelle, deren Belege der Rapport verwendet. Ein
+             # Beleg ohne Ergebnis zählt nicht: Die Grundlage einer Auswertung führt auch gescheiterte Teilabfragen, und von einem
+             # Anbieter, bei dem jede Abfrage scheiterte, stammt keine Angabe
+             + quellenverzeichnis.nennungen_fuer(protokoll.get(pid) for pid in verwendete_belege(b, protokoll)))
     if entwurf and (maengel or hinweise):
         h.append("<h2>Offene Mängel und Hinweise (Entwurf)</h2><ul>"
                  + "".join(f"<li><b>Mangel:</b> {esc(m)}</li>" for m in maengel)

@@ -65,7 +65,8 @@
     "benignTotal": 0,
     "tags": [
      "urlscan-ml"
-    ]
+    ],
+    "hinweis": "Kein angeschlossener Prüfdienst hat geurteilt (enginesTotal 0). Die Zeile entlastet die Seite nicht."
    },
    "gemeinschaft": {
     "score": 0,

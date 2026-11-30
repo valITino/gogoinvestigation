@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gateway import plattform  # noqa: E402
+from gateway import plattform, quellen as quellenverzeichnis  # noqa: E402
 
 if __name__ == "__main__":
     plattform.start()
@@ -34,7 +34,12 @@ section.blatt{break-before:page;page-break-before:always;margin-top:34px}
 section.blatt h1{font-size:19px;overflow-wrap:anywhere}
 details.lang>summary{display:none} details.lang{display:block}
 .hilfe{display:none}
+html,body{height:auto}
+body{overflow:visible}
 """
+# Die zwei letzten Regeln heben auf, was der Stil der Oberfläche für ihr festes Gerüst setzt (Höhe 100 %, kein Rollen am body):
+# Ohne sie zeigte das gespeicherte Dokument am Bildschirm nur die erste Bildschirmhöhe (gemessen am 28.11.2026 am Musterfall:
+# 64'154 Pixel Inhalt, Rollstand nach Mausrad und Taste Ende 0). Lesbar war es nur gedruckt oder als PDF.
 
 
 def _stil() -> str:
@@ -74,6 +79,8 @@ def bauen(fall_id: str) -> str:
            f"<tbody>{inhalt}</tbody></table>" if indikatoren else "<p class='klein'>Der Fall hat noch keine Indikatoren.</p>")
         + f"<h2>Abschnitte je Art des Indikators</h2><table><thead><tr><th>Art</th><th>Abschnitte in dieser Reihenfolge</th></tr></thead><tbody>{abschnitte}</tbody></table>")
     fuss = (f"<h2>Begriffe</h2>{seiten.begriffe()}"
+            # Genannt wird ein Anbieter nur, wenn eine Abfrage bei ihm ein Ergebnis hatte: Von einer gescheiterten stammt keine Angabe
+            + quellenverzeichnis.nennungen_fuer(fall.eintraege()) +
             f"<div class='fuss'>Stand der Daten: {len(fall.eintraege())} Protokolleinträge, Protokollkette {'unversehrt' if kette['ok'] else 'NICHT unversehrt'}. "
             f"Letzter Kettenwert: <span class='mono'>{esc(kette.get('letzter_hash') or '–')}</span><br>"
             f"Prüfsumme befunde.json: <span class='mono'>{esc(b.get('_sha256') or '–')}</span><br>"

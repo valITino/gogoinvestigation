@@ -3488,14 +3488,33 @@ def _():
             zeilen = dienste.oberflaeche_beenden(20)
             assert kind.wait(10) == 0 and zeilen == [(plattform.GUT, "Oberfläche", f"auf Port {port} beendet. Lief eine Ermittlung, ist sie angehalten")], zeilen
             assert not merker.exists() and not bitte.exists(), "nach dem Ende liegt weder Merker noch Bitte mehr da"
+            assert not list(bitte.parent.glob("*.neu")), "die Bitte entsteht über eine Zwischendatei, und die bleibt nicht liegen"
         finally:
             if kind.poll() is None:
                 kind.kill()
                 kind.wait()
+        # Unter Windows kann das Löschen der Bitte kurz scheitern (ein anderer Prozess hält die Datei offen). Die Oberfläche versucht es
+        # weiter, bis die Bitte weg ist: Erst daran sieht «aus», dass sie angenommen ist. Bis zum 30.11.2026 blieb sie nach einem Fehlschlag liegen
+        bitte.write_text("", encoding="utf-8")
+        echt_unlink, besetzt = Path.unlink, []
+
+        def unlink_besetzt(selbst, *mehr, **angaben):
+            if selbst == bitte and len(besetzt) < 3:
+                besetzt.append(selbst)
+                raise PermissionError(13, "Die Datei wird von einem anderen Prozess verwendet")
+            return echt_unlink(selbst, *mehr, **angaben)
+        Path.unlink = unlink_besetzt
+        try:
+            assert dienste.oberflaeche_soll_enden(port) and not bitte.exists() and len(besetzt) == 3, besetzt
+        finally:
+            Path.unlink = echt_unlink
         # Eine Oberfläche, die die Bitte annimmt und dann aufräumt (Ermittlungen anhalten braucht Zeit), antwortet eine Weile nicht.
-        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet
+        # Sie bekommt dafür mehr Zeit und wird nicht hart beendet. Der Kindprozess nimmt die Bitte an wie die Oberfläche: Er löscht sie und
+        # versucht es weiter, solange die Datei besetzt ist
         raeumt = ("import pathlib, sys, time\nbitte = pathlib.Path(sys.argv[1])\npathlib.Path(sys.argv[2]).write_text('')\n"
-                  "while not bitte.exists():\n    time.sleep(0.05)\nbitte.unlink()\ntime.sleep(3)\n")
+                  "while not bitte.exists():\n    time.sleep(0.05)\n"
+                  "for _ in range(40):\n    try:\n        bitte.unlink()\n        break\n    except FileNotFoundError:\n        break\n"
+                  "    except OSError:\n        time.sleep(0.05)\ntime.sleep(3)\n")
         bereit = merker.with_name("bereit")
         kind = subprocess.Popen([sys.executable, "-c", raeumt, str(bitte), str(bereit)])
         try:
@@ -3670,13 +3689,22 @@ def kwelt() -> kw.Welt:
     for name in KRYPTO_SCHLUESSEL:
         os.environ.pop(name, None)
     krypto_ketten._OHNE_PLAN.clear()
-    KFALL = f"KRYPTO-{len(list((PROJEKT / 'faelle').glob('KRYPTO-*'))) + 1:04d}"
-    for ordner in fallwerkzeug.UNTERORDNER:
-        (PROJEKT / "faelle" / KFALL / ordner).mkdir(parents=True)
-    fallwerkzeug.schreiben(PROJEKT / "faelle" / KFALL / "fall.json", {"fall_id": KFALL, "titel": "Selbsttest Blockchain", "freigaben": {}})
+    krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+    krypto_ketten._ETHERSCAN_OHNE_PLAN_FALL.clear()
+    KFALL = kfall_anlegen()
     welt = kw.Welt()
     kern.transport = httpx.MockTransport(welt.antwort)
     return welt
+
+
+def kfall_anlegen() -> str:
+    """Eine weitere leere Fallakte für die Blockchain-Tests. Der Zustand des Gateways bleibt, wie er ist: So lässt sich prüfen, was
+    ein Lauf des Gateways in einer zweiten Fallakte sagt."""
+    name = f"KRYPTO-{len(list((PROJEKT / 'faelle').glob('KRYPTO-*'))) + 1:04d}"
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (PROJEKT / "faelle" / name / ordner).mkdir(parents=True)
+    fallwerkzeug.schreiben(PROJEKT / "faelle" / name / "fall.json", {"fall_id": name, "titel": "Selbsttest Blockchain", "freigaben": {}})
+    return name
 
 
 def kruf(fn, *argumente, **angaben) -> dict:
@@ -4273,6 +4301,24 @@ def letzter_eintrag() -> dict:
     return json.loads(lesen(pfad / "protokoll" / "abfragen.jsonl").splitlines()[-1])
 
 
+@test("Schlüssel im Pfad der Adresse: Wiederholt die Quelle ihn in der Antwort, steht in Rohdatei und Protokoll ***, auch wenn er in keiner "
+      "Kopfzeile und in keinem Parameter mitging")
+def _():
+    alt = kern.transport
+    geheim = "PFADSCHLUESSEL-0123456789-abcdef"
+    kern.transport = httpx.MockTransport(lambda anfrage: httpx.Response(200, json={"konto": anfrage.url.path, "erlaubt": 500}))
+    try:
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_pfad", quelle="Probe", ziel="Kontingent", ziel_typ="konto",
+                                     url=f"https://probe.example.org/users/{geheim}/quota", pfad_geheim=(geheim,), cache_h=0))
+        e = letzter_eintrag()
+        roh = lesen(PROJEKT / a.rohdaten)
+        assert a.ergebnis == "ok" and e["anfrage"]["url"] == "https://probe.example.org/users/***/quota", e["anfrage"]
+        assert geheim not in roh and geheim not in json.dumps(e) and json.loads(roh) == {"konto": "/users/***/quota", "erlaubt": 500}, roh
+        assert "Zugangsschlüssel" in json.dumps(e["antwort"]["bereinigt"], ensure_ascii=False), e["antwort"]
+    finally:
+        kern.transport = alt
+
+
 @test("Schlüssel: nichts im Log des Gateways. Wiederholt eine Quelle Schlüssel oder Konto, steht in der Rohdatei ***")
 def _():
     # Das MCP-SDK stellt das Logging beim Start des Servers auf INFO. httpx schreibt dann jede Anfrage mit der ganzen
@@ -4307,6 +4353,714 @@ def _():
     assert r["ergebnis"] == "ok" and "GEHEIMER-TESTSCHLUESSEL" not in roh and json.loads(roh)["anfrage"]["Key"] == "***", roh
     assert "Zugangsschlüssel" in letzter_eintrag()["antwort"]["bereinigt"], letzter_eintrag()["antwort"]
     assert kette_pruefen(FALL)["ok"], "die bereinigte Rohdatei passt nicht zu ihrem Hash im Protokoll"
+
+
+@test("Shodan: eine Anfrage je Sekunde. Auf HTTP 429 folgt genau ein zweiter Versuch, HTTP 400 heisst «berichtigen». Befunde sagen, wenn sie "
+      "gekürzt sind, und shodan_kontingent zeigt Paket und Credits, ohne Fall-Cache und ohne den Schlüssel im Protokoll")
+def _():
+    import inspect
+    # Die Rate steht bei Shodan (book.shodan.io/changelog/2025-11-10): eine Anfrage je Sekunde. Der Standard von 0,3 s lag darunter
+    assert kern.INTERVALL.get("Shodan", 0.3) >= 1.0, "Shodan nimmt eine Anfrage je Sekunde an"
+    assert kern.INTERVALL.get("Shodan InternetDB", 0.3) <= 0.3, "die InternetDB ist ein eigener Dienst ohne diese Grenze"
+    # Zwei weitere Quellen nennen eine Grenze je Minute und Schlüssel: ransomware.live 60 Anfragen, urlquery 50. Auch dort lag der Standard darunter
+    assert kern.INTERVALL.get("ransomware.live", 0.3) >= 1.0, "ransomware.live nimmt 60 Anfragen je Minute an: mindestens eine Sekunde Abstand"
+    assert kern.INTERVALL.get("urlquery", 0.3) >= 1.2, "urlquery nimmt 50 Anfragen je Minute an: mindestens 1,2 Sekunden Abstand"
+    alt_transport, alt_schlaf = kern.transport, kern.schlaf
+    pausen: list[float] = []
+    rufe: list[str] = []
+    banner = [{"port": 1000 + n, "transport": "tcp", "timestamp": f"2026-11-{1 + n % 28:02d}T0{n % 10}:00:00.000000"} for n in range(45)]
+    einmal = {"198.51.100.7": 1}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(str(anfrage.url))
+        weg = anfrage.url.path
+        if weg == "/shodan/host/198.51.100.7" and einmal["198.51.100.7"]:
+            einmal["198.51.100.7"] -= 1
+            return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."})
+        if weg == "/shodan/host/198.51.100.7":
+            return httpx.Response(200, json={"ip_str": "198.51.100.7", "ports": [1000], "data": banner})
+        if weg == "/shodan/host/198.51.100.8":
+            return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."})
+        if weg == "/shodan/host/count":
+            return httpx.Response(400, json={"error": "Invalid search query"})
+        if weg == "/shodan/host/198.51.100.9":
+            return httpx.Response(503, text="Service Unavailable")
+        if weg == "/dns/domain/example.org":
+            return httpx.Response(200, json={"domain": "example.org", "tags": [], "subdomains": [f"s{n}" for n in range(250)], "more": True,
+                                             "data": [{"subdomain": f"s{n}", "type": "A", "value": "203.0.113.7", "last_seen": "2026-11-10T04:12:31.000000"} for n in range(100)]})
+        if weg == "/api-info":
+            return httpx.Response(200, json=json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "shodan_kontingent.json")))
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def seit(n: int) -> list[dict]:
+        return jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[n:]
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- 429 heisst «zu dicht gefragt»: eine Pause, ein zweiter Versuch, beide im Protokoll
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.7")
+        neu = seit(vorher)
+        assert r["ergebnis"] == "ok" and pausen == [1.5], (r.get("ergebnis"), pausen)
+        assert [e["antwort"]["status"] for e in neu] == [429, 200] and neu[1]["zweck"].endswith("(zweiter Versuch)"), [(e["antwort"]["status"], e["zweck"]) for e in neu]
+        assert "mehr als eine Anfrage je Sekunde" in neu[0]["fehler"] and "Query-Credits sind davon nicht berührt" in neu[0]["fehler"] \
+            and "Request rate limit reached" in neu[0]["fehler"] and "Kontingent oder Ratenlimit" not in neu[0]["fehler"], neu[0]["fehler"]
+        # ---- Der Befund zeigt 30 Banner und sagt, wie viele es waren und welche Zeit sie decken
+        b = r["befund"]
+        zeiten = sorted(x["timestamp"] for x in banner)
+        assert (b["banner_gesamt"], b["banner_gezeigt"], len(b["dienste"])) == (45, 30, 30) and (b["banner_von"], b["banner_bis"]) == (zeiten[0], zeiten[-1]), b
+        # ---- Antwortet Shodan auch beim zweiten Mal mit 429, bleibt es bei zwei Versuchen
+        vorher = len(seit(0))
+        pausen.clear()
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.8")
+        assert r["ergebnis"] == "fehler" and pausen == [1.5] and len(seit(vorher)) == 2 and "mehr als eine Anfrage je Sekunde" in r["fehler"], (r, pausen)
+        # ---- 400 ist ein Eingabefehler: berichtigen, nicht wiederholen. Kein zweiter Versuch
+        pausen.clear()
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_suche, zweck=ZWECK, abfrage_text="port:22 country:")
+        assert r["ergebnis"] == "fehler" and "berichtigen" in r["fehler"] and "Invalid search query" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r
+        assert pausen == [] and len(seit(vorher)) == 1
+        # ---- 503 ist bei Shodan eine Zeitüberschreitung: Die Meldung sagt das und rät, was zu tun ist. Über _shodan folgt kein zweiter Versuch
+        vorher = len(seit(0))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.9")
+        assert r["ergebnis"] == "fehler" and "nicht rechtzeitig beantwortet (HTTP 503)" in r["fehler"] and "Ausdruck enger fassen" in r["fehler"] \
+            and "Störung beim Anbieter" not in r["fehler"], r
+        assert pausen == [] and len(seit(vorher)) == 1 and seit(vorher)[0]["antwort"]["status"] == 503, (pausen, seit(vorher))
+        # ---- shodan_dns: Was Shodan unter «more» meldet und was gekürzt wurde, steht im Befund. Seite 1 geht ohne «page» hinaus
+        rufe.clear()
+        b = aufruf(infra.shodan_dns, zweck=ZWECK, domain="example.org")["befund"]
+        assert b["weitere_eintraege"] is True and (b["subdomains_gesamt"], len(b["subdomains"])) == (250, 200) and (b["eintraege_gesamt"], len(b["eintraege"]), b["seite"]) == (100, 100, 1), \
+            {k: v for k, v in b.items() if k not in ("subdomains", "eintraege")}
+        assert "page=" not in rufe[-1], rufe[-1]
+        aufruf(infra.shodan_dns, zweck=ZWECK, domain="example.org", seite=2)
+        assert "page=2" in rufe[-1], rufe[-1]
+        # ---- shodan_kontingent: Paket und Credits, wie Shodan sie nennt. Nie aus dem Fall-Cache, Schlüssel maskiert
+        rufe.clear()
+        r = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        zweiter = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["plan"] == "oss" and r["befund"]["query_credits"] == 0 and "Paket oss" in r["befund"]["kurz"], r
+        assert len(rufe) == 2 and "aus_cache" not in zweiter, "der Stand des Kontingents kommt nie aus dem Fall-Cache"
+        e = letzter_eintrag()
+        assert e["werkzeug"] == "shodan_kontingent" and e["anfrage"]["url"] == "https://api.shodan.io/api-info?key=***", e["anfrage"]
+        assert "GEHEIMER-TESTSCHLUESSEL" not in lesen(pfad / "protokoll" / "abfragen.jsonl")
+        assert "shodan_kontingent" in alle_werkzeuge() and "höchstens 90 Tage" in str(inspect.signature(infra.shodan_host))
+    finally:
+        kern.transport, kern.schlaf = alt_transport, alt_schlaf
+
+
+@test("VirusTotal: HTTP 429 sagt, ob das Kontingent leer ist oder zu dicht gefragt wurde, und wird nie von selbst wiederholt. "
+      "virustotal_kontingent liest den Stand ohne Fall-Cache, der Schlüssel im Pfad steht nicht im Protokoll, und der Test der Quelle kostet kein Kontingent")
+def _():
+    import inspect
+    from gateway import quellen as verzeichnis
+    alt_transport, alt_schlaf, alt_key = kern.transport, kern.schlaf, os.environ.get("VIRUSTOTAL_API_KEY")
+    geheim = "VT-GEHEIM/SCHLUESSEL+0123456789abcdef"       # mit Zeichen, die in einer Adresse kodiert werden
+    os.environ["VIRUSTOTAL_API_KEY"] = geheim
+    rufe: list[str] = []
+    pausen: list[float] = []
+    lage = {"alles_leer": False}
+    vorlage = json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "virustotal_kontingent.json"))
+    leer = {"error": {"code": "QuotaExceededError", "message": "You have exceeded one of your quotas (minute, daily or monthly)."}}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.raw_path.decode())
+        weg = anfrage.url.path
+        if lage["alles_leer"]:
+            return httpx.Response(429, json=leer)
+        if weg.endswith("/overall_quotas"):
+            return httpx.Response(200 if anfrage.headers.get("x-apikey") == geheim else 401, json=vorlage)
+        if weg.endswith("/domains/leer.example"):
+            return httpx.Response(429, json=leer)
+        if weg.endswith("/domains/dicht.example"):
+            return httpx.Response(429, json={"error": {"code": "TooManyRequestsError", "message": "Too many requests."}})
+        if weg.endswith("/ip_addresses/198.51.100.9"):
+            return httpx.Response(429, text="slow down")
+        return httpx.Response(404, json={"error": {"code": "NotFoundError", "message": "not found"}})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Zwei Codes bei 429. Welches Fenster leer ist, zeigt nur der Stand des Kontingents
+        r = aufruf(infra.virustotal_domain, zweck=ZWECK, domain="leer.example")
+        assert r["ergebnis"] == "fehler" and all(s in r["fehler"] for s in ("QuotaExceededError", "Minute, Tag oder Monat", "virustotal_kontingent", "00:00 UTC", "You have exceeded one of your quotas")), r
+        r = aufruf(infra.virustotal_domain, zweck=ZWECK, domain="dicht.example")
+        assert r["ergebnis"] == "fehler" and "TooManyRequestsError" in r["fehler"] and "frühestens nach einer Minute" in r["fehler"] and "Kontingent des Schlüssels erschöpft" not in r["fehler"], r
+        r = aufruf(infra.virustotal_ip, zweck=ZWECK, ip="198.51.100.9")
+        assert r["ergebnis"] == "fehler" and "Kontingent oder Ratenlimit erreicht" in r["fehler"], "ohne Code der Quelle bleibt es bei der allgemeinen Meldung"
+        assert pausen == [] and len(rufe) == 3, "nach HTTP 429 fragt das Gateway bei VirusTotal nie von selbst ein zweites Mal"
+        # ---- Jedes Werkzeug der Quelle liest den Code, nicht nur virustotal_domain: Sonst hiesse ein leeres Kontingent dort «Kontingent oder
+        # Ratenlimit erreicht», ohne den Weg zum Stand
+        lage["alles_leer"] = True
+        for fn, angaben in ((infra.virustotal_ip, {"ip": "198.51.100.10"}), (infra.virustotal_datei, {"hashwert": "ab" * 32}),
+                            (infra.virustotal_url, {"url": "https://leer.example/anmeldung"}), (infra.virustotal_kontingent, {}),
+                            (infra.virustotal_beziehungen, {"typ": "domain", "wert": "leer.example", "beziehung": "resolutions"})):
+            r = aufruf(fn, zweck=ZWECK, **angaben)
+            assert r["ergebnis"] == "fehler" and "QuotaExceededError" in r["fehler"] and "virustotal_kontingent" in r["fehler"] \
+                and "Kontingent oder Ratenlimit erreicht" not in r["fehler"], f"{fn.__name__} deutet HTTP 429 nicht: {r.get('fehler')}"
+        lage["alles_leer"] = False
+        assert pausen == [] and len(rufe) == 8, "auch dort folgt auf HTTP 429 kein zweiter Versuch"
+        # ---- Der Stand: je Fenster erlaubt, verbraucht, Rest. Kontingente ohne Wert stehen nur in den Rohdaten
+        rufe.clear()
+        r = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        zweiter = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        b = r["befund"]
+        assert r["ergebnis"] == "ok" and b["stand"]["api_requests_daily"]["user"] == {"erlaubt": 500, "verbraucht": 0, "rest": 500}, b
+        assert b["stand"]["api_requests_hourly"]["user"]["erlaubt"] == 240 and "heute 0 von 500" in b["kurz"] and "00:00 UTC" in b["ruecksetzung"], b
+        assert all(n.startswith("api_requests_") or any(z["erlaubt"] > 0 for z in w.values()) for n, w in b["stand"].items()) and b["ohne_kontingent"] == len(vorlage["data"]) - len(b["stand"]) > 0, b
+        assert len(rufe) == 2 and "aus_cache" not in zweiter, "der Stand des Kontingents kommt nie aus dem Fall-Cache"
+        assert rufe[-1].endswith("/users/VT-GEHEIM%2FSCHLUESSEL%2B0123456789abcdef/overall_quotas"), "der Schlüssel geht als ein Stück des Pfads hinaus"
+        # ---- Der Schlüssel steht im Pfad der Adresse und trotzdem nirgends in der Fallakte
+        e = letzter_eintrag()
+        assert e["anfrage"]["url"] == "https://www.virustotal.com/api/v3/users/***/overall_quotas", e["anfrage"]["url"]
+        protokoll = lesen(pfad / "protokoll" / "abfragen.jsonl")
+        assert not any(form in protokoll for form in (geheim, "VT-GEHEIM", "SCHLUESSEL%2B0123456789abcdef", "SCHLUESSEL+0123456789abcdef")), "der Schlüssel steht im Protokoll"
+        # ---- Die Testabfrage der Quelle liest nur das Kontingent: Sie prüft den Schlüssel jedes Mal neu und verbraucht nichts
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "VirusTotal")
+        assert quelle.test == ("virustotal_kontingent", {}) and "virustotal_kontingent" in quelle.werkzeuge and "500 je Tag" in quelle.hinweis
+        # ---- Was der Anbieter zu IP-Adressen und Domains sagt, steht in der Beschreibung der Werkzeuge
+        for fn in (infra.virustotal_ip, infra.virustotal_domain):
+            assert "Datenbestand" in fn.__doc__ and "entlastet nicht" in fn.__doc__, fn.__name__
+        assert "last_serving_ip_address" in str(inspect.signature(infra.virustotal_beziehungen)) and "VT Enterprise" in str(inspect.signature(infra.virustotal_beziehungen))
+    finally:
+        kern.transport, kern.schlaf = alt_transport, alt_schlaf
+        if alt_key is None:
+            os.environ.pop("VIRUSTOTAL_API_KEY", None)
+        else:
+            os.environ["VIRUSTOTAL_API_KEY"] = alt_key
+
+
+@test("Testabfragen: Jede geht hinaus, nie aus dem Fall-Cache, und prüft so Schlüssel und Netz jetzt. Eine Quelle mit knappem Kontingent "
+      "läuft nicht ungefragt mit, die Oberfläche fragt dort vorher nach und zeigt den Knopf «Kontingent», wo der Anbieter den Stand nennt")
+def _():
+    from gateway import quellen as verzeichnis
+    from tools import pruefen
+    from tools.ui import formulare as ui_formulare
+    alt_transport = kern.transport
+    rufe: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.path)
+        return httpx.Response(200, json={"data": {"ipAddress": "198.51.100.70", "abuseConfidenceScore": 0, "totalReports": 0}})
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Im Betrieb kommt dieselbe Abfrage innert 24 Stunden aus dem Fall-Cache. Für eine Testabfrage wäre das die falsche Auskunft
+        aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        zweite = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        assert len(rufe) == 1 and zweite.get("aus_cache"), "im Betrieb spart der Fall-Cache die zweite Abfrage"
+        kern.ohne_fall_cache = True
+        dritte = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.70")
+        assert len(rufe) == 2 and "aus_cache" not in dritte, "mit dem Schalter der Testabfragen geht jede Abfrage hinaus"
+    finally:
+        kern.ohne_fall_cache = False
+        kern.transport = alt_transport
+    assert "kern.ohne_fall_cache = True" in pruefen.LIVE_SKRIPT and kern.ohne_fall_cache is False
+    # ---- Knappes Kontingent: Die Testabfrage läuft nur auf ausdrücklichen Wunsch
+    knappe = [q for q in verzeichnis.QUELLEN if q.test_knapp]
+    assert [q.name for q in knappe] == ["Chainabuse"] and "10 Aufrufe im Monat" in knappe[0].test_knapp, [q.name for q in knappe]
+    bereit = [q for q in verzeichnis.QUELLEN if q.name in ("Chainabuse", "AbuseIPDB", "VirusTotal")]
+    plan, ausgelassen = pruefen.live_plan(bereit)
+    assert [e["quelle"] for e in plan] == ["VirusTotal", "AbuseIPDB"] and [q.name for q in ausgelassen] == ["Chainabuse"], plan
+    plan, ausgelassen = pruefen.live_plan(bereit, mit_knappen=True)
+    assert "Chainabuse" in [e["quelle"] for e in plan] and ausgelassen == []
+    # «pruefen.py --live» bildet den Plan mit dem Schalter der Befehlszeile: Ohne «--mit-knappen» geht die knappe Testabfrage nicht an
+    # den Prozess mit den Testabfragen, und die Zeile dazu nennt den Schalter. Der Prozess selbst ist hier gestellt, es geht nichts hinaus
+    plaene: list[list[dict]] = []
+
+    class Prozess:
+        returncode = 0
+
+        def __init__(self, befehl: list[str], **angaben) -> None:
+            plaene.append(json.loads(befehl[-1]))
+            self.stdout, self.stderr = io.StringIO(""), io.StringIO("")
+
+        def wait(self) -> int:
+            return 0
+    echt = (subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still, list(pruefen.gemeldet), sys.argv)
+    try:
+        subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still = Prozess, Path(sys.executable), Oberflaeche(aus=io.StringIO()), True
+        sys.argv = ["pruefen.py", "--live"]
+        del pruefen.gemeldet[:]
+        pruefen.live(bereit, {})
+        assert len(plaene) == 1 and [e["quelle"] for e in plaene[0]] == ["VirusTotal", "AbuseIPDB"], f"ohne «--mit-knappen» liefe die Testabfrage bei Chainabuse mit: {plaene}"
+        (_abschnitt, art, was, wie), = pruefen.gemeldet
+        assert (art, was) == ("aus", "Chainabuse") and "kostet einen der laut Anbieter 10 Aufrufe im Monat" in wie and "--live --mit-knappen" in wie, pruefen.gemeldet
+        sys.argv = ["pruefen.py", "--live", "--mit-knappen"]
+        del pruefen.gemeldet[:]
+        pruefen.live(bereit, {})
+        assert len(plaene) == 2 and "Chainabuse" in [e["quelle"] for e in plaene[1]] and pruefen.gemeldet == [], (plaene[1:], pruefen.gemeldet)
+    finally:
+        subprocess.Popen, pruefen.VENV, pruefen.ui, pruefen.still, pruefen.gemeldet[:], sys.argv = echt
+    # ---- Wo der Anbieter den Stand ohne Verbrauch zeigt, ist das die Testabfrage
+    je = {q.name: q for q in verzeichnis.QUELLEN}
+    assert [je[n].test[0] for n in ("VirusTotal", "Spur", "urlscan.io")] == ["virustotal_kontingent", "spur_kontingent", "urlscan_kontingent"]
+    # ---- Oberfläche: Rückfrage vor der knappen Testabfrage, Knopf «Kontingent» bei Shodan, bei VirusTotal liest die Testabfrage den Stand schon
+
+    def knoepfe(name: str) -> str:
+        return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
+    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen der laut Anbieter 10 Aufrufe im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
+    assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
+
+
+@test("Quellenangaben: Verlangt ein Anbieter, bei der Weitergabe von Ergebnissen genannt zu werden, steht die Angabe im Rapport und in den "
+      "Datenblättern, sobald der Fall seine Daten verwendet (ransomware.live mit Adresse, Etherscan im verlangten Wortlaut), als Text und ohne Verweis nach aussen")
+def _():
+    from gateway import quellen as verzeichnis
+    assert verzeichnis.nennungen(["Shodan", "ransomware.live", None, "Etherscan"]) == [
+        ("ransomware.live", "Ransomware.live", "https://www.ransomware.live"), ("Etherscan", "Powered by Etherscan.io APIs", "https://etherscan.io")]
+    assert verzeichnis.nennungen(["Shodan", "VirusTotal"]) == [] and verzeichnis.nennungen_html(["Shodan"]) == ""
+    absatz = verzeichnis.nennungen_html(["Etherscan", "ransomware.live"])
+    assert "Quellenangaben nach den Bedingungen der Anbieter" in absatz and "Ransomware.live (www.ransomware.live)" in absatz, absatz
+    assert "Powered by Etherscan.io APIs (etherscan.io)" in absatz, absatz
+    # Die Adresse steht als Text da: Rapport und Datenblätter führen nirgends nach aussen
+    assert "href" not in absatz and "http" not in absatz, absatz
+    # ---- Rapport und Datenblätter, hier erzeugt aus einer kleinen Fallakte: Ein Befund stützt sich auf ransomware.live. Etherscan wurde
+    # auch gefragt, aber kein Befund verwendet die Antwort
+    from tools import anhang
+    nenn = "NENNUNG-0001"
+    akte = PROJEKT / "faelle" / nenn
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (akte / ordner).mkdir(parents=True)
+    stamm = {"fall_id": nenn, "titel": "Selbsttest Quellenangaben", "freigaben": {}}
+    fallwerkzeug.schreiben(akte / "fall.json", stamm)
+    alt = (kern.transport, {n: os.environ.get(n) for n in ("RANSOMWARE_LIVE_API_KEY", "ETHERSCAN_API_KEY")})
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":
+            return httpx.Response(200, content=(REPO / "tools" / "ui" / "vorlagen" / "etherscan_kontingent.json").read_bytes(), headers={"content-type": "application/json"})
+        return vorlagen.antwort(anfrage) or httpx.Response(404, json={})
+    os.environ["RANSOMWARE_LIVE_API_KEY"], os.environ["ETHERSCAN_API_KEY"] = "rl-testschluessel-0003", "ES-TESTSCHLUESSEL-0003"
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        gruppe = asyncio.run(szene.ransomware_gruppe(nenn, ZWECK, gruppe="musterlocker"))
+        konto = asyncio.run(krypto.etherscan_kontingent(nenn, ZWECK))
+    finally:
+        kern.transport = alt[0]
+        for name, wert in alt[1].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+    assert gruppe["ergebnis"] == konto["ergebnis"] == "ok" and [e["quelle"] for e in belege_lesen(nenn)] == ["ransomware.live", "Etherscan"], (gruppe, konto)
+    b = {"fall_id": nenn, "stand": "2026-11-28T12:00:00Z",
+         "indikatoren": [{"id": "I-01", "typ": "gruppe", "wert": "musterlocker", "bewertung": "boesartig", "rolle": "im Erpresserschreiben genannte Gruppe",
+                          "herkunft": "Eingangsdokument Ziff. 2", "belege": [gruppe["protokoll_id"]]}],
+         "befunde": [{"id": "B-01", "titel": "Die Gruppe führt Leak-Seiten", "text": ["ransomware.live führt für die Gruppe 38 Leak-Seiten."],
+                      "erlaeuterung": "Eine Leak-Seite ist eine Seite, auf der Erpresser gestohlene Daten veröffentlichen.", "art": "feststellung",
+                      "sicherheit": "mittel", "indikatoren": ["I-01"], "belege": [gruppe["protokoll_id"]]}]}
+    angabe = "Quellenangaben nach den Bedingungen der Anbieter:</b> "
+
+    def rapport_html() -> str:
+        return rapport.bauen(nenn, stamm, b, belege_lesen(nenn), kette_pruefen(nenn), [], [], False)
+    html = rapport_html()
+    assert angabe + "Ransomware.live (www.ransomware.live)" in html, "der Rapport nennt ransomware.live nicht, obwohl ein Befund sich darauf stützt"
+    assert "Etherscan.io" not in html, "der Rapport nennt nur Quellen, deren Belege er verwendet: Die Antwort von Etherscan stützt keinen Befund"
+    assert angabe + "Ransomware.live (www.ransomware.live).</p>" in html
+    assert "href='http" not in html and 'href="http' not in html, "der Rapport führt nirgends nach aussen"
+    # Die Datenblätter zeigen alles, was die Quellen geliefert haben: Dort stehen beide Angaben, Etherscan im verlangten Wortlaut
+    plattform.text_schreiben(akte / "befunde.json", json.dumps(b, ensure_ascii=False, indent=1))
+    html = anhang.bauen(nenn)
+    assert angabe + "Ransomware.live (www.ransomware.live); Powered by Etherscan.io APIs (etherscan.io).</p>" in html, "die Datenblätter nennen die Quellen des Falls nicht"
+    assert "musterlocker" in html and "href='http" not in html and 'href="http' not in html
+    # Stützt ein Befund sich auch auf Etherscan, nennt der Rapport beide. Ohne Beleg einer solchen Quelle steht kein Absatz da
+    b["befunde"][0]["belege"].append(konto["protokoll_id"])
+    assert angabe + "Ransomware.live (www.ransomware.live); Powered by Etherscan.io APIs (etherscan.io).</p>" in rapport_html()
+    b["indikatoren"][0]["belege"], b["befunde"][0]["belege"] = [], []
+    assert angabe not in rapport_html()
+    # Der Musterfall stützt einen Befund auf ransomware.live: Der abgelegte Rapport nennt die Quelle mit Adresse, die abgelegten Datenblätter
+    # ebenso. Etherscan kommt im Musterfall nicht vor und steht deshalb nicht da
+    muster = REPO / "faelle" / "MUSTER-2026-001" / "rapport"
+    for datei in ("Abschlussrapport.html", "Datenblaetter.html"):
+        html = lesen(muster / datei)
+        assert "Quellenangaben nach den Bedingungen der Anbieter:</b> Ransomware.live (www.ransomware.live).</p>" in html, datei
+        assert "Etherscan.io" not in html, datei
+    # Jede Quelle mit einer Angabe ist eine mit Schlüssel und Grenzen: Die Pflicht steht auch unter «Bedingungen des Anbieters»
+    for q in verzeichnis.QUELLEN:
+        if q.nennung:
+            assert q.grenzen and q.nennung[0].split(" ")[-1].lower().rstrip(".") in q.grenzen.bedingungen.lower().replace("«", "").replace("»", ""), q.name
+
+
+@test("Schlüssel und Kontingente: Die Grenzen je Schlüssel stehen an einer Stelle, mit Beleg und Datum. Die Doku entspricht ihr, "
+      "und fall_status gibt der Ermittlung je bereiter Quelle einen Satz zum Haushalten mit")
+def _():
+    import dataclasses
+    from gateway import quellen as verzeichnis, server as gateway_server
+    from tools import quellen_doku
+    mit = [q for q in verzeichnis.QUELLEN if q.grenzen]
+    assert {"Shodan", "Shodan InternetDB", "VirusTotal", "Spur", "AbuseIPDB", "proxycheck.io"} <= {q.name for q in mit}, [q.name for q in mit]
+    # Jede Quelle mit einem Schlüssel trägt ihre Grenzen: Ein neuer Schlüssel kommt nicht ohne sie ins Verzeichnis
+    ohne = [q.name for q in verzeichnis.QUELLEN if q.env and not q.grenzen]
+    assert not ohne and len([q for q in verzeichnis.QUELLEN if q.env]) == 16, f"Quellen mit Schlüssel, aber ohne Grenzen: {ohne}"
+    # Was nicht belegt ist, heisst so. Kein Feld bleibt leer, und kein Feld rät
+    iknaio = next(q for q in verzeichnis.QUELLEN if q.name == "Iknaio GraphSense").grenzen
+    assert iknaio.kontingent == "Nicht dokumentiert." and "Nicht geprüft: jede Abfrage mit Schlüssel" in iknaio.beleg, iknaio
+    # Zweitprüfung vom 30.11.2026: Was dort widerlegt war, steht berichtigt da und kommt nicht zurück
+    g = {q.name: q.grenzen for q in mit}
+    assert "00:00 UTC" in g["ipapi.is"].kontingent and "llms.txt" in g["ipapi.is"].beleg, g["ipapi.is"].kontingent
+    assert "urlquery.net/terms-and-conditions" in g["urlquery"].beleg and "urlquery.net/terms:" not in g["urlquery"].beleg, g["urlquery"].beleg
+    assert "Kennung (UUID)" in g["urlscan.io"].bedingungen and "nur das eigene Konto" not in g["urlscan.io"].bedingungen, g["urlscan.io"].bedingungen
+    assert "ratelimit-limit" in g["Chainabuse"].stand and "keine Kopfzeilen" not in g["Chainabuse"].stand and "nicht abgefragt" not in g["Chainabuse"].beleg, g["Chainabuse"]
+    assert all(w in g["TRON (TronGrid)"].kosten for w in ("krypto_transaktionen", "krypto_zuordnung", "je Token", "bis 8")), g["TRON (TronGrid)"].kosten
+    for q in mit:
+        for feld in dataclasses.fields(q.grenzen):
+            wert = getattr(q.grenzen, feld.name)
+            assert wert.strip() and "ß" not in wert, f"{q.name}: Die Angabe «{feld.name}» fehlt oder ist nicht in Schweizer Schreibweise"
+        # Jede Angabe hat einen Beleg mit Datum: gelesen in den Unterlagen des Anbieters oder am echten Dienst gesehen
+        assert re.search(r"\b\d{1,2}\.1[12]\.2026\b", q.grenzen.beleg), f"{q.name}: Der Beleg nennt kein Datum: {q.grenzen.beleg}"
+        assert len(q.grenzen.kurz) <= 420, f"{q.name}: Der Satz für die Ermittlung ist zu lang ({len(q.grenzen.kurz)} Zeichen)"
+    # ---- Die Doku ist erzeugt und aktuell
+    doku = REPO / "docs" / "QUELLEN.md"
+    assert quellen_doku.ANFANG in lesen(doku) and quellen_doku.in_doku(doku) == quellen_doku.abschnitt().strip(), \
+        "Der Abschnitt «Schlüssel und Kontingente» in docs/QUELLEN.md ist veraltet. Neu: python3 tools/quellen_doku.py --schreiben"
+    # in_doku liest, was in der Datei steht, nicht was erzeugt würde: Sonst bestätigte der Vergleich oben sich selbst, und eine veraltete Doku fiele nicht auf
+    probe = PROJEKT / "quellen-doku-probe.md"
+    try:
+        probe.write_text(f"# Probe\n\nDavor.\n\n{quellen_doku.ANFANG}\n### Alter Stand\n\n| Rate | veraltet |\n{quellen_doku.ENDE}\n\nDanach.\n", encoding="utf-8")
+        assert quellen_doku.in_doku(probe) == "### Alter Stand\n\n| Rate | veraltet |", quellen_doku.in_doku(probe)[:200]
+        probe.write_text("# Probe ohne Marken\n\n### VirusTotal\n", encoding="utf-8")
+        assert quellen_doku.in_doku(probe) == "", "ohne die Marken gibt es keinen Abschnitt"
+    finally:
+        probe.unlink(missing_ok=True)
+    abschnitt_ = quellen_doku.abschnitt()
+    assert "### VirusTotal (`VIRUSTOTAL_API_KEY`)" in abschnitt_ and "| HTTP 429 heisst | QuotaExceededError" in abschnitt_ and "### Shodan InternetDB (ohne Schlüssel)" in abschnitt_
+    # ---- fall_status: Der Satz steht nur bei Quellen, die bereit sind
+    alt = {name: os.environ.get(name) for name in ("VIRUSTOTAL_API_KEY", "SPUR_TOKEN")}
+    os.environ["VIRUSTOTAL_API_KEY"] = "VT-TESTSCHLUESSEL-000000000001"
+    os.environ.pop("SPUR_TOKEN", None)
+    try:
+        je = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}
+    finally:
+        for name, wert in alt.items():
+            if wert is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = wert
+    assert je["VirusTotal"]["bereit"] and "500 je Tag" in je["VirusTotal"]["haushalt"] and "virustotal_kontingent" in je["VirusTotal"]["haushalt"], je["VirusTotal"]
+    assert je["Shodan"]["haushalt"].startswith("1 Anfrage je Sekunde") and not je["Spur"]["bereit"] and "haushalt" not in je["Spur"], (je["Shodan"], je["Spur"])
+    assert "haushalt" not in je["4chan"], "ohne geprüfte Grenzen steht kein Satz da"
+
+
+@test("Schlüssel und Kontingente, Abstand: Was die Doku je Quelle als Abstand des Gateways nennt, ist der Wert, mit dem der Kern die Abfragen "
+      "dieser Quelle taktet")
+def _():
+    from gateway import quellen as verzeichnis
+    # Unter diesem Namen stehen die Abfragen im Protokoll, und unter ihm taktet der Kern, wo er vom Namen im Verzeichnis abweicht
+    im_protokoll = {"Ethereum (Blockscout)": ("Blockscout",), "TRON (TronGrid)": ("TronGrid",), "Iknaio GraphSense": ("Iknaio",),
+                    "RapidAPI Telegram": ("RapidAPI Telegram Channel", "RapidAPI Telegram Scraper")}
+    quelltext = lesen(PROJEKT / "gateway" / "kern.py")
+
+    def zahl(text: str) -> float:
+        return float(text.replace(",", "."))
+    geprueft, ohne_angabe = [], []
+    for q in verzeichnis.QUELLEN:
+        if not q.grenzen:
+            continue
+        m = re.search(r"hält (\d+(?:,\d+)?) Sekunden? Abstand(?: mit Schlüssel und (\d+(?:,\d+)?)(?: Sekunden?)? ohne)?", q.grenzen.rate)
+        if not m:
+            ohne_angabe.append(q.name)
+            continue
+        for name in im_protokoll.get(q.name, (q.name,)):
+            laeuft = kern.INTERVALL.get(name, 0.3)
+            if m.group(2):
+                # Zwei Werte, je nachdem ob der Schlüssel beim Start gesetzt ist: In einem Prozess gilt nur einer, der andere steht im Kern
+                zeile = re.search(rf'"{re.escape(name)}": ([\d.]+) if einstellung\("{q.env}"\) else ([\d.]+),', quelltext)
+                assert zeile, f"{q.name}: Im Kern steht für «{name}» kein Abstand mit und ohne Schlüssel"
+                assert (float(zeile.group(1)), float(zeile.group(2))) == (zahl(m.group(1)), zahl(m.group(2))) and laeuft in (zahl(m.group(1)), zahl(m.group(2))), \
+                    f"{q.name}: Die Doku nennt {m.group(1)} und {m.group(2)} Sekunden Abstand, der Kern {zeile.group(1)} und {zeile.group(2)}"
+            elif name == "VirusTotal" and os.environ.get("VT_INTERVALL"):
+                # Der Abstand ist an diesem Arbeitsplatz verstellt: Dann zählt die Vorgabe im Kern
+                vorgabe = re.search(r'einstellung\("VT_INTERVALL", "([\d.]+)"\)', quelltext)
+                assert vorgabe and float(vorgabe.group(1)) == zahl(m.group(1)), f"VirusTotal: Die Doku nennt {m.group(1)} Sekunden, die Vorgabe im Kern ist eine andere"
+            else:
+                assert laeuft == zahl(m.group(1)), f"{q.name}: Die Doku nennt {m.group(1)} Sekunden Abstand, der Kern hält für «{name}» {laeuft}"
+            geprueft.append(name)
+    # Jede Quelle mit Schlüssel nennt ihren Abstand, und jeder ist geprüft. Ohne Angabe bleibt nur, was keinen Schlüssel hat
+    assert ohne_angabe == ["Shodan InternetDB"] and len(geprueft) >= 16, (ohne_angabe, geprueft)
+    assert {"Shodan", "Spur", "Blockscout", "TronGrid", "Iknaio", "RapidAPI Telegram Scraper"} <= set(geprueft), geprueft
+
+
+@test("Kopfzeilen zum Kontingent: Wo «Stand sehen» zusagt, dass Grenze oder Rest im Protokoll stehen, schreibt jedes Werkzeug der Quelle sie "
+      "bei jeder Antwort mit. Das gilt auch für telegram_suche, die Reputationsabfrage von urlquery und Blockscout mit Schlüssel")
+def _():
+    from gateway import quellen as verzeichnis
+    fall = "KOPFZEILEN-0001"
+    ordner = PROJEKT / "faelle" / fall
+    for name in fallwerkzeug.UNTERORDNER:
+        (ordner / name).mkdir(parents=True)
+    erteilt = {"erteilt": True, "durch": "Selbsttest", "am": "2026-01-01T00:00:00+00:00", "vermerk": "Test"}
+    fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": fall, "titel": "Selbsttest Kopfzeilen", "freigaben": {"personenbezug": erteilt, "aktiv": erteilt}})
+    zaehler = {"x-apirate-day": "2", "x-apirate-hour": "1", "x-apirate-minute": "0"}       # urlquery: so gesehen an der Reputationsabfrage vom 28.11.2026
+    rapid = {"x-ratelimit-requests-limit": "100", "x-ratelimit-requests-remaining": "97", "x-ratelimit-requests-reset": "3600"}
+    kopf_je_host = {
+        "api.spur.us": {"x-balance-remaining": "49282"},
+        "api.abuseipdb.com": {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "997"},
+        "api.urlquery.net": zaehler,
+        "urlscan.io": {"x-rate-limit-limit": "120", "x-rate-limit-remaining": "119", "x-rate-limit-window": "minute"},
+        "api-pro.ransomware.live": {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "59", "retry-after": "60"},
+        "telegram-channel.p.rapidapi.com": rapid, "telegram-scraper-api.p.rapidapi.com": rapid,
+        # Chainabuse: so gesehen an einer Antwort mit HTTP 200 am 30.11.2026 (Wert von ratelimit-reset gekürzt)
+        "api.chainabuse.com": {"ratelimit-limit": "750", "ratelimit-remaining": "500", "ratelimit-reset": "Wed Dec 16 2026 10:11:15 GMT+0000",
+                               "retry-after": "1389741"}}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        kopf = dict(kopf_je_host.get(anfrage.url.host) or {})
+        if anfrage.url.host == "api.urlquery.net" and "/search/" in anfrage.url.path:      # nur die Suche nennt Grenze und Rest
+            kopf.update({"x-ratelimit-limit-day": "500", "x-ratelimit-remaining-day": "498"})
+        return httpx.Response(200, json={}, headers=kopf)
+    # Quelle -> (Schlüssel, Namen im Protokoll, Aufrufe als (Werkzeug, Angaben, erwartete Kopfzeile), ausgenommene Werkzeuge mit Grund)
+    ip, kennung = "198.51.100.201", "0a1b2c3d-4e5f-6071"
+    plan = {
+        "Spur": ("SPUR_TOKEN", ("Spur",), [(infra.spur_kontext, {"ip": ip}, "x-balance-remaining"),
+                                           (ipq.ip_einordnung, {"ip": ip, "quellen": ["spur"]}, "x-balance-remaining")],
+                 {"spur_kontingent": "liest den Stand selbst, ihre Antwort ist der Stand"}),
+        "AbuseIPDB": ("ABUSEIPDB_API_KEY", ("AbuseIPDB",), [(infra.abuseipdb_pruefen, {"ip": ip}, "x-ratelimit-remaining"),
+                                                            (infra.abuseipdb_meldungen, {"ip": ip}, "x-ratelimit-remaining"),
+                                                            (ipq.ip_einordnung, {"ip": ip, "quellen": ["abuseipdb"]}, "x-ratelimit-remaining")], {}),
+        # Bericht, Einreichung und Stand der Einreichung sind am echten Dienst nicht gesehen: Geprüft ist hier, dass mitgeschrieben wird, was kommt
+        "urlquery": ("URLQUERY_API_KEY", ("urlquery",), [(web.urlquery_suche, {"suchtext": "kopfzeilen.example.org"}, "x-ratelimit-remaining-day"),
+                                                         (web.urlquery_reputation, {"url": "https://kopfzeilen.example.org/"}, "x-apirate-day"),
+                                                         (web.urlquery_bericht, {"bericht_id": kennung}, "x-apirate-day"),
+                                                         (web.urlquery_status, {"queue_id": kennung}, "x-apirate-day"),
+                                                         (web.urlquery_einreichen, {"url": "https://kopfzeilen.example.org/"}, "x-apirate-day")], {}),
+        "urlscan.io": ("URLSCAN_API_KEY", ("urlscan.io",), [(us.urlscan_suche, {"suchtext": "kopfzeilen.example.org"}, "x-rate-limit-remaining"),
+                                                            (us.urlscan_ergebnis, {"uuid": vorlagen.US_UUID, "seitentext": False, "bildschirmfoto": False}, "x-rate-limit-remaining")],
+                       {"urlscan_kontingent": "liest den Stand selbst", "urlscan_einreichen": "zugesagt sind Suche und Abruf"}),
+        "ransomware.live": ("RANSOMWARE_LIVE_API_KEY", ("ransomware.live",), [(szene.ransomware_opfer, {"land": "CH"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_gruppe, {"gruppe": "musterlocker"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_iocs, {"gruppe": "musterlocker"}, "x-ratelimit-remaining"),
+                                                                              (szene.ransomware_aktuell, {}, "x-ratelimit-remaining")], {}),
+        "RapidAPI Telegram": ("RAPIDAPI_KEY", ("RapidAPI Telegram Channel", "RapidAPI Telegram Scraper"),
+                              [(szene.telegram_kanalinfo, {"kanal": "musterkanal"}, "x-ratelimit-requests-remaining"),
+                               (szene.telegram_entitaet, {"name": "musterkonto"}, "x-ratelimit-requests-remaining"),
+                               (szene.telegram_suche, {"suchtext": "musterlocker"}, "x-ratelimit-requests-remaining")], {}),
+        # Kein eigenes Werkzeug: gefragt wird über krypto_zuordnung mit meldungen
+        "Chainabuse": ("CHAINABUSE_API_KEY", ("Chainabuse",),
+                       [(krypto.krypto_zuordnung, {"adressen": ["12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw"], "quellen": ["chainabuse"], "meldungen": True},
+                         "ratelimit-remaining")], {}),
+    }
+    je_quelle = {q.name: q for q in verzeichnis.QUELLEN}
+    alt_transport = kern.transport
+    alt_env = {schluessel: os.environ.get(schluessel) for schluessel, *_ in plan.values()}
+    kern.transport = httpx.MockTransport(gegenstelle)
+
+    def protokoll() -> list[dict]:
+        return jsonl_lesen(ordner / "protokoll" / "abfragen.jsonl")
+    try:
+        # Die Zusage steht im Verzeichnis. Jede Quelle, die sie macht, ist hier geprüft: Eine neue Zusage braucht eine neue Zeile
+        zusage = {q.name for q in verzeichnis.QUELLEN if q.grenzen and re.search(r"\b(im|ins) Protokoll\b", q.grenzen.stand)}
+        assert zusage == set(plan) | {"Ethereum (Blockscout)"}, f"Zusage ohne Prüfung oder Prüfung ohne Zusage: {sorted(zusage ^ (set(plan) | {'Ethereum (Blockscout)'}))}"
+        for quelle, (schluessel, namen, rufe, ausgenommen) in plan.items():
+            os.environ[schluessel] = "KOPFZEILEN-TESTSCHLUESSEL-0001"
+            eigene = {fn.__name__ for fn, _, _ in rufe} & set(je_quelle[quelle].werkzeuge)
+            assert eigene | set(ausgenommen) == set(je_quelle[quelle].werkzeuge), \
+                f"{quelle}: Werkzeuge ohne Prüfung und ohne Grund: {sorted(set(je_quelle[quelle].werkzeuge) - eigene - set(ausgenommen))}"
+            for fn, angaben, erwartet in rufe:
+                vorher = len(protokoll())
+                asyncio.run(fn(fall, zweck=ZWECK, **angaben))
+                hinaus = [e for e in protokoll()[vorher:] if e["quelle"] in namen and (e.get("antwort") or {}).get("status")]
+                assert hinaus, f"{fn.__name__}: Im Protokoll steht keine Abfrage bei {quelle}: {[(e['quelle'], e['ergebnis'], e.get('fehler')) for e in protokoll()[vorher:]]}"
+                for e in hinaus:
+                    assert erwartet in (e["antwort"].get("drossel") or {}), \
+                        f"{fn.__name__} ({e['id']}): Die Kopfzeile {erwartet} fehlt im Protokoll, obwohl «Stand sehen» bei {quelle} sie zusagt: {e['antwort']}"
+        # Die Reputationsabfrage von urlquery trägt nur Zähler: Genau die stehen da, keine Grenze
+        e = next(e for e in protokoll() if e["werkzeug"] == "urlquery_reputation")
+        assert e["antwort"]["drossel"] == zaehler, e["antwort"]
+        assert all(name in kern._DROSSEL_KOPF for kopf in kopf_je_host.values() for name in kopf)
+        assert kette_pruefen(fall)["ok"], kette_pruefen(fall)["fehler"]
+        # ---- Blockscout hat kein eigenes Werkzeug: Mit Schlüssel trägt jede Abfrage der Blockchain-Werkzeuge den Rest der Credits,
+        # über die Schnittstelle v2 und in der Listenform
+        w = kwelt()
+        w.evm_zahlung("k0", "boerse", "taeter", 3 * ETH1, T0, 60_000_000)
+        w.evm_konto("taeter", wei=3 * ETH1)
+        os.environ["BLOCKSCOUT_API_KEY"] = w.blockscout_key
+
+        def mit_rest(anfrage: httpx.Request) -> httpx.Response:
+            r = w.antwort(anfrage)
+            if anfrage.url.host == "api.blockscout.com":
+                r.headers["x-credits-remaining"] = "99980"
+            return r
+        kern.transport = httpx.MockTransport(mit_rest)
+        assert kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="ethereum")["ergebnis"] == "ok"
+        w.gestoert.add(f"/addresses/{kw.evm('boerse')}/transactions")       # die REST-Liste fällt aus: Das Gateway fragt in der Listenform nach
+        assert kruf(krypto.krypto_transaktionen, kw.evm("boerse"), kette="ethereum")["ergebnis"] == "ok"
+        # Die Etiketten holt das Gateway ohne Schlüssel von einem anderen Rechner: Sie gehören nicht zur Zusage
+        mit_schluessel = [e for e in kprotokoll().values() if e["quelle"] == "Blockscout" and (e.get("antwort") or {}).get("status") == 200
+                          and "apikey=***" in e["anfrage"]["url"]]
+        assert any("/api/v2/" in e["anfrage"]["url"] for e in mit_schluessel) and any("/api?" in e["anfrage"]["url"] for e in mit_schluessel), \
+            [e["anfrage"]["url"] for e in mit_schluessel]
+        # Die Zusage gilt je Antwort der Quelle. Ein Eintrag aus dem Fall-Cache ist keine neue Antwort: Er verweist auf den Eintrag von
+        # damals und wiederholt dessen Rest nicht (sonst läse sich ein alter Rest als der von heute)
+        frisch = [e for e in mit_schluessel if not e["antwort"].get("aus_cache")]
+        assert frisch and any(e["antwort"].get("aus_cache") for e in mit_schluessel), "die Probe braucht frische Antworten und eine aus dem Fall-Cache"
+        for e in mit_schluessel:
+            erwartet = None if e["antwort"].get("aus_cache") else {"x-credits-remaining": "99980"}
+            assert e["antwort"].get("drossel") == erwartet, (e["id"], e["anfrage"]["url"], e["antwort"])
+    finally:
+        kern.transport = alt_transport
+        os.environ.pop("BLOCKSCOUT_API_KEY", None)
+        for name, wert in alt_env.items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+        plattform.baum_loeschen(ordner)
+
+
+@test("Quellen ohne eigenes Werkzeug zum Abfragen: Liest ein Werkzeug nur das Kontingent (ipapi.is, Etherscan), sagen fall_status, Doku und "
+      "Oberfläche weiter, dass ein gebündeltes Werkzeug die Quelle fragt, und fall_status nennt, was der fehlende Schlüssel brächte")
+def _():
+    from gateway import quellen as verzeichnis, server as gateway_server
+    from tools import quellen_doku
+    from tools.ui import seiten as ui_seiten
+    je_q = {q.name: q for q in verzeichnis.QUELLEN}
+    assert verzeichnis.abfrage_werkzeuge(je_q["ipapi.is"].werkzeuge) == () and verzeichnis.kontingent_werkzeuge(je_q["ipapi.is"].werkzeuge) == ("ipapi_kontingent",)
+    assert verzeichnis.abfrage_werkzeuge(je_q["Shodan"].werkzeuge) == ("shodan_host", "shodan_dns", "shodan_suche")
+    assert verzeichnis.kontingent_werkzeuge(je_q["Shodan"].werkzeuge) == ("shodan_kontingent",) and verzeichnis.abfrage_werkzeuge(()) == ()
+    gebuendelt = {q.name for q in verzeichnis.QUELLEN if not verzeichnis.abfrage_werkzeuge(q.werkzeuge)}
+    assert {"proxycheck.io", "ipapi.is", "Etherscan", "Tronscan"} <= gebuendelt and not {"Shodan", "VirusTotal", "Spur", "urlscan.io"} & gebuendelt, gebuendelt
+    # ---- fall_status ohne die Schlüssel: Was die Quelle brächte, steht bei jeder da, die ein gebündeltes Werkzeug fragt
+    alt = {name: os.environ.pop(name, None) for name in ("ETHERSCAN_API_KEY", "IPAPI_API_KEY", "PROXYCHECK_API_KEY", "SPUR_TOKEN")}
+    try:
+        je = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}
+    finally:
+        for name, wert in alt.items():
+            if wert is not None:
+                os.environ[name] = wert
+    for name in ("Etherscan", "ipapi.is", "proxycheck.io"):
+        assert not je[name]["bereit"] and je[name]["fehlt"] == je_q[name].env and je[name].get("bringt") == je_q[name].zweck, \
+            f"{name}: fall_status nennt nicht mehr, was der Schlüssel brächte: {je[name]}"
+    assert je["Etherscan"]["werkzeuge"] == ["etherscan_kontingent"] and je["ipapi.is"]["werkzeuge"] == ["ipapi_kontingent"]
+    # Eine Quelle mit eigenen Werkzeugen zum Abfragen: Dort zeigen die Werkzeuge, wozu sie dient
+    assert not je["Spur"]["bereit"] and je["Spur"]["fehlt"] == "SPUR_TOKEN" and "bringt" not in je["Spur"], je["Spur"]
+    # ---- Doku: Das gebündelte Werkzeug bleibt stehen, das Werkzeug für den Stand kommt dazu. Genannt ist das Werkzeug, das die Quelle wirklich fragt
+    abschnitt_ = quellen_doku.abschnitt()
+    assert "Werkzeuge: über das gebündelte Werkzeug `ip_einordnung`, den Stand des Kontingents liest `ipapi_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: über die gebündelten Werkzeuge `krypto_…`, den Stand des Kontingents liest `etherscan_kontingent`. Für" in abschnitt_
+    assert "Werkzeuge: `ipapi_kontingent`." not in abschnitt_ and "Werkzeuge: `etherscan_kontingent`." not in abschnitt_
+    assert quellen_doku.werkzeuge_satz(je_q["proxycheck.io"].werkzeuge, "proxycheck.io") == "über das gebündelte Werkzeug `ip_einordnung`"
+    assert quellen_doku.werkzeuge_satz(je_q["Shodan"].werkzeuge) == "`shodan_host`, `shodan_dns`, `shodan_suche`, `shodan_kontingent`"
+    # ---- Oberfläche, Seite «Quellen»
+    je_html = {m.group(1): teil for teil in ui_seiten.quellen_seite().split('<li class="quelle ')[1:] if (m := re.search(r'data-name="([^"]+)"', teil))}
+    for name, werkzeug_ in (("ipapi.is", "ipapi_kontingent"), ("Etherscan", "etherscan_kontingent")):
+        assert "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)" in je_html[name] \
+            and f'den Stand des Kontingents liest <span class="mono">{werkzeug_}</span>' in je_html[name], je_html[name][:900]
+    assert "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)</dd>" in je_html["proxycheck.io"], je_html["proxycheck.io"][:900]
+    assert "gebündeltes Werkzeug" not in je_html["Shodan"] and '<span class="mono">shodan_host, shodan_dns, shodan_suche, shodan_kontingent</span>' in je_html["Shodan"]
+
+
+@test("Quellenangaben nur mit Ergebnis: Ist jede Abfrage bei einem Anbieter gescheitert, nennen Rapport und Datenblätter ihn nicht, auch wenn "
+      "die gescheiterte Abfrage zur Grundlage einer zitierten Auswertung gehört. Sobald eine Abfrage etwas liefert, steht die Angabe da")
+def _():
+    from gateway import quellen as verzeichnis
+    from tools import anhang
+    fall = "NENNUNG-0002"       # die Nummer 0001 gehört dem Test «Quellenangaben: Verlangt ein Anbieter» weiter oben
+    ordner = PROJEKT / "faelle" / fall
+    for name in fallwerkzeug.UNTERORDNER:
+        (ordner / name).mkdir(parents=True)
+    fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": fall, "titel": "Selbsttest Quellenangaben", "freigaben": {}})
+    tx = "0x" + "ab" * 32
+    lage = {"etherscan": 500}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":
+            return httpx.Response(lage["etherscan"], json={"status": "1", "message": "OK", "result": {"hash": tx}})
+        return httpx.Response(200, json={"hash": tx})
+
+    def auswertung() -> str:
+        """Eine Auswertung wie die der Blockchain-Werkzeuge: Blockscout liefert, Etherscan wird zur Gegenprüfung gefragt."""
+        v = kern.Vorgang(fall, ZWECK, "krypto_transaktion", abruf="krypto_abruf")
+
+        async def lauf() -> None:
+            await v.hole("Blockscout", tx, "transaktion", f"https://eth.blockscout.com/api/v2/transactions/{tx}", schritt="Transaktion", cache_h=0)
+            await v.hole("Etherscan", tx, "transaktion", "https://api.etherscan.io/v2/api", schritt="Gegenprüfung", cache_h=0, nochmal=False,
+                         params={"chainid": 1, "module": "proxy", "action": "eth_getTransactionByHash", "txhash": tx})
+        asyncio.run(lauf())
+        return v.abschluss(tx, "transaktion", {"kette": "ethereum"}, quellen=sorted(v.genutzt))["protokoll_id"]
+
+    def dokumente(b: dict) -> tuple[str, str]:
+        return rapport.bauen(fall, {"titel": "Selbsttest Quellenangaben"}, b, belege_lesen(fall), kette_pruefen(fall), [], [], True), anhang.bauen(fall)
+    alt_transport = kern.transport
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Die einzige Abfrage bei Etherscan scheitert. Sie gehört zur Grundlage der Auswertung, auf die der Rapport verweist
+        pid = auswertung()
+        protokoll = {e["id"]: e for e in belege_lesen(fall)}
+        gescheitert = [e for e in protokoll.values() if e["quelle"] == "Etherscan"]
+        assert len(gescheitert) == 1 and gescheitert[0]["ergebnis"] == "fehler" and gescheitert[0]["id"] in protokoll[pid]["grundlage"], gescheitert
+        b = {"kernaussagen": [{"text": "Die Zahlung ist in der Kette bestätigt.", "sicherheit": "mittel", "belege": [pid]}]}
+        assert gescheitert[0]["id"] in rapport.verwendete_belege(b, protokoll), "die Grundlage einer zitierten Auswertung gilt als verwendet"
+        for html in dokumente(b):
+            assert "Etherscan.io" not in html and "Quellenangaben nach den Bedingungen" not in html, "eine gescheiterte Abfrage macht den Anbieter nicht zur Quelle"
+        # Gegenprobe: Nach dem Namen allein stünde die Angabe da (so bis zum 28.11.2026)
+        assert "Powered by Etherscan.io APIs" in verzeichnis.nennungen_html(e["quelle"] for e in protokoll.values())
+        assert verzeichnis.nennungen_fuer(protokoll.values()) == "" and verzeichnis.nennungen_fuer([None, {}, {"quelle": None, "ergebnis": "ok"}]) == ""
+        # ---- Was als Ergebnis zählt: ein Treffer und «kein Treffer». Gescheitert, abgelehnt und nicht ausgeführt zählen nicht
+        for ergebnis, zaehlt in (("ok", True), ("kein_treffer", True), ("fehler", False), ("abgelehnt", False), ("nicht_ausgefuehrt", False), (None, False)):
+            assert bool(verzeichnis.nennungen_fuer([{"quelle": "ransomware.live", "ergebnis": ergebnis}])) is zaehlt, ergebnis
+        # ---- Liefert Etherscan in einer zweiten Auswertung etwas, steht die Angabe in beiden Dokumenten
+        lage["etherscan"] = 200
+        b["kernaussagen"][0]["belege"] = [auswertung()]
+        for html in dokumente(b):
+            assert "Quellenangaben nach den Bedingungen der Anbieter:</b> Powered by Etherscan.io APIs (etherscan.io).</p>" in html, "die verlangte Angabe fehlt"
+    finally:
+        kern.transport = alt_transport
+        plattform.baum_loeschen(ordner)
+
+
+@test("ipapi.is, Kontoabfrage: Wird ipapi_kontingent selbst abgewiesen, ruhen danach beide Wege. Nach einem leeren Tageskontingent zeigt die "
+      "Kontoabfrage den Stand, bis auch sie abgewiesen wird: Dann ruht sie ebenfalls")
+def _():
+    alt = (kern.transport, os.environ.get("IPAPI_API_KEY"))
+    os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0789"
+    rufe: list[str] = []
+    lage = {"konto": "gut", "abfrage": "gut"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "ipapi.is":      # die Kontoabfrage. Abweisungen in der Form laut Dokumentation des Anbieters (nicht gesehen)
+            if lage["konto"] == "schluessel":
+                return httpx.Response(403, json={"error": "Invalid API key.", "error_code": "ERR_FORBIDDEN_INVALID_API_KEY"})
+            if lage["konto"] == "sperre":
+                return httpx.Response(403, content=b"")
+            return httpx.Response(200, json={"plan": "free", "dailyLimit": 1000, "usedToday": 1000})
+        if lage["abfrage"] == "leer":
+            return httpx.Response(429, json={"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+        return httpx.Response(200, json={"ip": json.loads(anfrage.content)["q"], "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                         "company": {"name": "Beispielnetz AG", "type": "hosting"}, "asn": {"asn": 64500, "org": "Beispielnetz AG"}})
+
+    def stimme(ip: str) -> dict:
+        return aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["ipapi"])["befund"]["quellenstand"]["ipapi.is"]
+    kern.transport = httpx.MockTransport(gegenstelle)
+    ipq._IPAPI_AUS = None
+    try:
+        # ---- 1. Die Kontoabfrage wird abgewiesen (Schlüssel ungültig): Danach geht weder sie noch eine Einordnung hinaus
+        lage["konto"] = "schluessel"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "fehler" and "nimmt den Schlüssel nicht an" in r["fehler"], r
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[1] == r["protokoll_id"] and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+        vorher = len(rufe)
+        s = stimme("198.51.100.120")
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert len(rufe) == vorher and s["ergebnis"] == "fehler" and "nicht mehr gefragt" in s["hinweis"] and r["ergebnis"] == "nicht_ausgefuehrt", (s, r)
+        # ---- 2. Tageskontingent leer: Die Einordnungen ruhen, die Kontoabfrage geht weiter hinaus und zeigt den Stand
+        ipq._IPAPI_AUS, lage["konto"], lage["abfrage"] = None, "gut", "leer"
+        assert "Tageskontingent bei ipapi.is ist aufgebraucht" in stimme("198.51.100.121")["hinweis"]
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is False, ipq._IPAPI_AUS
+        vorher = len(rufe)
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["usedToday"] == 1000 and len(rufe) == vorher + 1, r
+        # ---- 3. … bis auch sie abgewiesen wird (Sperre des Anschlusses, HTTP 403 ohne Inhalt): Von da an ruht sie ebenfalls.
+        # Bis zum 28.11.2026 blieb die erste Aussetzung stehen, und die Kontoabfrage ging nach der Sperre jedes Mal wieder hinaus
+        lage["konto"] = "sperre"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "fehler" and "Sperre an seiner Firewall" in r["fehler"] and len(rufe) == vorher + 2, r
+        assert ipq._IPAPI_AUS[2] is True and ipq._IPAPI_AUS[1] == r["protokoll_id"], ipq._IPAPI_AUS
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        e = letzter_eintrag()
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and len(rufe) == vorher + 2 and e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"]["wegen"] == ipq._IPAPI_AUS[1], (r, e)
+        assert "nicht mehr gefragt" in stimme("198.51.100.122")["hinweis"] and len(rufe) == vorher + 2
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport = alt[0]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[1] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[1])
 
 
 @test("ransomware.live: Zähler aus der Quelle, das eigene Konto bleibt draussen, Steckbrief in der Form der API PRO")
@@ -4439,6 +5193,116 @@ def _():
                              "anfragen": 5, "technik": ["Nginx"]}, b["hosts"]
 
 
+@test("Drossel und Kontingent im Protokoll: Was eine Quelle in den Kopfzeilen einer gelungenen Antwort zu Grenze und Rest sagt, steht im Protokolleintrag: "
+      "ransomware.live, urlquery in allen drei Schreibweisen, RapidAPI, AbuseIPDB in der IP-Einordnung, Blockscout mit Schlüssel in beiden Formen")
+def _():
+    alt = (kern.transport, {n: os.environ.get(n) for n in ("RANSOMWARE_LIVE_API_KEY", "URLQUERY_API_KEY", "RAPIDAPI_KEY")})
+    stamm = json.loads(lesen(pfad / "fall.json"))
+    # Die Kopfzeilen in der Schreibweise der Anbieter (Belege je Quelle: gateway/quellen.py, Angaben «stand» und «beleg»). Die Werte sind erfunden
+    rl = {"X-RateLimit-Limit": "60", "X-RateLimit-Remaining": "59", "X-RateLimit-Reset": "60"}
+    uq_v1 = {"X-RateLimit-Limit-Minute": "50", "X-RateLimit-Remaining-Minute": "49", "X-RateLimit-Limit-Hour": "500", "X-RateLimit-Remaining-Hour": "498",
+             "X-RateLimit-Limit-Day": "500", "X-RateLimit-Remaining-Day": "497", "X-RateLimit-Reset-Day": "43200"}
+    uq_v2 = {"RateLimit-Policy": "50;w=60, 500;w=3600, 500;w=86400", "RateLimit-Limit": "50", "RateLimit-Remaining": "49", "RateLimit-Reset": "60"}
+    uq_zaehler = {"X-ApiRate-Minute": "1", "X-ApiRate-Hour": "2", "X-ApiRate-Day": "2"}        # die Reputationsabfrage nennt nur Zähler, keine Grenze
+    rapid = {"x-ratelimit-requests-limit": "500", "x-ratelimit-requests-remaining": "499", "x-ratelimit-requests-reset": "2591999"}
+    abuse = {"X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "997"}
+    rest_credits = {"X-RateLimit-Limit": "5", "X-Credits-Remaining": "99980"}
+    sonst = {"X-Request-Id": "attrappe-0001", "Via": "1.1 attrappe"}        # was nichts zu Drossel und Kontingent sagt, bleibt draussen
+
+    def klein(kopfzeilen: dict) -> dict:
+        return {name.lower(): wert for name, wert in kopfzeilen.items()}
+
+    def vorlage(name: str, kopfzeilen: dict) -> httpx.Response:
+        return httpx.Response(200, content=(REPO / "tools" / "ui" / "vorlagen" / f"{name}.json").read_bytes(),
+                              headers={"content-type": "application/json", **kopfzeilen, **sonst})
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        host, weg = anfrage.url.host, anfrage.url.path
+        if host == "api-pro.ransomware.live":
+            r = vorlagen.antwort(anfrage)
+            r.headers.update({**rl, **sonst})
+            return r
+        if host == "api.urlquery.net":
+            # Die Suche über v1 kam am 28.11.2026 mit je Fenster eigenen Namen, die über v2 mit den Namen ohne «x-». Das Gateway fragt über v1.
+            # Damit beide Schreibweisen geprüft sind, trägt hier der Bericht die Namen von v2
+            if weg.endswith("/search/reports/"):
+                return vorlage("urlquery_suche", uq_v1)
+            if "/report/" in weg:
+                return vorlage("urlquery_bericht", uq_v2)
+            if weg.endswith("/reputation/check/"):
+                return vorlage("urlquery_reputation", uq_zaehler)
+            if weg.endswith("/submit/url"):
+                return vorlage("urlquery_einreichen", uq_v1)
+            if "/submit/status/" in weg:
+                return vorlage("urlquery_status", uq_v1)
+        if host == "telegram-channel.p.rapidapi.com":
+            return vorlage("telegram_kanalinfo", rapid)
+        if host == "telegram-scraper-api.p.rapidapi.com" and weg == "/entity/fetch":
+            return vorlage("telegram_entitaet", rapid)
+        if host == "api.abuseipdb.com" and weg.endswith("/check"):
+            return httpx.Response(200, json={"data": {"ipAddress": anfrage.url.params["ipAddress"], "abuseConfidenceScore": 0, "totalReports": 0}}, headers={**abuse, **sonst})
+        return httpx.Response(404, json={})
+
+    def stand(fn, **angaben) -> dict | None:
+        """Führt das Werkzeug aus und gibt zurück, was sein Protokolleintrag zur Drossel sagt."""
+        r = aufruf(fn, zweck=ZWECK, **angaben)
+        e = letzter_eintrag()
+        assert r["ergebnis"] == "ok" and e["id"] == r["protokoll_id"] and e["antwort"]["status"] == 200 and not e["antwort"].get("aus_cache"), (fn.__name__, r, e["antwort"])
+        return e["antwort"].get("drossel")
+    os.environ["RANSOMWARE_LIVE_API_KEY"], os.environ["URLQUERY_API_KEY"], os.environ["RAPIDAPI_KEY"] = "rl-testschluessel-0002", "uq-testschluessel-0002", "rapid-testschluessel-0002"
+    kern.transport, kern.ohne_fall_cache = httpx.MockTransport(gegenstelle), True       # jede Abfrage geht hinaus: Ein Eintrag aus dem Fall-Cache trägt keine Kopfzeilen
+    try:
+        fallwerkzeug.schreiben(pfad / "fall.json", {**stamm, "freigaben": {**(stamm.get("freigaben") or {}), **{name: {
+            "erteilt": True, "durch": "Selbsttest", "am": "2026-01-01T00:00:00+00:00", "vermerk": "Test"} for name in ("aktiv", "personenbezug")}}})
+        # ---- ransomware.live: Grenze und Rest der laufenden Minute, an jedem der vier Werkzeuge
+        for fn, angaben in ((szene.ransomware_opfer, {"land": "CH"}), (szene.ransomware_gruppe, {"gruppe": "musterlocker"}),
+                            (szene.ransomware_iocs, {"gruppe": "musterlocker"}), (szene.ransomware_aktuell, {})):
+            assert stand(fn, **angaben) == klein(rl), f"{fn.__name__}: Der Stand bei ransomware.live fehlt im Protokoll"
+        # ---- urlquery: je Fenster eigene Namen (v1), Namen ohne «x-» samt RateLimit-Policy (v2), bei der Reputationsabfrage nur Zähler
+        assert stand(web.urlquery_suche, suchtext="portal.example.org") == klein(uq_v1), "urlquery_suche: Grenze und Rest je Minute, Stunde und Tag fehlen im Protokoll"
+        assert stand(web.urlquery_bericht, bericht_id="12dbca67-276e-47a0-a205-000000000001") == klein(uq_v2), "urlquery_bericht: RateLimit-Policy und Rest fehlen im Protokoll"
+        assert stand(web.urlquery_reputation, url="https://portal.example.org/login") == klein(uq_zaehler), "urlquery_reputation: Die Zähler fehlen im Protokoll"
+        assert stand(web.urlquery_einreichen, url="https://portal.example.org/login") == klein(uq_v1), "urlquery_einreichen: Der Stand fehlt im Protokoll"
+        assert stand(web.urlquery_status, queue_id="5e0c1f6a-0000-4000-8000-000000000001") == klein(uq_v1), "urlquery_status: Der Stand fehlt im Protokoll"
+        # ---- RapidAPI: die Namen laut Dokumentation des Marktplatzes, an beiden Schnittstellen. telegram_suche (braucht die Freigabe
+        # personenbezug) prüft der Test «Kopfzeilen zum Kontingent» weiter oben: Dort fehlte kontingent=True bis zum 28.11.2026
+        assert stand(szene.telegram_kanalinfo, kanal="musterkanal") == klein(rapid), "telegram_kanalinfo: Der Stand bei RapidAPI fehlt im Protokoll"
+        assert stand(szene.telegram_entitaet, name="musterkanal") == klein(rapid), "telegram_entitaet: Der Stand bei RapidAPI fehlt im Protokoll"
+        # ---- AbuseIPDB in der IP-Einordnung: Auch dort kostet jede Abfrage eine der 1'000 am Tag, und der Rest steht im Protokoll
+        vorher = len(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl"))
+        assert aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.95", quellen=["abuseipdb"])["ergebnis"] == "ok"
+        e = next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[vorher:] if x["quelle"] == "AbuseIPDB")
+        assert e["antwort"]["status"] == 200 and e["antwort"].get("drossel") == klein(abuse), f"ip_einordnung: Der Stand bei AbuseIPDB fehlt im Protokoll: {e['antwort']}"
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+
+        # ---- Blockscout mit Schlüssel: Der Rest der Credits steht an jeder Antwort, in beiden Formen der Schnittstelle (v2 und Listenform)
+        w = kwelt()
+        w.evm_zahlung("k0", "boerse", "taeter", 3 * ETH1, T0, 60_000_000)
+        w.evm_konto("taeter", wei=3 * ETH1)
+        os.environ["BLOCKSCOUT_API_KEY"] = w.blockscout_key
+
+        def mit_credits(anfrage: httpx.Request) -> httpx.Response:
+            r = w.antwort(anfrage)
+            if anfrage.url.host == "api.blockscout.com":
+                r.headers.update({**rest_credits, **sonst})
+            return r
+        kern.transport = httpx.MockTransport(mit_credits)
+        assert kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="arbitrum")["ergebnis"] == "ok"
+        w.gestoert.add("/transactions")         # die Schnittstelle v2 fällt für die Zahlungen aus: Das Gateway fragt in der Listenform (module, action)
+        assert kruf(krypto.krypto_transaktionen, kw.evm("taeter"), kette="arbitrum")["ergebnis"] == "ok"
+        blockscout = [x for x in kprotokoll().values() if x["quelle"] == "Blockscout" and "//api.blockscout.com/" in (x.get("anfrage") or {}).get("url", "")]
+        v2, liste = [x for x in blockscout if "/api/v2/" in x["anfrage"]["url"]], [x for x in blockscout if "module=account" in x["anfrage"]["url"]]
+        assert v2 and liste and len(v2) + len(liste) == len(blockscout), [x["anfrage"]["url"] for x in blockscout]
+        for x in blockscout:
+            assert x["antwort"].get("drossel") == klein(rest_credits), f"Blockscout: Der Rest der Credits fehlt im Protokoll: {x['anfrage']['url']} {x['antwort']}"
+    finally:
+        kern.transport, kern.ohne_fall_cache = alt[0], False
+        fallwerkzeug.schreiben(pfad / "fall.json", stamm)
+        os.environ.pop("BLOCKSCOUT_API_KEY", None)
+        for name, wert in alt[1].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
+
+
 @test("Musterfall: Sein Protokoll besteht aus der Sitzung, die fall.json nennt, auch wenn eine andere den Ordner berührt hat")
 def _():
     # Beim Weiterbauen berührt eine Sitzung den Ordner des Musterfalls. Ihr Schrittprotokoll gehört nicht in dessen
@@ -4483,6 +5347,10 @@ def _():
         assert r["ergebnis"] == "ok" and a["wert"] == "ja" and "vermerk" not in a and a["arten"] == ["VPN"] and a["dienste"] == ["MusterVPN"], a
         assert set(a["geantwortet"]) == {"proxycheck.io", "ipapi.is"} and a["residential"] is False, a
         assert b["ansatzpunkt"].startswith("Zuerst an den Betreiber MusterVPN") and "nennt nur den Kunden" in b["ansatzpunkt"], b["ansatzpunkt"]
+        # Die Rolle steht nur bei der Quelle, die sie nennt: ipapi.is hat Verkehr des Dienstes von der Adresse ausgehen sehen, proxycheck.io nennt keine
+        assert a["rollen"] == {"ipapi.is": "Ausgang"} and "rolle" not in a, a
+        assert "gehört laut proxycheck.io und ipapi.is zu einem Anonymisierungsdienst (VPN)" in b["erklaerung"], b["erklaerung"]
+        assert "Als Ausgang führt sie ipapi.is, proxycheck.io nennt die Rolle nicht." in b["erklaerung"] and "der Ausgang eines" not in b["erklaerung"], b["erklaerung"]
         assert b["netz"]["praefix"] == "203.0.113.0/24" and b["netz"]["as"] == "AS64500" and b["netz"]["meldestelle"] == ["abuse@netz.example.org"], b["netz"]
         assert {x["quelle"]: x["art"] for x in b["anschlussart"]} == {"proxycheck.io": "Rechenzentrum", "ipapi.is": "Rechenzentrum"}, b["anschlussart"]
         # Jede Teilabfrage steht einzeln im Protokoll, die Auswertung nennt sie als Grundlage und die Quellen, die geantwortet haben
@@ -4506,10 +5374,17 @@ def _():
         assert a["wert"] == "ja" and a["vermerk"] == "Quellen uneinig" and a["arten"] == [] and a["dienste"] == [], a
         assert "weder die Art noch einen Dienst" in b["erklaerung"] and "uneinig: ipapi.is führt die Adresse nicht" in b["erklaerung"], b["erklaerung"]
         assert "Ausgang eines Anonymisierungsdienstes (" not in b["erklaerung"], "der Text behauptet mehr, als die Quelle sagt"
+        # Auch der Ansatzpunkt behauptet keinen Dienst und keinen Betreiber, wo die Quelle keinen nennt (so gesehen für 8.8.8.8 am 28.11.2026)
+        assert b["ansatzpunkt"].startswith("Editionsbegehren an den Netzbetreiber") and "Zuerst an den Betreiber" not in b["ansatzpunkt"], b["ansatzpunkt"]
+        assert "Einen Betreiber, an den sich ein Begehren richten liesse, nennt die Quelle nicht" in b["ansatzpunkt"], b["ansatzpunkt"]
 
-        # Tor: Auch der Betreiber des Ausgangs kennt die Herkunft nicht. Der Ansatzpunkt sagt das, statt ein Begehren zu empfehlen
+        # Tor: Keine der beiden Quellen sagt, ob die Adresse ein Ausgang ist (ipapi.is zählt ausdrücklich jedes Relay). Der Ansatzpunkt
+        # verwirft das Editionsbegehren deshalb nicht, sondern nennt beide Fälle
         b = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=vorlagen.IP_TOR)["befund"]
-        assert b["anonymisierung"]["wert"] == "ja" and "Tor" in b["anonymisierung"]["arten"] and "führt nicht zum Nutzer" in b["ansatzpunkt"], b
+        assert b["anonymisierung"]["wert"] == "ja" and "Tor" in b["anonymisierung"]["arten"] and "rollen" not in b["anonymisierung"], b
+        assert "ohne zu sagen, ob sie ein Ausgang ist" in b["ansatzpunkt"] and "nicht zum Nutzer" in b["ansatzpunkt"] and "Das vorher klären" in b["ansatzpunkt"], b["ansatzpunkt"]
+        assert "ist ein Ausgang des Tor-Netzes" not in b["ansatzpunkt"] and "oder ein anderes Relay, nennen die Quellen nicht" in b["erklaerung"], b["erklaerung"]
+        assert any("Ausgang oder ein anderes Relay" in h for h in b["hinweise"]), b["hinweise"]
         for b_ in (b,):
             assert b_["erklaerung"].endswith("Eine IP-Adresse identifiziert niemanden.")
 
@@ -4534,6 +5409,361 @@ def _():
     assert kette_pruefen(FALL)["ok"]
 
 
+@test("AbuseIPDB und proxycheck.io: Ein leeres Tageskontingent wird nicht ein zweites Mal gefragt, und die Meldung sagt, was die Quelle sagt. "
+      "Meldungen kommen zu 100 je Seite und nach Zeit geordnet, die Fassung der Schnittstelle ist festgelegt, eine unbekannte Form ist keine Auskunft")
+def _():
+    from gateway import quellen as verzeichnis
+    # ---- AbuseIPDB schickt seine Fehler als Liste: Der erste sagt, woran es lag
+    assert kern._meldung_der_quelle({"errors": [{"detail": "The max age in days must be between 1 and 365.", "status": 422}]}, None) \
+        == "The max age in days must be between 1 and 365."
+    alt = (kern.transport, kern.schlaf, kern.uhr, os.environ.get("PROXYCHECK_API_KEY"))
+    os.environ["PROXYCHECK_API_KEY"] = "PC-GEHEIM-SCHLUESSEL-0123"
+    jetzt = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    rufe: list[httpx.URL] = []
+    pausen: list[float] = []
+    lage = {"abuse": "leer", "pc": "leer"}
+    meldungen = [{"reportedAt": f"2026-11-{tag:02d}T08:00:00+00:00", "comment": f"Meldung vom {tag}.", "categories": [14], "reporterCountryCode": "CH"}
+                 for tag in (3, 9, 1, 12, 5)]
+    erkennung = {"proxy": True, "vpn": False, "compromised": False, "tor": False, "anonymous": True, "risk": 66, "first_seen": "2026-10-20T06:00:00Z",
+                 "last_seen": "2026-11-10T18:00:00Z", "times_seen": 12}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url)
+        weg, frage = anfrage.url.path, anfrage.url.params
+        if anfrage.url.host == "api.abuseipdb.com" and weg.endswith("/check"):
+            if lage["abuse"] == "leer":
+                return httpx.Response(429, json={"errors": [{"detail": "Daily rate limit of 1000 requests exceeded for this endpoint. See headers for additional details.", "status": 429}]},
+                                      headers={"Retry-After": "29241", "X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "0"})
+            assert "verbose" in frage, "abuseipdb_pruefen fragt weiter mit verbose: Sonst fehlen die Einzelmeldungen"
+            return httpx.Response(200, json={"data": {"ipAddress": frage["ipAddress"], "abuseConfidenceScore": 40, "totalReports": 5, "reports": meldungen}},
+                                  headers={"X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "998"})
+        if anfrage.url.host == "api.abuseipdb.com" and weg.endswith("/reports"):
+            if lage["abuse"] == "form":
+                return httpx.Response(200, json={"data": {"gesamt": 3}})
+            if lage["abuse"] == "viele":      # eine Seite von dreien: 100 Meldungen, wie verlangt (perPage)
+                return httpx.Response(200, json={"data": {"total": 260, "page": 1, "lastPage": 3, "results": [
+                    {"reportedAt": f"2026-{1 + n // 28:02d}-{1 + n % 28:02d}T08:00:00+00:00", "comment": f"Meldung {n}", "categories": [18], "reporterCountryCode": "CH"} for n in range(100)]}})
+            return httpx.Response(200, json={"data": {"total": 5, "page": 1, "lastPage": 1, "results": meldungen}})
+        if anfrage.url.host == "proxycheck.io":
+            ip = weg.rsplit("/", 1)[1]
+            if lage["pc"] == "leer":
+                return httpx.Response(429, json={"status": "denied", "message": "1,000 Free queries exhausted. Please try the API again tomorrow or purchase a higher paid plan."})
+            if lage["pc"] == "schluessel":
+                return httpx.Response(401, json={"status": "error", "message": "Your API Key is invalid, please check your key and try again."})
+            if lage["pc"] == "form":
+                return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "risk": 0}})
+            if lage["pc"] == "geloescht":
+                return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "detections": {**erkennung, "proxy": False, "anonymous": False},
+                                                                      "detection_history": {"anonymous": {"delisted": True, "date": "2026-11-12T10:00:00Z"}}}})
+            return httpx.Response(200, json={"status": "ok", ip: {"network": {"type": "Hosting"}, "detections": erkennung, "detection_history": {"delisted": False}}})
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def einordnung(ip: str, quelle: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=[quelle])
+        assert r["ergebnis"] == "ok", r
+        return r["befund"]
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- AbuseIPDB, Tageskontingent leer: Retry-After nennt Stunden. Kein zweiter Versuch, und die Meldung sagt es
+        b = einordnung("198.51.100.50", "abuseipdb")
+        grund = b["quellenstand"]["AbuseIPDB"]["hinweis"]
+        assert len(rufe) == 1 and pausen == [], "bei einer Wartezeit von Stunden käme der zweite Versuch zu früh"
+        assert "Daily rate limit of 1000 requests exceeded" in grund and "Wartezeit von rund 8,1 Stunden" in grund, grund
+        e = letzter_eintrag() if letzter_eintrag()["quelle"] == "AbuseIPDB" else jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[-2]
+        assert e["antwort"]["drossel"]["retry-after"] == "29241" and e["antwort"]["drossel"]["x-ratelimit-remaining"] == "0", e["antwort"]
+        # ---- abuseipdb_pruefen: der Stand des Kontingents steht bei jeder Antwort im Protokoll, die Meldungen sind nach Zeit geordnet
+        lage["abuse"] = "ok"
+        r = aufruf(infra.abuseipdb_pruefen, zweck=ZWECK, ip="198.51.100.51", meldungen=3)
+        assert [m["zeit"][:10] for m in r["befund"]["letzte_meldungen"]] == ["2026-11-12", "2026-11-09", "2026-11-05"] and r["befund"]["meldungen_in_der_antwort"] == 5, r["befund"]
+        assert letzter_eintrag()["antwort"]["drossel"] == {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "998"}, letzter_eintrag()["antwort"]
+        assert "IPinfo" in infra.abuseipdb_pruefen.__doc__ and "1'000 am Tag" in infra.abuseipdb_pruefen.__doc__
+        # ---- abuseipdb_meldungen: 100 je Seite, der Zeitraum steht im Befund, und eine geänderte Form ist ein Fehler, kein «nichts gemeldet»
+        r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.51")
+        assert rufe[-1].params["perPage"] == "100" and r["befund"]["zeitraum_tage"] == 30 and len(r["befund"]["meldungen"]) == 5 and r["befund"]["meldungen"][0]["zeit"].startswith("2026-11-12"), r
+        # Eine volle Seite steht ganz im Befund: Wer 100 Meldungen verlangt und bezahlt, sieht auch 100, die jüngste zuerst
+        lage["abuse"] = "viele"
+        b = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.53")["befund"]
+        assert (b["total"], b["page"], b["lastPage"], len(b["meldungen"])) == (260, 1, 3, 100), {k: v for k, v in b.items() if k != "meldungen"} | {"gezeigt": len(b["meldungen"])}
+        assert (b["meldungen"][0]["kommentar"], b["meldungen"][0]["zeit"][:10], b["meldungen"][-1]["kommentar"], b["meldungen"][-1]["zeit"][:10]) \
+            == ("Meldung 99", "2026-04-16", "Meldung 0", "2026-01-01"), (b["meldungen"][0], b["meldungen"][-1])
+        lage["abuse"] = "form"
+        r = aufruf(infra.abuseipdb_meldungen, zweck=ZWECK, ip="198.51.100.52")
+        assert r["ergebnis"] == "fehler" and "offene Beta" in r["fehler"], r
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "AbuseIPDB")
+        assert all(s in quelle.hinweis for s in ("1'000", "100 Abfragen reports", "00:00 UTC", "nicht für gewerbliche Zwecke")), quelle.hinweis
+        # ---- proxycheck.io, Tageskontingent leer: eine Anfrage, klare Meldung mit Status und Wortlaut der Quelle
+        rufe.clear()
+        b = einordnung("198.51.100.60", "proxycheck")
+        grund = b["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert len(rufe) == 1 and pausen == [] and "HTTP 429" in grund and "Free queries exhausted" in grund and "Nicht wiederholen" in grund, (len(rufe), pausen, grund)
+        assert rufe[0].params["ver"] == ipq.PC_FASSUNG == "24-June-2026" and rufe[0].params["tag"] == "0", "die Fassung der Antwort ist festgelegt"
+        lage["pc"] = "schluessel"
+        grund = einordnung("198.51.100.61", "proxycheck")["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert "HTTP 401" in grund and "Schlüssel prüfen (PROXYCHECK_API_KEY)" in grund, grund
+        # ---- Eine Antwort ohne Erkennungen ist keine Auskunft: «nicht geprüft», nie «kein Hinweis»
+        lage["pc"] = "form"
+        b = einordnung("198.51.100.62", "proxycheck")
+        assert b["anonymisierung"]["wert"] == "nicht geprüft" and b["quellenstand"]["proxycheck.io"]["ergebnis"] == "fehler" \
+            and "unbekannte Form" in b["quellenstand"]["proxycheck.io"]["hinweis"], b["quellenstand"]
+        # ---- Die Löschung steht in der Referenz des Anbieters je Art der Erkennung (detection_history.anonymous)
+        lage["pc"] = "geloescht"
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.63", quellen=["proxycheck"])
+        s = next(x for x in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if x["quelle"] == "proxycheck.io")
+        assert s["fuehrt"] is True and s["heute"] == "gelöscht" and s["geloescht_am"] == "2026-11-12T10:00:00Z", s
+        # ---- Eine Störung wird weiter genau einmal wiederholt
+        assert kern.HOECHSTWARTEZEIT == 30.0
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[:3]
+        if alt[3] is None:
+            os.environ.pop("PROXYCHECK_API_KEY", None)
+        else:
+            os.environ["PROXYCHECK_API_KEY"] = alt[3]
+
+
+@test("ipapi.is: ipapi_kontingent liest Paket und Verbrauch, ohne Fall-Cache, ohne Schlüssel und ohne die E-Mail-Adresse des Kontos in der Akte. "
+      "Eine Abweisung sagt, woran es liegt, und danach geht keine weitere Abfrage an ipapi.is")
+def _():
+    from gateway import quellen as verzeichnis
+    alt = (kern.transport, os.environ.get("IPAPI_API_KEY"))
+    os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0123"
+    rufe: list[httpx.Request] = []
+    lage = {"art": "gut"}
+    konto = {**json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "ipapi_kontingent.json")), "email": "konto@example.org"}     # echte Antwort vom 28.11.2026
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        if anfrage.url.host == "ipapi.is" and anfrage.url.path == "/app/api/account":
+            assert anfrage.method == "GET" and anfrage.url.params["key"] == "IPAPI-GEHEIM-SCHLUESSEL-0123"
+            return httpx.Response(200, json=konto)
+        if anfrage.url.host == "api.ipapi.is":      # Abweisungen in der Form laut Dokumentation des Anbieters (nicht gesehen)
+            if lage["art"] == "leer":
+                return httpx.Response(429, json={"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+            if lage["art"] == "schluessel":
+                return httpx.Response(403, json={"error": "Invalid API key.", "error_code": "ERR_FORBIDDEN_INVALID_API_KEY"})
+            if lage["art"] == "sperre":
+                return httpx.Response(403, content=b"")
+            return httpx.Response(200, json={"ip": json.loads(anfrage.content)["q"], "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                             "company": {"name": "Beispielnetz AG", "type": "hosting"}, "asn": {"asn": 64500, "org": "Beispielnetz AG"}})
+        return httpx.Response(404, json={})
+
+    def stimme(ip: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["ipapi"])
+        assert r["ergebnis"] == "ok", r
+        return r["befund"]["quellenstand"]["ipapi.is"]
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- Kontingent: Grenze und Verbrauch von heute. Jede Abfrage geht hinaus, und sie kostet bei ipapi.is nichts
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        b = r["befund"]
+        assert len(rufe) == 2 and b["dailyLimit"] == 1000 and b["usedToday"] == konto["usedToday"] and b["plan"] == "free", b
+        assert b["kurz"] == f"heute {konto['usedToday']} von 1000 Abfragen verbraucht (Paket free, Angaben von ipapi.is)" and "email" not in b, b
+        # Der Schlüssel steht bei dieser Abfrage in der Adresse, die E-Mail-Adresse des Kontos in der Antwort: Beides fehlt in der Akte
+        e = letzter_eintrag()
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert e["anfrage"]["url"] == "https://ipapi.is/app/api/account?key=***" and "eigenen Kontos (Feld «email»)" in e["antwort"]["bereinigt"], e
+        assert "konto@example.org" not in roh and "IPAPI-GEHEIM" not in roh + json.dumps(e) and json.loads(roh)["email"] == "***", roh[:200]
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "ipapi.is")
+        assert quelle.test == ("ipapi_kontingent", {}) and quelle.werkzeuge == ("ipapi_kontingent",), quelle
+
+        # ---- Tageskontingent leer: Die Meldung sagt es, und die nächste Adresse wird bei ipapi.is nicht mehr gefragt
+        ipq._IPAPI_AUS = None
+        assert stimme("198.51.100.60")["ergebnis"] == "ok"
+        lage["art"], gefragt = "leer", len(rufe)
+        s = stimme("198.51.100.61")
+        assert s["ergebnis"] == "fehler" and "Tageskontingent bei ipapi.is ist aufgebraucht" in s["hinweis"] and "Daily quota exceeded." in s["hinweis"], s
+        assert "ipapi_kontingent" in s["hinweis"] and len(rufe) == gefragt + 1, "nach einer Abweisung fragt das Gateway nicht noch einmal"
+        s = stimme("198.51.100.62")
+        assert len(rufe) == gefragt + 1 and "nicht mehr gefragt, bis das Gateway neu startet" in s["hinweis"] and "HTTP 429" in s["hinweis"], (s, len(rufe) - gefragt)
+        # ---- Schlüssel ungültig, und die Sperre an der Firewall des Anbieters (HTTP 403 ohne Inhalt)
+        for art, wortlaut in (("schluessel", "nimmt den Schlüssel nicht an"), ("sperre", "Sperre an seiner Firewall")):
+            ipq._IPAPI_AUS, lage["art"] = None, art
+            s = stimme(f"198.51.100.{70 + len(art)}")
+            assert wortlaut in s["hinweis"] and ipq._IPAPI_AUS, (art, s)
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport = alt[0]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[1] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[1])
+
+
+@test("Spur: Ein Firmenzugang ist kein Anonymisierungsdienst, ein Eingang kein Ausgang. Der Stand zur Tatzeit gilt nur, wenn Spur den Tag bestätigt. "
+      "HTTP 429 heisst «Kontingent leer» und wird nicht wiederholt, HTTP 404 mit Datum heisst «kein Stand gespeichert». spur_kontingent liest den Rest")
+def _():
+    from gateway import quellen as verzeichnis
+    adresse = "198.51.100.30"
+    vpn = {"operator": "MUSTER_VPN", "type": "VPN"}
+    ztna = {"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}
+
+    def gelesen(tunnels: list, **mehr) -> dict:
+        return ipq.spur_lesen({"ip": adresse, "infrastructure": "DATACENTER", "tunnels": tunnels, **mehr}, ipq._stimme("Spur", kern.Antwort("P-0000", 200, "ok")), None)
+    # ---- anonymous trennt den Anonymisierungsdienst vom Tunnel eines Firmenzugangs (docs.spur.us, gelesen am 28.11.2026)
+    echt, firma, offen, gemischt = gelesen([{**vpn, "anonymous": True}]), gelesen([ztna]), gelesen([vpn]), gelesen([ztna, {**vpn, "anonymous": True}])
+    assert (echt["fuehrt"], firma["fuehrt"], offen["fuehrt"], gemischt["fuehrt"]) == (True, False, True, True), "nur ein Tunnel mit anonymous false zählt nicht"
+    assert firma["arten"] == [] and "dienst" not in firma and "Firmenzugang" in firma["hinweise"][0] and "MUSTER_ZTNA" in firma["hinweise"][0], firma
+    assert "Feld anonymous fehlt" in offen["hinweise"][0] and "hinweise" not in echt and gemischt["dienst"] == "MUSTER_VPN" and gemischt["arten"] == ["VPN"], (offen, gemischt)
+    assert ipq.urteil([firma])["wert"] == "kein Hinweis", "ein Firmenzugang allein ergibt kein «ja»"
+    # ---- exits und entries nennen das andere Ende des Tunnels: Wer Ausgänge nennt, ist selbst ein Eingang
+    eingang, ausgang = gelesen([{**vpn, "anonymous": True, "exits": ["198.51.100.40"]}]), gelesen([{**vpn, "anonymous": True, "entries": ["198.51.100.41"]}])
+    assert eingang["rolle"] == "Eingang" and any("als Eingang des Dienstes" in h for h in eingang["hinweise"]) and ausgang["rolle"] == "Ausgang" and "rolle" not in echt
+    u = ipq.urteil([eingang])
+    erklaert = ipq.erklaerung(adresse, u, [eingang], None, kern.uhr())
+    assert u["rolle"] == "Eingang" and "ein Eingang eines Anonymisierungsdienstes" in erklaert and "der Ausgang eines" not in erklaert and "vieler Unbekannter" not in erklaert, erklaert
+    assert "weiss nur der Betreiber des Dienstes" not in erklaert and "Beim Tor-Netz" not in erklaert, "nach dem Satz zum Eingang folgt keiner zum Betreiber des Ausgangs"
+    assert "kommt deshalb ebenso in Frage" in ipq.ansatz(adresse, u, {"betreiber": "Musternetz AG"})
+    u = ipq.urteil([ausgang])
+    erklaert = ipq.erklaerung(adresse, u, [ausgang], None, kern.uhr())
+    assert "rolle" not in u and u["rollen"] == {"Spur": "Ausgang"} and "Als Ausgang führt sie Spur." in erklaert and "vieler Unbekannter" in erklaert, erklaert
+    # ---- client.proxies: beobachteter Verkehr eines Proxy-Netzes, keine Aussage darüber, wem die Adresse gehört
+    resi = gelesen([], client={"proxies": ["MUSTER_PROXYNETZ"]}, infrastructure="RESIDENTIAL")
+    assert resi["fuehrt"] and resi["arten"] == ["Residential Proxy"] and resi["residential"] and "sagt nicht, wem die Adresse gehört" in resi["hinweise"][0], resi
+
+    alt = (kern.transport, kern.schlaf, kern.uhr, os.environ.get("SPUR_TOKEN"), os.environ.get("SPUR_HISTORISCH"))
+    os.environ["SPUR_TOKEN"] = "SPUR-GEHEIM-TOKEN-0123456789"
+    os.environ.pop("SPUR_HISTORISCH", None)
+    jetzt = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    rufe: list[str] = []
+    pausen: list[float] = []
+    lage = {"kopf": "gleich", "status": 200}
+    koerper = {"ip": adresse, "infrastructure": "DATACENTER", "tunnels": [{**vpn, "anonymous": True, "entries": ["198.51.100.41"]}]}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(str(anfrage.url))
+        if anfrage.url.path == "/status":
+            return httpx.Response(200, json=json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "spur_kontingent.json")))
+        if lage["status"] != 200:
+            return httpx.Response(lage["status"], json={"error": "abgewiesen"})
+        dt = anfrage.url.params.get("dt")
+        kopf = {"x-balance-remaining": "49282"}
+        if dt and lage["kopf"] != "fehlt":
+            kopf["x-result-dt"] = dt if lage["kopf"] == "gleich" else "20200101"
+        gefragt = anfrage.url.path.rsplit("/", 1)[-1]
+        form = {"leer": {}, "nur_ip": {"ip": gefragt, "tunnels": [], "risks": []}, "ohne_ip": {**koerper, "ip": None},
+                "objekt": {**koerper, "ip": gefragt, "tunnels": {"operator": "MUSTER_VPN"}}}.get(lage.get("form") or "")
+        if form is not None:
+            return httpx.Response(200, json=form, headers=kopf)
+        fremd = "198.51.100.99" if lage.get("form") == "fremd" else gefragt
+        return httpx.Response(200, json={**koerper, "ip": fremd}, headers=kopf)
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def einordnung(ip: str, **mehr) -> tuple[dict, dict]:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["spur"], **mehr)
+        assert r["ergebnis"] == "ok", r
+        stimme = next(s for s in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if s["quelle"] == "Spur")
+        return r, stimme
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Der Stand zur Tatzeit zählt nur, wenn Spur den Tag der Antwort bestätigt (Kopfzeile x-result-dt)
+        r, s = einordnung("198.51.100.31", tatzeit="2026-11-13")
+        e = next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if x["id"] == s["beleg"])
+        assert "dt=20261113" in rufe[-1] and e["antwort"]["kopf"] == {"x-result-dt": "20261113"} and e["antwort"]["drossel"] == {"x-balance-remaining": "49282"}, e["antwort"]
+        assert s["zur_tatzeit"].startswith("Stand der Quelle am 13.11.2026") and s["heute"] is None and s["rolle"] == "Ausgang" and s["stand_bestaetigt"] is True, s
+        # Ohne Uhrzeit deckt der gefragte UTC-Tag den Tag am Ort nicht ganz: Das Merkmal «gedeckt» fehlt, und ein Hinweis sagt, was offen ist
+        assert "tatzeit_gedeckt" not in s and any("nur als Tag angegeben" in h for h in s["hinweise"]), s
+        # Gefragt war der Stand des Tattags: Die Auskunft gilt für diesen Tag, nicht für den Abfragezeitpunkt
+        assert "Die Auskunft von Spur gilt für den 13.11.2026 (Tag in UTC), nicht für den Abfragezeitpunkt" in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
+        assert "(13.11.2026, Uhrzeit nicht angegeben)" in r["befund"]["erklaerung"] and r["befund"]["tatzeit"] == "2026-11-13", r["befund"]["erklaerung"]
+        r2, s2 = einordnung("198.51.100.31", tatzeit="2026-11-13")         # dieselbe Frage aus dem Fall-Cache: dieselbe Auskunft
+        assert len(rufe) == 1 and s2["stand_bestaetigt"] is True and s2["zur_tatzeit"] == s["zur_tatzeit"], "aus dem Cache geht die Bestätigung des Tages nicht verloren"
+        r3, s3 = einordnung("198.51.100.45", tatzeit="2026-11-13T10:00:00Z")      # mit Uhrzeit: Der gefragte Tag enthält den Zeitpunkt der Tat
+        assert s3["tatzeit_gedeckt"] is True and "nur als Tag angegeben" not in json.dumps(s3, ensure_ascii=False), s3
+        lage["kopf"] = "anders"
+        r, s = einordnung("198.51.100.32", tatzeit="2026-11-13")
+        assert "tatzeit_gedeckt" not in s and "gilt laut Spur für den 01.01.2020" in s["zur_tatzeit"] and "kein Beleg" in s["zur_tatzeit"], s
+        # Eine Antwort für einen anderen Tag gilt weder für heute noch für die Tatzeit: Sie zählt nicht für den Wert
+        assert s["fuehrt"] is None and "rolle" not in s and "anderen Tag geantwortet" in s["grund"], s
+        offen = r["befund"]["anonymisierung"]
+        assert offen["wert"] == "nicht geprüft" and offen["nicht_geantwortet"][0]["grund"] == s["grund"], offen
+        # Sie stützt auch weder Netz noch Anschlussart noch Ansatzpunkt, und im Quellenstand steht sie nicht als «ok»
+        stand = r["befund"]["quellenstand"]["Spur"]
+        assert stand["ergebnis"] == "fehler" and stand["hinweis"] == s["grund"] and stand["beleg"] == s["beleg"], stand
+        assert s["geantwortet"] is False and s["netz"] == {} and s["anschlussart"] is None and r["befund"]["anschlussart"] == [], (s, r["befund"])
+        assert "Rechenzentrum" not in r["befund"]["ansatzpunkt"] and letzter_eintrag()["quellen"] == [], r["befund"]["ansatzpunkt"]
+        lage["kopf"] = "fehlt"
+        r, s = einordnung("198.51.100.33", tatzeit="2026-11-13")
+        assert "tatzeit_gedeckt" not in s and "x-result-dt fehlt" in s["zur_tatzeit"] and "nicht belegt" in s["zur_tatzeit"], s
+        # Ohne die Kopfzeile zählt die Antwort, der Text bindet sie aber an den verlangten Tag und nennt, dass er nicht bestätigt ist
+        assert r["befund"]["anonymisierung"]["wert"] == "ja" and s["stand_bestaetigt"] is False, s
+        assert "für einen Tag, den die Quelle nicht bestätigt hat (verlangt war der 13.11.2026)" in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
+        assert "Die Auskunft gilt für den Abfragezeitpunkt" not in r["befund"]["erklaerung"]
+        # ---- Eine leere Antwort oder eine für eine andere Adresse ist keine Auskunft: «nicht geprüft», nie «kein Hinweis»
+        lage["kopf"] = "gleich"
+        # Ebenso eine Antwort ohne Adresse, eine, die nur die Adresse nennt, und eine, deren Tunnel keine Liste sind. Bis zum 30.11.2026
+        # ergaben {"ip": null} und {"ip": …, "tunnels": []} ein «kein Hinweis», mit Tatzeit sogar «gedeckt»
+        for form, wort, ip_ in (("leer", "keines der bekannten Felder", "198.51.100.43"), ("fremd", "eine andere Adresse als die abgefragte", "198.51.100.44"),
+                                ("ohne_ip", "nennt die abgefragte Adresse nicht", "198.51.100.46"), ("nur_ip", "ausser der Adresse keine Angabe", "198.51.100.47"),
+                                ("objekt", "tunnels ist keine Liste", "198.51.100.48")):
+            lage["form"] = form
+            r, s = einordnung(ip_)
+            offen = r["befund"]["anonymisierung"]
+            assert offen["wert"] == "nicht geprüft" and wort in offen["nicht_geantwortet"][0]["grund"] and s["geantwortet"] is False, (form, offen)
+            assert r["befund"]["quellenstand"]["Spur"]["ergebnis"] == "fehler", r["befund"]["quellenstand"]
+        lage.pop("form")
+        # ---- Ohne die Berechtigung für historische Abfragen: SPUR_HISTORISCH=0 fragt den heutigen Stand und sagt es
+        os.environ["SPUR_HISTORISCH"] = "0"
+        r, s = einordnung("198.51.100.34", tatzeit="2026-11-13")
+        assert "dt=" not in rufe[-1] and "tatzeit_gedeckt" not in s and s["heute"] == "geführt" and "Stand von heute, nicht der Tatzeit" in s["zur_tatzeit"], (rufe[-1], s)
+        os.environ.pop("SPUR_HISTORISCH")
+        # ---- 404 dokumentiert Spur nur für die Abfrage mit Datum: «kein Stand gespeichert», kein Urteil über die Adresse
+        lage["status"] = 404
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.35", datum="20261113")
+        assert r["ergebnis"] == "kein_treffer" and r["erklaerung"] == ipq.SPUR_404, r
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.36")
+        assert r["ergebnis"] == "fehler" and "HTTP 404" in r["fehler"], "ohne Datum ist 404 bei Spur nicht vorgesehen"
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.35", quellen=["spur"], tatzeit="2026-11-13")
+        offen = r["befund"]["anonymisierung"]
+        assert offen["wert"] == "nicht geprüft" and offen["nicht_geantwortet"] == [{"quelle": "Spur", "grund": ipq.SPUR_404}], offen
+        # Ohne Tatzeit fragt ip_einordnung ohne Datum: Dann ist 404 auch dort ein Fehlschlag und kein «kein Stand gespeichert»
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.42", quellen=["spur"])
+        grund = r["befund"]["anonymisierung"]["nicht_geantwortet"][0]["grund"]
+        assert grund != ipq.SPUR_404 and "HTTP 404" in grund and letzter_eintrag()["art"] == "auswertung", grund
+        assert next(x for x in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if x["id"] == r["belege"][0])["ergebnis"] == "fehler"
+        # ---- 429 heisst bei Spur «Kontingent leer»: eine Anfrage, keine Pause, klare Meldung. Eine Störung (503) wird weiter einmal wiederholt
+        lage["status"] = 429
+        rufe.clear()
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.37", quellen=["spur"])
+        grund = r["befund"]["anonymisierung"]["nicht_geantwortet"][0]["grund"]
+        assert len(rufe) == 1 and pausen == [] and grund == ipq.SPUR_429 and "Ratenlimit" not in grund and "spur_kontingent" in grund, (rufe, pausen, grund)
+        lage["status"] = 503
+        rufe.clear()
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.38", quellen=["spur"])
+        assert len(rufe) == 2 and len(pausen) == 1, "bei einer Störung folgt weiter genau ein zweiter Versuch"
+        # ---- Abweisung einer Abfrage mit Datum: Die Meldung nennt Plan, Berechtigung und den Ausweg
+        lage["status"] = 403
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.39", datum="20261113")
+        assert r["ergebnis"] == "fehler" and "Context API Historical Query" in r["fehler"] and "SPUR_HISTORISCH=0" in r["fehler"], r
+        # ---- spur_kontext nennt den Tag, für den die Antwort gilt
+        lage.update(status=200, kopf="gleich")
+        b = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.40", datum="20261113")["befund"]
+        assert b["stand_vom"] == "20261113" and "hinweis_datum" not in b, b
+        lage["kopf"] = "anders"
+        b = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.41", datum="20261113")["befund"]
+        assert b["stand_vom"] == "20200101" and "Verlangt war der Stand vom 20261113" in b["hinweis_datum"], b
+        # ---- spur_kontingent: der Rest, ohne Fall-Cache. Die Testabfrage der Quelle kostet keine Abfrage
+        rufe.clear()
+        r = aufruf(infra.spur_kontingent, zweck=ZWECK)
+        aufruf(infra.spur_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and r["befund"]["queriesRemaining"] == 49283 and r["befund"]["active"] is True and "49283" in r["befund"]["kurz"], r
+        assert len(rufe) == 2 and all(u_.endswith("/status") for u_ in rufe) and "SPUR-GEHEIM" not in lesen(pfad / "protokoll" / "abfragen.jsonl")
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "Spur")
+        assert quelle.test == ("spur_kontingent", {}) and "kein kostenloser Zugang" in quelle.hinweis and "Historical Query" in quelle.hinweis, quelle
+        assert "x-balance-remaining" in kern._DROSSEL_KOPF
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[:3]
+        for name, wert in (("SPUR_TOKEN", alt[3]), ("SPUR_HISTORISCH", alt[4])):
+            if wert is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = wert
+
+
 @test("IP-Einordnung: Tatzeit im Fenster der Historie, Residential Proxy, frühere Zuteilung, nie eine Kontaktperson")
 def _():
     with ip_welt():
@@ -4542,7 +5772,11 @@ def _():
         b, a = r["befund"], r["befund"]["anonymisierung"]
         assert a["wert"] == "ja" and a["residential"] is True and a["vermerk"] == "Quellen uneinig" and a["dienste"] == ["MusterProxy"], a
         assert b["tatzeit"] == "2026-11-01T10:00:00Z" and b["abfragezeit"] == "2026-11-16T12:00:00Z", (b["tatzeit"], b["abfragezeit"])
-        assert "war zur Tatzeit geführt" in b["erklaerung"] and "voraussichtlich unbeteiligt" in b["erklaerung"], b["erklaerung"]
+        # Erste und letzte Sichtung rahmen die Tatzeit ein. Mehr sagt die Quelle nicht: Einträge laufen bei ihr ab und kommen wieder
+        assert "Ob sie die Adresse genau zur Tatzeit führte, sagt sie nicht" in b["erklaerung"] and "war zur Tatzeit geführt" not in b["erklaerung"], b["erklaerung"]
+        assert "voraussichtlich unbeteiligt" in b["erklaerung"], b["erklaerung"]
+        stimme_pc = next(s for s in json.loads(lesen(PROJEKT / r["rohdaten"]))["details"]["stimmen"] if s["quelle"] == "proxycheck.io")
+        assert "tatzeit_gedeckt" not in stimme_pc and stimme_pc["sichtungen"] == 37 and a["aussagen"][0]["sichtungen"] == 37, stimme_pc
         assert b["ansatzpunkt"].startswith("Zuerst an den Betreiber MusterProxy") and "voraussichtlich unbeteiligt" in b["ansatzpunkt"], b["ansatzpunkt"]
         eintraege = {e["id"]: e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")}
         pc = next(eintraege[x] for x in r["belege"] if eintraege[x]["quelle"] == "proxycheck.io")
@@ -4555,6 +5789,10 @@ def _():
         r2 = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=vorlagen.IP_RESI, tatzeit="2026-10-01")
         b2 = r2["befund"]
         assert "erst nach der Tatzeit zuerst gesehen" in b2["erklaerung"] and "war zur Tatzeit geführt" not in b2["erklaerung"], b2["erklaerung"]
+        # Eine Tatzeit ohne Uhrzeit bekommt keine: weder im Text noch im Befund. Für Routing und Register steht da, womit gerechnet ist
+        assert "(01.10.2026, Uhrzeit nicht angegeben)" in b2["erklaerung"] and b2["tatzeit"] == "2026-10-01", (b2["tatzeit"], b2["erklaerung"])
+        assert b2["netz"]["zur_tatzeit"]["tatzeit"] == "2026-10-01" and "12:00 UTC" in b2["netz"]["zur_tatzeit"]["hinweis_zeit"], b2["netz"]["zur_tatzeit"]
+        assert "hinweis_zeit" not in damals and "(01.11.2026, 11:00)" in b["erklaerung"], "mit Uhrzeit bleibt es bei der Angabe in Ortszeit"
         zuteilung = b2["netz"]["zur_tatzeit"]["zuteilung"]
         assert zuteilung["netzname"] == "VORGAENGER-NET" and zuteilung["organisation"] == "ORG-VG1-RIPE" and zuteilung["fassung"] == 2, zuteilung
         assert zuteilung["gueltig_von"] == "2021-08-20T19:50:12" and zuteilung["gueltig_bis"] == "2026-10-20T13:35:44", zuteilung
@@ -4569,6 +5807,10 @@ def _():
         b4 = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=vorlagen.IP_GELOESCHT, tatzeit="2026-10-22")["befund"]
         aussage = b4["anonymisierung"]["aussagen"][0]
         assert b4["anonymisierung"]["wert"] == "ja" and aussage["heute"] == "gelöscht" and aussage["geloescht_am"] == "2026-10-25T10:00:00Z", b4["anonymisierung"]
+        # Der Text sagt es in der Vergangenheit: Zum Abfragezeitpunkt führt die Quelle die Adresse nicht mehr. Der Ansatzpunkt nennt keinen Dienst
+        assert b4["anonymisierung"]["nur_geloescht"] is True and "früher als anonym geführt und den Eintrag gelöscht (am 25.10.2026)" in b4["erklaerung"], b4["erklaerung"]
+        assert "Zum Abfragezeitpunkt führt die Quelle sie nicht mehr" in b4["erklaerung"] and "führt die Adresse 203.0.113.70 als anonym" not in b4["erklaerung"], b4["erklaerung"]
+        assert b4["ansatzpunkt"].startswith("Editionsbegehren an den Netzbetreiber") and "Zuerst an den Betreiber" not in b4["ansatzpunkt"], b4["ansatzpunkt"]
 
         # Ein Netz ausserhalb der RIPE-Datenbank: Das Whois nennt die Felder anders, und eine frühere Zuteilung gibt es nicht
         r5 = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=vorlagen.IP_ARIN, tatzeit="2026-11-01", quellen=["ripestat"])
@@ -4600,6 +5842,604 @@ def _():
         r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=vorlagen.IP_GELOESCHT, quellen=["proxycheck"])     # ohne Tatzeit noch nie gefragt
         assert r["befund"]["anonymisierung"]["wert"] == "nicht geprüft" and r["befund"]["quellenstand"]["proxycheck.io"]["ergebnis"] == "fehler", r["befund"]
         assert "API Key is invalid" in r["fehlgeschlagen"][0]["fehler"] and "pc-falscher" not in json.dumps(r), r["fehlgeschlagen"]
+
+
+@test("ipapi.is ausgesetzt: Jede Adresse, die danach gefragt werden sollte, steht im Protokoll und gilt für die Pflichtquelle als gefragt und gescheitert, "
+      "nicht als offen. Gleichzeitige Aufrufe ergeben eine einzige Anfrage, eine Antwort im Fall-Cache wird weiter bedient, nur HTTP 403 und 429 setzen "
+      "aus. Die Kontoabfrage ruht nach einer Sperre, nicht nach einem leeren Kontingent. Eine unbekannte Form ist ein Fehlschlag, und die "
+      "E-Mail-Adresse des Kontos fehlt in der Akte, wie auch immer die Quelle sie schreibt")
+def _():
+    from gateway import pflichtquellen as pq
+    from gateway.akte import ist_abfrage
+    alt = (kern.transport, os.environ.get("IPAPI_API_KEY"))
+    os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0456"
+    rufe: list[httpx.Request] = []
+    lage = {"art": "gut", "konto": "gut"}
+
+    async def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        await asyncio.sleep(0)          # gibt die Kontrolle ab, wie es das Netz tut: Erst so greifen gleichzeitige Aufrufe ineinander
+        if anfrage.url.host == "ipapi.is":
+            if lage["konto"] == "tief":
+                return httpx.Response(200, json={"account": {"plan": "free", "dailyLimit": 1000, "usedToday": 3, "email": "konto@example.org"}})
+            if lage["konto"] == "kodiert":
+                return httpx.Response(200, content=b'{"plan":"free","dailyLimit":1000,"usedToday":3,"email":"konto\\u0040example.org"}',
+                                      headers={"content-type": "application/json"})
+            return httpx.Response(200, json={"plan": "free", "dailyLimit": 1000, "usedToday": 3})
+        if lage["art"] == "leer":
+            return httpx.Response(429, json={"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+        if lage["art"] == "sperre":
+            return httpx.Response(403, content=b"")
+        if lage["art"] == "stoerung":
+            return httpx.Response(500, json={"error": "intern"})
+        if lage["art"] == "netz":
+            raise httpx.ConnectError("keine Verbindung")
+        return httpx.Response(200, json={"ip": json.loads(anfrage.content)["q"], "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                         "company": {"name": "Beispielnetz AG", "type": "hosting"}, "asn": {"asn": 64500, "org": "Beispielnetz AG"}})
+
+    def einordnen(ip: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["ipapi"])
+        assert r["ergebnis"] == "ok", r
+        return r
+
+    def protokoll() -> list[dict]:
+        return jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")
+    kern.transport = httpx.MockTransport(gegenstelle)
+    ipq._IPAPI_AUS = None
+    try:
+        assert einordnen("198.51.100.90")["befund"]["quellenstand"]["ipapi.is"]["ergebnis"] == "ok"
+        # ---- Ein Verbindungsfehler und eine Störung (HTTP 500) setzen nicht aus: Die nächste Adresse wird wieder gefragt
+        for art, ip in (("netz", "198.51.100.91"), ("stoerung", "198.51.100.92")):
+            lage["art"], vorher = art, len(rufe)
+            assert einordnen(ip)["befund"]["quellenstand"]["ipapi.is"]["ergebnis"] == "fehler" and ipq._IPAPI_AUS is None, art
+            assert len(rufe) == vorher + 1, "ipapi.is wird nie von selbst ein zweites Mal gefragt"
+        # ---- Tageskontingent leer, sechs Aufrufe zugleich: eine Anfrage, fünf Einträge «nicht_ausgefuehrt» mit Verweis auf die Abweisung
+        lage["art"], vorher, stand = "leer", len(rufe), len(protokoll())
+
+        async def zugleich() -> list[dict]:
+            return await asyncio.gather(*(ipq.ip_einordnung(FALL, zweck=ZWECK, ip=f"198.51.100.{n}", quellen=["ipapi"]) for n in range(101, 107)))
+        ergebnisse = asyncio.run(zugleich())
+        assert len(rufe) == vorher + 1, f"nach der ersten Abweisung geht nichts mehr hinaus, auch nicht bei gleichzeitigen Aufrufen ({len(rufe) - vorher} Anfragen)"
+        neu = [e for e in protokoll()[stand:] if e["quelle"] == "ipapi.is"]
+        abweisung = [e for e in neu if e["ergebnis"] == "fehler"]
+        ausgelassen = [e for e in neu if e["ergebnis"] == "nicht_ausgefuehrt"]
+        assert len(abweisung) == 1 and len(ausgelassen) == 5 and abweisung[0]["antwort"]["status"] == 429, [(e["id"], e["ergebnis"]) for e in neu]
+        for e in ausgelassen:
+            assert e["ausgesetzt"] == {"wegen": abweisung[0]["id"]} and e["antwort"] is None and e["werkzeug"] == "ip_abruf" and not ist_abfrage(e), e
+            assert abweisung[0]["id"] in e["fehler"] and "bis das Gateway neu startet" in e["fehler"] and "IPAPI-GEHEIM" not in json.dumps(e), e
+        assert {e["ziel"] for e in neu} == {f"198.51.100.{n}" for n in range(101, 107)}, "jede Adresse hat ihren Eintrag"
+        for r in ergebnisse:
+            s = r["befund"]["quellenstand"]["ipapi.is"]
+            assert r["ergebnis"] == "ok" and s["ergebnis"] == "fehler" and s["beleg"] in r["belege"] and r["befund"]["anonymisierung"]["wert"] == "nicht geprüft", r
+            assert r["fehlgeschlagen"][0]["beleg"] == s["beleg"] and "aus_cache" not in r, r
+        # ---- Die Pflichtquelle: gefragt und gescheitert für alle drei Indikatoren, kein Mangel, ein Hinweis für die Lücken
+        ind = [{"id": f"I-{n:02d}", "typ": "ip", "wert": f"198.51.100.{100 + n}", "herkunft": "Rapport Ziff. 1"} for n in (1, 2, 3)]
+        fall = {"pflichtquellen": {"quellen": ["ipapi.is"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        s = pq.stand(fall, ind, protokoll())
+        ohne = pq.stand(fall, ind, [{k: w for k, w in e.items() if k != "ausgesetzt"} for e in protokoll()])
+        z = s["zeilen"][0]
+        assert z["stand"] == "fehlgeschlagen" and z["offen"] == [] and sorted(z["fehlgeschlagen"]) == ["I-01", "I-02", "I-03"], z
+        assert not pq.maengel(s) and len(pq.hinweise(s)) == 1 and "ist fehlgeschlagen" in pq.hinweise(s)[0], (pq.maengel(s), pq.hinweise(s))
+        # Gegenprobe: Ohne den Vermerk blieben zwei der drei offen, und der Rapport hinge an einer Abfrage, die sich nicht nachholen lässt
+        assert len(ohne["zeilen"][0]["offen"]) >= 2 and pq.maengel(ohne), ohne["zeilen"][0]
+        assert pq._nie_gesendet({"ergebnis": "nicht_ausgefuehrt"}) and not pq._nie_gesendet({"ergebnis": "nicht_ausgefuehrt", "ausgesetzt": {"wegen": "P-0001"}})
+        # ---- Eine gültige Antwort im Fall-Cache wird auch während der Aussetzung bedient
+        vorher = len(rufe)
+        r = einordnen("198.51.100.90")
+        assert len(rufe) == vorher and r["befund"]["quellenstand"]["ipapi.is"]["ergebnis"] == "ok" and "aus_cache" in r, r
+        # ---- Nach einem leeren Kontingent geht die Kontoabfrage weiter hinaus: Sie zeigt gerade dann den Stand
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        assert r["ergebnis"] == "ok" and len(rufe) == vorher + 1 and r["befund"]["kurz"].startswith("heute 3 von 1000 Abfragen verbraucht"), r
+        # ---- Nach einer Sperre des Anschlusses (HTTP 403 ohne Inhalt) ruht auch die Kontoabfrage
+        ipq._IPAPI_AUS, lage["art"] = None, "sperre"
+        einordnen("198.51.100.110")
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+        vorher = len(rufe)
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        e = letzter_eintrag()
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and len(rufe) == vorher and "nicht mehr gefragt" in r["fehler"] and r["protokoll_id"] == e["id"], r
+        assert e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"]["wegen"] == ipq._IPAPI_AUS[1] and "IPAPI-GEHEIM" not in json.dumps(e), e
+        # ---- Die Kontoabfrage in einer unbekannten Form ist ein Fehlschlag, kein «heute None von None». Die E-Mail-Adresse fehlt trotzdem
+        ipq._IPAPI_AUS, lage["art"], lage["konto"] = None, "gut", "tief"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        e = letzter_eintrag()
+        roh = lesen(pfad / e["antwort"]["rohdaten"])
+        assert r["ergebnis"] == "fehler" and e["ergebnis"] == "fehler" and "unbekannten Form" in r["fehler"] and "befund" not in r, r
+        assert "konto@example.org" not in roh and json.loads(roh)["account"]["email"] == "***", roh
+        # ---- Schreibt die Quelle ein Zeichen der Adresse als \u-Folge, findet die Suche im Text sie nicht: Dann wird der gelesene Inhalt ersetzt
+        lage["konto"] = "kodiert"
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        e = letzter_eintrag()
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert r["ergebnis"] == "ok" and "example.org" not in roh and json.loads(roh) == {"plan": "free", "dailyLimit": 1000, "usedToday": 3, "email": "***"}, roh
+        assert "neu geschrieben" in json.dumps(e["antwort"]["bereinigt"], ensure_ascii=False) and "email" not in r["befund"], e["antwort"]
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport = alt[0]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[1] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[1])
+
+
+@test("ipapi.is und proxycheck.io lesen: Ein Satellitenanschluss, ein DNS-Resolver und ein Web-Gateway sind kein Anonymisierungsdienst, «Tor» heisst bei "
+      "ipapi.is Knoten, nicht Ausgang. proxycheck.io: Der Hinweis zum Eintrag ohne frühere Beobachtung hängt an der Zeit der Abfrage, die Meldung "
+      "der Quelle geht nie verloren, und zur Tatzeit steht nur da, was belegt ist")
+def _():
+    adresse = "198.51.100.50"
+
+    def ipapi(**mehr) -> dict:
+        return ipq.ipapi_lesen({"ip": adresse, "is_vpn": False, "is_proxy": False, "is_tor": False, "company": {"name": "Beispielnetz AG", "type": "isp"}, **mehr},
+                               ipq._stimme("ipapi.is", kern.Antwort("P-0000", 200, "ok")))
+    # ---- egress_service: fünf Arten laut Anbieter, nur das Privacy-Relay ist ein Anonymisierungsdienst
+    sat = ipapi(egress_service={"type": "satellite", "provider": "MUSTER_SAT"})
+    assert sat["fuehrt"] is False and sat["arten"] == [] and "residential" not in sat and "dienst" not in sat and sat["merkmale"] == ["Satellitenanschluss: MUSTER_SAT"], sat
+    dns = ipapi(egress_service={"type": "dns_resolver", "provider": "MUSTER_DNS"})
+    assert dns["fuehrt"] is False and "dienst" not in dns and dns["merkmale"][0].startswith("öffentlicher DNS-Resolver") and dns["merkmale"][0].endswith("MUSTER_DNS"), dns
+    post = ipapi(egress_service={"type": "email_gateway", "provider": "MUSTER_MAIL"})
+    assert post["fuehrt"] is False and post["merkmale"][0].startswith("Mail-Gateway"), post
+    relay = ipapi(egress_service={"type": "private_relay", "provider": "MUSTER_RELAY"})
+    assert relay["fuehrt"] and relay["arten"] == ["Privacy-Relay"] and relay["dienst"] == "MUSTER_RELAY" and relay["rolle"] == "Ausgang", relay
+    assert relay["residential"] is False, "aus egress_service folgt nie ein Anschluss eines Unbeteiligten, auch nicht beim Zugangsanbieter"
+    swg = ipapi(egress_service={"type": "secure_web_gateway", "provider": "MUSTER_SWG"})
+    assert swg["fuehrt"] is False and swg["firmenzugang"] == [{"betreiber": "MUSTER_SWG", "art": "Web-Gateway eines Sicherheitsdienstes (SWG, SASE)"}], swg
+    u = ipq.urteil([swg])
+    erklaert, wo = ipq.erklaerung(adresse, u, [swg], None, kern.uhr()), ipq.ansatz(adresse, u, {"betreiber": "Musternetz AG"})
+    assert u["wert"] == "kein Hinweis" and "ipapi.is führt die Adresse als Zugang einer Firma" in erklaert and "Betreiber: MUSTER_SWG" in erklaert, erklaert
+    assert wo.startswith("ipapi.is führt die Adresse") and "Ansatzpunkt ist der Betreiber des Zugangs" in wo and "Zugangsanbieter" not in wo, wo
+    fremd = ipapi(egress_service={"type": "etwas_neues"})
+    assert fremd["fuehrt"] is False and "die das Gateway nicht kennt" in fremd["hinweise"][0], fremd
+    # ---- is_tor: «an exit node or another relay». Ohne eine Quelle, die den Ausgang belegt, verwirft der Ansatzpunkt das Editionsbegehren nicht
+    tor = ipapi(is_tor=True, company={"name": "Beispielnetz AG", "type": "hosting"})
+    assert tor["arten"] == ["Tor"] and "rolle" not in tor and "Ausgang oder ein anderes Relay" in tor["hinweise"][0], tor
+    u = ipq.urteil([tor])
+    wo = ipq.ansatz(adresse, u, {"betreiber": "Musternetz AG"})
+    assert "ist ein Ausgang des Tor-Netzes" not in wo and "ohne zu sagen, ob sie ein Ausgang ist" in wo and "Ist sie kein Ausgang" in wo, wo
+    # Nennt eine Quelle die Adresse ausdrücklich als Ausgang (Spur über das andere Ende des Tunnels), gilt der Rat gegen das Editionsbegehren
+    spur_tor = ipq.spur_lesen({"ip": adresse, "tunnels": [{"type": "TOR", "anonymous": True, "entries": ["198.51.100.41"]}]},
+                              ipq._stimme("Spur", kern.Antwort("P-0000", 200, "ok")), None)
+    u = ipq.urteil([tor, spur_tor])
+    wo, erklaert = ipq.ansatz(adresse, u, {"betreiber": "Musternetz AG"}), ipq.erklaerung(adresse, u, [tor, spur_tor], None, kern.uhr())
+    assert wo.startswith(f"Die Adresse {adresse} ist laut Spur ein Ausgang des Tor-Netzes") and "führt nicht zum Nutzer" in wo, wo
+    assert "Als Ausgang führt sie Spur, ipapi.is nennt die Rolle nicht." in erklaert and "Auch der Betreiber des Ausgangs kennt" in erklaert, erklaert
+    # ---- Objekt vpn: beobachteter Ausgang, vom Dienst genannter Server, oder nur ein Merkmal ohne Dienst
+    server = ipapi(is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "vpn_server"})
+    assert server["fuehrt"] and server["dienst"] == "MUSTER_VPN" and "rolle" not in server and any("als Server des VPN-Dienstes" in h for h in server["hinweise"]), server
+    ausgang = ipapi(is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "exit_node", "last_seen_str": "2026-11-16T09:00:00.000Z"})
+    assert ausgang["rolle"] == "Ausgang" and ausgang["zuletzt"] == "2026-11-16T09:00:00Z" and any("45 Tage" in h for h in ausgang["hinweise"]), ausgang
+    ohne = ipapi(is_vpn=True)
+    assert ohne["fuehrt"] and "dienst" not in ohne and "rolle" not in ohne and any("aus allgemeinen Merkmalen des Netzes" in h for h in ohne["hinweise"]), ohne
+
+    # ---- proxycheck.io: «anonymous» ohne Art und Dienst, erste gleich letzte Sichtung gleich Abfragezeit (gesehen für 8.8.8.8 am 28.11.2026)
+    jetzt = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
+    marke = "Eine frühere Beobachtung belegt der Eintrag nicht"
+
+    def pc(erk: dict, geschichte: dict | None = None, tat: datetime | None = None, spanne=None, abgefragt: datetime | None = jetzt) -> dict:
+        daten = {adresse: {"network": {"type": "Business"}, "detection_history": geschichte, "operator": None,
+                           "detections": {"anonymous": False, "risk": 0, "first_seen": None, "last_seen": None, "times_seen": None, **erk}}}
+        return ipq.pc_lesen(adresse, daten, ipq._stimme("proxycheck.io", kern.Antwort("P-0000", 200, "ok")), tat, bool(tat), spanne, abgefragt)
+
+    def hat(s: dict) -> bool:
+        return any(marke in h for h in s.get("hinweise") or [])
+    anonym = {"anonymous": True, "risk": 100}
+    assert hat(pc({**anonym, "first_seen": "2026-11-28T12:00:00Z", "last_seen": "2026-11-28T12:00:00Z"}))
+    assert hat(pc({**anonym, "first_seen": "2026-11-28T12:00:03Z", "last_seen": "2026-11-28T12:00:03Z"})), "die Uhr des Arbeitsplatzes geht drei Sekunden nach: Der Hinweis bleibt"
+    frueher = pc({**anonym, "first_seen": "2026-11-28T11:10:00Z", "last_seen": "2026-11-28T11:10:00Z"})
+    assert not hat(frueher) and len(frueher["hinweise"]) == 1, "50 Minuten vor der Abfrage nennt die Quelle eine frühere Sichtung: Der Hinweis entfällt"
+    assert not hat(pc({**anonym, "first_seen": "2026-11-28T12:00:00Z", "last_seen": "2026-11-28T12:00:00Z", "times_seen": 12})), "mit einer Zahl von Sichtungen entfällt er"
+    assert not hat(pc({**anonym, "first_seen": "2026-11-28T11:00:00Z", "last_seen": "2026-11-28T12:00:00Z"})), "zwei verschiedene Zeitpunkte sind eine Beobachtung"
+    # Aus dem Fall-Cache zählt die Zeit der ursprünglichen Abfrage, nicht die Uhr von jetzt
+    alt = (kern.transport, kern.uhr, os.environ.get("PROXYCHECK_API_KEY"))
+    os.environ["PROXYCHECK_API_KEY"] = vorlagen.PC_SCHLUESSEL
+    lage = {"art": "gut"}
+    tabelle = {"203.0.113.150": ("Business", "Musterfirma GmbH", {**anonym, "first_seen": "2026-11-28T12:00:00Z", "last_seen": "2026-11-28T12:00:00Z"}, None, None, None)}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        ip = anfrage.url.path.rsplit("/", 1)[-1]
+        if lage["art"] == "gesperrt":       # laut Anbieter: Antwort mit status warning und HTTP 200, ohne Eintrag zur Adresse (nicht gesehen)
+            return httpx.Response(200, json={"status": "warning", "message": "Your API Key has been disabled for a violation of our terms of service."})
+        if lage["art"] == "form":
+            return httpx.Response(200, json={"status": "warning", "message": "Your API Key has been disabled.", ip: {"network": {"type": "Business"}}})
+        return vorlagen.pc_antwort(ip, dict(anfrage.url.params), tabelle=tabelle)
+
+    def einordnen(ip: str) -> dict:
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["proxycheck"])
+        assert r["ergebnis"] == "ok", r
+        return r
+    kern.transport, kern.uhr = httpx.MockTransport(gegenstelle), lambda: jetzt
+    try:
+        r = einordnen("203.0.113.150")
+        assert any(marke in h for h in r["befund"]["hinweise"]) and "aus_cache" not in r, r["befund"]["hinweise"]
+        kern.uhr = lambda: jetzt + timedelta(minutes=40)
+        r = einordnen("203.0.113.150")
+        assert "aus_cache" in r and any(marke in h for h in r["befund"]["hinweise"]), "40 Minuten später aus dem Fall-Cache: Es zählt die Zeit der Abfrage von damals"
+        # ---- Die Meldung der Quelle bei status warning steht an jeder Rückgabe: Sonst sucht der Sachbearbeiter am falschen Ort
+        lage["art"] = "gesperrt"
+        grund = einordnen("203.0.113.151")["befund"]["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert "keinen Eintrag zur Adresse" in grund and "Die Quelle meldet: «Your API Key has been disabled for a violation" in grund, grund
+        lage["art"] = "form"
+        grund = einordnen("203.0.113.152")["befund"]["quellenstand"]["proxycheck.io"]["hinweis"]
+        assert "unbekannte Form" in grund and "Die Quelle meldet: «Your API Key has been disabled.»" in grund, grund
+    finally:
+        kern.transport, kern.uhr = alt[:2]
+        os.environ.pop("PROXYCHECK_API_KEY", None) if alt[2] is None else os.environ.__setitem__("PROXYCHECK_API_KEY", alt[2])
+    # ---- Zur Tatzeit: Eine Tatzeit ohne Uhrzeit ist der ganze Tag. Fällt eine Sichtung auf diesen Tag, lässt sich die Reihenfolge nicht sagen
+    gefuehrt = {"vpn": True, "anonymous": True, "first_seen": "2026-11-10T15:00:00Z", "last_seen": "2026-11-20T09:00:00Z"}
+    tag = lambda text: (ipq.zeit_lesen(text), ipq.tatspanne(text, ipq.zeit_lesen(text)))  # noqa: E731
+    assert "zwischen der ersten" in pc(gefuehrt, None, *tag("2026-11-15"))["zur_tatzeit"]
+    am_rand = pc(gefuehrt, None, *tag("2026-11-10"))["zur_tatzeit"]
+    assert "nur als Tag angegeben" in am_rand and "ohne Uhrzeit nicht sagen" in am_rand and "zwischen der ersten" not in am_rand, am_rand
+    assert "zwischen der ersten" in pc(gefuehrt, None, *tag("2026-11-10T16:00:00Z"))["zur_tatzeit"], "mit Uhrzeit nach der ersten Sichtung gilt die Aussage"
+    assert "erst nach der Tatzeit zuerst gesehen" in pc(gefuehrt, None, *tag("2026-11-09"))["zur_tatzeit"]
+    assert ipq.tatspanne("2026-11-10", ipq.zeit_lesen("2026-11-10")) == (datetime(2026, 11, 9, 23, 0, tzinfo=timezone.utc), datetime(2026, 11, 10, 23, 0, tzinfo=timezone.utc))
+    # Führt die Quelle die Adresse im Zeitraum nicht, heisst das «nennt keinen Eintrag», nicht «war nicht geführt», und es deckt die Tatzeit nicht
+    leer = pc({}, None, *tag("2026-11-15"))
+    assert leer["fuehrt"] is False and "tatzeit_gedeckt" not in leer and "nennt die Quelle keinen Eintrag" in leer["zur_tatzeit"] and "nicht belegt" in leer["zur_tatzeit"], leer
+    quelltext = lesen(REPO / "gateway" / "quellen_ip.py")       # die Beschreibung des Parameters tatzeit, wie sie der Agent als Schema liest
+    assert "ob die Adresse damals als Anonymisierungsdienst geführt war" not in quelltext and "sagt nur Spur" in quelltext
+
+
+@test("Spur und die Zusammenführung: Die Rolle gilt nur, wenn jeder Tunnel sie nennt, und nur für die Quelle, die sie nennt. Ein Firmenzugang steht in "
+      "Erklärung und Ansatzpunkt, ein Tor-Eingang ist kein Tor-Ausgang, und ein Privatanschluss nur, was Spur so nennt")
+def _():
+    adresse = "198.51.100.30"
+
+    def spur(tunnels: list, tat: datetime | None = None, verlangt: str | None = None, stand_vom: str | None = None, **mehr) -> dict:
+        return ipq.spur_lesen({"ip": adresse, "tunnels": tunnels, **mehr}, ipq._stimme("Spur", kern.Antwort("P-0000", 200, "ok")), tat, verlangt, stand_vom)
+    netz = {"betreiber": "Musternetz AG"}
+    a = {"operator": "DIENST_A", "type": "VPN", "anonymous": True}
+    b = {"operator": "DIENST_B", "type": "VPN", "anonymous": True, "exits": ["198.51.100.40"]}
+    # ---- Zwei Tunnel, nur einer nennt das andere Ende: keine Rolle für die Adresse, beide Betreiber stehen da
+    zwei = spur([a, b])
+    assert "rolle" not in zwei and zwei["dienst"] == "DIENST_A" and zwei["dienste"] == ["DIENST_A", "DIENST_B"], zwei
+    assert any("DIENST_A: nicht genannt; DIENST_B: Eingang" in h for h in zwei["hinweise"]), zwei["hinweise"]
+    u = ipq.urteil([zwei])
+    erklaert = ipq.erklaerung(adresse, u, [zwei], None, kern.uhr())
+    assert "rolle" not in u and u["dienste"] == ["DIENST_A", "DIENST_B"] and "Als Ausgang führt sie keine Quelle" not in erklaert and "DIENST_B" in erklaert, erklaert
+    assert ipq.ansatz(adresse, u, netz).startswith("Zuerst an den Betreiber DIENST_A, DIENST_B")
+    # ---- Ein Tunnel mit Ausgängen am anderen Ende, daneben beobachteter Proxy-Verkehr von der Adresse: kein blosser Eingang
+    gemischt = spur([b], client={"proxies": ["MUSTER_PROXYNETZ"]})
+    assert "rolle" not in gemischt and gemischt["arten"] == ["VPN", "Residential Proxy"] and gemischt["dienste"] == ["DIENST_B", "MUSTER_PROXYNETZ"], gemischt
+    assert "Als Ausgang führt sie keine Quelle" not in ipq.erklaerung(adresse, ipq.urteil([gemischt]), [gemischt], None, kern.uhr())
+    # ---- Mehrere Quellen: Spur führt die Adresse als Eingang, proxycheck.io nennt keine Rolle. «Ausgang» sagt dann keine der beiden
+    eingang = spur([b])
+    pc = {**ipq._stimme("proxycheck.io", kern.Antwort("P-0001", 200, "ok")), "fuehrt": True, "arten": ["VPN"], "dienst": "DIENST_B", "heute": "geführt"}
+    u = ipq.urteil([pc, eingang])
+    erklaert, wo = ipq.erklaerung(adresse, u, [pc, eingang], None, kern.uhr()), ipq.ansatz(adresse, u, netz)
+    assert "rolle" not in u and u["rollen"] == {"Spur": "Eingang"}, "«Eingang» gilt für die Adresse nur, wenn jede führende Quelle sie so führt"
+    assert "gehört laut proxycheck.io und Spur zu einem Anonymisierungsdienst (VPN)" in erklaert and "der Ausgang eines" not in erklaert, erklaert
+    assert "Als Eingang führt sie Spur, proxycheck.io nennt die Rolle nicht." in erklaert, erklaert
+    assert "Spur führt die Adresse als Eingang des Dienstes, die übrigen Quellen nennen die Rolle nicht" in wo and "kommt deshalb ebenso in Frage" in wo, wo
+    assert ipq.urteil([eingang, eingang])["rolle"] == "Eingang"
+    # ---- Tor als Eingang: Die Erklärung sagt Eingang, der Ansatzpunkt nie «ist ein Ausgang des Tor-Netzes»
+    tor_ein = spur([{"type": "TOR", "anonymous": True, "exits": ["198.51.100.40"]}])
+    u = ipq.urteil([tor_ein])
+    erklaert, wo = ipq.erklaerung(adresse, u, [tor_ein], None, kern.uhr()), ipq.ansatz(adresse, u, netz)
+    assert "ein Eingang eines Anonymisierungsdienstes (Tor)" in erklaert and "Als Ausgang führt sie keine Quelle" in erklaert, erklaert
+    assert "ist ein Ausgang des Tor-Netzes" not in wo and "nur als Eingang des Tor-Netzes" in wo and "Editionsbegehren an den Netzbetreiber (Musternetz AG)" in wo, wo
+    # ---- Firmenzugang (anonymous false): kein Anonymisierungsdienst, aber auch kein gewöhnlicher Anschluss eines Kunden
+    firma = spur([{"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}], infrastructure="DATACENTER")
+    u = ipq.urteil([firma])
+    erklaert, wo = ipq.erklaerung(adresse, u, [firma], None, kern.uhr()), ipq.ansatz(adresse, u, netz, [{"art": "DATACENTER"}])
+    assert u["wert"] == "kein Hinweis" and u["firmenzugang"] == [{"quelle": "Spur", "betreiber": "MUSTER_ZTNA", "art": "VPN"}], u
+    assert "Spur führt die Adresse als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in erklaert and "nicht die eines einzelnen Kunden" in erklaert, erklaert
+    assert wo.startswith("Spur führt die Adresse") and "Betreiber des Zugangs" in wo and "der Betreiber kennt den Kunden" not in wo, wo
+    # ---- Residential Proxy: Ein Privat- oder Mobilfunkanschluss ist es nur, wenn Spur das sagt. CALLBACK_PROXY allein ist keine Beobachtung
+    for infrastruktur in (None, "BUSINESS", "DATACENTER"):
+        resi = spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, **({"infrastructure": infrastruktur} if infrastruktur else {}))
+        assert resi["fuehrt"] and resi["residential"] is False and any("sagt Spur nicht ausdrücklich" in h for h in resi["hinweise"]), (infrastruktur, resi)
+        erklaert = ipq.erklaerung(adresse, ipq.urteil([resi]), [resi], None, kern.uhr())
+        assert "voraussichtlich unbeteiligt" not in erklaert and "Die Adresse gehört zu einem Privat- oder Mobilfunkanschluss" not in erklaert, erklaert
+        # Was ein Residential Proxy bedeutet, steht trotzdem da, mit dem Vorbehalt zur Anschlussart
+        assert "über das Gerät eines Anschlussinhabers" in erklaert and "sagt die Quelle nicht ausdrücklich" in erklaert, erklaert
+    assert spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, infrastructure="MOBILE")["residential"] is True
+    # CALLBACK_PROXY ohne beobachtetes Proxy-Netz ist eine Eigenschaft des Netzes, kein Eintrag: Der Wert bleibt «kein Hinweis»,
+    # das Merkmal steht in Erklärung und Ansatzpunkt, und einen «Betreiber des Dienstes» gibt es dafür nicht
+    merkmal = spur([], risks=["CALLBACK_PROXY"])
+    assert merkmal["fuehrt"] is False and merkmal["arten"] == [] and merkmal["proxy_netz"] is True and "residential" not in merkmal, merkmal
+    assert any("nicht, dass solcher Verkehr von dieser Adresse ausging" in h and "zählt deshalb nicht als Eintrag" in h for h in merkmal["hinweise"]), merkmal
+    u = ipq.urteil([merkmal])
+    erklaert, wo = ipq.erklaerung(adresse, u, [merkmal], None, kern.uhr()), ipq.ansatz(adresse, u, netz)
+    assert u["wert"] == "kein Hinweis" and u["proxy_netz"] == ["Spur"] and "aussagen" not in u, u
+    assert "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies (CALLBACK_PROXY)" in erklaert and "als Eintrag zählt es deshalb nicht" in erklaert, erklaert
+    assert "Merkmal für Residential Proxies (CALLBACK_PROXY), ohne beobachteten Verkehr" in wo and "Betreiber des Dienstes" not in wo and "Zuerst an den Betreiber" not in wo, wo
+    # Mit beobachtetem Proxy-Netz daneben zählt die Beobachtung, das Merkmal fügt nichts hinzu
+    beides = spur([], client={"proxies": ["MUSTER_PROXYNETZ"]}, risks=["CALLBACK_PROXY"])
+    assert beides["fuehrt"] and "proxy_netz" not in beides and "proxy_netz" not in ipq.urteil([beides]), beides
+    # ---- Ein Tunnel ohne Art heisst nicht «None», und jeder andere Wert von anonymous als true und false bekommt einen Hinweis
+    ohne_art = spur([{"anonymous": True}])
+    assert ohne_art["arten"] == ["Tunnel (Art nicht genannt)"] and "None" not in json.dumps(ohne_art, ensure_ascii=False), ohne_art
+    text = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": "false"}])
+    assert text["fuehrt"] and any("trägt den Wert «false»" in h for h in text["hinweise"]), text
+    # ---- Der Stand des Tattags: bestätigt und ohne Eintrag, in UTC gefragt, und eine Antwort für einen anderen Tag zählt nicht
+    tat = datetime(2026, 10, 1, 22, 30, tzinfo=timezone.utc)
+    ohne_eintrag = spur([], tat, "20261001", "20261001")
+    assert ohne_eintrag["fuehrt"] is False and ohne_eintrag["tatzeit_gedeckt"] is True and ohne_eintrag["stand_bestaetigt"] is True, ohne_eintrag
+    assert "Im Stand der Quelle vom 01.10.2026 (Tag in UTC, historische Abfrage) ist die Adresse nicht" in ohne_eintrag["zur_tatzeit"], ohne_eintrag
+    assert any("In der Zeitzone des Arbeitsplatzes lag die Tat am 02.10.2026" in h and "nicht belegt" in h for h in ohne_eintrag["hinweise"]), ohne_eintrag["hinweise"]
+    u = ipq.urteil([ohne_eintrag])
+    erklaert = ipq.erklaerung(adresse, u, [ohne_eintrag], tat, kern.uhr(), "2026-10-01T22:30:00Z")
+    assert u["wert"] == "kein Hinweis" and "Die Auskunft von Spur gilt für den 01.10.2026 (Tag in UTC), nicht für den Abfragezeitpunkt" in erklaert, erklaert
+    assert "(02.10.2026, 00:30)" in erklaert, erklaert
+    anders = spur([b], tat, "20261001", "20200101")
+    assert anders["fuehrt"] is None and anders["arten"] == [] and "rolle" not in anders and "hinweise" not in anders and "tatzeit_gedeckt" not in anders, anders
+    assert ipq.urteil([anders])["wert"] == "nicht geprüft" and "führt die Adresse für jenen Tag (VPN)" in anders["zur_tatzeit"], anders
+    # Mit einer zweiten Quelle von heute: Der Text trennt, wofür welche Auskunft gilt
+    heute = {**ipq._stimme("proxycheck.io", kern.Antwort("P-0001", 200, "ok")), "fuehrt": False}
+    damals = spur([b], tat, "20261001", "20261001")
+    erklaert = ipq.erklaerung(adresse, ipq.urteil([heute, damals]), [heute, damals], tat, kern.uhr(), "2026-10-01T22:30:00Z")
+    assert "Die Auskunft von proxycheck.io gilt für den Abfragezeitpunkt (" in erklaert and "die von Spur für den 01.10.2026 (Tag in UTC)." in erklaert, erklaert
+
+
+@test("IP-Einordnung, Rolle und Zeit: Der Ausgang eines VPN ist kein Ausgang des Tor-Netzes. Eine Antwort aus dem Fall-Cache gilt für die Abfrage von "
+      "damals. Die Tatzeit als Tag gilt in jeder Schreibweise als Tag, und der Anschluss eines Unbeteiligten ist nur, was die Quelle so nennt. Der "
+      "Rapport übernimmt den Ansatzpunkt des Gateways und nennt hinter «laut» nur die Quellen, die die Adresse führen")
+def _():
+    adresse = "198.51.100.60"
+    netz = {"betreiber": "Musternetz AG"}
+    jetzt = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+    def stimme(quelle: str) -> dict:
+        return ipq._stimme(quelle, kern.Antwort("P-0000", 200, "ok"))
+
+    def ipapi(**mehr) -> dict:
+        return ipq.ipapi_lesen({"ip": adresse, "is_vpn": False, "is_proxy": False, "is_tor": False,
+                                "company": {"name": "Beispielnetz AG", "type": "hosting"}, **mehr}, stimme("ipapi.is"))
+
+    def spur(tunnels: list, tat: datetime | None = None, verlangt: str | None = None, stand_vom: str | None = None, ohne_uhrzeit: bool = False, **mehr) -> dict:
+        return ipq.spur_lesen({"ip": adresse, "tunnels": tunnels, **mehr}, stimme("Spur"), tat, verlangt, stand_vom, ohne_uhrzeit)
+
+    def pc(netzart: str, erk: dict, dienst: dict | None = None, geschichte: dict | None = None) -> dict:
+        daten = {adresse: {"network": {"type": netzart}, "detection_history": geschichte, "operator": dienst,
+                           "detections": {"anonymous": True, "risk": 66, "first_seen": "2026-11-01T08:00:00Z", "last_seen": "2026-11-27T08:00:00Z",
+                                          "times_seen": 12, **erk}}}
+        return ipq.pc_lesen(adresse, daten, stimme("proxycheck.io"), None, False, None, jetzt)
+
+    def alles(*stimmen: dict) -> tuple[dict, str, str]:
+        u = ipq.urteil(list(stimmen))
+        return u, ipq.erklaerung(adresse, u, list(stimmen), None, jetzt), ipq.ansatz(adresse, u, netz)
+
+    # ---- (1) Die Rolle gilt für die Art, zu der die Quelle sie nennt. ipapi.is: Tor-Knoten und zugleich beobachteter Ausgang eines VPN
+    knoten = ipapi(is_tor=True, is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "exit_node"})
+    assert knoten["rolle"] == "Ausgang" and knoten["rolle_arten"] == ["VPN"] and set(knoten["arten"]) == {"Tor", "VPN"}, knoten
+    u, erklaert, wo = alles(knoten)
+    assert u["rollen_arten"] == {"ipapi.is": ["VPN"]} and ipq._ausgang_belegt(u) == ["ipapi.is"] and ipq._ausgang_belegt(u, "Tor") == [], u
+    assert "Als Ausgang (VPN) führt sie ipapi.is." in erklaert and "oder ein anderes Relay, nennen die Quellen nicht" in erklaert, erklaert
+    assert "Auch der Betreiber des Ausgangs kennt" not in erklaert and "ein Ausgang des Tor-Netzes. Ein Editionsbegehren" not in wo, (erklaert, wo)
+    assert "ohne zu sagen, ob sie ein Ausgang ist" in wo and "Das vorher klären" in wo, wo
+    # Der Dienst, dessen Ausgang die Quelle beobachtet hat, steht auch im Ansatzpunkt. «TOR» als Betreiber (proxycheck.io) ist kein solcher Dienst
+    assert "Daneben nennen die Quellen den Dienst MUSTER_VPN (VPN): Auch dessen Betreiber kann wissen" in wo, wo
+    assert "Daneben nennen die Quellen den Dienst" not in ipq.ansatz(adresse, ipq.urteil([{**stimme("proxycheck.io"), "fuehrt": True, "arten": ["Tor", "Proxy"],
+                                                                                           "dienst": "TOR", "heute": "geführt"}]), netz)
+    relay = ipapi(egress_service={"type": "private_relay", "provider": "MUSTER_RELAY"})
+    assert relay["rolle_arten"] == ["Privacy-Relay"], relay
+    # proxycheck.io führt die Adresse als Tor, Spur als Ausgang eines VPN: «Ausgang des Tor-Netzes» sagt keine der beiden
+    tor_pc = pc("Business", {"tor": True, "proxy": True})
+    vpn_aus = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True, "entries": ["198.51.100.41"]}])
+    u, erklaert, wo = alles(tor_pc, vpn_aus)
+    assert u["rollen_arten"] == {"Spur": ["VPN"]} and ipq._ausgang_belegt(u, "Tor") == [], u
+    assert "Als Ausgang (VPN) führt sie Spur, proxycheck.io nennt die Rolle nicht." in erklaert and "ist laut Spur ein Ausgang des Tor-Netzes" not in wo, (erklaert, wo)
+    assert "Auch der Betreiber des Ausgangs kennt" not in erklaert, erklaert
+    # Nennt Spur den Ausgang für einen Tunnel des Tor-Netzes, gilt er für Tor
+    tor_aus = spur([{"type": "TOR", "anonymous": True, "entries": ["198.51.100.41"]}])
+    u, erklaert, wo = alles(tor_pc, tor_aus)
+    assert ipq._ausgang_belegt(u, "Tor") == ["Spur"] and wo.startswith(f"Die Adresse {adresse} ist laut Spur ein Ausgang des Tor-Netzes"), wo
+    assert "Auch der Betreiber des Ausgangs kennt" in erklaert, erklaert
+
+    # ---- (2) Der Anschluss eines Unbeteiligten: nur, wo die Quelle einen Proxy an einem Privat- oder Mobilfunkanschluss führt
+    isp_vpn = ipapi(is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "vpn_server"}, company={"name": "Beispielnetz AG", "type": "isp"})
+    assert isp_vpn["residential"] is False and isp_vpn["zugangsnetz"] is True, isp_vpn
+    u, erklaert, wo = alles(isp_vpn)
+    assert u["residential"] is False and u["zugangsnetz"] == ["ipapi.is"], u
+    assert "Laut ipapi.is liegt die Adresse im Netz eines Zugangsanbieters" in erklaert and "voraussichtlich unbeteiligt" not in erklaert + wo, (erklaert, wo)
+    assert "zugangsnetz" not in ipapi(is_tor=True, company={"name": "Beispielnetz AG", "type": "isp"}), "aus «Tor» folgt keine Lage beim Zugangsanbieter"
+    resi_vpn, resi_proxy = pc("Residential", {"vpn": True}), pc("Residential", {"proxy": True})
+    assert resi_vpn["residential"] is False and resi_vpn["zugangsnetz"] is True, resi_vpn
+    assert resi_proxy["residential"] is True and "zugangsnetz" not in resi_proxy, resi_proxy
+    resi_tor = pc("Wireless", {"tor": True, "proxy": True})
+    assert resi_tor["residential"] is False and resi_tor["zugangsnetz"] is True, "ein Knoten des Tor-Netzes am Privatanschluss ist kein Residential Proxy"
+    assert "voraussichtlich unbeteiligt" in alles(resi_proxy)[1] and "voraussichtlich unbeteiligt" not in alles(resi_vpn)[1] + alles(resi_tor)[1]
+    angebot = pc("Residential", {"vpn": True}, {"name": "MusterProxy", "services": ["residential_proxies"]})
+    assert angebot["residential"] is True, "nennt die Quelle am Privatanschluss Angebote von Residential Proxies, gilt er als solcher"
+    # Ein gelöschter Eintrag ohne Datum: kein «am None»
+    ohne_datum = pc("Business", {"anonymous": False}, None, {"delisted": True})
+    assert ohne_datum["heute"] == "gelöscht" and any("gelöscht (Datum nicht genannt)" in h for h in ohne_datum["hinweise"]), ohne_datum
+    assert "None" not in json.dumps(ohne_datum["hinweise"], ensure_ascii=False), ohne_datum["hinweise"]
+
+    # ---- (3) Die Tatzeit als Tag: 2026-10-02 und 20261002 sind dasselbe. Was weder Tag noch Zeitpunkt mit Uhrzeit ist, wird abgewiesen
+    for angabe in ("2026-10-02", "20261002", " 2026-10-02 "):
+        assert ipq.nur_tag(angabe) and ipq.zeit_lesen(angabe) == datetime(2026, 10, 2, 12, 0, tzinfo=timezone.utc), angabe
+    assert ipq.tatspanne("20261002", ipq.zeit_lesen("20261002")) == ipq.tatspanne("2026-10-02", ipq.zeit_lesen("2026-10-02"))
+    assert "Uhrzeit nicht angegeben" in ipq.tat_zeigen("20261002", ipq.zeit_lesen("20261002"))
+    assert not ipq.nur_tag("2026-10-02T14:10:00Z") and ipq.zeit_lesen("2026-10-02T14:10") == datetime(2026, 10, 2, 14, 10, tzinfo=timezone.utc)
+    assert ipq.zeit_lesen("2026-10-02 14:10+02:00") == datetime(2026, 10, 2, 12, 10, tzinfo=timezone.utc)
+    for unlesbar in ("2026-10", "2026-W40", "2026-W40-5", "02.10.2026", "gestern", "2026-10-02T", "2026-10-02Z", "2026-10-02+02:00", "2026-10-02 +02:00"):
+        try:
+            ipq.zeit_lesen(unlesbar)
+            raise AssertionError(f"als Zeit angenommen: {unlesbar}")
+        except kern.Abbruch as e:
+            assert "keine lesbare Zeit" in str(e), str(e)
+    # Spur wurde nach dem Stand eines Tages gefragt, die Tatzeit hatte keine Uhrzeit: Der Hinweis sagt, was am Rand des Tages offen ist
+    tag = ipq.zeit_lesen("2026-10-02")
+    ganzer_tag = spur([], tag, "20261002", "20261002", True)
+    assert any("nur als Tag angegeben" in h and "Stand des Nachbartags" in h for h in ganzer_tag["hinweise"]), ganzer_tag
+    assert not any("nur als Tag angegeben" in h for h in spur([], tag, "20261002", "20261002").get("hinweise") or [])
+
+    # ---- (4) Quellen sind nur uneinig, wenn sie für denselben Zeitpunkt sprechen
+    heute_nein = {**stimme("proxycheck.io"), "fuehrt": False}
+    damals_ja = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True}], tag, "20261002", "20261002")
+    u = ipq.urteil([heute_nein, damals_ja])
+    erklaert, wo = ipq.erklaerung(adresse, u, [heute_nein, damals_ja], tag, jetzt, "2026-10-02"), ipq.ansatz(adresse, u, netz)
+    assert u["wert"] == "ja" and "vermerk" not in u and u["verschiedene_zeitpunkte"] is True, u
+    assert "Das ist kein Widerspruch: Die Auskünfte gelten für verschiedene Zeitpunkte." in erklaert and "uneinig" not in erklaert + wo, (erklaert, wo)
+    assert "Die Quellen sprechen für verschiedene Zeitpunkte, siehe Einordnung." in wo, wo
+    heute_ja = {**stimme("ipapi.is"), "fuehrt": True, "arten": ["VPN"], "heute": "geführt"}
+    assert ipq.urteil([heute_nein, heute_ja])["vermerk"] == "Quellen uneinig" and "verschiedene_zeitpunkte" not in ipq.urteil([heute_nein, heute_ja])
+
+    # ---- (5) Der Zugang einer Firma steht auch bei «ja» im Ansatzpunkt und in der Erklärung
+    firma = spur([{"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}, {"operator": "DIENST_A", "type": "VPN", "anonymous": True}])
+    u, erklaert, wo = alles(firma)
+    assert u["wert"] == "ja" and "Spur führt die Adresse als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in erklaert, erklaert
+    assert "führt die Adresse daneben als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in wo and "Auch dessen Betreiber kann wissen" in wo, wo
+
+    # ---- (6) Im Werkzeug: Eine Tat von heute liegt nicht in der Zukunft, und das Fenster von proxycheck.io reicht 60 Tage zurück
+    alt = (kern.transport, kern.uhr, os.environ.get("PROXYCHECK_API_KEY"))
+    os.environ["PROXYCHECK_API_KEY"] = vorlagen.PC_SCHLUESSEL
+    fragen: list[dict] = []
+    tabelle = {ip: ("Hosting", "Musterhosting AG", {"vpn": True, "anonymous": True, "risk": 66, "first_seen": "2026-06-01T08:00:00Z",
+                                                    "last_seen": "2027-03-01T09:00:00Z", "times_seen": 420},
+                    None, ("MusterVPN", ["datacenter_vpns"], []), None) for ip in ("203.0.113.160", "203.0.113.161", "203.0.113.162", "203.0.113.163", "203.0.113.164")}
+
+    warnung = {"text": ""}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        fragen.append(dict(anfrage.url.params))
+        r = vorlagen.pc_antwort(anfrage.url.path.rsplit("/", 1)[-1], dict(anfrage.url.params), tabelle=tabelle)
+        if warnung["text"]:         # laut Anbieter: eine Antwort mit Hinweis (status warning). Der Eintrag zur Adresse steht trotzdem da
+            return httpx.Response(200, json={**json.loads(r.content), "status": "warning", "message": warnung["text"]})
+        return r
+
+    def einordnen(ip: str, **mehr) -> dict:
+        return aufruf(ipq.ip_einordnung, zweck=ZWECK, ip=ip, quellen=["proxycheck"], **mehr)
+    # Die Uhr steht nach jeder anderen im Selbsttest: Kein früherer Eintrag gilt hier als Fall-Cache
+    frueh = datetime(2027, 3, 1, 6, 0, tzinfo=timezone.utc)
+    kern.transport, kern.uhr = httpx.MockTransport(gegenstelle), lambda: frueh
+    try:
+        r = einordnen("203.0.113.160", tatzeit="2027-03-01")
+        assert r["ergebnis"] == "ok" and r["befund"]["tatzeit"] == "2027-03-01", "eine Tat von heute, ohne Uhrzeit, um sieben Uhr früh gefragt"
+        r = einordnen("203.0.113.160", tatzeit="20270301")
+        assert r["ergebnis"] == "ok" and r["befund"]["tatzeit"] == "2027-03-01" and "Uhrzeit nicht angegeben" in r["befund"]["erklaerung"], r["befund"]
+        r = einordnen("203.0.113.160", tatzeit="2027-03-02")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "Zukunft" in r["fehler"], r
+        # Eine Tat vor 59 Tagen und zwölf Stunden liegt im Fenster: Gefragt wird mit dem ganzen Fenster. Vor 61 Tagen liegt sie davor
+        fragen.clear()
+        r = einordnen("203.0.113.161", tatzeit=(frueh - timedelta(days=59, hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert fragen[-1].get("days") == "60" and fragen[-1].get("history") == "1", fragen[-1]
+        assert "vor dem Fenster der Historie" not in json.dumps(r["befund"], ensure_ascii=False), r["befund"]["erklaerung"]
+        r = einordnen("203.0.113.162", tatzeit=(frueh - timedelta(days=61)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert "days" not in fragen[-1] and "vor dem Fenster der Historie (60 Tage)" in r["befund"]["erklaerung"], (fragen[-1], r["befund"]["erklaerung"])
+        # Drei Minuten nach der Uhr (ip_einordnung lässt bis fünf zu): wie jetzt, mit Historie, nie «vor dem Fenster»
+        r = einordnen("203.0.113.164", tatzeit=(frueh + timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        assert r["ergebnis"] == "ok" and fragen[-1].get("days") == "1" and fragen[-1].get("history") == "1", fragen[-1]
+        assert "vor dem Fenster der Historie" not in r["befund"]["erklaerung"], r["befund"]["erklaerung"]
+
+        # Antwortet die Quelle mit einem Hinweis (status warning) und dem Eintrag zur Adresse, zählt die Antwort, und der Hinweis steht dabei
+        warnung["text"] = "You are within 10% of your query limit for today."
+        r = einordnen("203.0.113.163")
+        warnung["text"] = ""
+        assert r["befund"]["anonymisierung"]["wert"] == "ja", r["befund"]["anonymisierung"]
+        assert "proxycheck.io: Hinweis der Quelle: «You are within 10% of your query limit for today.»" in r["befund"]["hinweise"], r["befund"]["hinweise"]
+
+        # ---- (7) Aus dem Fall-Cache: Die Auskunft gilt für die Abfrage von damals. Erklärung und Befund nennen die Zeit
+        erst = einordnen("203.0.113.161")
+        assert "aus_cache" not in erst and "aelteste_antwort" not in erst["befund"], erst["befund"]
+        assert "Die Auskunft gilt für den Abfragezeitpunkt (01.03.2027, 07:00)." in erst["befund"]["erklaerung"], erst["befund"]["erklaerung"]
+        kern.uhr = lambda: frueh + timedelta(minutes=40)
+        spaeter = einordnen("203.0.113.161")
+        assert "aus_cache" in spaeter and spaeter["befund"]["aelteste_antwort"] == "2027-03-01T06:00:00Z", spaeter["befund"]
+        assert "Die Auskunft gilt für den Zeitpunkt der jeweiligen Abfrage (proxycheck.io: 01.03.2027, 07:00; frühere Antworten stammen aus dem Fall-Cache)." \
+            in spaeter["befund"]["erklaerung"], spaeter["befund"]["erklaerung"]
+        assert "für den Abfragezeitpunkt (01.03.2027, 07:40)" not in spaeter["befund"]["erklaerung"]
+        roh = json.loads(lesen(PROJEKT / spaeter["rohdaten"]))
+        assert roh["details"]["stimmen"][0]["abgefragt"] == "2027-03-01T06:00:00Z", roh["details"]["stimmen"][0]
+
+        # ---- (8) Der Rapport liest daraus: führende Quellen, Rolle je Quelle, älteste Antwort, und den Ansatzpunkt als Satz zur Empfehlung
+        protokoll = {e["id"]: e for e in belege_lesen(FALL)}
+        stand = rapport.ip_stand("203.0.113.161", protokoll, pfad)
+        assert stand["wert"] == "ja" and stand["quellen"] == ["proxycheck.io"] and stand["ansatzpunkt"] == spaeter["befund"]["ansatzpunkt"], stand
+        assert stand["rollen"] == {} and stand["rolle"] is None and stand["nur_geloescht"] is False, stand
+        satz = rapport.ip_vorbehalt("203.0.113.161", stand, True)
+        assert satz == f"Zu 203.0.113.161: {spaeter['befund']['ansatzpunkt']}" and "der Ausgang eines" not in satz, satz
+        tabelle_html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": "203.0.113.161"}], protokoll, pfad)
+        assert "älteste Antwort 01.03.2027, 07:00 (Fall-Cache)" in tabelle_html and "Laut proxycheck.io" in tabelle_html, tabelle_html
+    finally:
+        kern.transport, kern.uhr = alt[:2]
+        os.environ.pop("PROXYCHECK_API_KEY", None) if alt[2] is None else os.environ.__setitem__("PROXYCHECK_API_KEY", alt[2])
+
+    # ---- (9) ip_stand ohne Netz: Rolle «Eingang», gelöschter Eintrag, Firmenzugang und Merkmal kommen aus der Auswertung, nicht aus eigenen Sätzen
+    with tempfile.TemporaryDirectory() as ordner:
+        ablage = Path(ordner)
+
+        def auswertung(nummer: str, ip: str, anonymisierung: dict, ansatzpunkt: str) -> dict:
+            (ablage / f"{nummer}.json").write_text(json.dumps({"befund": {"ip": ip, "abfragezeit": "2026-11-28T12:00:00Z", "anonymisierung": anonymisierung,
+                                                                       "ansatzpunkt": ansatzpunkt, "erklaerung": "x"}}), encoding="utf-8")
+            return {"id": nummer, "ziel": ip, "ergebnis": "ok", "art": "auswertung", "werkzeug": "ip_einordnung", "antwort": {"rohdaten": f"{nummer}.json"}}
+        eingang = spur([{"operator": "DIENST_B", "type": "VPN", "anonymous": True, "exits": ["198.51.100.40"]}])
+        u = ipq.urteil([heute_nein, eingang, {**spur([], risks=["CALLBACK_PROXY"]), "quelle": "Spur (Merkmal)"}])
+        wo = ipq.ansatz(adresse, u, netz)
+        akte = {"P-0001": auswertung("P-0001", adresse, u, wo)}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        assert stand["wert"] == "ja" and stand["quellen"] == ["Spur"], "hinter «laut» steht nur die Quelle, die die Adresse führt, nicht jede befragte"
+        assert stand["rolle"] == "Eingang" and stand["rollen"] == {"Spur": "Eingang"} and stand["proxy_netz"] == ["Spur (Merkmal)"], stand
+        satz = rapport.ip_vorbehalt(adresse, stand, True)
+        assert satz.startswith(f"Zu {adresse}: Zuerst an den Betreiber DIENST_B") and "nur als Eingang des Dienstes" in satz, satz
+        assert "der Ausgang eines Anonymisierungsdienstes" not in satz and "uneinig" in satz, satz
+        html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        for erwartet in ("Laut Spur. ", "Als Eingang geführt von Spur", "Als Ausgang führt sie keine Quelle",
+                         "Merkmal für Residential Proxies am Netz der Adresse (Spur (Merkmal)), kein Eintrag"):
+            assert erwartet in html, f"in der Tabelle fehlt: {erwartet}"
+        # Ein gelöschter Eintrag: Der Satz ist der des Gateways, mit dem Netzbetreiber als Ansatzpunkt
+        weg = pc("Business", {"anonymous": False}, None, {"delisted": True, "delist_datetime": "2026-10-25T10:00:00Z"})
+        u = ipq.urteil([weg])
+        akte = {"P-0002": auswertung("P-0002", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        satz = rapport.ip_vorbehalt(adresse, stand, True)
+        assert stand["nur_geloescht"] is True and satz.startswith(f"Zu {adresse}: Editionsbegehren an den Netzbetreiber (Musternetz AG)"), satz
+        assert "Eintrag gelöscht" in rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        # CALLBACK_PROXY allein: Der Wert bleibt «kein Hinweis», das Merkmal steht aber bei jeder Empfehlung zu dieser Adresse
+        nur_merkmal = spur([], risks=["CALLBACK_PROXY"])
+        u = ipq.urteil([nur_merkmal])
+        akte = {"P-0004": auswertung("P-0004", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        for an_zugang in (True, False):
+            satz = rapport.ip_vorbehalt(adresse, stand, an_zugang)
+            assert stand["wert"] == "kein Hinweis" and satz.startswith(f"Zu {adresse}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: Spur)"), satz
+            assert "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies (CALLBACK_PROXY)" in satz, satz
+        assert rapport.ip_vorbehalt(adresse, {**stand, "proxy_netz": []}, False) is None, "ohne Merkmal und ohne Zugangsanbieter bleibt es ohne Vorbehalt"
+        # Ein Tor-Knoten, an dem ipapi.is zugleich den Ausgang eines VPN beobachtet hat: In der Tabelle steht die Art bei der Rolle
+        u = ipq.urteil([ipapi(is_tor=True, is_vpn=True, vpn={"service": "MUSTER_VPN", "type": "exit_node"})])
+        akte = {"P-0005": auswertung("P-0005", adresse, u, ipq.ansatz(adresse, u, netz))}
+        html = rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        assert "Als Ausgang (VPN) geführt von ipapi.is" in html and "Als Ausgang geführt von ipapi.is" not in html, html
+        # Ein Tunnel, dazu CALLBACK_PROXY: Wert «ja», und der Ansatzpunkt (damit der Vorbehalt im Rapport) nennt das Merkmal
+        tunnel_und_merkmal = spur([{"operator": "DIENST_A", "type": "VPN", "anonymous": True}], risks=["CALLBACK_PROXY"])
+        u = ipq.urteil([tunnel_und_merkmal])
+        wo = ipq.ansatz(adresse, u, netz)
+        assert u["wert"] == "ja" and "Merkmal für Residential Proxies (CALLBACK_PROXY), ohne beobachteten Verkehr" in wo, wo
+        akte = {"P-0006": auswertung("P-0006", adresse, u, wo)}
+        assert "CALLBACK_PROXY" in rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        # Nur von Hand «ja», das Gateway nennt das Merkmal: Auch der eigene Satz des Rapports nennt es
+        (ablage / "X-0002.json").write_text(json.dumps({"quelle": "Beispieldienst", "abgeklaert_am": "2026-11-28T09:00:00Z", "erfasst_durch": "sb-01",
+                                                        "anonymisierung": {"wert": "ja", "art": "VPN"}}), encoding="utf-8")
+        u = ipq.urteil([nur_merkmal])
+        akte = {"P-0007": auswertung("P-0007", adresse, u, ipq.ansatz(adresse, u, netz)),
+                "X-0002": {"id": "X-0002", "ziel": adresse, "ergebnis": "ok", "art": "von_hand", "werkzeug": "abklaerung_von_hand",
+                           "antwort": {"rohdaten": "X-0002.json"}}}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "gehört laut Beispieldienst (von Hand erfasst)" in satz and "Spur nennt für das Netz der Adresse ein Merkmal für Residential Proxies" in satz, satz
+        # Zugang einer Firma bei «kein Hinweis»: im Vorbehalt und als Zeile in der Tabelle
+        firma = spur([{"operator": "MUSTER_ZTNA", "type": "VPN", "anonymous": False}], infrastructure="DATACENTER")
+        u = ipq.urteil([firma])
+        akte = {"P-0008": auswertung("P-0008", adresse, u, ipq.ansatz(adresse, u, netz))}
+        stand = rapport.ip_stand(adresse, akte, ablage)
+        satz = rapport.ip_vorbehalt(adresse, stand, False)
+        assert stand["wert"] == "kein Hinweis" and "Spur führt die Adresse als Zugang einer Firma (VPN, Betreiber: MUSTER_ZTNA)" in (satz or ""), satz
+        assert "Als Zugang einer Firma geführt von Spur" in rapport.ip_abschnitt([{"id": "I-01", "typ": "ip", "wert": adresse}], akte, ablage)
+        # Tor ohne genannte Rolle: nie «ist laut … ein Ausgang des Tor-Netzes»
+        u = ipq.urteil([ipapi(is_tor=True)])
+        akte = {"P-0003": auswertung("P-0003", adresse, u, ipq.ansatz(adresse, u, netz))}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "ohne zu sagen, ob sie ein Ausgang ist" in satz and "ist laut ipapi.is ein Ausgang des Tor-Netzes" not in satz, satz
+        # Nur von Hand erfasst: neutraler Wortlaut, weil die Abklärung keine Rolle nennt
+        (ablage / "X-0001.json").write_text(json.dumps({"quelle": "Beispieldienst", "abgeklaert_am": "2026-11-28T09:00:00Z", "erfasst_durch": "sb-01",
+                                                        "anonymisierung": {"wert": "ja", "art": "Tor"}}), encoding="utf-8")
+        akte = {"X-0001": {"id": "X-0001", "ziel": adresse, "ergebnis": "ok", "art": "von_hand", "werkzeug": "abklaerung_von_hand",
+                           "antwort": {"rohdaten": "X-0001.json"}}}
+        satz = rapport.ip_vorbehalt(adresse, rapport.ip_stand(adresse, akte, ablage), True)
+        assert "gehört laut Beispieldienst (von Hand erfasst) zu einem Anonymisierungsdienst (Tor)" in satz and "Ist die Adresse ein Ausgang des Tor-Netzes" in satz, satz
+
+    # ---- (10) Ein ausgesetzter Eintrag zählt im Vorgang nicht als ausgeführte Abfrage und nicht als Antwort aus dem Fall-Cache
+    v = kern.Vorgang(FALL, ZWECK, "ip_einordnung", abruf="ip_abruf")
+    v._merken(kern.Antwort("P-9999", 0, "nicht_ausgefuehrt", fehler="ausgesetzt"), "ipapi.is", adresse)
+    assert v.ausgefuehrt == 0 and v.aus_cache == 0 and v.genutzt == set() and v.fehlschlaege[0]["beleg"] == "P-9999" and v.belege == ["P-9999"], vars(v)
 
 
 IP_OFFEN = "198.51.100.77"        # eine IP, zu der die Fallakte keine Einordnung enthält
@@ -4655,12 +6495,16 @@ def _():
                      "Laut proxycheck.io, ipapi.is", "Befragt: proxycheck.io, ipapi.is", "Keine Quelle konnte befragt werden", "203.0.113.0/24 · AS64500",
                      "Tatzeit 01.11.2026, 11:00", "Inhaber voraussichtlich unbeteiligt", "Quellen uneinig",
                      # die festen Sätze zu den Empfehlungen: je Wert einer
-                     f"Zu {vorlagen.IP_VPN}: Die Adresse ist laut proxycheck.io, ipapi.is der Ausgang eines Anonymisierungsdienstes (VPN). "
-                     "Zuerst ist der Betreiber des Dienstes anzugehen (MusterVPN)",
+                     "Als Ausgang geführt von ipapi.is", "Ob als Ausgang oder als Eingang des Dienstes, steht dabei, wenn eine Quelle es nennt.",
+                     f"Zu {vorlagen.IP_VPN}: Zuerst an den Betreiber MusterVPN: Nur er kann wissen, wer zur Tatzeit über die Adresse {vorlagen.IP_VPN} kam.",
                      f"Zu {vorlagen.IP_SAUBER}: Kein Hinweis auf einen Anonymisierungsdienst (befragt: proxycheck.io, ipapi.is). Das ist kein «nein».",
                      f"Zu {IP_OFFEN}: Ob die Adresse zu einem Anonymisierungsdienst gehört, ist nicht geprüft.", "tools/beleg.py",
-                     f"Zu {vorlagen.IP_RESI}: ", "Er ist voraussichtlich unbeteiligt. Die Quellen sind uneinig."):
+                     f"Zu {vorlagen.IP_RESI}: Zuerst an den Betreiber MusterProxy",
+                     "Bei einem Residential Proxy ist der Anschlussinhaber voraussichtlich unbeteiligt. Das gehört ins Begehren und in die "
+                     "Würdigung der Antwort. Die Quellen sind uneinig, siehe Einordnung."):
         assert erwartet in html, f"im Rapport fehlt: {erwartet}"
+    # Hinter «laut» stehen nur die Quellen, die die Adresse führen: ipapi.is führt die zweite Adresse nicht
+    assert "Laut proxycheck.io. " in html and "der Ausgang eines Anonymisierungsdienstes" not in html, "der Rapport bildet wieder eigene Sätze zur Rolle"
     assert html.count(rapport.esc(rapport.IP_VORBEHALT)) >= 3, "der Vorbehalt steht nicht bei jeder Empfehlung, zu der er gehört"
     assert "Zugangsdaten zurücksetzen.</td>" in html, "eine Empfehlung ohne IP bekommt keinen Vorbehalt"
     import csv as csvmodul
@@ -4775,6 +6619,13 @@ def _():
         b = r["befund"]
         assert b["seite"]["titel"] == "Kundenportal – Anmeldung" and b["seite"]["ip"] == "203.0.113.10" and b["sichtbarkeit"] == "public", b["seite"]
         assert b["urteil"]["gesamt"] == {"score": 100, "malicious": True, "categories": ["phishing"], "tags": ["phishing"], "brands": ["Musterbank"]}, b["urteil"]
+        # Kein angeschlossener Prüfdienst hat geurteilt (enginesTotal 0, so kam das Feld am 16. und 28.11.2026): Die Zeile entlastet nicht, und das steht da
+        pruefdienste = b["urteil"]["pruefdienste"]
+        assert pruefdienste["enginesTotal"] == 0 and "enginesTotal 0" in pruefdienste.get("hinweis", "") and "entlastet die Seite nicht" in pruefdienste["hinweis"], \
+            f"ohne den Hinweis liest sich die Zeile, als hätten Prüfdienste die Seite für unbedenklich erklärt: {pruefdienste}"
+        geurteilt = us._urteil({"engines": {"score": 0, "malicious": False, "enginesTotal": 3, "maliciousTotal": 0, "benignTotal": 3}})["pruefdienste"]
+        assert geurteilt["enginesTotal"] == 3 and "hinweis" not in geurteilt, "haben Prüfdienste geurteilt, steht kein Vorbehalt da"
+        assert "pruefdienste" not in us._urteil({"overall": {"score": 0}}), "ohne das Feld der Prüfdienste gibt es die Zeile nicht"
         assert b["kontaktiert"]["domains"] == [seite, "sammler.example.org"] and b["kontaktiert"]["ips_anzahl"] == 2 and b["kontaktiert"]["hashes_anzahl"] == 7
         erwartet = datetime.fromtimestamp(1794555660, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         assert b["kontaktiert"]["zertifikate"] == [{"name": seite, "aussteller": "R11", "gueltig_von": erwartet,
@@ -4801,6 +6652,477 @@ def _():
         assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
     finally:
         os.environ.pop("URLSCAN_API_KEY", None)
+
+
+@test("HTTP 429 mit kurzer Wartezeit: Nennt die Quelle eine Wartezeit, steht sie in der Meldung, auch unter 30 Sekunden. Ein Werkzeug, das "
+      "nicht von selbst wiederholt, sagt dem Analysten so, wann ein neuer Versuch lohnt")
+def _():
+    alt = (kern.transport, os.environ.get("URLSCAN_API_KEY"))
+    os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL
+    rufe: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "urlscan.io":        # das Minutenfenster der Suche endet nach höchstens 60 Sekunden
+            return httpx.Response(429, json={"message": "Rate limit for 'search' exceeded", "status": 429}, headers={"X-Rate-Limit-Reset-After": "20"})
+        return httpx.Response(429, json={"message": "zu dicht gefragt"}, headers={"Retry-After": "12"})
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_wartezeit", quelle="Probe", ziel="Probe", ziel_typ="probe",
+                                     url="https://probe.example.org/stand", cache_h=0))
+        assert a.ergebnis == "fehler" and a.warten == 12 and a.fehler.endswith("Die Quelle nennt eine Wartezeit von 12 Sekunden."), a.fehler
+        # urlscan_suche ruft den Kern direkt und wiederholt nie: eine Anfrage, und die Meldung nennt die 20 Sekunden
+        r = aufruf(us.urlscan_suche, zweck=ZWECK, suchtext="page.domain:wartezeit.example.org", art="abfrage", anzahl=1)
+        assert r["ergebnis"] == "fehler" and "Die Quelle nennt eine Wartezeit von 20 Sekunden." in r["fehler"] and rufe.count("urlscan.io") == 1, r
+    finally:
+        kern.transport = alt[0]
+        os.environ.pop("URLSCAN_API_KEY", None) if alt[1] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[1])
+
+
+@test("Kern, Kontoangaben und Wartezeit: Die Kennung des eigenen Kontos fehlt in Rohdatei, Protokoll und Fehlertext, als Liste, mit anderer "
+      "Schreibweise des Feldnamens, hinter einer Byte-Order-Mark und mitten in einem Text. Ein Schlüssel fehlt auch mit klein geschriebenen "
+      "Prozentfolgen. HTTP 503 mit langer Wartezeit wird nicht wiederholt, und in einer anderen Fallakte steht keine fremde Belegnummer")
+def _():
+    from gateway import pflichtquellen as pq
+    alt = (kern.transport, kern.schlaf, os.environ.get("IPAPI_API_KEY"))
+    konto = "konto@example.org"
+    lage: dict = {}
+    rufe: list[str] = []
+    pausen: list[float] = []
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage.url.host)
+        if anfrage.url.host == "api.ipapi.is":
+            return httpx.Response(429, json=lage.get("ipapi") or {"error": "Daily quota exceeded.", "error_code": "ERR_QUOTA_EXCEEDED"})
+        return httpx.Response(lage.get("status", 200), content=lage["inhalt"], headers={"content-type": "application/json", **lage.get("kopf", {})})
+
+    def frage(inhalt: bytes, status: int = 200, **mehr) -> tuple[kern.Antwort, dict, str]:
+        lage.update(inhalt=inhalt, status=status, kopf={})
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_konto", quelle="Probe", ziel="Konto", ziel_typ="konto", url="https://probe.example.org/konto",
+                                     cache_h=0, kein_treffer=(), **{"eigene_angaben": ("**.email",), **mehr}))
+        e = letzter_eintrag()
+        return a, e, lesen(pfad / e["antwort"]["rohdaten"]) if e["antwort"]["rohdaten"] else ""
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Mehrere Adressen zum selben Konto (Liste), und ein Feldname in anderer Gross- und Kleinschreibung
+        a, e, roh = frage(json.dumps({"plan": "free", "email": [konto, "zweit@example.org"]}).encode())
+        assert a.ergebnis == "ok" and a.daten["email"] == ["***", "***"] and "@example.org" not in roh + json.dumps(e), roh
+        a, e, roh = frage(json.dumps({"account": {"Email": konto, "plan": "free"}}).encode())
+        assert a.daten["account"]["Email"] == "***" and konto not in roh and "Feld «email»" in e["antwort"]["bereinigt"], (roh, e["antwort"])
+        assert "sonst ist sie unverändert" in e["antwort"]["bereinigt"], "ohne Neuschreiben bleibt die Rohdatei sonst, wie sie kam"
+        # ---- JSON hinter einer Byte-Order-Mark: Die Antwort wird gelesen, die Adresse ersetzt
+        a, e, roh = frage(b"\xef\xbb\xbf" + json.dumps({"plan": "free", "email": konto}).encode())
+        assert a.ergebnis == "ok" and isinstance(a.daten, dict) and a.daten["email"] == "***" and konto not in roh, (a.daten, roh)
+        # ---- Wörtlich im Feld und als \u-Folge in einem längeren Text: Auch dort steht danach ***, nie der Klartext
+        a, e, roh = frage(b'{"email":"konto@example.org","hinweis":"Angemeldet als konto\\u0040example.org, Paket free"}')
+        assert json.loads(roh) == {"email": "***", "hinweis": "Angemeldet als ***, Paket free"} and "example.org" not in roh, roh
+        vermerk = e["antwort"]["bereinigt"]
+        assert "neu geschrieben" in vermerk and "entsprechen nicht mehr der Antwort" in vermerk and "sonst ist sie unverändert" not in vermerk, vermerk
+        a, e, roh = frage(b'{"email":"konto\\u0040example.org","hinweis":"Angemeldet als konto\\u0040example.org."}')
+        assert json.loads(roh) == {"email": "***", "hinweis": "Angemeldet als ***."} and a.daten["hinweis"] == "Angemeldet als ***.", roh
+        # ---- Nennt die Meldung einer Abweisung das Konto, steht es weder im Fehlertext noch im Protokoll
+        a, e, roh = frage(b'{"email":"konto\\u0040example.org","message":"Account konto\\u0040example.org is suspended"}', 403)
+        assert a.ergebnis == "fehler" and "Account *** is suspended" in a.fehler and "@example.org" not in a.fehler + json.dumps(e) + roh, (a.fehler, roh)
+        # Auch eine eigene Deutung des Werkzeugs, die das Konto nennt, kommt ohne die Kennung in Ergebnis und Protokoll
+        a, e, roh = frage(json.dumps({"email": konto, "message": "gesperrt"}).encode(), 403,
+                          deutung=lambda status, daten, text: ("fehler", f"Konto {konto} ist gesperrt."))
+        assert a.fehler == "Konto *** ist gesperrt." and konto not in json.dumps(e), a.fehler
+        # ---- Keine lesbare Antwort: Wo das Werkzeug die E-Mail-Adresse des Kontos erwartet, wird ersetzt, was wie eine aussieht. Sonst nicht
+        a, e, roh = frage(b"<html>Konto konto@example.org gesperrt</html>")
+        assert roh == "<html>Konto *** gesperrt</html>" and "nicht als JSON lesbar" in e["antwort"]["bereinigt"], (roh, e["antwort"])
+        a, e, roh = frage(b"<html>Meldung an abuse@example.org</html>", eigene_angaben=("**.inherited_from",))
+        assert "abuse@example.org" in roh and "bereinigt" not in e["antwort"], "ohne erwartete E-Mail-Adresse des Kontos bleibt eine unlesbare Antwort, wie sie kam"
+        # ---- Ein Schlüssel, den die Quelle mit klein geschriebenen Prozentfolgen wiederholt
+        geheim = "PROBE/SCHLUESSEL+0123=abc"
+        lage.update(inhalt=json.dumps({"anfrage": "https://probe.example.org/stand?key=PROBE%2fSCHLUESSEL%2b0123%3dabc"}).encode(), status=200, kopf={})
+        a = asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_konto", quelle="Probe", ziel="Stand", ziel_typ="konto", url="https://probe.example.org/stand",
+                                     params={"key": geheim}, geheim=("key",), cache_h=0))
+        roh = lesen(PROJEKT / a.rohdaten)
+        assert "SCHLUESSEL" not in roh and json.loads(roh) == {"anfrage": "https://probe.example.org/stand?key=***"}, roh
+        assert {"a%2fb", "a%2Fb"} <= kern._varianten("a/b"), kern._varianten("a/b")
+
+        # ---- Wartezeit: Die Meldung nennt sie auch unter einer Sekunde und bei einer Störung (HTTP 503)
+        a, _, _ = frage(b'{"message":"zu dicht"}', 429, eigene_angaben=())
+        assert a.warten is None and "Die Quelle nennt eine Wartezeit" not in a.fehler, a.fehler
+
+        def gestoert(status: int, kopf: dict) -> tuple[kern.Antwort, int]:
+            lage.update(inhalt=b'{"message":"gerade nicht"}', status=status, kopf=kopf)
+            rufe.clear()
+            pausen.clear()
+            v = kern.Vorgang(FALL, ZWECK, "probe_wartezeit", abruf="probe_abruf")
+            return asyncio.run(v.hole("Probe", "Stand", "probe", "https://probe.example.org/stand", cache_h=0)), len(rufe)
+        a, zahl = gestoert(429, {"Retry-After": "0.4"})
+        assert "Die Quelle nennt eine Wartezeit von unter einer Sekunde." in a.fehler and "0 Sekunden" not in a.fehler and (zahl, pausen) == (2, [1.0]), (a.fehler, zahl, pausen)
+        a, zahl = gestoert(503, {})
+        assert (zahl, pausen) == (2, [2.0]) and "Die Quelle nennt eine Wartezeit" not in a.fehler, "eine Störung ohne Angabe wird nach zwei Sekunden einmal wiederholt"
+        a, zahl = gestoert(503, {"Retry-After": "5"})
+        assert (zahl, pausen) == (2, [5.0]) and "Die Quelle nennt eine Wartezeit von 5 Sekunden." in a.fehler, (zahl, pausen, a.fehler)
+        a, zahl = gestoert(503, {"Retry-After": "3600"})
+        assert (zahl, pausen) == (1, []) and "Die Quelle nennt eine Wartezeit von rund 60 Minuten." in a.fehler, (zahl, pausen, a.fehler)
+        assert letzter_eintrag()["antwort"]["drossel"] == {"retry-after": "3600"}, letzter_eintrag()["antwort"]
+        a, zahl = gestoert(503, {"Retry-After": "bald"})
+        assert (zahl, pausen) == (1, []) and "die sich nicht lesen lässt" in a.fehler, (zahl, pausen, a.fehler)
+
+        # ---- ipapi.is ausgesetzt, zwei Fallakten: Der Beleg der Abweisung steht nur in der Akte, in der er liegt
+        zweiter = "AUSSETZ-0001"
+        ordner = PROJEKT / "faelle" / zweiter
+        for name in fallwerkzeug.UNTERORDNER:
+            (ordner / name).mkdir(parents=True)
+        fallwerkzeug.schreiben(ordner / "fall.json", {"fall_id": zweiter, "titel": "Selbsttest Aussetzung in zwei Fallakten", "freigaben": {}})
+        os.environ["IPAPI_API_KEY"] = "IPAPI-GEHEIM-SCHLUESSEL-0456"
+        ipq._IPAPI_AUS = None
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.130", quellen=["ipapi"])
+        abweisung = r["befund"]["quellenstand"]["ipapi.is"]["beleg"]
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[1] == abweisung and ipq._IPAPI_AUS[3] == FALL, ipq._IPAPI_AUS
+        assert ipq._IPAPI_AUS[2] is False, "ein leeres Tageskontingent lässt die Kontoabfrage offen"
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.131", quellen=["ipapi"])
+        hier = [e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert hier["ausgesetzt"] == {"wegen": abweisung} and f"Beleg {abweisung}" in hier["fehler"], hier
+        vorher = len(rufe)
+        asyncio.run(ipq.ip_einordnung(zweiter, zweck=ZWECK, ip="198.51.100.132", quellen=["ipapi"]))
+        dort = [e for e in jsonl_lesen(ordner / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert len(rufe) == vorher and dort["ergebnis"] == "nicht_ausgefuehrt" and dort["ausgesetzt"] == {"wegen": None}, dort
+        assert abweisung not in dort["fehler"] and "im Protokoll einer anderen Fallakte dieses Laufs" in dort["fehler"], dort["fehler"]
+        # Für die Pflichtquelle gilt auch dieser Eintrag als gefragt und gescheitert, nicht als nie gesendet
+        assert not pq._nie_gesendet(dort) and kette_pruefen(zweiter)["ok"] and kette_pruefen(FALL)["ok"]
+        # Ein HTTP 429 ohne den Code für das leere Tageskontingent ist eine Abweisung unbekannter Art: Dann ruht auch die Kontoabfrage
+        ipq._IPAPI_AUS, lage["ipapi"] = None, {"error": "Too many requests."}
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.133", quellen=["ipapi"])
+        assert ipq._IPAPI_AUS and ipq._IPAPI_AUS[2] is True, ipq._IPAPI_AUS
+        # Leeres Kontingent in dieser Akte, danach weist ipapi.is die Kontoabfrage in der zweiten Akte ab (die Aussetzung wird strenger).
+        # Ein Eintrag in dieser Akte nennt weiter die eigene Abweisung. Bis zum 30.11.2026 hiess es dann «in einer anderen Fallakte»
+        ipq._IPAPI_AUS, lage["ipapi"] = None, None
+        r = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.134", quellen=["ipapi"])
+        eigene = r["befund"]["quellenstand"]["ipapi.is"]["beleg"]
+        assert ipq._IPAPI_AUS[2] is False and ipq._IPAPI_AUS[1] == eigene, ipq._IPAPI_AUS
+        lage.update(inhalt=b'{"error":"forbidden"}', status=403, kopf={})
+        asyncio.run(ipq.ipapi_kontingent(zweiter, zweck=ZWECK))
+        assert ipq._IPAPI_AUS[2] is True and ipq._IPAPI_AUS[3] == zweiter, ipq._IPAPI_AUS
+        aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.135", quellen=["ipapi"])
+        hier = [e for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl") if e["quelle"] == "ipapi.is"][-1]
+        assert hier["ergebnis"] == "nicht_ausgefuehrt" and hier["ausgesetzt"] == {"wegen": eigene} and f"Beleg {eigene}" in hier["fehler"], hier
+    finally:
+        ipq._IPAPI_AUS = None
+        kern.transport, kern.schlaf = alt[:2]
+        os.environ.pop("IPAPI_API_KEY", None) if alt[2] is None else os.environ.__setitem__("IPAPI_API_KEY", alt[2])
+
+
+@test("fall_status und Verzeichnis: «haushalt» steht nur bei einer Quelle mit eingerichtetem Schlüssel, die Zahl der Abfragen zählt keine "
+      "Auswertungen, RapidAPI Telegram lässt sich als Pflichtquelle erfüllen, ein Eintrag aus dem Fall-Cache wiederholt keinen alten Rest des "
+      "Kontingents, und die Doku nennt je Quelle das gebündelte Werkzeug, das sie fragt")
+def _():
+    from gateway import pflichtquellen as pq, server as gateway_server
+    from gateway.akte import ist_abfrage
+    from tools import quellen_doku
+    alt = (kern.transport, os.environ.get("BLOCKSCOUT_API_KEY"))
+    os.environ.pop("BLOCKSCOUT_API_KEY", None)
+    try:
+        # ---- Der Satz unter «haushalt» beschreibt die Grenzen des Schlüssels: Ohne Schlüssel steht er nicht da
+        stand = asyncio.run(gateway_server.fall_status(FALL))
+        ohne = {q["quelle"]: q for q in stand["quellen"]}["Ethereum (Blockscout)"]
+        assert ohne["bereit"] and ohne["gedrosselt_ohne"] == "BLOCKSCOUT_API_KEY" and "haushalt" not in ohne, ohne
+        os.environ["BLOCKSCOUT_API_KEY"] = "BLOCKSCOUT-TESTSCHLUESSEL-0001"
+        mit = {q["quelle"]: q for q in asyncio.run(gateway_server.fall_status(FALL))["quellen"]}["Ethereum (Blockscout)"]
+        assert "Credits" in mit["haushalt"] and "gedrosselt_ohne" not in mit, mit
+        # ---- Abfragen sind nicht Protokolleinträge: Auswertungen und nicht ausgeführte Aufrufe zählen nicht mit
+        eintraege = jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")
+        abfragen = [e for e in eintraege if ist_abfrage(e)]
+        assert stand["protokolleintraege"] == len(eintraege) and stand["abfragen_bisher"] == len(abfragen) < len(eintraege), \
+            (stand["abfragen_bisher"], stand["protokolleintraege"], len(eintraege))
+        assert stand["davon_aus_dem_fall_cache"] == len([e for e in abfragen if (e.get("antwort") or {}).get("aus_cache")]) > 0, stand
+        # ---- RapidAPI Telegram steht im Protokoll unter den Namen der beiden Schnittstellen: Eine gelungene Abfrage erfüllt die Vorgabe
+        fall = {"pflichtquellen": {"quellen": ["RapidAPI Telegram"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        ind = [{"id": "I-01", "typ": "konto", "wert": "beispielkanal", "herkunft": "Rapport Ziff. 2"}]
+        for im_protokoll in ("RapidAPI Telegram Scraper", "RapidAPI Telegram Channel"):
+            eintrag = {"id": "P-0001", "art": "abfrage", "werkzeug": "telegram_suche", "quelle": im_protokoll, "ziel": "beispielkanal", "ziel_typ": "konto",
+                       "ergebnis": "ok", "antwort": {"status": 200, "rohdaten": None}}
+            zeile = pq.stand(fall, ind, [eintrag])["zeilen"][0]
+            assert zeile["stand"] == "erfuellt" and zeile["belege"] == {"Fall": ["P-0001"]}, (im_protokoll, zeile)
+        assert pq.stand(fall, ind, [])["zeilen"][0]["stand"] == "offen"
+        # ---- Ein Eintrag aus dem Fall-Cache trägt die Kopfzeilen zum Kontingent nicht noch einmal: Der Rest von damals ist nicht der von heute
+        kern.transport = httpx.MockTransport(lambda anfrage: httpx.Response(200, json={"stand": 1}, headers={"X-RateLimit-Remaining": "999"}))
+
+        def fragen() -> dict:
+            asyncio.run(kern.abfrage(FALL, ZWECK, werkzeug="probe_cache", quelle="Probe", ziel="Stand", ziel_typ="probe",
+                                     url="https://probe.example.org/cache-kopf", kontingent=True))
+            return letzter_eintrag()
+        erster, zweiter = fragen(), fragen()
+        assert erster["antwort"]["drossel"] == {"x-ratelimit-remaining": "999"} and zweiter["antwort"]["aus_cache"] == erster["id"], (erster, zweiter)
+        assert "drossel" not in zweiter["antwort"] and zweiter["antwort"]["sha256"] == erster["antwort"]["sha256"], zweiter["antwort"]
+    finally:
+        kern.transport = alt[0]
+        os.environ.pop("BLOCKSCOUT_API_KEY", None) if alt[1] is None else os.environ.__setitem__("BLOCKSCOUT_API_KEY", alt[1])
+    # ---- Die Doku nennt je Quelle das gebündelte Werkzeug, das sie wirklich fragt
+    doku = quellen_doku.abschnitt()
+    je = {teil.split("\n", 1)[0]: teil for teil in doku.split("### ")[1:]}
+    kopf = lambda name: next(t for k, t in je.items() if k.startswith(name))      # noqa: E731
+    assert "über das gebündelte Werkzeug `ip_einordnung`" in kopf("proxycheck.io") and "krypto_" not in kopf("proxycheck.io").split("Für die Ermittlung")[0]
+    assert "über die gebündelten Werkzeuge `krypto_…`" in kopf("Chainabuse") and "ip_einordnung" not in kopf("Chainabuse").split("Für die Ermittlung")[0]
+    assert "den Stand des Kontingents liest `ipapi_kontingent`" in kopf("ipapi.is") and "`ip_einordnung`, `krypto_…`" not in doku
+
+
+@test("urlscan.io: «has_more» sagt nicht, ob Treffer fehlen. Ein laufender Scan wird nicht 30 Tage als «kein Treffer» gespeichert, "
+      "HTTP 400 heisst «berichtigen», das Kontingent nennt, wann es neu beginnt, und bei HTTP 429 gilt die Wartezeit der Quelle")
+def _():
+    import inspect
+    alt = (kern.transport, kern.schlaf, os.environ.get("URLSCAN_API_KEY"))
+    os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL
+    rufe: list[str] = []
+    pausen: list[float] = []
+    lage = {"scan": "laeuft", "drossel": 0}
+    einer = vorlagen.us_suche("kundenportal.example.org", 1)["results"]
+    laufend, weg_damit = "01a2aaaa-0000-7000-8000-000000000001", "01a2aaaa-0000-7000-8000-000000000002"
+    eng = {"X-Rate-Limit-Limit": "120", "X-Rate-Limit-Remaining": "0", "X-Rate-Limit-Action": "retrieve", "X-Rate-Limit-Window": "minute"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        weg, frage = anfrage.url.path, anfrage.url.params
+        rufe.append(weg)
+        if weg == "/api/v1/search/":
+            if "(" in frage["q"]:       # Wortlaut der echten Antwort vom 28.11.2026, gekürzt
+                return httpx.Response(400, json={"message": 'Expected "!", "&&", "(" or whitespace but end of input found.', "status": 400})
+            zahl, mehr = {"q:viele": (397, False), "q:gekappt": (10000, True), "q:ohnezahl": (None, False), "q:zahltext": ("397", False),
+                          "q:zuklein": (0, False), "q:ohnezahl-mehr": (None, True)}.get(frage["q"], (1, False))
+            return httpx.Response(200, json={"results": einer, "total": zahl, "took": 62, "has_more": mehr, "search_date_limit_days": 365})
+        if weg.startswith("/api/v1/result/"):
+            if lage["drossel"]:
+                return httpx.Response(429, json={"message": "Zu viele Abrufe (Attrappe).", "status": 429},
+                                      headers={**eng, "X-Rate-Limit-Reset-After": str(lage["drossel"])})
+            if weg_damit in weg:
+                return httpx.Response(410, json={"message": "Gone", "status": 410})
+            if lage["scan"] == "laeuft":
+                return httpx.Response(404, json={"message": "Not Found", "status": 404})
+            return httpx.Response(200, json=vorlagen.us_ergebnis(weg.strip("/").rsplit("/", 1)[1]))
+        if weg == "/api/v1/quotas/":
+            stand = vorlagen.us_kontingent(50)
+            for aktion in ("private", "search"):        # «reset» steht nur an einem Fenster, in dem schon etwas verbraucht ist
+                stand["limits"][aktion]["day"]["reset"] = "2026-11-29T00:00:00.000Z"
+            return httpx.Response(200, json=stand)
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def abrufe() -> int:
+        return sum(1 for weg in rufe if weg.startswith("/api/v1/result/"))
+
+    def suche(text: str) -> dict:
+        return aufruf(us.urlscan_suche, zweck=ZWECK, suchtext=text, art="abfrage", anzahl=1)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- 397 Treffer, einer gezeigt, «has_more: false» (so gesehen am 28.11.2026): Es fehlen 396, und das steht da
+        b = suche("q:viele")["befund"]
+        assert b["gesamt"] == 397 and b["anzahl"] == 1 and b["weitere_vorhanden"] is True and "gesamt_ist_untergrenze" not in b, b
+        # ---- «has_more: true» heisst: Die Zählung ist gekappt, «gesamt» ist eine Untergrenze
+        b = suche("q:gekappt")["befund"]
+        assert b["gesamt"] == 10000 and b["weitere_vorhanden"] is True and b["gesamt_ist_untergrenze"] is True, b
+        assert "zählt nur bis 10000" in b["hinweis"] and "Untergrenze" in b["hinweis"], b["hinweis"]
+        # ---- alles gezeigt: nichts fehlt
+        b = suche("q:einer")["befund"]
+        assert b["gesamt"] == 1 and b["anzahl"] == 1 and b["weitere_vorhanden"] is False, b
+        # ---- Ohne brauchbare Gesamtzahl (fehlt, ist ein Text, oder kleiner als das Gelieferte) ist nicht bekannt, ob Treffer fehlen:
+        # kein festes «nein», und nie «gesamt: 0» neben einem gelieferten Treffer
+        for text in ("q:ohnezahl", "q:zahltext", "q:zuklein"):
+            b = suche(text)["befund"]
+            assert b["gesamt"] is None and b["anzahl"] == 1 and b["weitere_vorhanden"] is None and "gesamt_ist_untergrenze" not in b, (text, b)
+            assert "keine brauchbare Gesamtzahl" in b["hinweis"] and "Mit weiteren ist zu rechnen" in b["hinweis"] and "letzten 365 Tage" in b["hinweis"], b["hinweis"]
+        b = suche("q:ohnezahl-mehr")["befund"]
+        assert b["gesamt"] is None and b["weitere_vorhanden"] is True and "has_more" in b["hinweis"] and "None" not in b["hinweis"], b
+
+        # ---- Ein Suchausdruck, den urlscan.io nicht lesen kann, ist keine Störung der Quelle
+        r = suche("page.domain:(")
+        assert r["ergebnis"] == "fehler" and "weist die Suchanfrage zurück (HTTP 400)" in r["fehler"] and "berichtigen" in r["fehler"], r
+        # HTTP 400 kommt laut Anbieter auch aus anderem Grund: Die Meldung legt sich nicht auf den Suchausdruck fest
+        assert "Meist kann die Quelle den Suchausdruck nicht lesen" in r["fehler"] and "kann den Suchausdruck nicht lesen (HTTP 400)" not in r["fehler"], r["fehler"]
+        assert "end of input found" in r["fehler"] and "unerwartete Antwort" not in r["fehler"], r["fehler"]
+        # Dasselbe bei der Einreichung: «message» und «description» der Quelle stehen in der Meldung (Form laut Dokumentation)
+        urteil = us._einreichen_deutung(400, {"message": "DNS Error - Could not resolve domain", "status": 400,
+                                              "description": "The domain could not be resolved to a valid IPv4/IPv6 address."}, None)
+        assert urteil[0] == "fehler" and "nimmt die Einreichung nicht an (HTTP 400)" in urteil[1], urteil
+        assert "DNS Error - Could not resolve domain The domain could not be resolved" in urteil[1] and us._einreichen_deutung(200, {}, None) is None
+
+        # ---- Der Scan läuft noch: «kein Treffer», mit dem Hinweis, was das heisst. Die Absage wird nicht gespeichert
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "kein_treffer" and "noch nicht fertig" in r["hinweis"] and abrufe() == 1, r
+        # Die Absage ist gesichert (Protokoll und Rohdatei), sie gilt nur nicht für spätere Abrufe. «Nicht gespeichert» hiesse etwas anderes
+        assert "steht im Protokoll, gilt aber nicht für spätere Abrufe" in r["hinweis"] and "nicht gespeichert" not in r["hinweis"] and r["rohdaten"], r
+        lage["scan"] = "fertig"
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "ok" and r["befund"]["uuid"] and abrufe() == 2, "die Absage von vorhin kam aus dem Fall-Cache: Der Scan wäre 30 Tage unlesbar"
+        # Das fertige Ergebnis ändert sich nicht mehr: Der dritte Aufruf kommt aus dem Fall-Cache
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=laufend, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "ok" and abrufe() == 2, rufe
+        # Allgemein: Ohne die Angabe gilt ein «kein Treffer» so lange wie ein Treffer
+        assert inspect.signature(kern.abfrage).parameters["cache_leer_h"].default is None
+        # ---- HTTP 410: Den Scan gibt es nicht mehr
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=weg_damit, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "kein_treffer" and "HTTP 410" in r["hinweis"] and "gelöscht" in r["hinweis"], r
+
+        # ---- Kontingent: Wann das Fenster neu beginnt, steht dabei, auch in der Absage vor einer Einreichung
+        b = aufruf(us.urlscan_kontingent, zweck=ZWECK)["befund"]
+        assert b["stand"]["private Scans"]["heute"] == {"limit": 50, "used": 50, "remaining": 0, "neu_ab": "2026-11-29T00:00:00.000Z"}, b["stand"]
+        assert "neu_ab" not in b["stand"]["Abrufe"]["heute"] and b["stand"]["Suchen"]["heute"]["neu_ab"] == "2026-11-29T00:00:00.000Z", b["stand"]
+        frei, grund = us.private_frei(b)
+        assert frei is False and "50 von 50, neu ab 2026-11-29T00:00:00.000Z" in grund, grund
+
+        # ---- HTTP 429: urlscan.io nennt die Sekunden bis zum Ende des Fensters. Kurze Wartezeit: ein zweiter Versuch nach genau dieser Zeit
+        neu = "01a2aaaa-0000-7000-8000-000000000003"
+        lage["drossel"], vorher = 5, abrufe()
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=neu, seitentext=False, bildschirmfoto=False)
+        assert r["ergebnis"] == "fehler" and pausen == [5.0] and abrufe() == vorher + 2, (r, pausen)
+        # Lange Wartezeit: kein zweiter Versuch, und die Meldung nennt die Zeit
+        lage["drossel"], vorher = 43, abrufe()
+        r = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=neu, seitentext=False, bildschirmfoto=False)
+        assert pausen == [5.0] and abrufe() == vorher + 1, "bei 43 Sekunden bis zum Ende des Fensters käme der zweite Versuch zu früh"
+        assert "Wartezeit von 43 Sekunden" in r["fehler"] and "Zu viele Abrufe" in r["fehler"], r["fehler"]
+        e = next(x for x in reversed(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")) if x["quelle"] == "urlscan.io")
+        assert e["antwort"]["drossel"]["x-rate-limit-reset-after"] == "43" and e["antwort"]["drossel"]["x-rate-limit-window"] == "minute", e["antwort"]
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        kern.transport, kern.schlaf = alt[0], alt[1]
+        os.environ.pop("URLSCAN_API_KEY", None) if alt[2] is None else os.environ.__setitem__("URLSCAN_API_KEY", alt[2])
+
+
+@test("Kern nach der Gegenprüfung: Die Wartezeit einer Quelle wird in jeder Form richtig gelesen, und eine unlesbare führt nie zu einem zweiten "
+      "Versuch. Jede Abfrage eines Aufrufs steht im Ergebnis. Kontoangaben werden in jeder Schreibweise ersetzt, auch in der Tiefe der Antwort. "
+      "Kontingent-Werkzeuge schreiben nie «None», ein unmögliches Datum geht nicht hinaus")
+def _():
+    alt = (kern.transport, kern.schlaf, kern.uhr, {n: os.environ.get(n) for n in ("SHODAN_API_KEY", "VIRUSTOTAL_API_KEY", "SPUR_TOKEN", "URLSCAN_API_KEY",
+                                                                                   "IPAPI_API_KEY", "ABUSEIPDB_API_KEY")})
+    for name in alt[3]:
+        os.environ[name] = f"{name}-GEHEIM-0123456789"
+    jetzt = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    kern.uhr = lambda: jetzt
+    # ---- Die Kopfzeile lesen: Zahl, Datum nach RFC 9110, Unsinn. Eine unlesbare Angabe ist kein «sofort»
+    assert kern._wartezeit({"retry-after": "30"}, 429) == (30.0, False) and kern._wartezeit({}, 429) == (None, False)
+    assert kern._wartezeit({"retry-after": "Sat, 28 Nov 2026 14:00:00 GMT"}, 429) == (7200.0, False), "ein Datum zwei Stunden voraus sind 7200 Sekunden"
+    for unsinn in ("inf", "nan", "-5", "bald"):
+        assert kern._wartezeit({"retry-after": unsinn}, 429) == (None, True), unsinn
+    assert kern._wartezeit({"retry-after": "bald", "x-rate-limit-reset-after": "45"}, 429) == (45.0, False), "ist Retry-After unlesbar, gilt die Angabe von urlscan.io"
+    assert kern._wartezeit({"x-rate-limit-reset-after": "45"}, 200) == (None, False), "an einer Antwort ohne Drossel ist das keine Wartezeit"
+    rufe: list[httpx.Request] = []
+    pausen: list[float] = []
+    lage = {"warten": "30", "shodan": ["429", "200"], "dom": 404}
+    konto = {"email": "jörg.muster@example.org", "plan": "free", "planName": "free - 1,000 requests per day", "dailyLimit": 1000, "usedToday": 3}
+    kontingent_vt = {"data": {"api_requests_daily": {"user": {"allowed": 500, "used": 7},
+                                                      "group": {"allowed": 30000, "used": 120, "inherited_from": "kapo_musterkanton"}}}}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        host, weg = anfrage.url.host, anfrage.url.path
+        if host == "urlscan.io" and weg.startswith("/api/v1/result/"):
+            if "0000000000aa" in weg:
+                return httpx.Response(200, json=vorlagen.us_ergebnis(weg.strip("/").rsplit("/", 1)[1]))
+            return httpx.Response(429, json={"message": "Zu viele Abrufe (Attrappe).", "status": 429}, headers={"Retry-After": lage["warten"]})
+        if host == "urlscan.io" and weg.startswith("/dom/"):
+            return httpx.Response(lage["dom"], text="<html><body>Seite</body></html>" if lage["dom"] == 200 else "Not Found")
+        if host == "api.shodan.io" and weg.startswith("/shodan/host/"):
+            status = lage["shodan"].pop(0) if lage["shodan"] else "200"
+            if status == "429":
+                return httpx.Response(429, json={"error": "Request rate limit reached (1 reqs/ second)."}, headers={"Retry-After": lage["warten"]} if lage["warten"] else {})
+            return httpx.Response(200, json={"ip_str": weg.rsplit("/", 1)[1], "ports": [443], "data": []})
+        if host == "api.shodan.io" and weg == "/api-info":
+            return httpx.Response(200, json={"https": False})
+        if host == "api.spur.us" and weg == "/status":
+            return httpx.Response(200, json={"active": False})
+        if host == "api.spur.us":
+            return httpx.Response(200, json={"ip": weg.rsplit("/", 1)[1], "tunnels": []}, headers={"x-result-dt": anfrage.url.params.get("dt", "")})
+        if host == "ipapi.is":        # der Wert so, wie JSON Umlaute sonst schreibt: als \\u-Folge
+            return httpx.Response(200, content=json.dumps(konto).encode(), headers={"content-type": "application/json"})
+        if host == "www.virustotal.com":
+            return httpx.Response(200, json=kontingent_vt)
+        if host == "api.abuseipdb.com":
+            return httpx.Response(429, json={"errors": [{"detail": "Daily rate limit of 1000 requests exceeded for this endpoint.", "status": 429}]})
+        return httpx.Response(404, json={})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+
+    def ergebnis(nr: int) -> dict:
+        return aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=f"01a2bbbb-0000-7000-8000-0000000000{nr:02d}", seitentext=False, bildschirmfoto=False)
+
+    def an(host: str) -> int:
+        return sum(1 for a in rufe if a.url.host == host)
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Vorgang.hole an der Grenze: 30 Sekunden werden abgewartet, 31 nicht. Die Meldung nennt die Zeit, in Sekunden, Minuten, Stunden
+        r = ergebnis(1)
+        assert r["ergebnis"] == "fehler" and pausen == [30.0] and an("urlscan.io") == 2, (pausen, an("urlscan.io"))
+        for nr, (warten, wortlaut) in enumerate((("31", "Wartezeit von 31 Sekunden"), ("150", "rund 3 Minuten"), ("29241", "rund 8,1 Stunden"),
+                                                 ("Sat, 28 Nov 2026 14:00:00 GMT", "rund 2,0 Stunden"), ("inf", "nicht lesen lässt"), ("nan", "nicht lesen lässt")), start=2):
+            lage["warten"], vorher = warten, an("urlscan.io")
+            pausen.clear()
+            r = ergebnis(nr)
+            assert pausen == [] and an("urlscan.io") == vorher + 1, f"bei «{warten}» käme ein zweiter Versuch zu früh: {pausen}"
+            assert wortlaut in r["fehler"] and "inf" not in r["fehler"] and "nan" not in r["fehler"].lower().replace("nicht lesen", ""), (warten, r["fehler"])
+
+        # ---- Shodan: Nach 429 und 200 nennt das Ergebnis beide Einträge. So ordnen Hook und Ermittlungsprotokoll auch den ersten Versuch zu
+        lage["warten"] = ""
+        pausen.clear()
+        vorher = len(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl"))
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.40")
+        neu = [e["id"] for e in jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")[vorher:]]
+        assert r["ergebnis"] == "ok" and len(neu) == 2 and r["belege"] == neu and r["protokoll_id"] == neu[1] and pausen == [1.5], (r.get("belege"), neu, pausen)
+        # Nennt Shodan eine Stunde Wartezeit, käme der zweite Versuch zu früh: Er unterbleibt, und niemand wartet 30 Sekunden auf ihn
+        lage["warten"], lage["shodan"] = "3600", ["429", "200"]
+        pausen.clear()
+        vorher = an("api.shodan.io")
+        r = aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.41")
+        assert r["ergebnis"] == "fehler" and pausen == [] and an("api.shodan.io") == vorher + 1 and "rund 60 Minuten" in r["fehler"], (r, pausen)
+        # Ein einzelner Eintrag bekommt keine Liste: Das Feld steht nur da, wo es etwas sagt
+        lage["shodan"] = []
+        assert "belege" not in aufruf(infra.shodan_host, zweck=ZWECK, ip="198.51.100.42")
+
+        # ---- Kontingent-Werkzeuge: Fehlt die Angabe, steht das da, nie «None». Die Antwort bleibt «ok», aber ohne erfundenen Satz
+        r = aufruf(infra.shodan_kontingent, zweck=ZWECK)
+        assert "None" not in json.dumps(r, ensure_ascii=False) and "weder Paket noch Query-Credits" in r["hinweis"] and "kurz" not in (r.get("befund") or {}), r
+        r = aufruf(infra.spur_kontingent, zweck=ZWECK)
+        assert "None" not in json.dumps(r, ensure_ascii=False) and "keinen Stand des Kontingents" in r["hinweis"], r
+        urteil = infra._spur_status_deutung(429, None, None)
+        assert urteil[0] == "fehler" and "zeigt spur_kontingent" not in urteil[1] and "im Konto bei Spur" in urteil[1], urteil
+
+        # ---- Spur mit Datum: Das geprüfte Datum geht hinaus, ohne Leerzeichen. Ein unmöglicher Tag kostet keine Abfrage
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.21", datum=" 20261101 ")
+        assert rufe[-1].url.params["dt"] == "20261101" and r["befund"]["stand_vom"] == "20261101" and "hinweis_datum" not in r["befund"], (str(rufe[-1].url), r["befund"])
+        vorher = an("api.spur.us")
+        r = aufruf(infra.spur_kontext, zweck=ZWECK, ip="198.51.100.21", datum="20269999")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "kein Datum" in r["fehler"] and an("api.spur.us") == vorher, r
+
+        # ---- Kontoangaben: Die E-Mail-Adresse steht in der Antwort als \\u-Folge. In der Rohdatei steht ***, mit Vermerk
+        r = aufruf(ipq.ipapi_kontingent, zweck=ZWECK)
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert "muster@example.org" not in roh and "u00f6rg" not in roh and json.loads(roh)["email"] == "***", roh[:160]
+        assert "eigenen Kontos (Feld «email»)" in letzter_eintrag()["antwort"]["bereinigt"]
+        # VirusTotal nennt die Kennung der Gruppe zwei Ebenen tief: Auch sie steht nicht in der Fallakte, die Zahlen der Gruppe schon
+        r = aufruf(infra.virustotal_kontingent, zweck=ZWECK)
+        roh = lesen(PROJEKT / r["rohdaten"])
+        assert "kapo_musterkanton" not in roh and "kapo_musterkanton" not in json.dumps(r) and r["befund"]["stand"]["api_requests_daily"]["group"]["erlaubt"] == 30000, (roh, r["befund"])
+        assert "inherited_from" in letzter_eintrag()["antwort"]["bereinigt"]
+        assert kern._eigene_werte({"a": {"b": [{"name": "abcd"}]}, "name": "oben"}, ("**.name",)) == [("name", "abcd"), ("name", "oben")]
+        assert kern._eigene_werte({"a": {"name": "tief"}, "name": "oben"}, ("name",)) == [("name", "oben")], "ohne «**.» gilt nur die oberste Ebene"
+
+        # ---- AbuseIPDB in der IP-Einordnung: Ein 429 wird nie ein zweites Mal gefragt, auch ohne Angabe einer Wartezeit
+        pausen.clear()
+        b = aufruf(ipq.ip_einordnung, zweck=ZWECK, ip="198.51.100.90", quellen=["abuseipdb"])["befund"]
+        assert an("api.abuseipdb.com") == 1 and pausen == [] and "Daily rate limit" in b["quellenstand"]["AbuseIPDB"]["hinweis"], (an("api.abuseipdb.com"), pausen)
+
+        # ---- urlscan.io: Den Seitentext holt das Werkzeug erst, wenn das Ergebnis da ist, der Scan also fertig ist. Ein HTTP 404 ist dort
+        # laut Anbieter endgültig («we did not store the DOM snapshot or screenshot»): Die Absage gilt im Fall wie das Ergebnis, und
+        # der zweite Aufruf fragt urlscan.io nicht noch einmal. Nur das Ergebnis selbst wird bei «kein Treffer» nie aus dem Cache bedient
+        kennung = "01a2bbbb-0000-7000-8000-0000000000aa"
+        b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
+        assert "nicht_abrufbar" in b["seitentext"], b["seitentext"]
+        lage["dom"], vorher = 200, an("urlscan.io")
+        b = aufruf(us.urlscan_ergebnis, zweck=ZWECK, uuid=kennung, bildschirmfoto=False)["befund"]
+        assert "nicht_abrufbar" in b["seitentext"] and an("urlscan.io") == vorher, f"die endgültige Absage zum Seitentext wurde neu gefragt: {b['seitentext']}"
+        assert kern.INTERVALL["ransomware.live"] > 1.0, "60 Anfragen je Minute: mit Luft, nicht genau auf der Grenze"
+        assert kette_pruefen(FALL)["ok"], kette_pruefen(FALL)["fehler"]
+    finally:
+        kern.transport, kern.schlaf, kern.uhr = alt[0], alt[1], alt[2]
+        for name, wert in alt[3].items():
+            os.environ.pop(name, None) if wert is None else os.environ.__setitem__(name, wert)
 
 
 @test("urlscan.io: Eingereicht wird nur mit Freigabe, erst nach Suche und Kontingent, und ohne «private» verlässt nichts das Gateway")
@@ -4837,6 +7159,16 @@ def _():
         # Meldet der Dienst eine andere Sichtbarkeit zurück, steht das als Warnung im Ergebnis
         b = aufruf(us.urlscan_einreichen, zweck=ZWECK, url="https://neu-meldet-public.example.org/")["befund"]
         assert b["eingereicht"] is True and "«public»" in b["warnung"] and "verlangt war «private»" in b["warnung"], b
+
+        # Nimmt urlscan.io die Adresse nicht an (HTTP 400), ist das keine Störung der Quelle: Das Ergebnis sagt, was sie meldet, und rät nicht zum Wiederholen
+        vorher = len(posts())
+        r = aufruf(us.urlscan_einreichen, zweck=ZWECK, url="https://neu-loest-nicht-auf.example.org/")
+        b = r["befund"]
+        assert r["ergebnis"] == "fehler" and b["eingereicht"] is False and len(posts()) == vorher + 1, r
+        assert "nimmt die Einreichung nicht an (HTTP 400)" in b["grund"] and "Nicht unverändert wiederholen" in b["grund"] and "unerwartete Antwort" not in b["grund"], b["grund"]
+        assert "DNS Error - Could not resolve domain The domain could not be resolved" in b["grund"], "«message» und «description» der Quelle stehen in der Meldung"
+        e = next(x for x in reversed(jsonl_lesen(pfad / "protokoll" / "abfragen.jsonl")) if x["werkzeug"] == "urlscan_einreichen" and x.get("anfrage"))
+        assert e["antwort"]["status"] == 400 and e["ergebnis"] == "fehler" and "nimmt die Einreichung nicht an" in e["fehler"], e
 
         # Kontingent für private Scans aufgebraucht: nicht einreichen, melden. Auf «unlisted» oder «public» wird nie ausgewichen
         os.environ["URLSCAN_API_KEY"] = vorlagen.US_SCHLUESSEL + "-leer"
@@ -4989,6 +7321,961 @@ def _():
     # Laden und Bauen der Liste greifen aufs Netz zu. Sie stehen auf keiner Erlaubt-Liste: Claude Code fragt dafür den Menschen
     erlaubt = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))["permissions"]["allow"]
     assert not any("listen.py" in regel for regel in erlaubt), "tools/listen.py darf nicht ohne Rückfrage laufen"
+
+
+@test("Iknaio: Abfragen gehen an den dokumentierten Rechnernamen, der Cluster kommt vom Pfad «cluster». Ein 404 heisst nur dann «Adresse "
+      "unbekannt», wenn der Dienst das sagt: Sonst steht der Ausfall im Quellenstand. Der Schlüssel steht nicht im Protokoll")
+def _():
+    kwelt()
+    os.environ["IKNAIO_API_KEY"] = "IKNAIO-TESTSCHLUESSEL-0001"
+    rufe: list[httpx.Request] = []
+    lage = {"cluster": "gut"}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        rufe.append(anfrage)
+        if anfrage.url.host != "api.iknaio.com":
+            return httpx.Response(404, json={})
+        if anfrage.headers.get("Authorization") != "IKNAIO-TESTSCHLUESSEL-0001":       # so antwortete der Dienst am 28.11.2026 ohne Schlüssel
+            return httpx.Response(401, text="<html><head><title>401 Authorization Required</title></head><body></body></html>")
+        if anfrage.url.path.endswith("/tag_summary"):
+            return httpx.Response(200, json={"best_label": "Musterbörse", "broad_category": "exchange", "tag_count": 3})
+        if anfrage.url.path.endswith("/cluster"):
+            if lage["cluster"] == "unbekannt":      # Wortlaut laut Dokumentation des Anbieters
+                return httpx.Response(404, json={"detail": "Address not found for the selected currency."})
+            if lage["cluster"] == "pfad":
+                return httpx.Response(404, json={"detail": "Not Found"})
+            return httpx.Response(200, json={"no_addresses": 412, "best_address_tag": None})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    def frage(name: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(name)], quellen=["iknaio"])
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        b = frage("boerse")["befund"]
+        wege = [(a.url.host, a.url.path.rsplit("/", 1)[1]) for a in rufe]
+        assert wege == [("api.iknaio.com", "tag_summary"), ("api.iknaio.com", "cluster")], f"der Pfad «entity» ist beim Anbieter entfernt: {wege}"
+        marken = {e["name"]: e for e in b["adressen"][0]["etiketten"]}
+        assert "Musterbörse" in marken and "412 Adressen" in marken["Cluster"]["detail"], marken
+        assert b["quellenstand"]["Iknaio"]["ergebnis"] == "ok" and "Iknaio (Cluster)" not in b["quellenstand"], b["quellenstand"]
+        assert "IKNAIO-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Iknaio-Schlüssel steht im Protokoll"
+        # Die Adresse ist dem Dienst unbekannt: kein Cluster, kein Ausfall
+        lage["cluster"] = "unbekannt"
+        b = frage("unbekannt")["befund"]
+        assert "Iknaio (Cluster)" not in b["quellenstand"] and not any(e["name"] == "Cluster" for e in b["adressen"][0]["etiketten"]), b
+        # Der Pfad antwortet mit 404, ohne dass der Dienst «Adresse unbekannt» sagt: Das ist ein Ausfall und steht im Quellenstand
+        lage["cluster"] = "pfad"
+        b = frage("pfad")["befund"]
+        stand = b["quellenstand"]["Iknaio (Cluster)"]
+        assert stand["ergebnis"] == "fehler" and stand["beleg"] and "HTTP 404" in stand["hinweis"], stand
+        assert any("Iknaio (Cluster)" in h for h in b["hinweise"]) and b["quellenstand"]["Iknaio"]["ergebnis"] == "ok", b
+        # Ohne gültigen Schlüssel: Die Quelle gilt als nicht geprüft
+        os.environ["IKNAIO_API_KEY"] = "falsch"
+        r = frage("ohne")
+        assert r["ergebnis"] == "fehler" and r["quellenstand"]["Iknaio"]["ergebnis"] == "fehler" and "HTTP 401" in r["quellenstand"]["Iknaio"]["hinweis"], r
+    finally:
+        os.environ.pop("IKNAIO_API_KEY", None)
+
+
+@test("Blockscout und TronGrid: Eine unbekannte Kette ist kein «kein Treffer», HTTP 429 mit Schlüssel heisst «zu dicht gefragt», ein gesperrter "
+      "Abruf stellt nicht die Kette um. Scheitert ein Leseaufruf auf TRON, gibt es keinen Wert und nie «nicht gesperrt». Weist TronGrid ab "
+      "(HTTP 403), fragt der Geldfluss nicht Station um Station weiter")
+def _():
+    kk = krypto_ketten
+    # ---- Blockscout, gesehen am 28.11.2026 für eine erfundene Kettennummer: HTTP 404 mit «source: internal»
+    intern = {"error": "Network not supported", "source": "internal"}
+    urteil = kk._v2_deutung(404, intern, None, mit_schluessel=True)
+    assert urteil[0] == "fehler" and "kennt die Kette oder den Pfad" in urteil[1] and "Network not supported" in urteil[1], urteil
+    assert "nicht als «kein Treffer» werten" in urteil[1] and kk._liste_deutung(404, intern, None, mit_schluessel=True)[0] == "fehler"
+    # Ein gewöhnliches 404 (die Kette kennt die Adresse nicht) bleibt, was es ist: Der Kern wertet es als «kein Treffer»
+    assert kk._v2_deutung(404, {"message": "Not found"}, None, mit_schluessel=True) is None
+    # ---- HTTP 429 mit Schlüssel: zu viele Anfragen je Sekunde, nicht «Schlüssel oder Kontingent». 401 und 403 bleiben beim Schlüssel
+    assert kk._blockscout_fehler(429, None, True) == kk._BLOCKSCOUT_RATE and "kostenlos 5" in kk._BLOCKSCOUT_RATE
+    assert "Tageskontingent" not in kk._BLOCKSCOUT_RATE and kk._blockscout_fehler(403, None, True) == kk._BLOCKSCOUT_KEY.format(status=403)
+    assert kk._blockscout_fehler(401, None, True) == kk._BLOCKSCOUT_KEY.format(status=401)
+    # ---- HTTP 402: Die Kette ist nicht im Paket (gesehen am 16.11.2026), oder nur dieser eine Abruf (laut Anbieter)
+    kette = {"error": "Featured chain 137 requires one of the following plans: Builder, Business, Pro"}
+    abruf = {"error": "Endpoint /api/v2/beispiel requires one of the following plans: Builder, Business, Pro"}
+    assert kk._plan_fehlt(402, kette) and kk._blockscout_fehler(402, kette, True) == kk._BLOCKSCOUT_PLAN
+    assert not kk._plan_fehlt(402, abruf), "ein gesperrter Abruf darf nicht die ganze Kette auf den Weg ohne Schlüssel umstellen"
+    text = kk._blockscout_fehler(402, abruf, True)
+    assert "diesen Abruf" in text and "Endpoint /api/v2/beispiel requires" in text and "Die Kette selbst ist im Paket" in text, text
+
+    # ---- TRON, Leseaufruf: So sah eine gelungene Antwort am 28.11.2026 aus. «result true» allein belegt nichts
+    gut = {"transaction": {"ret": [{}]}, "constant_result": ["0".rjust(64, "0")], "result": {"result": True}, "energy_used": 4658}
+    assert kk.tron_lesefehler(gut) is None
+    assert "FAILED" in kk.tron_lesefehler({**gut, "transaction": {"ret": [{"ret": "FAILED"}]}, "result": {"result": True, "message": "REVERT opcode executed"}})
+    assert "CONTRACT_VALIDATE_ERROR" in kk.tron_lesefehler({"result": {"code": "CONTRACT_VALIDATE_ERROR", "message": "x"}})
+    welt = kwelt()
+    lage = {"lesen": "gescheitert", "abgewiesen": ""}
+    gefragt: list[str] = []
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        adresse = str(anfrage.url)
+        if lage["abgewiesen"] and lage["abgewiesen"] in adresse:
+            gefragt.append(adresse)
+            return httpx.Response(403, json={"Error": "Request forbidden"})
+        if anfrage.url.path == "/wallet/triggerconstantcontract" and lage["lesen"] != "gut":
+            if lage["lesen"] == "leer":
+                return httpx.Response(200, json={"result": {"result": True}, "constant_result": [""], "transaction": {"ret": [{}]}})
+            return httpx.Response(200, json={"result": {"result": True, "message": "REVERT opcode executed"}, "constant_result": ["0".rjust(64, "0")],
+                                             "transaction": {"ret": [{"ret": "FAILED"}]}})
+        return welt.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle)
+    welt.tron_gesperrt.add(kw.tron("taeter"))
+    # Die Simulation scheitert, die Rückgabe sähe aus wie «0»: Daraus wird kein «nicht gesperrt», die Sperrliste gilt als nicht geprüft
+    for art in ("gescheitert", "leer"):
+        lage["lesen"] = art
+        r = kruf(krypto.krypto_zuordnung, [kw.tron(f"fremd-{art}")], quellen=["tether"])
+        stand = r["quellenstand"]["Tether (Sperrliste)"]
+        assert r["ergebnis"] == "fehler" and stand["ergebnis"] == "fehler" and stand["beleg"], (art, r)
+    lage["lesen"] = "gut"
+    r = kruf(krypto.krypto_zuordnung, [kw.tron("taeter")], quellen=["tether"])
+    assert r["befund"]["quellenstand"]["Tether (Sperrliste)"]["ergebnis"] == "ok" and r["befund"]["adressen"][0]["etiketten"][0]["art"] == "gesperrt", r["befund"]
+
+    # ---- Geldfluss: TronGrid weist die Abfragen zur grösseren Station ab (HTTP 403). Die kleinere wird nicht mehr gefragt
+    welt = kwelt()
+    welt.tron_zahlung("f0", "opfer", "taeter", 24_000 * USDT1, T0)
+    welt.tron_zahlung("f1", "taeter", "m1", 10_000 * USDT1, T0 + 600)
+    welt.tron_zahlung("f2", "taeter", "m2", 14_000 * USDT1, T0 + 900)
+    for name in ("opfer", "taeter", "m1", "m2"):
+        welt.tron_konto(name, usdt=0)
+    kern.transport = httpx.MockTransport(gegenstelle)
+    lage["abgewiesen"] = kw.tron("m2")
+    r = kruf(krypto.krypto_geldfluss, kw.txid("f0"))
+    b = r["befund"]
+    assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"]] == ["TronGrid weist die Abfragen ab (HTTP 403)"] * 2, b["enden"]
+    assert {e["fortsetzen"]["adresse"] for e in b["enden"]} == {kw.tron("m1"), kw.tron("m2")}, "jede offene Station nennt, wo es weitergeht"
+    assert len(gefragt) == 1 and not any(kw.tron("m1") in a for a in welt.aufrufe if "/v1/accounts/" in a), (gefragt, "nach der Abweisung wird nicht weitergefragt")
+    assert any("HTTP 403" in h and "Beleg P-" in h for h in b["hinweise"]), b["hinweise"]
+    # Mit Schlüssel nennt die Meldung die Ursachen, die der Anbieter für diesen Fall nennt, und den Wortlaut der Quelle
+    os.environ["TRONGRID_API_KEY"] = "TRONGRID-TESTSCHLUESSEL-01"
+    try:
+        urteil = kk._tron_deutung(403, {"Error": "Request forbidden"}, None)
+        assert urteil[0] == "fehler" and "Mit Schlüssel heisst das laut Anbieter" in urteil[1] and "Request forbidden" in urteil[1], urteil
+    finally:
+        del os.environ["TRONGRID_API_KEY"]
+    assert "TRONGRID_API_KEY eintragen" in kk._tron_deutung(403, None, None)[1]
+
+
+@test("Etherscan: Eine Kette ausserhalb des Pakets wird erkannt, klar gemeldet und nicht noch einmal gefragt. Die Drossel im Antwortkörper "
+      "führt zu genau einem zweiten Versuch. etherscan_kontingent liest den Stand ohne Fall-Cache, der Schlüssel steht nicht im Protokoll")
+def _():
+    from gateway import quellen as verzeichnis
+    kwelt()
+    os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-01"
+    rufe: list[dict] = []
+    pausen: list[float] = []
+    lage = {"art": "plan"}
+    adresse = "0x28C6c06298d514Db089934071355E5743bf21d60"
+    stand = json.loads(lesen(REPO / "tools" / "ui" / "vorlagen" / "etherscan_kontingent.json"))     # echte Antwort vom 28.11.2026
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        frage = dict(anfrage.url.params)
+        if anfrage.url.host != "api.etherscan.io":
+            return httpx.Response(404, json={})
+        rufe.append(frage)
+        assert frage["apikey"] == "ETHERSCAN-TESTSCHLUESSEL-01"
+        if frage["module"] == "getapilimit":
+            if lage["art"] == "schluessel":
+                return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Invalid API Key"})
+            return httpx.Response(200, json=stand)
+        if lage["art"] == "plan":           # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                             "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+        if lage["art"] in ("drossel", "drossel_bleibt"):        # Wortlaut laut Dokumentation des Anbieters
+            lage["art"] = "gut" if lage["art"] == "drossel" else lage["art"]
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Max rate limit reached, please use API Key for higher rate limit"})
+        if lage["art"] == "besetzt":        # ebenfalls laut Dokumentation des Anbieters
+            lage["art"] = "gut"
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Unexpected err, timeout occurred or server too busy. Please try again later"})
+        if frage["module"] == "proxy":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "0x"})
+        if frage["action"] == "balance":
+            return httpx.Response(200, json={"status": "1", "message": "OK", "result": "1000000000000000000"})
+        return httpx.Response(200, json={"status": "0", "message": "No transactions found", "result": []})
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    alt = kern.schlaf
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- BNB Smart Chain mit dem kostenlosen Schlüssel: Etherscan lehnt ab. Die Meldung sagt, woran es liegt
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "fehler" and "bietet diese Kette im Paket dieses Schlüssels nicht an" in json.dumps(r, ensure_ascii=False), r
+        erste = r["protokoll_id"]
+        assert dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"bsc": erste} and pausen == [], (dict(krypto_ketten._ETHERSCAN_OHNE_PLAN), pausen)
+        # BNB Smart Chain gibt es nur über Etherscan: Das ist eine Lücke, und die Meldung sagt es
+        assert r["fehler"].endswith("Nicht wiederholen: als Lücke melden."), r["fehler"]
+        # Die Antwort bliebe dieselbe: Ein zweiter Aufruf fragt Etherscan für diese Kette nicht mehr. Er steht trotzdem im Protokoll,
+        # mit Verweis auf die Ablehnung: Sonst gälte eine Pflichtquelle Etherscan für diese Adresse als nie gefragt
+        gefragt = len(rufe)
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and "schon abgelehnt" in r["fehler"] and len(rufe) == gefragt, (r, len(rufe), gefragt)
+        e = kprotokoll()[r["protokoll_id"]]
+        assert e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"] == {"wegen": erste} and e["quelle"] == "Etherscan" and e["antwort"] is None, e
+        assert f"(Beleg {erste})" in r["fehler"] and r["fehler"].endswith("Nicht wiederholen: als Lücke melden."), r["fehler"]
+        # ---- Eine zweite Fallakte im selben Lauf des Gateways: Die Sperre gilt weiter, der Beleg aber nur in seiner Fallakte. Weder
+        # die Meldung noch der Vermerk nennen die fremde Nummer (bis zum 29.11.2026: «Beleg P-0001», den es dort nicht gibt oder der
+        # dort eine ganz andere Abfrage ist)
+        zweite = kfall_anlegen()
+        gefragt = len(rufe)
+        r = asyncio.run(krypto.krypto_adresse(zweite, KZWECK, adresse, kette="bsc"))
+        e = jsonl_lesen(PROJEKT / "faelle" / zweite / "protokoll" / "abfragen.jsonl")[-1]
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and len(rufe) == gefragt and e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"] == {"wegen": None}, (r, e)
+        assert "schon abgelehnt (die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs)" in r["fehler"] == e["fehler"] + " Nicht wiederholen: als Lücke melden." \
+            and "Beleg" not in r["fehler"] and f"Beleg {erste}" not in e["fehler"], r["fehler"]
+        # Auch die Texte für den Leser nennen dort die andere Fallakte, nie «None»: Pflichtquelle und Prüfmeldung, der Satz unter den
+        # Kacheln des Rapports, das Ermittlungsprotokoll. Bis zum 30.11.2026 prüften die Tests «wegen: None» nur am Eintrag
+        from html import unescape
+        from gateway import pflichtquellen as pq
+        flach = lambda h: " ".join(unescape(re.sub(r"<[^>]+>", " ", h)).split())      # noqa: E731
+        andere = pq.ANDERE_FALLAKTE
+        dort = jsonl_lesen(PROJEKT / "faelle" / zweite / "protokoll" / "abfragen.jsonl")
+        ind = [{"id": "I-01", "typ": "wallet", "wert": adresse, "herkunft": "Rapport Ziff. 2"}]
+        fall = {"pflichtquellen": {"quellen": ["Etherscan"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        s = pq.stand(fall, ind, dort)
+        z = s["zeilen"][0]
+        assert z["stand"] == "fehlgeschlagen" and z["ausgesetzt"] == {"I-01": None}, z
+        assert z["grund"] == f"Nicht gefragt für I-01: Die Quelle war nach einer Abweisung ausgesetzt ({andere}).", z["grund"]
+        assert len(pq.hinweise(s)) == 1 and f"({andere}). Im Protokoll steht dazu {e['id']}." in pq.hinweise(s)[0] and "None" not in pq.hinweise(s)[0], pq.hinweise(s)
+        satz = rapport.ohne_ausfuehrung_satz(rapport.kennzahlen({}, dort))
+        assert f"zu Etherscan. {andere[0].upper()}{andere[1:]}. Es ging nichts hinaus" in satz and "None" not in satz, satz
+        html = flach(protokollwerkzeug.bauen(zweite, {"titel": "x"}, dort, [], kette_pruefen(zweite), [], {}, [], PROJEKT / "faelle" / zweite))
+        assert "Nicht gefragt: Die Quelle war nach einer Abweisung ausgesetzt. Die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs." in html, html[-1500:]
+        assert "Beleg der Abweisung: None" not in html, html[-1500:]
+        # Daneben ein ausgesetzter Eintrag mit Beleg in derselben Fallakte (erfunden: P-9002 abgewiesen, P-9003 deshalb nicht gesendet)
+        zweite_adresse, dritte_adresse = "0x00000000219ab540356cBB839Cbe05303d7705Fa", "0x21a31Ee1afC51d94C2eFcCAa2092aD1028285549"
+        ohne_vermerk = {k: w for k, w in e.items() if k != "ausgesetzt"}
+        gemischt = dort + [{**ohne_vermerk, "id": "P-9002", "ziel": dritte_adresse, "ergebnis": "fehler"},
+                           {**ohne_vermerk, "id": "P-9003", "ziel": zweite_adresse, "ausgesetzt": {"wegen": "P-9002"}}]
+        ind.append({"id": "I-02", "typ": "wallet", "wert": zweite_adresse, "herkunft": "Rapport Ziff. 2"})
+        z = pq.stand(fall, ind, gemischt)["zeilen"][0]
+        assert z["ausgesetzt"] == {"I-01": None, "I-02": "P-9002"} and z["grund"] == (
+            f"Nicht gefragt für I-01: Die Quelle war nach einer Abweisung ausgesetzt ({andere}). "
+            "Nicht gefragt für I-02: Die Quelle war nach einer Abweisung ausgesetzt (Beleg der Abweisung: P-9002)."), z
+        satz = rapport.ohne_ausfuehrung_satz(rapport.kennzahlen({}, gemischt))
+        assert f"zu Etherscan. Beleg der Abweisung: P-9002; {andere}. Es ging nichts hinaus" in satz, satz
+        # Nur eine Meldung, die mit dem belegten Satz beginnt, sperrt die Kette. Ein anderer Satz mit «not supported for this chain» und
+        # der belegte Satz mitten in einer anderen Meldung sind gewöhnliche Fehler
+        for satz in ("Error! This endpoint is not supported for this chain", "Query Timeout. Note: Free API access is not supported for this chain on archive nodes",
+                     "Maintenance: free api access is not supported for this chain until 02:00 UTC, please retry"):
+            urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": satz}, None)
+            assert urteil[0] == "fehler" and urteil[1] != krypto_ketten._ETHERSCAN_PLAN and satz in urteil[1], (satz, urteil)
+        assert krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": " free API access is not supported for this chain."}, None)[1] == krypto_ketten._ETHERSCAN_PLAN
+        assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Etherscan-Schlüssel steht im Protokoll"
+        # ---- Ein ausgesetzter Eintrag steht im Protokoll und unter den Fehlschlägen des Vorgangs, zählt aber nicht als ausgeführte
+        # Abfrage und macht die Quelle nicht zur Quelle mit Antwort: Sonst zehrte er am Abfragebudget eines Geldflusses
+        v = kern.Vorgang(KFALL, KZWECK, "krypto_adresse", abruf=krypto.ABRUF)
+        a = asyncio.run(v.hole("Etherscan", adresse, "wallet", "https://api.etherscan.io/v2/api", schritt="Stand der Adresse (Probe)", nochmal=False,
+                               params={"chainid": 56, "module": "account", "action": "txlist", "address": adresse}, cache_h=0,
+                               aussetzen=lambda: ("Probe: Etherscan ist für diese Kette ausgesetzt.", erste)))
+        assert a.ergebnis == "nicht_ausgefuehrt" and v.ausgefuehrt == 0 and v.aus_cache == 0 and not v.genutzt, (a.ergebnis, v.ausgefuehrt, v.genutzt)
+        assert v.fehlschlaege == [{"beleg": a.id, "quelle": "Etherscan", "ziel": adresse, "fehler": a.fehler}] and v.belege == [a.id], v.fehlschlaege
+
+        # ---- Drossel im Antwortkörper (HTTP 200): einmal 1,5 Sekunden warten, dann derselbe Abruf noch einmal
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        lage["art"], gefragt = "drossel", len(rufe)
+        r = kruf(krypto.krypto_adresse, adresse, kette="bsc")
+        assert r["ergebnis"] == "ok" and pausen == [1.5], (r.get("fehler"), pausen)
+        assert rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], "nach der Drossel wird derselbe Abruf wiederholt"
+        zweiter = [e for e in kprotokoll().values() if "zweiter Versuch nach Drossel" in e["zweck"]]
+        assert len(zweiter) == 1 and zweiter[0]["ergebnis"] != "fehler", zweiter
+        # Hält die Drossel an, bleibt es bei genau einem zweiten Versuch: zwei Anfragen, eine Pause, dann die Meldung. Die Kette ist
+        # deshalb nicht gesperrt
+        pausen.clear()
+        lage["art"], gefragt = "drossel_bleibt", len(rufe)
+        r = kruf(krypto.krypto_adresse, "0x00000000219ab540356cBB839Cbe05303d7705Fa", kette="bsc")
+        assert r["ergebnis"] == "fehler" and r["fehler"] == krypto_ketten._ETHERSCAN_DROSSEL and len(rufe) == gefragt + 2 and pausen == [1.5], (r, len(rufe) - gefragt, pausen)
+        assert not krypto_ketten._ETHERSCAN_OHNE_PLAN, "eine Drossel sperrt die Kette nicht"
+        # Der zweite Wortlaut des Anbieters für Überlast («server too busy») bekommt denselben einen zweiten Versuch
+        pausen.clear()
+        lage["art"], gefragt = "besetzt", len(rufe)
+        r = kruf(krypto.krypto_adresse, "0x21a31Ee1afC51d94C2eFcCAa2092aD1028285549", kette="bsc")
+        assert r["ergebnis"] == "ok" and pausen == [1.5] and rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], (r.get("fehler"), pausen)
+        # Die übrigen Wortlaute des Anbieters: gemeinsamer Topf der kostenlosen Schlüssel, Schlüssel ungültig
+        urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": "Community Free API limit reached. Resets 00:00 UTC."}, None)
+        assert urteil[0] == "fehler" and "gemeinsame Topf" in urteil[1] and "Resets 00:00 UTC." in urteil[1] and "Nicht wiederholen" in urteil[1], urteil
+        assert krypto_ketten.etherscan_deutung(200, {"status": "1", "message": "OK", "result": "5"}, None) is None
+
+        # ---- etherscan_kontingent: Credits, Obergrenze und Zeit bis zur Rücksetzung, jedes Mal frisch
+        gefragt = len(rufe)
+        b = kruf(krypto.etherscan_kontingent)["befund"]
+        kruf(krypto.etherscan_kontingent)
+        assert len(rufe) == gefragt + 2 and rufe[-1]["module"] == rufe[-1]["action"] == "getapilimit", rufe[gefragt:]
+        assert b["creditLimit"] == 100000 and b["limitInterval"] == "daily" and b["creditsUsed"] == stand["result"]["creditsUsed"], b
+        assert b["kurz"].startswith(f"Credits verbraucht: {stand['result']['creditsUsed']} von 100000 (daily), Rücksetzung in "), b["kurz"]
+        e = list(kprotokoll().values())[-1]
+        assert e["anfrage"]["url"].endswith("apikey=***") and "aus_cache" not in json.dumps(e["antwort"].get("aus_cache") or ""), e["anfrage"]
+        lage["art"] = "schluessel"
+        r = kruf(krypto.etherscan_kontingent)
+        assert r["ergebnis"] == "fehler" and "nimmt den Schlüssel nicht an" in r["fehler"] and "Invalid API Key" in r["fehler"], r
+        # Die Testabfrage der Quelle liest das Kontingent (ein Credit von 100'000 am Tag)
+        quelle = next(q for q in verzeichnis.QUELLEN if q.name == "Etherscan")
+        assert quelle.test == ("etherscan_kontingent", {}) and quelle.werkzeuge == ("etherscan_kontingent",), quelle
+    finally:
+        kern.schlaf = alt
+        os.environ.pop("ETHERSCAN_API_KEY", None)
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+
+
+@test("Etherscan neben Blockscout: Lehnt Etherscan die Kette ab, bleibt Blockscout der Weg. Die Gegenprüfung heisst «nicht möglich», ein zweiter "
+      "Aufruf bricht nicht ab, ein Stolpern von Blockscout macht daraus keine Lücke, und die ausgelassene Abfrage steht im Protokoll und "
+      "zählt für die Pflichtquelle als gefragt und gescheitert")
+def _():
+    from gateway import pflichtquellen as pq
+    welt = kwelt()
+    os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-02"
+    tx1 = welt.evm_zahlung("o1", "opfer", "taeter", 2 * 10**18, T0, 19_000_001)
+    tx2 = welt.evm_zahlung("o2", "opfer", "taeter", 3 * 10**18, T0 + 600, 19_000_051)
+    for name in ("opfer", "taeter"):
+        welt.evm_konto(name, wei=10**18)
+    rufe: list[dict] = []
+    pausen: list[float] = []
+    lage = {"stolpern": 0, "etiketten": "aus", "rest_aus": "", "liste_stolpern": 0}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.etherscan.io":      # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
+            rufe.append(dict(anfrage.url.params))
+            return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                             "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+        if anfrage.url.host == "metadata.services.blockscout.com" and lage["etiketten"] == "aus":      # nur der Etikettendienst fällt aus
+            return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.host == "optimism.blockscout.com" and lage["rest_aus"] and anfrage.url.path.endswith(lage["rest_aus"]):
+            return httpx.Response(500, json={"message": "Internal server error"})
+        if anfrage.url.host == "optimism.blockscout.com" and lage["liste_stolpern"] and anfrage.url.path == "/api":
+            lage["liste_stolpern"] -= 1
+            return httpx.Response(500, json={"message": "Internal server error"})
+        if lage["stolpern"] and anfrage.url.host == "optimism.blockscout.com":
+            lage["stolpern"] -= 1
+            return httpx.Response(500, json={"message": "Internal server error"})
+        return welt.antwort(anfrage)
+
+    async def schlaf(sekunden: float) -> None:
+        pausen.append(sekunden)
+    alt = kern.schlaf
+    kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
+    try:
+        # ---- Erste Gegenprüfung: Etherscan lehnt die Kette ab. Das ist «nicht möglich» mit Grund, kein Ausfall und keine Lücke. Dass
+        # im selben Aufruf der Etikettendienst von Blockscout ausfällt, ändert daran nichts: Der Explorer hat die Transaktion geliefert
+        # (bis zum 29.11.2026 hiess es dann «Zuvor ist Blockscout in diesem Vorgang ausgefallen … Ein späterer Versuch ist möglich»)
+        r = kruf(krypto.krypto_transaktion, tx1, kette="optimism", gegenpruefen=True)
+        assert r["ergebnis"] == "ok", r
+        gp = r["befund"]["gegenpruefung"]
+        assert any(e["quelle"] == "Blockscout" and e["ergebnis"] == "fehler" and "Etiketten" in e["zweck"] for e in kprotokoll().values()), "der Etikettendienst fiel aus"
+        assert r["ergebnis"] == "ok" and gp["ergebnis"] == "nicht möglich" and gp["quelle"] == "Etherscan" and gp["beleg"], gp
+        assert gp["grund"] == krypto_ketten._ETHERSCAN_PLAN + " Über Blockscout bleibt die Kette abfragbar.", gp["grund"]
+        assert "als Lücke melden" not in gp["grund"] and dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism": gp["beleg"]}, gp
+        lage["etiketten"] = "gut"
+        pausen.clear()          # der zweite Versuch beim Etikettendienst
+        # ---- Zweite Gegenprüfung auf derselben Kette (bis zum 28.11.2026: «kein passender Anbieter», ohne Ergebnis): Die Transaktion
+        # kommt weiter von Blockscout, an Etherscan geht nichts mehr, und der Eintrag dazu verweist auf die Ablehnung
+        gefragt = len(rufe)
+        r2 = kruf(krypto.krypto_transaktion, tx2, kette="optimism", gegenpruefen=True)
+        assert r2["ergebnis"] == "ok", r2
+        gp2 = r2["befund"]["gegenpruefung"]
+        assert r2["ergebnis"] == "ok" and len(rufe) == gefragt and gp2["ergebnis"] == "nicht möglich" and "schon abgelehnt" in gp2["grund"], r2
+        e = kprotokoll()[gp2["beleg"]]
+        assert e["ergebnis"] == "nicht_ausgefuehrt" and e["quelle"] == "Etherscan" and e["ausgesetzt"] == {"wegen": gp["beleg"]} and e["ziel"].lower().endswith(kw.txid("o2")), e
+        # ---- Pflichtquelle Etherscan: beide Transaktionen gelten als gefragt und gescheitert. Ohne den Vermerk bliebe die zweite offen,
+        # und nachholen liesse sie sich im laufenden Gateway nicht
+        ind = [{"id": f"I-0{n}", "typ": "transaktion", "wert": tx, "herkunft": "Rapport Ziff. 4"} for n, tx in ((1, tx1), (2, tx2))]
+        fall = {"pflichtquellen": {"quellen": ["Etherscan"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        eintraege = list(kprotokoll().values())
+        z = pq.stand(fall, ind, eintraege)["zeilen"][0]
+        assert z["stand"] == "fehlgeschlagen" and sorted(z["fehlgeschlagen"]) == ["I-01", "I-02"] and z["offen"] == [], z
+        ohne = pq.stand(fall, ind, [{k: w for k, w in x.items() if k != "ausgesetzt"} for x in eintraege])["zeilen"][0]
+        assert ohne["offen"] == ["I-02"], ohne
+        # ---- Blockscout stolpert einmal (HTTP 500). Etherscan ist für die Kette kein Ersatz mehr: Blockscout bekommt seinen zweiten
+        # Versuch, und der Aufruf gelingt
+        lage["stolpern"], gefragt = 1, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="optimism")
+        assert r["ergebnis"] == "ok" and pausen == [2.0] and len(rufe) == gefragt, (r.get("fehler"), pausen, len(rufe) - gefragt)
+        # ---- Listenform nach der Ablehnung: Die Schnittstelle v2 fällt für die Zahlungen aus, die Listenform stolpert einmal. Etherscan
+        # steht dort nicht mehr in der Reihe: Blockscout bekommt seinen zweiten Versuch, und es entsteht kein Eintrag für Etherscan
+        pausen.clear()
+        lage["rest_aus"], lage["liste_stolpern"], gefragt, vorher = "/transactions", 1, len(rufe), len(kprotokoll())
+        r = kruf(krypto.krypto_transaktionen, kw.evm("opfer"), kette="optimism")       # ihre Zahlungen sind noch nicht im Fall-Cache
+        neu = list(kprotokoll().values())[vorher:]
+        assert r["ergebnis"] == "ok" and len(rufe) == gefragt and pausen == [2.0], (r.get("fehler"), pausen)
+        assert not any(e["quelle"] == "Etherscan" for e in neu) and sum(1 for e in neu if "(Listenform)" in e["zweck"]) == 2, [(e["quelle"], e["ergebnis"], e["zweck"][-40:]) for e in neu]
+        lage["rest_aus"] = ""
+        # ---- Dasselbe Stolpern, bevor Etherscan die Kette abgelehnt hat (erster Vorgang des Laufs): Blockscout fällt aus, das Gateway
+        # weicht auf Etherscan aus, Etherscan lehnt ab. Jetzt ist Etherscan kein Ersatz mehr, und Blockscout wird im selben Abruf noch
+        # einmal gefragt: Der Aufruf gelingt. Bis zum 29.11.2026 endete er hier mit einem Fehler
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        pausen.clear()
+        lage["stolpern"], gefragt = 1, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("opfer"), kette="optimism")
+        assert r["ergebnis"] == "ok" and len(rufe) == gefragt + 1 and set(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism"}, (r.get("fehler"), len(rufe) - gefragt)
+        assert "Zuvor ist Blockscout" not in json.dumps(r, ensure_ascii=False), r
+        # ---- Fällt Blockscout dabei auch im zweiten Anlauf aus, gilt seine Meldung, mit dem Hinweis, dass Etherscan nicht einspringt. Das
+        # ist keine Lücke der Kette: «als Lücke melden» steht nicht da
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        lage["stolpern"], gefragt = 3, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("x-neu"), kette="optimism")
+        assert r["ergebnis"] == "fehler" and "HTTP 500" in r["fehler"] and len(rufe) == gefragt + 1, (r, len(rufe) - gefragt)
+        assert "Etherscan springt für Optimism nicht ein" in r["fehler"] and "als Lücke melden" not in r["fehler"] and "Zuvor ist Blockscout" not in r["fehler"], r["fehler"]
+        # Lag die Ablehnung schon vor, steht die Meldung von Blockscout allein da, ohne den Zusatz. So sagt es die Anleitung
+        lage["stolpern"], gefragt = 2, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("x-zwei"), kette="optimism")
+        assert r["ergebnis"] == "fehler" and "HTTP 500" in r["fehler"] and len(rufe) == gefragt and "Etherscan springt" not in r["fehler"], r
+        assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl")
+    finally:
+        kern.schlaf = alt
+        os.environ.pop("ETHERSCAN_API_KEY", None)
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+
+
+@test("Chainabuse nach einer Abweisung: Jede ausgelassene Adresse steht im Protokoll und gilt für die Pflichtquelle als gefragt und gescheitert. "
+      "Eine Antwort, die im Fall schon liegt, wird trotzdem bedient, und ihr Alter steht im Etikett und im Quellenstand. Die Zahl der "
+      "geprüften Meldungen fällt auch bei langen Namen der Arten nicht weg")
+def _():
+    from html import unescape
+    from gateway import pflichtquellen as pq
+    welt = kwelt()
+    os.environ["CHAINABUSE_API_KEY"] = "CA-TESTSCHLUESSEL-0002"
+    rufe: list[str] = []
+    lage = {"ca": "gut"}
+    arten = ("OTHER_INVESTMENT_SCAM", "IMPERSONATION_OF_AUTHORITY", "PIGBUTCHERING", "FAKE_PROJECT_OR_TOKEN", "RANSOMWARE_PAYMENT", "SEXTORTION")
+    meldungen = [{"scamCategory": arten[i % 6], "createdAt": f"2026-{1 + i % 9:02d}-{10 + i % 9}T08:00:00Z", "checked": i < 3} for i in range(50)]
+    ohne_meldung = {kw.btc("leer-a"), kw.btc("leer-c")}
+    text = lambda h: " ".join(unescape(re.sub(r"<[^>]+>", " ", h)).split())      # noqa: E731
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.chainabuse.com":
+            rufe.append(anfrage.url.params["address"])
+            if lage["ca"] == "leer":
+                return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
+            if anfrage.url.params["address"] in ohne_meldung:
+                return httpx.Response(200, json={"count": 0, "reports": []})
+            return httpx.Response(200, json={"count": 137, "reports": meldungen})
+        return welt.antwort(anfrage)
+
+    def frage(*namen: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(n) for n in namen], meldungen=True, quellen=["chainabuse"])
+    uhr = kern.uhr
+    jetzt = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+    kern.transport, kern.uhr = httpx.MockTransport(gegenstelle), lambda: jetzt
+    try:
+        # ---- Sechs Arten mit langen Namen, 137 Meldungen: Die Zahl der geprüften steht vorn und bleibt, das Etikett ist nicht gekappt
+        r = frage("alt-a", "alt-c")
+        e = next(x for x in r["befund"]["adressen"][0]["etiketten"] if x["quelle"] == "Chainabuse")
+        assert "3 davon von Chainabuse geprüft oder von anerkannten Meldern" in e["detail"] and "späteste 2026-09-18" in e["detail"] and len(e["detail"]) <= 420, e["detail"]
+        assert e["detail"].startswith("ausgewertet sind 50 von 137 Meldungen (eine Seite, Reihenfolge von Chainabuse): 3 davon"), e["detail"]
+        assert "stand" not in r["befund"]["quellenstand"]["Chainabuse"] and "Fall-Cache" not in e["detail"], r["befund"]["quellenstand"]
+        frage("leer-a", "leer-c")           # zwei Adressen ohne Meldung: kein Etikett
+        erste = {x["ziel"]: x["id"] for x in kprotokoll().values() if x["quelle"] == "Chainabuse"}
+        # ---- Sechs Tage später ist das Kontingent leer. Gefragt werden A (im Fall), B (neu, abgewiesen), C (im Fall), D (neu)
+        kern.uhr = lambda: jetzt + timedelta(days=6)
+        lage["ca"], gefragt = "leer", len(rufe)
+        r = frage("alt-a", "neu-b", "alt-c", "neu-d")
+        assert rufe[gefragt:] == [kw.btc("neu-b")], f"an Chainabuse ging: {rufe[gefragt:]}"
+        # Gefragt war nur Chainabuse, und für zwei der vier Adressen liegt eine Antwort im Fall: Das Ergebnis ist kein blosser Fehlschlag
+        assert r["ergebnis"] == "ok" and "befund" in r, r
+        zeilen = {a["adresse"]: a for a in r["befund"]["adressen"]}
+        je = {adr: [x for x in a["etiketten"] if x["quelle"] == "Chainabuse"] for adr, a in zeilen.items()}
+        assert len(je[kw.btc("alt-a")]) == 1 and len(je[kw.btc("alt-c")]) == 1, "die gespeicherten Antworten zu A und C fehlen im Ergebnis"
+        assert je[kw.btc("neu-b")] == [] and je[kw.btc("neu-d")] == [], je
+        # Bei welchen Adressen die Auskunft fehlt, steht an der Adresse: Ihr fehlendes Etikett ist keine Aussage
+        assert zeilen[kw.btc("neu-b")]["nicht_geprueft"] == ["Chainabuse"] == zeilen[kw.btc("neu-d")]["nicht_geprueft"], zeilen
+        assert "nicht_geprueft" not in zeilen[kw.btc("alt-a")] and "nicht_geprueft" not in zeilen[kw.btc("alt-c")], zeilen
+        assert any("Nur für einen Teil der Adressen geprüft: Chainabuse" in h for h in r["befund"]["hinweise"]), r["befund"]["hinweise"]
+        assert kprotokoll()[r["protokoll_id"]]["quellen"] == ["Chainabuse"], "von Chainabuse stehen Etiketten im Ergebnis: Sie ist Quelle der Auswertung"
+        # Das Etikett einer Antwort aus dem Fall-Cache nennt, von wann sie stammt: Der neue Eintrag trägt das Datum von heute
+        assert f"Stand der Abfrage {erste[kw.btc('alt-c')]} vom 2026-11-20 (aus dem Fall-Cache)" in je[kw.btc("alt-c")][0]["detail"], je[kw.btc("alt-c")][0]["detail"]
+        stand = r["befund"]["quellenstand"]["Chainabuse"]
+        assert stand["ergebnis"] == "fehler" and stand["teilweise"] is True and "You have exceeded your rate limit." in stand["hinweis"], stand
+        assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"], stand
+        # Von wann die Antworten aus dem Fall-Cache stammen, bleibt über die Ausfälle hinweg im Quellenstand stehen und zählt beide
+        # (bis zum 29.11.2026 fiel die Angabe mit dem ersten Ausfall weg)
+        assert stand.get("stand", "").startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand
+        assert stand["nicht_geprueft"] == [kw.btc("neu-b"), kw.btc("neu-d")], stand
+        # ---- Auch ohne Meldung und damit ohne Etikett steht an der Adresse, von wann die Auskunft stammt: Sonst läse sich eine sechs
+        # Tage alte Antwort wie «heute geprüft, kein Eintrag»
+        r2 = frage("leer-a", "neu-e", "leer-c")
+        zeilen2 = {a["adresse"]: a for a in r2["befund"]["adressen"]}
+        for name in ("leer-a", "leer-c"):
+            z2 = zeilen2[kw.btc(name)]
+            assert z2["etiketten"] == [] and z2["aus_fall_cache"] == {"Chainabuse": f"Stand der Abfrage {erste[kw.btc(name)]} vom 2026-11-20"}, z2
+        assert "aus_fall_cache" not in zeilen2[kw.btc("neu-e")] and zeilen2[kw.btc("neu-e")]["nicht_geprueft"] == ["Chainabuse"], zeilen2
+        stand2 = r2["befund"]["quellenstand"]["Chainabuse"]
+        assert stand2["teilweise"] is True and stand2["stand"].startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand2
+        # ---- Im Protokoll: B abgewiesen, D ausgelassen mit Verweis auf B. Für die Pflichtquelle gelten beide als gefragt und gescheitert
+        eintraege = list(kprotokoll().values())
+        b = next(x for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-b"))
+        d = next(x for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-d"))
+        assert b["ergebnis"] == "fehler" and d["ergebnis"] == "nicht_ausgefuehrt" and d["ausgesetzt"] == {"wegen": b["id"]} and d["antwort"] is None, (b["ergebnis"], d)
+        assert "CA-TESTSCHLUESSEL" not in json.dumps(eintraege)
+        ind = [{"id": f"I-0{n}", "typ": "wallet", "wert": kw.btc(name), "herkunft": "Rapport Ziff. 4"} for n, name in enumerate(("alt-a", "neu-b", "alt-c", "neu-d"), 1)]
+        fall = {"pflichtquellen": {"quellen": ["Chainabuse"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
+        s = pq.stand(fall, ind, eintraege)
+        z = s["zeilen"][0]
+        assert sorted(z["erfuellt"]) == ["I-01", "I-03"] and sorted(z["fehlgeschlagen"]) == ["I-02", "I-04"] and z["offen"] == [], z
+        # ---- Rapport und Prüfmeldung nennen D beim Namen: nicht gefragt, weil die Quelle nach der Abweisung ausgesetzt war, mit dem Beleg
+        # der Abweisung. Bis zum 29.11.2026 hiess es «Fehlschlag für I-02, I-04» mit der Legende «Die Quelle wurde gefragt und hat nicht
+        # verwertbar geantwortet», und die Prüfung meldete «die Abfrage für I-02, I-04 ist fehlgeschlagen»
+        satz_d = f"Nicht gefragt für I-04: Die Quelle war nach einer Abweisung ausgesetzt (Beleg der Abweisung: {b['id']})."
+        assert z["ausgesetzt"] == {"I-04": b["id"]} and z["grund"] == satz_d, z
+        je_id = {x["id"]: x for x in eintraege}
+        abschnitt = text(rapport.pflicht_abschnitt(s, je_id))
+        assert "✕ Fehlschlag" in abschnitt and f"Fehlschlag für I-02 · {satz_d}" in abschnitt and "I-02, I-04" not in abschnitt, abschnitt
+        assert "«Nicht gefragt»: Hier ging keine Abfrage hinaus." in abschnitt, abschnitt
+        assert pq.hinweise(s) == [f"Pflichtquelle Chainabuse: die Abfrage für I-02 ist fehlgeschlagen ({b['id']}). {satz_d} Im Protokoll steht dazu "
+                                  f"{d['id']}. Das gehört unter 'luecken'."], pq.hinweise(s)
+        nur_d = pq.stand(fall, [i for i in ind if i["id"] == "I-04"], eintraege)
+        assert nur_d["zeilen"][0]["stand"] == "fehlgeschlagen" and "✕ nicht gefragt (ausgesetzt)" in text(rapport.pflicht_abschnitt(nur_d, je_id)), nur_d["zeilen"][0]
+        # ---- Ermittlungsprotokoll: Der Eintrag steht in Abschnitt 2 und heisst dort «nicht gefragt (ausgesetzt)», mit Verweis auf die
+        # Abweisung. Der Kopf verweist auf Abschnitt 2, nicht auf Abschnitt 3 (dort stehen die Aufrufe von Robin)
+        html = protokollwerkzeug.bauen(KFALL, {"titel": "x"}, eintraege, [], kette_pruefen(KFALL), [], {}, [], PROJEKT / "faelle" / KFALL)
+        kopf_, zwei_, drei_ = html.split("<h2>2 ")[0], html.split("<h2>2 ")[1].split("<h2>3 ")[0], html.split("<h2>3 ")[1].split("<h2>4 ")[0]
+        assert "Es steht mit Beleg in Abschnitt 2 (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war)." in text(kopf_), text(kopf_)[-400:]
+        zeile_d = zwei_[zwei_.index(f"id='{d['id']}'"):][:3000] if f"id='{d['id']}'" in zwei_ else zwei_[zwei_.index(d["id"]):][:3000]
+        assert "nicht gefragt (ausgesetzt)" in zeile_d and f"Beleg der Abweisung: <a href='#{b['id']}'>{b['id']}</a>" in zeile_d, zeile_d[:1500]
+        assert d["id"] not in drei_ and "«Nicht gefragt (ausgesetzt)» heisst" in text(zwei_), text(zwei_)[:600]
+        # ---- Der Satz unter den Kacheln des Rapports: Robin und das Gateway getrennt, jedes mit seinem Abschnitt
+        robin_ = {"id": "X-0001", "quelle": "Robin (Tor)", "art": "tor", "werkzeug": "robin_search", "ergebnis": "nicht_ausgefuehrt", "fehler": "Tor war noch nicht bereit."}
+        satz = rapport.ohne_ausfuehrung_satz(rapport.kennzahlen({}, eintraege + [robin_]))
+        robin_satz, gateway_satz = satz.split(" Nicht gefragt, weil")
+        assert robin_satz.startswith("Verlangt, aber nicht ausgeführt: 1 Aufruf (X-0001).") and robin_satz.endswith("Abschnitte 3 und 4.") and d["id"] not in robin_satz, satz
+        assert gateway_satz == (f" die Quelle nach einer Abweisung ausgesetzt war: 1 Eintrag ({d['id']}) zu Chainabuse. Beleg der Abweisung: {b['id']}. "
+                                "Es ging nichts hinaus: Er zählt nicht als Abfrage. Der Eintrag steht mit seinem Grund im Ermittlungsprotokoll, Abschnitt 2."), satz
+        k_p = protokollwerkzeug.kennzahlen(eintraege, [robin_])
+        assert [e["id"] for e in k_p["ausgesetzt"]] == [d["id"]] and len(k_p["ohne_ausfuehrung"]) == 2, k_p["ausgesetzt"]
+        # ---- Gemischte Lage: Drei weitere Aufrufe fragen je eine neue Adresse (abgewiesen) und nochmals B, das nicht mehr hinausgeht.
+        # Die Belege des Fehlschlags von B nennen nur die Abfrage, die hinausging, die ausgesetzten Einträge stehen getrennt. Bis zum
+        # 30.11.2026 nannte die Prüfmeldung sie unter «ist fehlgeschlagen», und der Rapport zeigte nur noch einen ausgesetzten Eintrag
+        gefragt = len(rufe)
+        for neu in ("neu-f", "neu-g", "neu-h"):
+            frage(neu, "neu-b")
+        assert rufe[gefragt:] == [kw.btc("neu-f"), kw.btc("neu-g"), kw.btc("neu-h")], f"an Chainabuse ging: {rufe[gefragt:]}"
+        eintraege = list(kprotokoll().values())
+        b_aus = [x["id"] for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-b") and x.get("ausgesetzt")]
+        s = pq.stand(fall, ind[1:2], eintraege)
+        z = s["zeilen"][0]
+        assert len(b_aus) == 3 and z["fehlgeschlagen"] == ["I-02"] and z["ausgesetzt"] == {} and z["belege"] == {"I-02": [b["id"]]}, (b_aus, z)
+        assert z["auch_ausgesetzt"] == {"I-02": b_aus}, z
+        assert pq.hinweise(s) == [f"Pflichtquelle Chainabuse: die Abfrage für I-02 ist fehlgeschlagen ({b['id']}). Zu I-02 stehen im Protokoll auch "
+                                  f"Einträge, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war: {', '.join(b_aus)}. "
+                                  "Das gehört unter 'luecken'."], pq.hinweise(s)
+        zeile_b = text(rapport.pflicht_abschnitt(s, {x["id"]: x for x in eintraege}))
+        assert f"✕ Fehlschlag Fehlschlag für I-02 {b['id']} «Abgefragt»" in zeile_b, zeile_b
+        # Ebenso bei einer Quelle, die einmal im Fall zu fragen ist (erfundene Einträge)
+        einmal = [{"id": "P-9001", "quelle": "4chan", "art": "passiv", "ziel": "g", "ergebnis": "fehler"},
+                  {"id": "P-9002", "quelle": "4chan", "art": "passiv", "ziel": "g", "ergebnis": "nicht_ausgefuehrt", "ausgesetzt": {"wegen": "P-9001"}}]
+        s = pq.stand({"pflichtquellen": {"quellen": ["4chan"]}}, ind, einmal)
+        assert s["zeilen"][0]["belege"] == {"Fall": ["P-9001"]} and s["zeilen"][0]["auch_ausgesetzt"] == {"Fall": ["P-9002"]}, s["zeilen"][0]
+        assert pq.hinweise(s) == ["Pflichtquelle 4chan: die Abfrage ist fehlgeschlagen (P-9001). Dazu steht im Protokoll auch ein Eintrag, der nicht "
+                                  "hinausging, weil die Quelle nach einer Abweisung ausgesetzt war: P-9002. Das gehört unter 'luecken'."], pq.hinweise(s)
+        # ---- Ohne Abweisung, alles aus dem Fall-Cache: Der Quellenstand sagt, dass die Antworten nicht von heute sind
+        lage["ca"] = "gut"
+        r = frage("alt-a", "alt-c")
+        stand = r["befund"]["quellenstand"]["Chainabuse"]
+        assert stand["ergebnis"] == "ok" and stand["stand"].startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand
+    finally:
+        kern.uhr = uhr
+        os.environ.pop("CHAINABUSE_API_KEY", None)
+
+
+@test("Chainabuse: Nach einer Abweisung wird keine weitere Adresse gefragt, es gibt keinen zweiten Versuch, und eine Antwort gilt sieben Tage. "
+      "Nennt Chainabuse mehr Meldungen als geliefert, sagt das Etikett, wie viele ausgewertet sind. Tronscan: Fehlen die Risikohinweise, steht das im Quellenstand")
+def _():
+    import inspect
+    welt = kwelt()
+    os.environ["CHAINABUSE_API_KEY"] = "CA-TESTSCHLUESSEL-0001"
+    rufe: list[str] = []
+    lage = {"ca": "viele", "risiko": "aus"}
+    meldungen = [{"scamCategory": "RANSOMWARE" if i % 2 else "PHISHING", "createdAt": f"2026-{1 + i % 9:02d}-{10 + i % 9}T08:00:00Z", "checked": i < 3}
+                 for i in range(50)]
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.chainabuse.com":
+            rufe.append(anfrage.url.params["address"])
+            assert anfrage.url.params["perPage"] == "50" and anfrage.headers["Authorization"].startswith("Basic ")
+            if lage["ca"] == "leer":          # Wortlaut laut Dokumentation des Anbieters
+                return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
+            if lage["ca"] == "verboten":      # bei 400 und 403 steht der Grund laut Dokumentation im Feld «reason»
+                return httpx.Response(403, json={"reason": "Forbidden"})
+            zahl = {"viele": 137, "alle": 50, "zu_klein": 3, "keine_zahl": "137", "fehlt": None}[lage["ca"]]
+            # Kopfzeilen zum Kontingent sind bei Chainabuse nicht belegt. Schickt der Dienst die üblichen, gehören sie ins Protokoll
+            return httpx.Response(200, json={**({} if zahl is None else {"count": zahl}), "reports": meldungen},
+                                  headers={"X-RateLimit-Limit": "10", "X-RateLimit-Remaining": "7"})
+        if anfrage.url.host == "apilist.tronscanapi.com" and anfrage.url.path.endswith("/security/account/data") and lage["risiko"] == "aus":
+            return httpx.Response(503, json={"message": "Service Unavailable"})
+        return welt.antwort(anfrage)
+
+    def frage(*namen: str) -> dict:
+        return kruf(krypto.krypto_zuordnung, [kw.btc(n) for n in namen], meldungen=True, quellen=["chainabuse"])
+
+    def meldung(r: dict) -> dict:
+        return next(e for e in r["befund"]["adressen"][0]["etiketten"] if e["quelle"] == "Chainabuse")
+    kern.transport = httpx.MockTransport(gegenstelle)
+    try:
+        # ---- 137 Meldungen laut Chainabuse, 50 geliefert: Arten, Daten und «geprüft» gelten für die 50, und das steht da
+        e = meldung(frage("gemeldet"))
+        assert e["name"] == "137 Betrugsmeldung(en)", e
+        assert "ausgewertet sind 50 von 137 Meldungen" in e["detail"] and "früheste 2026-01-10, späteste 2026-09-18" in e["detail"], e["detail"]
+        assert "25× PHISHING, 25× RANSOMWARE" in e["detail"] and "3 davon von Chainabuse geprüft" in e["detail"], e["detail"]
+        eintrag = next(x for x in reversed(list(kprotokoll().values())) if x["quelle"] == "Chainabuse")
+        assert "CA-TESTSCHLUESSEL" not in json.dumps(eintrag) and eintrag["anfrage"]["url"].startswith("https://api.chainabuse.com/v0/reports"), eintrag["anfrage"]
+        assert eintrag["antwort"].get("drossel") == {"x-ratelimit-limit": "10", "x-ratelimit-remaining": "7"}, \
+            f"was Chainabuse zum Kontingent sagt, steht auch bei einer gelungenen Antwort im Protokoll: {eintrag['antwort']}"
+        # ---- alle Meldungen geliefert: keine Einschränkung im Etikett
+        lage["ca"] = "alle"
+        e = meldung(frage("gemeldet2"))
+        assert e["name"] == "50 Betrugsmeldung(en)" and "ausgewertet sind" not in e["detail"] and "erste 2026-01-10, letzte 2026-09-18" in e["detail"], e
+        # ---- Eine Zahl «count», die nicht stimmen kann (kleiner als die gelieferte Liste, keine Zahl) oder fehlt, gilt nicht: Gezählt wird, was geliefert ist
+        for nr, art in enumerate(("zu_klein", "keine_zahl", "fehlt")):
+            lage["ca"] = art
+            e = meldung(frage(f"zahl{nr}"))
+            assert e["name"] == "50 Betrugsmeldung(en)" and "ausgewertet sind" not in e["detail"] and "25× PHISHING, 25× RANSOMWARE" in e["detail"], (art, e)
+        # ---- dieselbe Adresse noch einmal: aus dem Fall-Cache, kein weiterer der wenigen Aufrufe
+        vorher = len(rufe)
+        assert vorher == 5, f"jede Adresse wurde bisher genau einmal gefragt: {rufe}"
+        e = meldung(frage("gemeldet"))
+        assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == vorher, "die zweite Frage zur selben Adresse hat einen Aufruf gekostet"
+        assert inspect.signature(kern.abfrage).parameters["cache_h"].default == 24.0, "ohne Angabe gälte die Antwort nur einen Tag"
+        # ---- Sieben Tage: Zwei Tage später kostet dieselbe Frage noch nichts, acht Tage später geht sie wieder hinaus
+        echte_uhr, heute = kern.uhr, kern.uhr()
+        try:
+            kern.uhr = lambda: heute + timedelta(days=2)
+            e = meldung(frage("gemeldet"))
+            assert e["name"] == "137 Betrugsmeldung(en)" and len(rufe) == vorher, "nach zwei Tagen kam die Antwort nicht mehr aus dem Fall-Cache"
+            kern.uhr = lambda: heute + timedelta(days=8)
+            frage("gemeldet")
+            assert rufe[vorher:] == [kw.btc("gemeldet")], f"nach acht Tagen gilt die gespeicherte Antwort nicht mehr, gefragt wurde: {rufe[vorher:]}"
+        finally:
+            kern.uhr = echte_uhr
+
+        # ---- Kontingent leer: eine Abfrage, kein zweiter Versuch, und die übrigen Adressen werden nicht mehr gefragt
+        lage["ca"] = "leer"
+        vorher = len(rufe)
+        r = frage("neu1", "neu2", "neu3")
+        stand = r["quellenstand"]["Chainabuse"]
+        assert r["ergebnis"] == "fehler" and rufe[vorher:] == [kw.btc("neu1")], f"gefragt wurde: {rufe[vorher:]}"
+        assert stand["ergebnis"] == "fehler" and "You have exceeded your rate limit." in stand["hinweis"], stand
+        assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"] and "nicht geprüft" in stand["hinweis"] and stand["beleg"], stand
+        # ---- HTTP 403: Der Grund steht im Feld «reason» und kommt in der Meldung an
+        lage["ca"] = "verboten"
+        stand = frage("neu4", "neu5")["quellenstand"]["Chainabuse"]
+        assert "Forbidden" in stand["hinweis"] and rufe[vorher:] == [kw.btc("neu1"), kw.btc("neu4")], (stand, rufe)
+
+        # ---- Tronscan: Der Name kommt, die Risikohinweise fallen aus. Im Quellenstand steht beides
+        os.environ["TRONSCAN_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-1"
+        welt.tronscan[kw.tron("heiss")] = {"addressTag": "Musterbörse-Hot 2"}
+        r = kruf(krypto.krypto_zuordnung, [kw.tron("heiss")], quellen=["tronscan"])
+        stand = r["befund"]["quellenstand"]
+        assert stand["Tronscan"]["ergebnis"] == "ok" and stand["Tronscan (Risikohinweise)"]["ergebnis"] == "fehler", stand
+        assert stand["Tronscan (Risikohinweise)"]["beleg"] and any("Tronscan (Risikohinweise)" in h for h in r["befund"]["hinweise"]), r["befund"]
+        assert any(e["name"] == "Musterbörse-Hot 2" for e in r["befund"]["adressen"][0]["etiketten"]), r["befund"]["adressen"]
+        lage["risiko"] = "an"
+        welt2 = kwelt()
+        os.environ["TRONSCAN_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-1"
+        welt2.tronscan[kw.tron("heiss")] = {"addressTag": "Musterbörse-Hot 2"}
+        r = kruf(krypto.krypto_zuordnung, [kw.tron("heiss")], quellen=["tronscan"])
+        assert "Tronscan (Risikohinweise)" not in r["befund"]["quellenstand"], r["befund"]["quellenstand"]
+    finally:
+        os.environ.pop("CHAINABUSE_API_KEY", None)
+        os.environ.pop("TRONSCAN_API_KEY", None)
+
+
+@test("Zuordnung, Teilausfall bei jeder Quelle: Fällt eine Quelle für einen Teil der Adressen aus, trägt jede dieser Adressen den Vermerk "
+      "«nicht geprüft», in jeder Reihenfolge heisst das «teilweise», und als Quelle der Auswertung zählt sie nur mit einem Etikett im Ergebnis")
+def _():
+    welt = kwelt()
+    lage = {"trm": 0, "tether_aus": 0, "etiketten": 0}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.trmlabs.com":           # die erste Anfrage einer Sammelabfrage antwortet, jede weitere fällt aus
+            lage["trm"] += 1
+            if lage["trm"] > 1:
+                return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.path == "/wallet/triggerconstantcontract" and lage["tether_aus"]:
+            lage["tether_aus"] -= 1
+            return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.host == "metadata.services.blockscout.com":
+            lage["etiketten"] += 1
+            if lage["etiketten"] > 1:
+                return httpx.Response(503, text="Service Unavailable")
+        return welt.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle)
+
+    def quellen_der_auswertung(r: dict) -> list[str]:
+        return kprotokoll()[r["protokoll_id"]]["quellen"]
+
+    # ---- Bitcoin, 25 Adressen: TRM Labs in zwei Anfragen, die zweite fällt aus. Adresse 22 wäre dort sanktioniert. Die Sanktionsliste
+    # von OFAC lässt sich nicht laden. Bis zum 29.11.2026 stand Adresse 22 ohne Etikett und ohne jeden Vermerk da
+    adressen = [kw.btc(f"teil{i}") for i in range(25)]
+    welt.trm.update({adressen[2], adressen[22]})
+    welt.aus.update({"sanctionslistservice.ofac.treas.gov", "www.treasury.gov"})
+    r = kruf(krypto.krypto_zuordnung, adressen, quellen=["trm", "ofac"])
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    stand = r["befund"]["quellenstand"]
+    ausgefallen = [a for a in adressen if "TRM Labs" in (zeilen[a].get("nicht_geprueft") or [])]
+    assert lage["trm"] == 3 and len(ausgefallen) == 8 and adressen[22] in ausgefallen and adressen[2] not in ausgefallen, (lage, ausgefallen)
+    assert stand["TRM Labs"]["ergebnis"] == "fehler" and stand["TRM Labs"]["teilweise"] is True and stand["TRM Labs"]["nicht_geprueft"] == ausgefallen, stand["TRM Labs"]
+    assert zeilen[adressen[22]]["etiketten"] == [] and zeilen[adressen[22]]["nicht_geprueft"] == ["OFAC", "TRM Labs"], zeilen[adressen[22]]
+    assert [e["quelle"] for e in zeilen[adressen[2]]["etiketten"]] == ["TRM Labs"] and zeilen[adressen[2]]["nicht_geprueft"] == ["OFAC"], zeilen[adressen[2]]
+    assert all(zeilen[a]["nicht_geprueft"][0] == "OFAC" for a in adressen) and stand["OFAC"]["ergebnis"] == "fehler" and "teilweise" not in stand["OFAC"], stand["OFAC"]
+    hinweise = r["befund"]["hinweise"]
+    assert any(h.startswith("Nicht geprüft werden konnte: OFAC.") for h in hinweise), hinweise
+    assert any(h.startswith("Nur für einen Teil der Adressen geprüft: TRM Labs.") and "an der Adresse unter nicht_geprueft" in h for h in hinweise), hinweise
+    assert quellen_der_auswertung(r) == ["TRM Labs"], "von TRM Labs steht ein Etikett im Ergebnis: Sie ist Quelle der Auswertung"
+    # Dieselbe Lage, aber sanktioniert wäre nur eine Adresse der ausgefallenen Anfrage: Von TRM Labs steht nichts im Ergebnis, sie ist keine
+    # Quelle der Auswertung, auch wenn sie für einen Teil geantwortet hat
+    andere = [kw.btc(f"ohne{i}") for i in range(25)]
+    welt.trm.add(andere[22])
+    lage["trm"] = 0
+    r = kruf(krypto.krypto_zuordnung, andere, quellen=["trm"])
+    assert r["befund"]["quellenstand"]["TRM Labs"]["teilweise"] is True and not any(z["etiketten"] for z in r["befund"]["adressen"]), r["befund"]["quellenstand"]
+    assert quellen_der_auswertung(r) == [], quellen_der_auswertung(r)
+
+    # ---- TRON, Sperrliste von Tether: zuerst der Ausfall (B), dann die Antwort (A, gesperrt). Auch so herum ist das «teilweise», und die
+    # Sperrliste zählt als Quelle, obwohl ihr Etikett «Tether» heisst und ihr Eintrag im Quellenstand «Tether (Sperrliste)»
+    welt.tron_gesperrt.add(kw.tron("t-gesperrt"))
+    lage["tether_aus"] = 2           # die Anfrage für B und ihr zweiter Versuch
+    r = kruf(krypto.krypto_zuordnung, [kw.tron("t-aus"), kw.tron("t-gesperrt")], quellen=["tether"])
+    assert r["ergebnis"] == "ok", r
+    stand = r["befund"]["quellenstand"]["Tether (Sperrliste)"]
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    assert stand["ergebnis"] == "fehler" and stand["teilweise"] is True and stand["nicht_geprueft"] == [kw.tron("t-aus")], stand
+    assert zeilen[kw.tron("t-aus")]["nicht_geprueft"] == ["Tether (Sperrliste)"] and "nicht_geprueft" not in zeilen[kw.tron("t-gesperrt")], zeilen
+    assert [e["art"] for e in zeilen[kw.tron("t-gesperrt")]["etiketten"]] == ["gesperrt"], zeilen[kw.tron("t-gesperrt")]
+    assert quellen_der_auswertung(r) == ["Tether (Sperrliste)"], quellen_der_auswertung(r)
+
+    # ---- Ethereum, Etiketten von Blockscout in Gruppen zu 20: Die zweite Gruppe fällt aus. Das Etikett der ersten zählt die Quelle
+    evm = [kw.evm(f"teil{i}") for i in range(25)]
+    welt.marken[evm[0].lower()] = [{"slug": "musterboerse-hot-wallet", "name": "Musterbörse: Hot Wallet", "tagType": "name", "ordinal": 10, "meta": "{}"}]
+    r = kruf(krypto.krypto_zuordnung, evm, kette="ethereum", quellen=["blockscout"])
+    stand = r["befund"]["quellenstand"]["Blockscout (Etiketten)"]
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    assert stand["teilweise"] is True and stand["nicht_geprueft"] == evm[20:] and all(zeilen[a]["nicht_geprueft"] == ["Blockscout (Etiketten)"] for a in evm[20:]), stand
+    assert [e["quelle"] for e in zeilen[evm[0]]["etiketten"]] == ["Blockscout"] and quellen_der_auswertung(r) == ["Blockscout (Etiketten)"], quellen_der_auswertung(r)
+
+    # ---- Einzelabfragen, je zuerst der Ausfall, dann die Antwort: Tronscan fällt für A aus, seine Risikohinweise für B, Iknaio für A.
+    # Auf Bitcoin fallen WalletExplorer und der Cluster von Iknaio für A aus. Auch die Teilquellen (Risikohinweise, Cluster) heissen dann
+    # «teilweise», und jede Adresse ohne Auskunft trägt die Quelle unter nicht_geprueft. Bis zum 30.11.2026 prüfte das kein Test
+    welt = kwelt()
+    os.environ["TRONSCAN_API_KEY"], os.environ["IKNAIO_API_KEY"] = "TRONSCAN-TESTSCHLUESSEL-09", "IKNAIO-TESTSCHLUESSEL-0009"
+    ta, tb, tc, ba, bb = kw.tron("einzel-a"), kw.tron("einzel-b"), kw.tron("einzel-c"), kw.btc("einzel-a"), kw.btc("einzel-b")
+    welt.gestoert.update({f"accountv2?address={ta}", f"security/account/data?address={tb}", f"address-lookup?address={ba}"})
+
+    def gegenstelle_iknaio(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host != "api.iknaio.com":
+            return welt.antwort(anfrage)
+        if anfrage.url.path.endswith("/tag_summary"):
+            return (httpx.Response(500, json={"detail": "internal"}) if ta in anfrage.url.path
+                    else httpx.Response(200, json={"best_label": "", "broad_category": "user", "tag_count": 0}))
+        return httpx.Response(500, json={"detail": "internal"}) if ba in anfrage.url.path else httpx.Response(200, json={"no_addresses": 3})
+    kern.transport = httpx.MockTransport(gegenstelle_iknaio)
+    try:
+        r = kruf(krypto.krypto_zuordnung, [ta, tb, tc], kette="tron", quellen=["tronscan", "iknaio"])
+        stand, zeilen = r["befund"]["quellenstand"], {z["adresse"]: z for z in r["befund"]["adressen"]}
+        for name, ohne in (("Tronscan", [ta]), ("Tronscan (Risikohinweise)", [tb]), ("Iknaio", [ta])):
+            assert stand[name]["ergebnis"] == "fehler" and stand[name].get("teilweise") is True and stand[name].get("nicht_geprueft") == ohne, (name, stand[name])
+        assert zeilen[ta].get("nicht_geprueft") == ["Tronscan", "Iknaio"] and zeilen[tb].get("nicht_geprueft") == ["Tronscan (Risikohinweise)"], zeilen
+        assert "nicht_geprueft" not in zeilen[tc], zeilen[tc]
+        assert not any(h.startswith("Nicht geprüft werden konnte") for h in r["befund"]["hinweise"]), r["befund"]["hinweise"]
+        r = kruf(krypto.krypto_zuordnung, [ba, bb], quellen=["walletexplorer", "iknaio"])
+        stand, zeilen = r["befund"]["quellenstand"], {z["adresse"]: z for z in r["befund"]["adressen"]}
+        for name in ("WalletExplorer", "Iknaio (Cluster)"):
+            assert stand[name]["ergebnis"] == "fehler" and stand[name].get("teilweise") is True and stand[name].get("nicht_geprueft") == [ba], (name, stand[name])
+        assert zeilen[ba].get("nicht_geprueft") == ["WalletExplorer", "Iknaio (Cluster)"] and "nicht_geprueft" not in zeilen[bb], zeilen
+        assert stand["Iknaio"]["ergebnis"] == "ok" and not any(h.startswith("Nicht geprüft werden konnte") for h in r["befund"]["hinweise"]), r["befund"]
+    finally:
+        os.environ.pop("TRONSCAN_API_KEY", None)
+        os.environ.pop("IKNAIO_API_KEY", None)
+
+
+@test("Geldfluss nach einer Abweisung: Auf Bitcoin und TRON fragt der Lauf die Quelle nach HTTP 403 oder 429 nicht weiter, auch nicht für die "
+      "Sperrliste von Tether, und das Ergebnis sagt, was deshalb offen ist")
+def _():
+    # ---- Bitcoin: Nach der Weiterleitung der Startzahlung weisen mempool.space und Blockstream jede Anfrage ab. Bis zum 29.11.2026 gingen
+    # danach noch 12 (HTTP 429) oder 6 (HTTP 403) Anfragen an Blockstream, eine oder zwei je Station. In der dritten Lage ist der Verbleib
+    # der Weiterleitung schon gelesen, abgewiesen wird erst die Frage nach der Transaktion, die einen Ausgang weiterleitet: Dann greift
+    # die Sperre vor dieser Abfrage (bis zum 30.11.2026 von keinem Test geprüft)
+    for status, ab in ((429, "verbleib"), (403, "verbleib"), (403, "weiterleitung")):
+        w = kwelt()
+        w.btc_zahlung("t0", [("extern", "opfer", 60_000_000)], [("erpresser", 50_000_000), ("opfer-wechsel", 9_990_000)], T0)
+        w.btc_zahlung("t1", [("t0", 0)], [(f"a{i}", 8_000_000) for i in range(1, 7)], T0 + 3600)
+        for i in range(1, 7):
+            w.btc_zahlung(f"u{i}", [("t1", i - 1)], [(f"b{i}", 7_990_000)], T0 + 7200 + i)
+        lage = {"zu": False}
+        nach: list[str] = []
+        weiterleitungen = tuple(f"/tx/{kw.txid(f'u{i}')}" for i in range(1, 7))
+
+        def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+            if anfrage.url.host in ("mempool.space", "blockstream.info"):
+                if ab == "weiterleitung" and anfrage.url.path.endswith(weiterleitungen):
+                    lage["zu"] = True
+                if lage["zu"]:
+                    nach.append(anfrage.url.host)
+                    return (httpx.Response(429, text="Too Many Requests", headers={"Retry-After": "3"}) if status == 429
+                            else httpx.Response(403, text="Forbidden"))
+                if ab == "verbleib" and anfrage.url.path.endswith(f"/tx/{kw.txid('t1')}"):      # die Weiterleitung ist gelesen: ab jetzt weisen beide ab
+                    lage["zu"] = True
+            return w.antwort(anfrage)
+        kern.transport = httpx.MockTransport(gegenstelle)
+        r = kruf(krypto.krypto_geldfluss, kw.txid("t0"), adresse=kw.btc("erpresser"), tiefe=4)
+        b = r["befund"]
+        grund = "Blockstream drosselt die Abfragen (HTTP 429)" if status == 429 else "Blockstream weist die Abfragen ab (HTTP 403)"
+        assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"] if e["art"] == "grenze"] == [grund] * 6, (status, b["enden"])
+        assert all(e.get("fortsetzen") for e in b["enden"] if e["art"] == "grenze"), "jede offene Station nennt, wo es weitergeht"
+        # Je Quelle eine Abweisung, und nur die letzte bekommt bei HTTP 429 ihren einen zweiten Versuch
+        assert nach == (["mempool.space", "blockstream.info", "blockstream.info"] if status == 429 else ["mempool.space", "blockstream.info"]), (status, ab, nach)
+        assert any("keine weitere Station abgefragt" in h and "Beleg P-" in h for h in b["hinweise"]), b["hinweise"]
+
+    # ---- TRON: Nach den Abgängen der ersten Station weist TronGrid den Anschluss ab. Danach geht keine Anfrage mehr an TronGrid, auch
+    # nicht für die Sperrliste von Tether bei den Enden (bis zum 29.11.2026: je Ende eine). Der Quellenstand sagt, welche Adressen deshalb
+    # bei Tether nicht geprüft sind, und nennt den Beleg der Abweisung
+    w = kwelt()
+    w.tron_zahlung("f0", "opfer", "taeter", 24_000 * USDT1, T0)
+    for i in range(1, 7):
+        w.tron_zahlung(f"f{i}", "taeter", f"m{i}", 4_000 * USDT1, T0 + 600 * i)
+    for name in ["opfer", "taeter"] + [f"m{i}" for i in range(1, 7)]:
+        w.tron_konto(name, usdt=0)
+    lage = {"zu": False}
+    nach = []
+
+    def gegenstelle_tron(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.trongrid.io":
+            if lage["zu"]:
+                nach.append(anfrage.url.path)
+                return httpx.Response(403, json={"Error": "Request forbidden"})
+            if anfrage.url.path == f"/v1/accounts/{kw.tron('taeter')}/transactions/trc20":
+                lage["zu"] = True
+        return w.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle_tron)
+    r = kruf(krypto.krypto_geldfluss, kw.txid("f0"))
+    b = r["befund"]
+    assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"]] == ["TronGrid weist die Abfragen ab (HTTP 403)"] * 6, b["enden"]
+    assert len(nach) == 1, f"nach der Abweisung ging noch an TronGrid: {nach}"
+    abweisung = next(e for e in kprotokoll().values() if e["quelle"] == "TronGrid" and (e.get("antwort") or {}).get("status") == 403)
+    stand = b["quellenstand"]["Tether (Sperrliste)"]
+    assert stand["ergebnis"] == "fehler" and stand["beleg"] == abweisung["id"], stand
+    assert stand["hinweis"].startswith(f"Nicht gefragt: TronGrid hat in diesem Vorgang schon abgewiesen (HTTP 403, Beleg {abweisung['id']})."), stand["hinweis"]
+    assert sorted(stand["nicht_geprueft"]) == sorted(kw.tron(f"m{i}") for i in range(1, 7)), stand
+
+    # ---- Zuordnung: Die Sperrliste selbst wird abgewiesen (HTTP 403). krypto_zuordnung fragt sie im selben Aufruf für keine weitere
+    # Adresse, und im Quellenstand bleibt die Meldung von TronGrid stehen, kein «Nicht gefragt» mit dem Beleg der eigenen Anfrage
+    # (bis zum 30.11.2026 von keinem Test geprüft)
+    w = kwelt()
+    nach = []
+
+    def gegenstelle_sperrliste(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.trongrid.io":
+            nach.append(anfrage.url.path)
+            return httpx.Response(403, json={"Error": "Request forbidden"})
+        return w.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle_sperrliste)
+    adressen = [kw.tron(f"sperr-{i}") for i in range(4)]
+    r = kruf(krypto.krypto_zuordnung, adressen, kette="tron", quellen=["tether"])
+    assert r["ergebnis"] == "fehler" and len(nach) == 1, (r.get("fehler"), nach)
+    abweisung = next(e for e in kprotokoll().values() if e["quelle"] == "TronGrid")
+    stand = r["quellenstand"]["Tether (Sperrliste)"]
+    assert stand["beleg"] == abweisung["id"] and stand["hinweis"].startswith(abweisung["fehler"]) and not stand["hinweis"].startswith("Nicht gefragt"), stand
+    assert "Danach ging in diesem Vorgang keine weitere Anfrage an diese Quelle" in stand["hinweis"] and sorted(stand["nicht_geprueft"]) == sorted(adressen), stand
+
+
+@test("Geldfluss mit Etherscan-Ablehnung: Stolpert Blockscout und lehnt Etherscan als Ersatz zum ersten Mal ab, fragt das Gateway Blockscout im "
+      "selben Abruf noch einmal, auch eine eigene Instanz der Kette, und der Lauf folgt jeder Station")
+def _():
+    for eigen in (False, True):
+        welt = kwelt()
+        os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-03"
+        if eigen:
+            os.environ["KRYPTO_OPTIMISM_API"] = "https://optimism.blockscout.com"
+        welt.evm_zahlung("e0", "opfer", "taeter", 10 * ETH1, T0, 19_000_000)
+        welt.evm_zahlung("e1", "taeter", "m1", 6 * ETH1, T0 + 600, 19_000_050)
+        welt.evm_zahlung("e2", "taeter", "m2", 4 * ETH1, T0 + 900, 19_000_075)
+        welt.evm_zahlung("e3", "m1", "x1", 6 * ETH1, T0 + 1200, 19_000_100)
+        welt.evm_zahlung("e4", "m2", "x2", 4 * ETH1, T0 + 1500, 19_000_125)
+        for name in ("opfer", "taeter", "m1", "m2", "x1", "x2"):
+            welt.evm_konto(name, wei=0)
+        lage = {"stolpern": 1}
+        etherscan: list[str] = []
+
+        def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+            if anfrage.url.host == "api.etherscan.io":
+                etherscan.append(anfrage.url.params.get("action", ""))
+                return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                                 "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+            if anfrage.url.host == "optimism.blockscout.com" and lage["stolpern"] and anfrage.url.path == f"/api/v2/addresses/{kw.evm('m1')}":
+                lage["stolpern"] -= 1          # Blockscout stolpert genau einmal: beim Stand der Station m1 (60 % des Betrags)
+                return httpx.Response(500, json={"message": "Internal server error"})
+            return welt.antwort(anfrage)
+        kern.transport = httpx.MockTransport(gegenstelle)
+        try:
+            r = kruf(krypto.krypto_geldfluss, kw.evm("taeter"), kette="optimism", tiefe=3)
+        finally:
+            os.environ.pop("KRYPTO_OPTIMISM_API", None)
+            os.environ.pop("ETHERSCAN_API_KEY", None)
+        quelle = "Blockscout (eigene Instanz)" if eigen else "Blockscout"
+        assert r["ergebnis"] == "ok", (eigen, r.get("fehler"))
+        enden = r["befund"]["enden"]
+        assert {kw.evm("x1"), kw.evm("x2")} <= {e.get("adresse") for e in enden} and not any(e["art"] == "grenze" for e in enden), (eigen, enden)
+        eintraege = list(kprotokoll().values())
+        bei_m1 = [(e["quelle"], e["ergebnis"]) for e in eintraege if e["ziel"] == kw.evm("m1") and "Konto oder Programm" in e["zweck"]]
+        assert bei_m1 == [(quelle, "fehler"), ("Etherscan", "fehler"), (quelle, "ok")], (eigen, bei_m1)
+        abgelehnt = next(e["id"] for e in eintraege if e["quelle"] == "Etherscan")
+        assert etherscan == ["balance"] and dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism": abgelehnt}, (eigen, etherscan)
+        assert not any(e["ergebnis"] == "nicht_ausgefuehrt" for e in eintraege), "nach der Ablehnung steht Etherscan nicht mehr in der Reihe"
+
+
+@test("Doku zu Blockscout, Etherscan, TronGrid und der Zuordnung sagt, was der Code tut: kein zweiter Versuch für Zahlungen über die "
+      "Schnittstelle v2, kein Eintrag für Etherscan als blossen Ersatz, «teilweise» und «nicht_geprueft» in der Anleitung")
+def _():
+    from gateway import quellen as verzeichnis
+    je = {q.name: q.grenzen for q in verzeichnis.QUELLEN if q.grenzen}
+    flach = lambda datei: " ".join(lesen(datei).split())      # noqa: E731
+    readme, quellen_md, anleitung = flach(REPO / "README.md"), flach(REPO / "docs" / "QUELLEN.md"), flach(REPO / ".claude" / "agents" / "blockchain-analyst.md")
+    # ---- Blockscout bei HTTP 429: Der Stand einer Adresse bekommt einen zweiten Versuch, die Zahlungen über die Schnittstelle v2 nicht.
+    # So sagen es Verzeichnis, docs/QUELLEN.md und README (bis zum 29.11.2026: «wartet einmal … und fragt nach» für jede Abfrage)
+    welt = kwelt()
+    welt.evm_zahlung("z0", "opfer", "taeter", ETH1, T0, 19_000_001)
+    welt.evm_konto("taeter", wei=ETH1)
+    pausen: list[float] = []
+
+    async def merken(sekunden: float) -> None:
+        pausen.append(sekunden)
+    kern.schlaf = merken
+    try:
+        welt.gedrosselt.add(f"/addresses/{kw.evm('taeter')}/transactions")
+        r = kruf(krypto.krypto_transaktionen, kw.evm("taeter"), kette="ethereum")
+        liste = [a for a in welt.aufrufe if a.endswith(f"/addresses/{kw.evm('taeter')}/transactions")]
+        assert r["ergebnis"] == "fehler" and len(liste) == 1 and pausen == [], (r.get("fehler"), liste, pausen)
+        welt.gedrosselt.add(f"/addresses/{kw.evm('taeter')}")
+        r = kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="ethereum")
+        stand = [a for a in welt.aufrufe if a.endswith(f"/addresses/{kw.evm('taeter')}")]
+        assert r["ergebnis"] == "fehler" and len(stand) == 2 and pausen == [3.0], (r.get("fehler"), stand, pausen)
+    finally:
+        kern.schlaf = _ohne_warten
+    bs = je["Ethereum (Blockscout)"]
+    assert "beim Stand einer Adresse, bei einer Transaktion und in der Listenform" in bs.bei_429 and "Die Zahlungen über die Schnittstelle v2 fragt es nie nach" in bs.bei_429, bs.bei_429
+    assert "Beim Lesen der Zahlungen über die Schnittstelle v2" in quellen_md and "Zahlungen über die Schnittstelle v2 fragt es nie neu" in quellen_md
+    assert "die Zahlungslisten von Blockscout über die Schnittstelle v2 fragt es nie nach" in readme and "so lange sie es verlangt, und fragt dann nicht weiter" not in readme
+    # Mit Schlüssel gelten Tageskontingent und Rate, nicht «Tageskontingent statt Drossel». Eine Seite Token-Zahlungen kostet 30 Credits
+    assert "Tageskontingent statt Drossel" not in readme and "eine Seite Token-Zahlungen 30" in bs.kurz and "30 für eine Seite Token-Zahlungen" in readme
+    # ---- Etherscan: Ein Eintrag für die ausgelassene Abfrage entsteht nur, wo Etherscan der einzige Weg ist. Der zweite Versuch nach der
+    # Drossel gilt nicht für etherscan_kontingent
+    es = je["Etherscan"].bei_429
+    assert "jede ausgelassene Abfrage" not in es and "wo Etherscan der einzige Weg ist" in es and "ohne eigenen Eintrag" in es and "(nicht bei etherscan_kontingent)" in es, es
+    # ---- TronGrid: belegt ist das HTTP 429 nur am 23.11.2026. Tronscan und Iknaio fragt auch krypto_adresse
+    assert "am 13. und 23.11.2026 (HTTP 429" not in je["TRON (TronGrid)"].beleg and "ein 429 ist dafür nicht belegt" in je["TRON (TronGrid)"].beleg
+    assert "Sperrliste von Tether nicht mehr" in je["TRON (TronGrid)"].bei_429 and "krypto_zuordnung die Sperrliste im selben Aufruf" in je["TRON (TronGrid)"].bei_429
+    for name in ("Tronscan", "Iknaio GraphSense"):
+        assert je[name].kosten.startswith("krypto_zuordnung, krypto_geldfluss und krypto_adresse:") and "Erstfinanzierung" in je[name].kosten, je[name].kosten
+    # ---- Anleitung des Blockchain-Analysten: «fehler» im Quellenstand heisst nicht mehr pauschal «nicht geprüft», die Felder für den
+    # Teilausfall und das Alter einer Antwort aus dem Fall-Cache sind erklärt, und die Gründe einer Abweisung gelten auch auf Bitcoin
+    assert "sind die Adressen dort nicht geprüft" not in anleitung and "Steht dort «fehler», wurde die Quelle nicht geprüft" not in anleitung, anleitung[:300]
+    assert all(f"`{feld}`" in anleitung for feld in ("teilweise", "nicht_geprueft", "nicht_geprueft_weitere", "aus_fall_cache")), "die Anleitung erklärt die Felder nicht"
+    assert "auch auf Bitcoin" in anleitung and "Etherscan springt … nicht ein" in anleitung and "lohnt ein späterer Versuch" not in anleitung
+    # Den Zusatz «Etherscan springt … nicht ein» gibt es nur, wenn Etherscan die Kette im selben Abruf ablehnt (_nur_blockscout). Bis zum
+    # 30.11.2026 versprach die Anleitung ihn auf jeder abgelehnten Kette
+    assert "nur, wenn Etherscan die Kette erst in diesem Abruf abgelehnt hat. Lag die Ablehnung schon vor, steht die Meldung von Blockscout allein da" in anleitung
+    # ---- Nach einer Abweisung des Explorers fragt der Geldfluss den Etikettendienst von Blockscout weiter (eigener Rechner ohne
+    # Schlüssel, im Protokoll ebenfalls «Blockscout»). Bis zum 30.11.2026 hiess es nur «fragt es sie in diesem Lauf nicht weiter»
+    for text_ in (readme, anleitung):
+        assert "metadata.services.blockscout.com" in text_ and "auch nach einer Abweisung des Explorers" in text_ and "Schritt «Etiketten der Adressen»" in text_
 
 
 @test("Zuordnung: keine Person beim Namen, ein Name von Tronscan macht keinen Dienst, WalletExplorer mit Art aus der Liste, Einreichen nur privat")
@@ -6010,6 +9297,42 @@ def _():
     assert not blatt.eigen and blatt.gesamt == 3 == len(blatt.weitere) and blatt.zugeordnet == 0
 
 
+@test("Oberfläche, Datenblatt der IP-Einordnung: Stand und Meldung jeder befragten Quelle stehen da, ebenso Rolle je Quelle, ob Spur den Tag "
+      "bestätigt hat, und von wann die älteste Antwort ist. Keine Angabe fällt unter «Weitere Angaben»")
+def _():
+    roh = {"werkzeug": "ip_einordnung", "parameter": {"ip": "198.51.100.60"}, "grundlage": ["P-0001", "P-0002"], "befund": {
+        "ip": "198.51.100.60", "abfragezeit": "2026-11-28T12:00:00Z", "aelteste_antwort": "2026-11-28T11:20:00Z", "netz": {"as": "AS64500"},
+        "anschlussart": [{"quelle": "Spur", "art": "DATACENTER"}],
+        "anonymisierung": {"wert": "ja", "vermerk": "Quellen uneinig", "geantwortet": ["Spur", "proxycheck.io"],
+                           "nicht_geantwortet": [{"quelle": "AbuseIPDB", "grund": "ABUSEIPDB_API_KEY fehlt"}],
+                           "aussagen": [{"quelle": "Spur", "arten": ["VPN"], "dienst": "DIENST_A", "rolle": "Ausgang", "stand_tag": "20261002",
+                                         "stand_bestaetigt": False, "beleg": "P-0001"}],
+                           "rollen": {"Spur": "Ausgang"}, "rollen_arten": {"Spur": ["VPN"]}, "residential": False, "zugangsnetz": ["ipapi.is"],
+                           "proxy_netz": ["Spur"], "dienste": ["DIENST_A"], "arten": ["VPN"], "ohne_eintrag": [{"quelle": "proxycheck.io", "beleg": "P-0002"}]},
+        "erklaerung": "x", "ansatzpunkt": "y",
+        "quellenstand": {"Spur": {"ergebnis": "ok", "beleg": "P-0001"}, "proxycheck.io": {"ergebnis": "ok", "beleg": "P-0002"},
+                         "ipapi.is": {"ergebnis": "fehler", "hinweis": "ipapi.is hat in dieser Sitzung eine Abfrage abgewiesen", "beleg": "P-0003"},
+                         "AbuseIPDB": {"ergebnis": "aus", "hinweis": "ABUSEIPDB_API_KEY fehlt"}}}}
+    blatt = ui_ds.darstellen({"werkzeug": "ip_einordnung", "quelle": "Gateway", "ziel": "198.51.100.60", "art": "auswertung"}, roh, "json")
+    listen = {teil.name: teil for _, teile in blatt.abschnitte for teil in teile if isinstance(teil, ui_ds.Liste)}
+    einzeln = {a.name: a.wert for _, teile in blatt.abschnitte for a in teile if isinstance(a, ui_ds.Angabe)}
+
+    def zeilen(name: str) -> list[dict]:
+        return [{spalte: (zelle.wert if zelle is not None else None) for spalte, zelle in zip(listen[name].spalten, zeile)} for zeile in listen[name].zeilen]
+    befragt = {z["Quelle"]: z for z in zeilen("Befragte Quellen")}
+    # Bis zum 29.11.2026 las die Tabelle «status» und «fehler»: Stand und Meldung blieben bei jeder Quelle leer
+    assert befragt["ipapi.is"]["Stand"] == "fehler" and "abgewiesen" in befragt["ipapi.is"]["Meldung"] and befragt["ipapi.is"]["Beleg"] == "P-0003", befragt
+    assert befragt["AbuseIPDB"]["Stand"] == "aus" and befragt["AbuseIPDB"]["Meldung"] == "ABUSEIPDB_API_KEY fehlt" and befragt["Spur"]["Stand"] == "ok", befragt
+    aussage = zeilen("Aussagen der Quellen")[0]
+    assert aussage["Tag von der Quelle bestätigt"] is False and aussage["Gefragt nach dem Stand des Tages (JJJJMMTT, UTC)"] == "20261002", aussage
+    assert zeilen("Rolle je Quelle") == [{"Quelle": "Spur", "Rolle": "Ausgang"}] and zeilen("Die Rolle gilt für die Art") == [{"Quelle": "Spur", "Arten": ["VPN"]}]
+    assert einzeln["Älteste Antwort (aus dem Fall-Cache)"] == "2026-11-28T11:20:00Z" and einzeln["Gehört zu einem Anonymisierungsdienst"] == "ja", einzeln
+    assert einzeln["Merkmal für Residential Proxies am Netz laut"] == ["Spur"] and einzeln["Im Netz eines Zugangsanbieters laut"] == ["ipapi.is"], einzeln
+    assert einzeln["Vermerk"] == "Quellen uneinig" and zeilen("Ohne Eintrag bei") == [{"Quelle": "proxycheck.io", "Beleg": "P-0002"}], einzeln
+    offen = [stelle for stelle, _ in blatt.weitere if stelle.startswith("/befund")]
+    assert not offen, f"Angaben des Befunds ohne Beschreibung: {offen}"
+
+
 @test("Oberfläche, Genauigkeit: Jeder gezeigte Wert steht an der genannten Stelle der Rohdatei. Zahlen ohne Rundung, Zeiten mit Original, gekürzt wird nur die Anzeige")
 def _():
     geprueft = 0
@@ -6405,7 +9728,18 @@ def _():
     sicher, ohne_abschluss = [v for v in versuche if not v["am_ende"]], [v for v in versuche if v["am_ende"]]
     assert (len(sicher), len(ohne_abschluss)) == (3, 4), [(v.get("tool_use_id"), v["am_ende"]) for v in versuche]
     et = Seite(ui_seiten.ergebnisse_seite(offen, True)).text
-    assert "Verlangt, aber nicht ausgeführt: 3 Aufrufe. Davon 0 mit Beleg" in et and "und 3 ohne Nummer" in et, et[et.find("Verlangt, aber"):][:300]
+    assert "Verlangt, aber nicht ausgeführt: 3 Aufrufe. Davon 3 ohne Nummer (vom Gateway zurückgewiesen" in et and "Robin" not in et[et.find("Verlangt, aber"):][:300], \
+        et[et.find("Verlangt, aber"):][:300]
+    # Ausgesetzte Abfragen des Gateways (ipapi.is im Testfall, weiter oben): mit Beleg, aber nicht von Robin, und sie heissen wie im Ermittlungsprotokoll.
+    # Bis zum 30.11.2026 nannte die Seite jeden nicht ausgeführten Eintrag mit Beleg «Robin hat geantwortet»
+    test = ui_daten.Fall(FALL)
+    ausgesetzt = test.kennzahlen()["protokoll"]["ausgesetzt"]
+    tt = Seite(ui_seiten.ergebnisse_seite(test, False)).text
+    satz = tt[tt.find("Verlangt, aber"):][:600]
+    assert ausgesetzt and f"{len(ausgesetzt)} mit Beleg vom Gateway (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war" in satz, satz
+    assert "Robin" not in satz or f"mit Beleg von Robin" in satz, satz
+    punkte = " ".join(Seite(p).text for p in ui_seiten.offene_punkte(test))
+    assert f"{ausgesetzt[0]['id']} {ausgesetzt[0]['quelle']}: nicht gefragt (ausgesetzt)" in punkte, punkte[:600]
     assert "Ohne Abschluss: 4 Aufrufe." in et and "zählt nicht als «nicht ausgeführt»" in et, et[et.find("Protokoll der Sitzung"):][:900]
     assert "Ohne Abschluss:" not in Seite(ui_seiten.ergebnisse_seite(ui_daten.Fall(MUSTER), False)).text, "ohne offene Aufrufe steht die Zeile nicht da"
     # Die Fallakte mit Einträgen von Robin aus der Zeit vor dem 20.11.2026: Kennzahlen, Marke und Arbeitsspur sagen, was die Zeile im Protokoll sagt
@@ -6512,6 +9846,11 @@ def _():
     assert len([1 for t, _ in s.elemente if t == "img"]) == 1, "Das Bildschirmfoto aus den Rohdaten gehört eingebettet ins Datenblatt von I-05"
     assert "<script>alert(1)</script>" in s.text and 'boese.example"><script>alert(5)</script>' in s.text, "Markup aus dem Fall steht als Text da"
     assert '<details class="lang">' not in text and 'class="hilfe"' not in text, "In der Akte steht jeder Wert ausgeschrieben da"
+    # Das Dokument rollt am Bildschirm: Der Stil der Oberfläche sperrt das Rollen am body für ihr festes Gerüst. Die Regeln des
+    # Dokuments stehen danach und heben das auf (bis zum 28.11.2026 zeigte das Dokument am Bildschirm nur die erste Bildschirmhöhe)
+    stil = text.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert stil.rstrip().endswith("html,body{height:auto}\nbody{overflow:visible}"), stil[-200:]
+    assert "body{overflow:hidden}" in stil and stil.rindex("body{overflow:visible}") > stil.rindex("body{overflow:hidden}"), "die Aufhebung muss nach der Sperre stehen"
     for w in s.werte:
         assert w["beleg"], f"Ein Wert an «{w['stelle']}» nennt keinen Beleg"
         a = abweichung(w, fall.roh_zu(fall.eintrag(w["beleg"])).inhalt)
@@ -10462,7 +13801,7 @@ def _():
     # Was keine Quelle ist oder keinen Schalter hat, schaltet nichts aus: ein Tippfehler nicht, und die Sperrliste für Onion-Adressen nie
     assert qv.aus_namen(" shodan internetdb , Ahmia,Gibt es nicht,ABUSEIPDB,, ") == {"Shodan InternetDB", "AbuseIPDB"} and qv.aus_namen(None) == set() == qv.aus_namen(" , ")
     assert qv.aus_wert({"4chan", "Shodan", "Ahmia", "Unsinn"}) == "Shodan,4chan", "in der Reihenfolge des Verzeichnisses, und nur was einen Schalter hat"
-    assert qv.aus_werkzeuge({"Shodan"}) == {w: "Shodan" for w in ("shodan_host", "shodan_dns", "shodan_suche")} and qv.aus_schluessel({"Shodan", "4chan"}) == {"SHODAN_API_KEY": "Shodan"}
+    assert qv.aus_werkzeuge({"Shodan"}) == {w: "Shodan" for w in ("shodan_host", "shodan_dns", "shodan_suche", "shodan_kontingent")} and qv.aus_schluessel({"Shodan", "4chan"}) == {"SHODAN_API_KEY": "Shodan"}
 
     protokoll, alt_transport, gesehen = pfad / "protokoll" / "abfragen.jsonl", kern.transport, []
 

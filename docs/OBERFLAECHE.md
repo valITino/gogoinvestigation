@@ -248,12 +248,14 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `abuseipdb_pruefen` | ja | 28 | 28 | 0 | echte Antwort |
 | `chan_katalog` | ja | 133 | 49 | 84 | echte Antwort |
 | `chan_thread` | ja | 36 | 17 | 19 | echte Antwort |
+| `etherscan_kontingent` | ja | 7 | 7 | 0 | echte Antwort |
 | `ip_abruf (AbuseIPDB)` | ja | 14 | 14 | 0 | echte Antwort |
 | `ip_abruf (RIPEstat)` | ja | 42 | 9 | 33 | echte Antwort |
-| `ip_abruf (Spur)` | ja | 20 | 13 | 7 | erfunden nach Dokumentation |
+| `ip_abruf (Spur)` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
 | `ip_abruf (ipapi.is)` | ja | 52 | 26 | 26 | echte Antwort |
 | `ip_abruf (proxycheck.io)` | ja | 59 | 37 | 22 | echte Antwort |
-| `ip_einordnung` | ja | 138 | 49 | 89 | echte Antwort |
+| `ip_einordnung` | ja | 224 | 71 | 153 | echte Antwort |
+| `ipapi_kontingent` | ja | 13 | 13 | 0 | echte Antwort |
 | `krypto_abruf (Blockscout)` | ja | 20 | 12 | 8 | echte Antwort |
 | `krypto_abruf (Blockstream)` | ja | 28 | 13 | 15 | echte Antwort |
 | `krypto_abruf (Chainabuse)` | ja | 23 | 23 | 0 | echte Antwort |
@@ -284,8 +286,10 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `shodan_dns` | ja | 13 | 13 | 0 | erfunden nach Dokumentation |
 | `shodan_host` | ja | 86 | 22 | 64 | echte Antwort |
 | `shodan_internetdb` | ja | 8 | 8 | 0 | echte Antwort |
+| `shodan_kontingent` | ja | 11 | 11 | 0 | echte Antwort |
 | `shodan_suche` | ja | 14 | 13 | 1 | echte Antwort |
-| `spur_kontext` | ja | 20 | 13 | 7 | erfunden nach Dokumentation |
+| `spur_kontext` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |
+| `spur_kontingent` | ja | 3 | 3 | 0 | erfunden nach Dokumentation |
 | `telegram_entitaet` | ja | 7 | 7 | 0 | erfunden nach Dokumentation |
 | `telegram_kanal` | ja | Text | – | – | Inhalt erfunden, Form der echten Antwort |
 | `telegram_kanalinfo` | ja | 6 | 6 | 0 | erfunden nach Dokumentation |
@@ -298,12 +302,13 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `urlscan_abruf (urlscan.io)` | nein (allgemeiner) | 506 | 0 | 506 | echte Antwort |
 | `urlscan_einreichen` | ja | 10 | 6 | 4 | erfunden nach Dokumentation |
 | `urlscan_ergebnis` | ja | 77 | 56 | 21 | echte Antwort |
-| `urlscan_kontingent` | ja | 50 | 47 | 3 | echte Antwort |
+| `urlscan_kontingent` | ja | 52 | 49 | 3 | echte Antwort |
 | `urlscan_suche` | ja | 83 | 28 | 55 | echte Antwort |
 | `virustotal_beziehungen` | ja | 38 | 14 | 24 | echte Antwort |
 | `virustotal_datei` | ja | 156 | 56 | 100 | echte Antwort |
 | `virustotal_domain` | ja | 222 | 55 | 167 | echte Antwort |
 | `virustotal_ip` | ja | 278 | 42 | 236 | echte Antwort |
+| `virustotal_kontingent` | ja | 38 | 38 | 0 | echte Antwort |
 | `virustotal_url` | ja | 74 | 46 | 28 | echte Antwort |
 | `wayback_abruf` | ja | Text | – | – | erfunden nach Dokumentation |
 | `wayback_sichern` | ja | 4 | 4 | 0 | erfunden nach Dokumentation |
@@ -665,7 +670,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |
 | **Zurückführen** | Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. | `tools/reidentifizieren.py` |
 | **Fall löschen** | Nur, solange nichts abgefragt wurde: keine Protokolleinträge, keine Rohdaten, keine Befunde. Nie der Musterfall. Für eine falsche Fall-ID. | `tools/fall.py` (Funktion `loeschen`) |
-| **Quellen** | Stand je Quelle, Schlüssel eintragen, ersetzen und entfernen, Quelle aus- und einschalten, Testabfrage, Kontingent von urlscan.io, Stand der lokalen Listen. Siehe «Quellen verwalten». | `tools/einrichten.py` (Funktion `env_setzen`), Testabfrage wie `tools/pruefen.py --live` |
+| **Quellen** | Stand je Quelle, Schlüssel eintragen, ersetzen und entfernen, Quelle aus- und einschalten, Testabfrage, Kontingent (wo der Anbieter den Stand nennt), Stand der lokalen Listen. Siehe «Quellen verwalten». | `tools/einrichten.py` (Funktion `env_setzen`), Testabfrage wie `tools/pruefen.py --live` |
 
 Jeder dieser Schritte an einem Fall steht im Sitzungsprotokoll des Falls (`protokoll/sitzungen/`), mit Zeit und dem
 Vermerk «Oberfläche», und erscheint im Ermittlungsprotokoll unter «Sitzungsverlauf». Eine Freigabe trägt den Vermerk
@@ -686,7 +691,8 @@ Bedienbar kommt dazu:
 | **Schlüssel eintragen** | Einfügen und speichern. Der Schlüssel geht vom Fenster an den lokalen Server und in `.env`, an die Stelle, an der die Vorlage die Variable führt. Die Datei bleibt nur für das eigene Konto lesbar. |
 | **Schlüssel ersetzen** | Wie eintragen. Den bisherigen Schlüssel zeigt die Seite nicht. |
 | **Schlüssel entfernen** | Nach einer Rückfrage. Die Zeile in `.env` steht danach wieder leer da. |
-| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. |
+| **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer der laut Anbieter 10 Aufrufe im Monat), fragt die Oberfläche vorher nach. |
+| **Kontingent** | Bei Shodan und urlscan.io ein eigener Knopf neben der Testabfrage: Er liest Paket und Rest des Schlüssels, ohne etwas zu verbrauchen. Was jeder Schlüssel kann und kostet, steht in [QUELLEN.md, «Schlüssel und Kontingente»](QUELLEN.md#schlüssel-und-kontingente). |
 | **Ausschalten, einschalten** | Trägt die Quelle in `OSINT_QUELLEN_AUS` ein oder nimmt sie heraus. Ihr Schlüssel bleibt stehen. |
 
 **Was für Schlüssel gilt**

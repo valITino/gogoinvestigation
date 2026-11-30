@@ -1,0 +1,21 @@
+{
+ "email": "***",
+ "suspended": false,
+ "plan": "free",
+ "planName": "free - 1,000 requests per day",
+ "dailyLimit": 1000,
+ "usedToday": 1,
+ "credits": 0,
+ "creditsUsed": 0,
+ "databases": [],
+ "dailyUsage": [
+  {
+   "day": "2026-11-27",
+   "requests": 0
+  },
+  {
+   "day": "2026-11-28",
+   "requests": 0
+  }
+ ]
+}

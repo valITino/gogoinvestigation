@@ -9,8 +9,8 @@ Sachbearbeiter eine IP-Adresse selbst nach (in der Weboberfläche eines Dienstes
 gehört das Ergebnis in die Akte wie jede andere Abfrage: mit Quelle, Zeitpunkt, Wortlaut und dem, der es erfasst hat.
 
 Der Beleg bekommt eine Nummer X-…, steht hash-verkettet in protokoll/extern.jsonl und ist überall als
-«von Hand erfasst» gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie der Ausgang eines
-Anonymisierungsdienstes ist: «ja» oder «kein Hinweis». Der Rapport rechnet ihn zu den Stimmen von ip_einordnung:
+«von Hand erfasst» gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie zu einem
+Anonymisierungsdienst gehört: «ja» oder «kein Hinweis». Der Rapport rechnet ihn zu den Stimmen von ip_einordnung:
 Führt eine Stimme die Adresse, heisst der Wert «ja».
 
 Alle Angaben lassen sich auch als Optionen mitgeben (siehe --help). Eingetragen wird erst nach Bestätigung, und
@@ -213,7 +213,7 @@ def main(argv: list[str]) -> int:
         durch = a.durch or _frage("Erfasst durch (Kürzel oder Funktion)")
         wert, art, dienst, residential, tatzeit = a.anonymisierung, a.art, a.dienst, a.residential, a.tatzeit
         if typ == "ip" and wert is None:
-            wert = _frage("Ausgang eines Anonymisierungsdienstes laut dieser Quelle? (ja, kein-hinweis, leer = keine Aussage dazu)", pflicht=False) or None
+            wert = _frage("Gehört die Adresse laut dieser Quelle zu einem Anonymisierungsdienst? (ja, kein-hinweis, leer = keine Aussage dazu)", pflicht=False) or None
             if wert and WERTE.get(wert.lower()) == "ja":
                 art = art or _frage("Art (VPN, Proxy, Tor, Residential Proxy; leer = nicht genannt)", pflicht=False) or None
                 dienst = dienst or _frage("Name des Dienstes (leer = nicht genannt)", pflicht=False) or None

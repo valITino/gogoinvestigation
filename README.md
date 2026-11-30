@@ -69,7 +69,7 @@ flowchart LR
 
 | Baustein | Aufgabe |
 |---|---|
-| **OSINT-Gateway** (`gateway/`) | Ein MCP-Server mit 48 Werkzeugen für alle Quellen. Protokolliert jede Abfrage, legt jede Antwort unverändert ab, hält Schlüssel aus Protokoll und Modell heraus, drosselt und cacht. |
+| **OSINT-Gateway** (`gateway/`) | Ein MCP-Server mit 53 Werkzeugen für alle Quellen. Protokolliert jede Abfrage, legt jede Antwort unverändert ab, hält Schlüssel aus Protokoll und Modell heraus, drosselt und cacht. |
 | **Ermittler-Team** (`.claude/agents/`) | Sieben Subagenten: fünf Analysten, ein unabhängiger Gegenprüfer, ein Rapportführer. |
 | **Blockchain-Analyse** (`gateway/krypto_*.py`) | Adressen prüfen und einordnen, Geldflüsse über mehrere Stationen verfolgen, Gegenwerte am Tag der Zahlung. Bitcoin, Ethereum und Verwandte, TRON samt USDT und USDC. Mehr unter [Blockchain-Analyse](#blockchain-analyse). |
 | **Skills** (`.claude/skills/`) | Die Methodik: Ablauf der Ermittlung, Indikatoren ziehen, Ermittlungsstandard, Rapport, Protokoll. |
@@ -196,7 +196,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 132 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 167 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -369,25 +369,27 @@ eingerichteten Arbeitsplatz «Einstellungen ändern») oder die bedienbare [Ober
 «Quellen». Von Hand in der Datei geht es genauso. Jede Quelle ist für
 sich optional: Was keinen Schlüssel hat, bleibt aus, der Rest läuft. Dreizehn Quellen brauchen gar keinen, eine
 davon (Web-Check) braucht Docker. Die Blockchain-Analyse läuft für Bitcoin, Ethereum und TRON ohne Schlüssel.
+Was jeder Schlüssel kann und kostet (Rate, Kontingent, Rücksetzung, was HTTP 429 heisst, Bedingungen), steht mit Beleg und
+Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schlüssel-und-kontingente).
 
 | Quelle | Variable in `.env` | Woher | Hinweis |
 |---|---|---|---|
-| Shodan | `SHODAN_API_KEY` | [account.shodan.io](https://account.shodan.io) | DNS-Abfragen und Trefferlisten der Suche verbrauchen Query-Credits. `shodan_dns` verlangt eine bezahlte Mitgliedschaft: Ein kostenloses Konto bekommt HTTP 403. |
-| VirusTotal | `VIRUSTOTAL_API_KEY` | [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey) | Bedingungen des öffentlichen Schlüssels prüfen. Die Drossel ist auf ihn eingestellt (`VT_INTERVALL=15.5`), mit Premium auf `0` setzen. |
-| Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst. |
-| AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | |
-| proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. |
-| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. |
-| urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag, Suche über 365 Tage. |
-| urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | |
-| ransomware.live | `RANSOMWARE_LIVE_API_KEY` | [my.ransomware.live](https://my.ransomware.live) | API PRO. Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung, darum hier nur mit `RANSOMWARE_LIVE_V2=1`. |
-| Telegram über RapidAPI | `RAPIDAPI_KEY` | [rapidapi.com](https://rapidapi.com), APIs «Telegram Channel» und «Telegram Scraper API» abonnieren | Nur für Kanal-Stammdaten und Kontoabfragen. Drittanbieter unbekannter Herkunft, vor dem Einsatz prüfen. |
-| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, dann gedrosselt. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
-| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), kostenlos | TRON läuft auch ohne, dann stark gedrosselt. Für Geldflüsse über viele Stationen lohnt sich der Schlüssel. |
-| Etherscan | `ETHERSCAN_API_KEY` | [etherscan.io/apidashboard](https://etherscan.io/apidashboard), kostenlos | Weitere Ketten (Polygon, Arbitrum) und die Gegenprüfung von Ethereum-Transaktionen. Gnosis, Base, BNB Smart Chain und Optimism verlangen dort ein bezahltes Abo (Gnosis und Base so gesehen am 16.11.2026). |
-| Tronscan | `TRONSCAN_API_KEY` | [Anleitung von Tronscan](https://docs.tronscan.org/getting-started/api-keys), kostenlos | Namen von Börsen und Diensten für TRON-Adressen. Ohne ihn endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt». |
-| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. Das kostenlose Kontingent ist sehr klein, gefragt wird nur auf ausdrücklichen Wunsch. |
-| Iknaio GraphSense | `IKNAIO_API_KEY` | [ikna.io](https://www.ikna.io), Zugang für Behörden auf Anfrage | Etiketten und Cluster für Bitcoin, Ethereum, TRON. |
+| Shodan | `SHODAN_API_KEY` | [account.shodan.io](https://account.shodan.io) | Eine Anfrage je Sekunde. DNS-Abfragen und Trefferlisten der Suche verbrauchen Query-Credits (Membership: 100 im Monat), `shodan_host` und das Zählen nicht. `shodan_dns` verlangt die Membership: Ein kostenloses Konto bekommt HTTP 403. Für IP-Abfragen nennt Shodan die Membership als Mindeststufe (einmalig 49 USD). Am 16.11.2026 gingen sie mit kostenlosem Konto trotzdem, zugesichert ist das nicht. |
+| VirusTotal | `VIRUSTOTAL_API_KEY` | [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey) | Öffentlicher Schlüssel: 4 Abfragen je Minute und 500 je Tag (Rücksetzung 00:00 UTC), persönlich, laut VirusTotal für nicht gewerblichen und akademischen Gebrauch. Vor echten Fällen den Zugang mit VirusTotal klären. Die Drossel ist auf ihn eingestellt (`VT_INTERVALL=15.5`). Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf. |
+| Spur | `SPUR_TOKEN` | Spur-App, Settings → API ([Doku](https://docs.spur.us/context-api)) | Kommerzieller Dienst, kein kostenloser Zugang zur Schnittstelle. Der Token braucht die Berechtigung «Context API», für Abfragen mit Tatzeit zusätzlich «Context API Historical Query» (Plan Pro oder höher), sonst `SPUR_HISTORISCH=0`. Kontingent je Abrechnungsperiode: HTTP 429 heisst leer. |
+| AbuseIPDB | `ABUSEIPDB_API_KEY` | [abuseipdb.com/account/api](https://www.abuseipdb.com/account/api) | Kostenlos: 1'000 Abfragen `check` und 100 Abfragen `reports` am Tag (Rücksetzung 00:00 UTC), für alle Arbeitsplätze mit demselben Schlüssel zusammen. Kostenlose Pläne sind laut Nutzungsbedingungen nicht für gewerbliche Zwecke: vor echten Fällen klären oder das Abo Basic lösen. |
+| proxycheck.io | `PROXYCHECK_API_KEY` | [proxycheck.io/dashboard](https://proxycheck.io/dashboard), kostenlos | Für `ip_einordnung`: VPN, Proxy, Tor, Betreiber des Dienstes, 60 Tage Historie. 1'000 Abfragen am Tag. Im Konto keine eigenen Regeln und Listen führen (sie verändern die Antwort) und den Schalter «Dashboard API» aus lassen. |
+| ipapi.is | `IPAPI_API_KEY` | [ipapi.is/app/signup](https://ipapi.is/app/signup), kostenlos | Zweite Stimme für `ip_einordnung`. Ohne Schlüssel liefert der Dienst die Merkmale für VPN, Proxy und Tor nicht (seit dem 1.9.2026), das Gateway fragt ihn dann nicht. 1'000 Abfragen am Tag, den Stand zeigt `ipapi_kontingent` (kostete in der Prüfung am 28.11.2026 nichts, der Anbieter sagt es nicht). Nach einer Abweisung (HTTP 403 oder 429) fragt das Gateway ipapi.is bis zum Neustart nicht mehr: Der Anbieter sperrt Anschlüsse, die weiterfragen. Für jede Adresse, die danach gefragt werden sollte, steht ein Eintrag «nicht ausgeführt» im Protokoll. Nur `ipapi_kontingent` geht nach einem leeren Tageskontingent weiter hinaus und zeigt den Stand. |
+| urlscan.io | `URLSCAN_API_KEY` | [urlscan.io/user/profile](https://urlscan.io/user/profile), kostenlos | Suche und Abruf vorhandener Scans. Kostenlos am 16. und 28.11.2026: 1'000 Suchen, 10'000 Abrufe und 50 private Scans am Tag (Rücksetzung 00:00 UTC), Suche am 16.11.2026 über 365 Tage. Die Nutzungsbedingungen nennen nur «personal, non-commercial use»: vor echten Fällen klären. |
+| urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | Kostenlos, am 28.11.2026 an einer Suche gesehen: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag. Ob diese Zahlen für alle Werkzeuge zusammen gelten, ist offen: mit einem gemeinsamen Kontingent rechnen. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung mit dem Anbieter einholen. |
+| ransomware.live | `RANSOMWARE_LIVE_API_KEY` | [my.ransomware.live](https://my.ransomware.live) | API PRO: 60 Anfragen je Minute (gesehen am 28.11.2026). Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung, darum hier nur mit `RANSOMWARE_LIVE_V2=1`. Die Bedingungen verlangen die Quellenangabe mit Verweis: Rapport und Datenblätter nennen Quelle und Adresse, als Text. |
+| Telegram über RapidAPI | `RAPIDAPI_KEY` | [rapidapi.com](https://rapidapi.com), APIs «Telegram Channel» und «Telegram Scraper API» abonnieren | Nur für Kanal-Stammdaten und Kontoabfragen. Ob «Telegram Channel» noch angeboten wird, ist offen (ohne Browser nicht prüfbar): vor dem Abonnieren im Browser nachsehen. Drittanbieter unbekannter Herkunft, vor dem Einsatz prüfen. Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld. |
+| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, über die öffentlichen Instanzen gedrosselt oder abgewiesen. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
+| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), Schlüssel in der Konsole (Preis nicht belegt) | TRON läuft auch ohne, dann stark gedrosselt oder abgewiesen: Der Anbieter sichert den Zugang ohne Schlüssel nicht zu. Für Geldflüsse über viele Stationen braucht es den Schlüssel. |
+| Etherscan | `ETHERSCAN_API_KEY` | [etherscan.io/apidashboard](https://etherscan.io/apidashboard), kostenlos | Weitere Ketten (Polygon, Arbitrum) und die Gegenprüfung von Ethereum-Transaktionen. Gnosis, Base, BNB Smart Chain und Optimism verlangen dort ein bezahltes Abo (Gnosis und Base so gesehen am 16.11.2026, Optimism am 28.11.2026). 100'000 Credits am Tag, den Stand zeigt `etherscan_kontingent`. Die Bedingungen lizenzieren die Pakete Free, Lite und Standard nur für «Personal & Research use»: vor echten Fällen klären. Die verlangte Angabe «Powered by Etherscan.io APIs» setzen Rapport und Datenblätter. |
+| Tronscan | `TRONSCAN_API_KEY` | [Anleitung von Tronscan](https://docs.tronscan.org/getting-started/api-keys), kostenlos | Namen von Börsen und Diensten für TRON-Adressen. Ohne ihn endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt». Grenzen des Schlüssels: nicht belegt. Die Nutzungsbedingungen vom 4.1.2022 verlangen für fremde Anwendungen eine schriftliche Zustimmung: vor echten Fällen klären. |
+| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. Laut Anbieter 10 Aufrufe im Monat (der Dienst meldete am 30.11.2026 eigene, nicht dokumentierte Zahlen), einer je Adresse, darum nur auf ausdrücklichen Wunsch. Die Bedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es einen eigenen Zugang auf Anfrage. |
+| Iknaio GraphSense | `IKNAIO_API_KEY` | [iknaio.com/packages](https://iknaio.com/packages), Antragsteller werden geprüft | Etiketten und Cluster für Bitcoin, Ethereum, TRON. Nicht geprüft: Ein Schlüssel lag nie vor. Die Bedingungen untersagen, den Zugang Dritten zu geben und Daten zu veröffentlichen: vor echten Fällen klären. |
 | Shodan InternetDB, RIPEstat, Wayback Machine, Ahmia-Sperrliste, Telegram-Kanalvorschau, 4chan, Mastodon | keine | | Laufen sofort. |
 | Bitcoin (mempool.space), Krypto-Zuordnung (OFAC, TRM Labs, Ransomwhere, WalletExplorer), Krypto-Kurse (DefiLlama, EZB) | keine | | Laufen sofort. |
 | Etikettenliste (GraphSense TagPacks) | keine | liegt im Repo | Lokal, fester Stand mit Prüfsumme. Die elf Massenlisten (rund 12 MB) holt einmal `python3 tools/listen.py laden`. |
@@ -535,8 +537,8 @@ python3 tools/beleg.py zeigen 2026-0412
 ```
 
 Der Beleg bekommt eine Nummer `X-…`, steht hash-verkettet im Protokoll und ist überall als «von Hand erfasst»
-gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie der Ausgang eines Anonymisierungsdienstes
-ist («ja» oder «kein Hinweis», ein «nein» gibt es nicht). Das Werkzeug läuft nur am Terminal oder aus der
+gekennzeichnet. Für eine IP-Adresse kann er den Wert setzen, ob sie zu einem Anonymisierungsdienst gehört
+(«ja» oder «kein Hinweis», ein «nein» gibt es nicht). Das Werkzeug läuft nur am Terminal oder aus der
 Oberfläche, die Berechtigungen verbieten es für Agenten, und die PII-Prüfung liest den Wortlaut mit.
 
 **4. Ergebnis ansehen.** In der Oberfläche unter «Ergebnisse», dort auch zum Herunterladen. Ohne Oberfläche:
@@ -1048,8 +1050,11 @@ Aufruf, den eine Berechtigung verbot oder den der Sachbearbeiter ablehnte, keine
 zurückwies (Zweck fehlt, Quelle ausgeschaltet, Schlüssel fehlt, Angabe ungültig), stand nirgends.
 
 Die Zahlen im Kopf gehen auf: Treffer, ohne Treffer, fehlgeschlagen und abgelehnt ergeben zusammen die Zahl der Abfragen.
-Was nicht ausgeführt wurde, zählt nicht als Abfrage und steht daneben, mit dem Verweis auf die Abschnitte 3 und 4. Der
-Abschlussrapport und die Oberfläche zählen mit derselben Regel (`ist_abfrage` in `gateway/akte.py`).
+Was nicht ausgeführt wurde, zählt nicht als Abfrage und steht daneben, mit dem Verweis auf den Abschnitt, in dem es
+steht: Abschnitt 2 für Abfragen des Gateways, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt
+war («nicht gefragt (ausgesetzt)», mit dem Beleg der Abweisung), Abschnitt 3 für Aufrufe von Robin, die nichts
+ausführten, Abschnitt 4 für Aufrufe ohne Nummer. Der Abschlussrapport zählt mit derselben Regel (`ist_abfrage` in
+`gateway/akte.py`) und nennt beide Arten mit Beleg getrennt, die Oberfläche zählt ebenso.
 
 Die geltende Zuteilung zeigt `python3 tools/pruefen.py` unter «Konfiguration». Selbsttests schlagen an, wenn ein
 Agent des Abschlusses nicht auf Fable 5.2 steht oder das Projekt Mythos von sich aus zuliesse. Wie Claude Code
@@ -1085,11 +1090,11 @@ einem solchen Dienst ankommt, und nennt, was die fallführende Stelle dort verla
 | Kette | Ohne Schlüssel | Mit Schlüssel |
 |---|---|---|
 | Bitcoin | mempool.space, bei Störung Blockstream. Zuordnung über OFAC, TRM Labs, Ransomwhere, WalletExplorer. | Iknaio: Etiketten und Cluster |
-| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent statt Drossel. Etherscan: Gegenprüfung von Transaktionen |
+| Ethereum, Optimism | Blockscout: ETH, USDT, USDC und jeder andere Token, Etiketten von Börsen und Brücken. Einzelne Abfragen sind ohne Schlüssel gedrosselt, siehe Grenzen. | Blockscout: Tageskontingent und 5 Anfragen je Sekunde statt der engen Drossel ohne Schlüssel (100'000 Credits am Tag, 20 je Abfrage, 30 für eine Seite Token-Zahlungen). Etherscan: Gegenprüfung von Transaktionen, im kostenlosen Paket nur auf Ethereum (Optimism lehnt Etherscan dort ab, gesehen am 28.11.2026) |
 | Arbitrum, Gnosis | Blockscout, sofern es den Anschluss zulässt. Aus Rechenzentren weist es diese Ketten oft ab. | Blockscout mit kostenlosem Schlüssel. Etherscan: Arbitrum kostenlos, Gnosis nur mit bezahltem Abo |
 | Polygon, Base | wie oben | Blockscout nur mit bezahltem Paket. Etherscan: Polygon kostenlos, Base nur mit bezahltem Abo. Mit beiden kostenlosen Schlüsseln ist Base also nur über die öffentliche Instanz erreichbar, sofern sie den Anschluss zulässt. |
 | BNB Smart Chain | nicht abfragbar | Etherscan mit bezahltem Abo |
-| TRON | TronGrid: TRX, USDT, USDC und jeder andere Token, Sperrliste von Tether. Gedrosselt. | TronGrid: ohne Drossel. Tronscan: Namen von Börsen und Diensten |
+| TRON | TronGrid: TRX, USDT, USDC und jeder andere Token, Sperrliste von Tether. Gedrosselt. | TronGrid: höheres Kontingent, es bleiben eine Grenze je Sekunde und ein Tageskontingent. Tronscan: Namen von Börsen und Diensten |
 | Monero, Litecoin, Bitcoin Cash, Dogecoin, Solana | werden erkannt und als nicht abfragbar gemeldet. Monero lässt sich grundsätzlich nicht verfolgen. | |
 
 **So folgt das Werkzeug dem Geld.** Ausgangspunkt ist eine Zahlung (die Transaktions-ID aus dem Rapport) oder eine
@@ -1160,14 +1165,26 @@ beide Angaben da. Ein neuer Stand der Liste ist ein bewusster Schritt (`tools/li
   die REST-Schnittstelle des Dienstes, die nicht so eng begrenzt ist. Die Listenform braucht es noch in zwei
   Fällen: für die ältesten Zahlungen einer Adresse mit über 200 Einträgen (Erstfinanzierung, Start ab einer
   Adresse), und als zweiten Versuch, wenn die REST-Schnittstelle bei einer sehr grossen Adresse nicht antwortet.
-  Weist eine Quelle ab, wartet das Werkzeug einmal, so lange sie es verlangt, und fragt dann nicht weiter: Die
-  offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht. Mit dem
-  kostenlosen `BLOCKSCOUT_API_KEY` gilt laut Anbieter ein Tageskontingent statt der Drossel (100'000 Credits,
-  20 bis 30 je Abfrage, also mehrere tausend Abfragen).
+  Drosselt eine Quelle (HTTP 429) und springt keine zweite ein, wartet das Werkzeug einmal so lange, wie sie
+  verlangt (ohne Angabe sechs Sekunden), und fragt nach. Verlangt sie mehr als 30 Sekunden, fragt es nicht nach,
+  und die Zahlungslisten von Blockscout über die Schnittstelle v2 fragt es nie nach. Bleibt es bei der Abweisung,
+  oder sperrt die Quelle (HTTP 403), fragt es sie in diesem Lauf nicht weiter, auch nicht für die Sperrliste von Tether, die über TronGrid
+  läuft: Die offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht, die
+  Adressen ohne Auskunft im `quellenstand`. Ausgenommen ist der Etikettendienst von Blockscout
+  (metadata.services.blockscout.com): Er läuft auf einem eigenen Rechner ohne Schlüssel und wird für die Etiketten der
+  Stationen auch nach einer Abweisung des Explorers gefragt. Im Protokoll steht er ebenfalls unter «Blockscout», mit dem
+  Schritt «Etiketten der Adressen».
+  Mit dem kostenlosen `BLOCKSCOUT_API_KEY` gelten laut Anbieter ein Tageskontingent und 5 Anfragen je Sekunde statt
+  der engen Drossel ohne Schlüssel: 100'000 Credits, je Abfrage 20 und für eine Seite Token-Zahlungen 30, also
+  mehrere tausend Abfragen. Gesehen am 28.11.2026: fünf Abfragen zu je 20 Credits.
 - TRM Labs erlaubt ohne Schlüssel 100 Anfragen am Tag je Internetanschluss. Ein Geldfluss auf Bitcoin braucht
   davon in der Regel eine, auf Ethereum und TRON eine je Stufe, bei vielen Stationen mehr. Ist das Kontingent
   erschöpft, steht TRM im Ergebnis als «nicht geprüft». Die Sanktionsliste von OFAC lädt das Gateway selbst, sie
   ist davon nicht betroffen.
+- Fällt eine Quelle der Zuordnung nur für einen Teil der Adressen aus, steht sie im `quellenstand` auf «fehler» mit
+  `teilweise`, und ihr Eintrag nennt unter `nicht_geprueft` die Adressen ohne Auskunft. `krypto_zuordnung` führt
+  dasselbe an jeder Adresse (dort die Namen der Quellen). Ein fehlendes Etikett heisst bei diesen Adressen «nicht
+  geprüft», nie «kein Eintrag».
 - Der Betreiber eines Explorers sieht, für welche Adressen ihr euch interessiert. Wer das vermeiden will, leitet
   über `OSINT_PROXY` oder trägt eigene Instanzen ein (`KRYPTO_BITCOIN_API` und weitere, siehe `.env.example`).
 - Jede Abfrage eines Laufs steht einzeln im Ermittlungsprotokoll, das errechnete Ergebnis als «Auswertung» mit
@@ -1186,11 +1203,11 @@ So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUE
 
 | Quelle | Einbindung | Art |
 |---|---|---|
-| Shodan | Gateway: `shodan_host`, `shodan_internetdb`, `shodan_dns`, `shodan_suche` | passiv |
-| VirusTotal | Gateway: `virustotal_ip`, `_domain`, `_datei`, `_url`, `_beziehungen`. Nur Abfragen, nie Uploads. | passiv |
-| Spur | Gateway: `spur_kontext` | passiv |
+| Shodan | Gateway: `shodan_host`, `shodan_internetdb`, `shodan_dns`, `shodan_suche`, dazu `shodan_kontingent` (liest nur das Kontingent) | passiv |
+| VirusTotal | Gateway: `virustotal_ip`, `_domain`, `_datei`, `_url`, `_beziehungen`, dazu `virustotal_kontingent` (liest nur das Kontingent). Nur Abfragen, nie Uploads. | passiv, bei IP-Adressen und Domains mit Vorbehalt (siehe unter der Tabelle) |
+| Spur | Gateway: `spur_kontext`, dazu `spur_kontingent` (liest nur das Kontingent) | passiv |
 | AbuseIPDB | Gateway: `abuseipdb_pruefen`, `abuseipdb_meldungen` | passiv |
-| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse der Ausgang eines Anonymisierungsdienstes ist: «ja», «kein Hinweis» oder «nicht geprüft». Der Rapport verlangt den Wert für jede IP. | passiv |
+| Einordnung einer IP: proxycheck.io, ipapi.is, RIPEstat, dazu AbuseIPDB und Spur | Gateway: `ip_einordnung`. Netz und Inhaber (mit Tatzeit: wer das Netz damals ankündigte und hielt), Art des Anschlusses je Quelle, und ob die Adresse zu einem Anonymisierungsdienst gehört: «ja», «kein Hinweis» oder «nicht geprüft». Ob als Ausgang oder als Eingang, steht bei der Quelle, die es nennt. Der Rapport verlangt den Wert für jede IP. Dazu `ipapi_kontingent` (liest nur das Kontingent von ipapi.is). | passiv |
 | urlscan.io | Gateway: `urlscan_suche`, `urlscan_ergebnis` (mit Seitentext und Bildschirmfoto), `urlscan_kontingent` und `urlscan_einreichen` | passiv, Einreichen aktiv und nur «private» |
 | web-check | Eigene Instanz per Docker. Gateway: `webcheck_passiv` (13 Prüfungen), `webcheck_aktiv` (27 Prüfungen) | passiv und aktiv |
 | Robin | Eigener MCP-Server des Projekts, läuft als Container mit Tor: suchen (16 Suchmaschinen) und Seiten lesen. Jeder Aufruf braucht die Zustimmung des Sachbearbeiters. Die Oberfläche prüft ihn stattdessen gegen die Freigabe `darkweb` und die Regeln für Robin (Untersuchungsbereich, Sperrliste vor dem Lesen). Der Hook sichert jede Antwort als Beleg `X-…` und hält fest, was sie belegt. `robin_investigate` und `robin_save_investigation` sind verboten: Sie öffneten Seiten ohne Prüfung gegen die Sperrliste und legten Ergebnisse ausserhalb der Fallakte ab. | Tor |
@@ -1202,13 +1219,16 @@ So sind die gewünschten Werkzeuge eingebunden. Details und Endpunkte: [docs/QUE
 | TeleGramSint | Menügesteuert. Drei seiner Abfragen sind nachgebaut: `telegram_kanalinfo`, `telegram_entitaet`, `telegram_suche`. Die Suche nach Telefonnummern ist bewusst weggelassen. | passiv, teils Personenbezug |
 | OSINT-Chan | Nachgebaut über die offizielle Lese-API: `chan_katalog`, `chan_thread`. Stichworte werden lokal gefiltert. | passiv |
 | Masto | Nachgebaut: `mastodon_instanz`, `mastodon_konto` | passiv, Konto mit Personenbezug |
-| Blockchain: mempool.space, Blockstream, Blockscout, Etherscan, TronGrid | Gateway: `krypto_adresse_pruefen`, `krypto_adresse`, `krypto_transaktionen`, `krypto_transaktion`, `krypto_geldfluss` | passiv |
+| Blockchain: mempool.space, Blockstream, Blockscout, Etherscan, TronGrid | Gateway: `krypto_adresse_pruefen`, `krypto_adresse`, `krypto_transaktionen`, `krypto_transaktion`, `krypto_geldfluss`, dazu `etherscan_kontingent` (liest nur das Kontingent von Etherscan) | passiv |
 | Zuordnung: OFAC, TRM Labs, Ransomwhere, WalletExplorer, Blockscout, Tronscan, Chainabuse, Iknaio | Gateway: `krypto_zuordnung`, und eingebaut in die übrigen Krypto-Werkzeuge | passiv |
 | Etikettenliste: GraphSense TagPacks | Lokale Liste im Repo (`gateway/listen`), fester Stand mit Prüfsumme. `krypto_zuordnung` und die übrigen Krypto-Werkzeuge schlagen darin nach, ohne dass eine Adresse den Rechner verlässt. Verwaltung: `python3 tools/listen.py` | lokal |
 | Kurse: DefiLlama, Europäische Zentralbank | Gateway: `krypto_kurs`, und eingebaut in die übrigen Krypto-Werkzeuge | passiv |
 
 **Passiv** heisst: Die Datenbank eines Dritten wird befragt, das Ziel merkt nichts. Der Anbieter sieht aber
-den Indikator. **Aktiv** heisst: Das Ziel wird aufgerufen und kann das bemerken.
+den Indikator. Bei VirusTotal ist «das Ziel merkt nichts» für IP-Adressen und Domains nicht zugesichert: Laut
+Anbieter wird jede abgefragte IP-Adresse und Domain gescannt, und was das am Ziel auslöst, sagt er nicht (siehe
+[docs/QUELLEN.md, «Was der Anbieter erfährt»](docs/QUELLEN.md#was-der-anbieter-erfährt)). **Aktiv** heisst: Das
+Ziel wird aufgerufen und kann das bemerken.
 
 Warum ein eigenes Gateway statt je eines fertigen MCP-Servers pro Dienst: eine Stelle für Protokoll, Rohdaten,
 Drossel und Cache, ein überschaubarer Code statt eines Dutzends fremder Server mit euren Schlüsseln, und kurze
@@ -1365,7 +1385,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 132 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 167 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1787,6 +1807,83 @@ PowerShell 7:
   einen Seitentext so durchreicht, dass der frühere Ausdruck für die Verweisliste ins Rechnen kam (der unklare Befund):
   Der Ausdruck ist trotzdem neu gefasst. Windows und macOS: Dort laufen die Selbsttests in der CI, gesehen ist dort
   nichts. Eine Gegenprüfung durch Sprachmodelle findet Fehler, sie belegt nicht, dass keine mehr da sind.
+- Die Schlüssel der Quellen sind vom 23. bis 29.11.2026 einzeln recherchiert und, wo ein Schlüssel eingetragen war, am
+  echten Dienst geprüft worden: Rate, Kontingent, Kosten je Abfrage, Bedeutung von HTTP 429, Bedingungen des Anbieters.
+  Recherchiert haben Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle, kein Mensch. Ein zweiter,
+  getrennter Auftrag hat die Angaben für sechs Schlüssel am 28.11.2026 an den Seiten der Anbieter nachgeprüft (Shodan,
+  VirusTotal, Spur, AbuseIPDB, proxycheck.io, Tronscan): von 44 Aussagen 42 bestätigt, eine unklar, eine Empfehlung
+  verworfen. Für die übrigen zehn (ipapi.is, urlquery, urlscan.io, ransomware.live, RapidAPI, Chainabuse, Etherscan,
+  Blockscout, TronGrid, Iknaio) folgte sie am 30.11.2026: von 186 Aussagen 147 bestätigt, 6 widerlegt, 27 unklar,
+  6 nicht prüfbar (fünf, weil sich Seiten von RapidAPI und TronGrid ohne Browser nicht lesen lassen, eine, weil die
+  Grenze von TronGrid ohne Schlüssel nur in der Antwort des Dienstes steht). Berichtigt sind die
+  widerlegten: ipapi.is setzt den Tageszähler um 00:00 UTC zurück, die Bedingungen von urlquery stehen unter einer
+  anderen Adresse, einen privaten Scan bei urlscan.io sieht jeder, der seine Kennung kennt, Chainabuse nennt Grenze
+  und Rest in Kopfzeilen, und TronGrid kostet mehr Abfragen, als dastand. Die unklaren sind als Beobachtung mit Datum
+  oder als «nicht belegt» gekennzeichnet.
+  Was sich danach am Gateway geändert hat, ist in drei Runden gegengeprüft worden, je mit getrennten Aufträgen für Kern,
+  IP-Einordnung, Krypto und Web, Verzeichnis und Doku. Runde 1: 63 Befunde (4 hoch, 16 mittel, 43 niedrig), ein zweiter
+  Auftrag prüfte jeden am Code nach: 59 bestätigt, 3 unklar, 1 widerlegt. Runde 2 prüfte die Korrekturen: 53 Befunde,
+  einer widerlegt. Runde 3 prüfte alles seit Runde 2: 18 Befunde, ein zweiter Auftrag bestätigte 17 und widerlegte einen.
+  Alle bestätigten Befunde sind behoben. Zu jeder Korrektur gehört ein Selbsttest, der ohne sie rot wird: In den
+  Gegenproben der Runden 2 und 3 (je eine Korrektur zurückgenommen) wurden 109 von 109 Fehlfassungen erkannt.
+  **Gefunden und behoben:**
+  - *Kern.* Ein «kein Treffer» galt im Fall so lange wie ein Treffer: Ein Scan, der noch lief, blieb 30 Tage «nicht
+    vorhanden». Die Wartezeit, die eine Quelle bei HTTP 429 nennt, stand nicht in der Meldung, ein Datum oder eine
+    unlesbare Angabe führte zu einem verfrühten zweiten Versuch, und HTTP 503 mit «Retry-After: 3600» wurde nach zwei
+    Sekunden wiederholt. Die E-Mail-Adresse des eigenen Kontos blieb in der Rohdatei, wenn die Quelle sie als Liste,
+    hinter einer Byte-Order-Mark, mitten in einem Text oder mit einer Zeichenfolge wie `\u0040` schrieb. Fragte das
+    Gateway eine Quelle nach einer Abweisung nicht mehr, stand für die übrigen Ziele nichts im Protokoll: Eine
+    Pflichtquelle blieb «offen» und verhinderte den Rapport, ohne dass sich die Abfrage nachholen liess. Jetzt steht für
+    jedes Ziel ein Eintrag «nicht gefragt (ausgesetzt)» mit Verweis auf die Abweisung, und er gilt als gefragt und
+    gescheitert.
+  - *IP-Einordnung.* Der Text schrieb «ist laut A und B der Ausgang eines Anonymisierungsdienstes», auch wenn keine
+    oder nur eine Quelle eine Rolle nennt, und für einen Tor-Eingang «ist ein Ausgang des Tor-Netzes». Jetzt heisst es
+    «gehört laut A und B zu einem Anonymisierungsdienst», und die Rolle steht bei der Quelle, die sie nennt, für die
+    Art, zu der sie genannt ist: Der Ausgang eines VPN ist kein Ausgang des Tor-Netzes. Führt proxycheck.io eine
+    Adresse als «anonym» ohne Art und Dienst (so gesehen für 8.8.8.8), nannte der Ansatzpunkt trotzdem einen «Betreiber
+    des Dienstes». ipapi.is: Ein Satellitenanschluss, ein DNS-Resolver und ein Mail-Gateway zählten als
+    Anonymisierungsdienst, «Tor» galt als Ausgang, obwohl der Anbieter damit jeden Knoten meint, und ein VPN beim
+    Zugangsanbieter als «Anschluss eines Unbeteiligten». Spur: Ein Firmenzugang zählte als Anonymisierungsdienst, die
+    Rolle eines von mehreren Tunneln galt für die ganze Adresse, eine Antwort für einen anderen Tag, eine leere und eine
+    für eine andere Adresse zählten für den Wert, und das Merkmal CALLBACK_PROXY allein ergab einen «Dienst» samt
+    «Betreiber». Eine Tatzeit ohne Uhrzeit erschien mit einer Uhrzeit, die in keinem Dokument stand. Eine Antwort aus
+    dem Fall-Cache galt als Auskunft «von jetzt»: Der Text nennt nun die Zeit je Quelle.
+  - *Rapport.* Er bildete zur IP eigene Sätze («ist laut A, B der Ausgang …»), auch für einen Eingang, einen
+    Tor-Knoten ohne genannte Rolle und einen gelöschten Eintrag, und nannte hinter «laut» jede befragte Quelle. Jetzt
+    übernimmt er den Ansatzpunkt des Gateways, nennt nur die Quellen, die die Adresse führen, und setzt Merkmal und
+    Zugang einer Firma zu jeder Empfehlung, die die Adresse betrifft.
+  - *Krypto.* Lehnte Etherscan eine Kette ab (kostenloser Schlüssel), brachen danach `krypto_transaktion` mit
+    Gegenprüfung und `krypto_geldfluss` auf dieser Kette ganz ab, obwohl Blockscout sie bedient. Nach einer Abweisung
+    (HTTP 403, 429) fragte der Geldfluss dieselbe Quelle bei jeder weiteren Station. Bei welcher Adresse eine Quelle der
+    Zuordnung ausfiel, stand nur für Chainabuse da: Jetzt steht «nicht geprüft» je Adresse bei jeder Quelle. Chainabuse:
+    Nach einer Abweisung fielen auch Adressen weg, deren Antwort schon im Fall lag, und eine sechs Tage alte Antwort trug
+    das Datum von heute. Rapport, Ermittlungsprotokoll und Oberfläche nannten eine nach einer Abweisung ausgesetzte
+    Abfrage «gefragt» oder schrieben sie Robin zu. Ein Beleg der Ablehnung galt über Fallakten hinweg.
+  - *Web.* urlscan.io: `has_more` sagt nicht, ob Treffer fehlen (gesehen: 397 Treffer, einer gezeigt, `has_more`
+    falsch). Fehlte die Gesamtzahl, hiess es fest «keine weiteren». Jede Antwort mit HTTP 400 hiess «Suchausdruck
+    berichtigen».
+  - *Verzeichnis und Doku.* Die Quellenangabe im Rapport erschien auch, wenn jede Abfrage beim Anbieter gescheitert
+    war. Mehrere Sätze sagten mehr zu, als der Code hielt (Kopfzeilen im Protokoll bei jeder Abfrage, «wiederholt
+    nie»). RapidAPI Telegram liess sich als Pflichtquelle nie erfüllen. `fall_status` nannte die Grenzen eines
+    Schlüssels auch ohne Schlüssel und zählte jeden Protokolleintrag als Abfrage. Das Datenblatt der IP-Einordnung las
+    Felder, die es nicht gibt, und liess sich als gespeichertes Dokument nicht rollen.
+
+  **Gesehen** (28. bis 30.11.2026, Linux, Prüfumgebung, mit den eingetragenen Schlüsseln): 167 Selbsttests bestanden,
+  auch wie unter WSL und mit den schlichten Zeichen der Windows-Konsole. Über das Gateway am echten Dienst: die
+  Kontoabfragen von Shodan (plan «oss», 0 Query-Credits), VirusTotal (240 je Stunde, 500 je Tag), ipapi.is (1000 je
+  Tag, die E-Mail-Adresse des Kontos ersetzt), urlscan.io (Grenzen je Aktion, Tag, Stunde, Minute) und Etherscan
+  (100'000 Credits je Tag, Optimism im kostenlosen Paket abgelehnt); die Kopfzeilen zu Grenze und Rest bei AbuseIPDB,
+  urlscan.io, urlquery (v1 und v2), ransomware.live und Blockscout; urlscan.io mit 397 Treffern und `has_more`
+  falsch; `ip_einordnung` für 8.8.8.8 und 185.220.101.1 (mit Tatzeit 14.11.2026) am 28. und 29.11.2026 mit dem neuen
+  Wortlaut, darunter Antworten aus dem Fall-Cache mit der Zeit je Quelle. `tools/pruefen.py --live`: 22 von 23
+  befragten Quellen antworteten. Chainabuse am 30.11.2026 mit einer Abfrage: HTTP 200 mit den Kopfzeilen
+  ratelimit-limit 750 und ratelimit-remaining 500, deren Bedeutung der Anbieter nicht dokumentiert.
+  **Nicht geprüft:** Spur, RapidAPI und Iknaio (am 30.11.2026 kein Schlüssel beim Eigentümer), Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
+  Chainabuse oder Etherscan wegen Drossel, «server too busy», HTTP 503 mit `Retry-After` an einem echten Dienst: nur
+  gegen Attrappen nach den Unterlagen der Anbieter. Die Wayback Machine war am 28.11.2026 nicht erreichbar. Was
+  proxycheck.io und AbuseIPDB mit «Tor» meinen (Ausgang oder jeder Knoten), ist nicht belegt; ExoneraTor ist nicht
+  abgefragt. Windows und macOS: Dort laufen
+  die Selbsttests in der CI.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

@@ -45,6 +45,15 @@
   "art": "echt"
  },
  {
+  "name": "etherscan_kontingent",
+  "werkzeug": "etherscan_kontingent",
+  "quelle": "Etherscan",
+  "ziel": "Kontingent",
+  "datei": "etherscan_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
+  "art": "echt"
+ },
+ {
   "name": "ip_abruf.abuseipdb",
   "werkzeug": "ip_abruf",
   "quelle": "AbuseIPDB",
@@ -95,7 +104,16 @@
   "quelle": "Gateway",
   "ziel": "185.220.101.1",
   "datei": "ip_einordnung.json",
-  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 29.11.2026; E-Mail-Adressen ersetzt, Listen und Texte vollständig (Erklärung und Ansatzpunkt entstehen aus ihnen)",
+  "art": "echt"
+ },
+ {
+  "name": "ipapi_kontingent",
+  "werkzeug": "ipapi_kontingent",
+  "quelle": "ipapi.is",
+  "ziel": "Kontingent",
+  "datei": "ipapi_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; die Liste auf zwei Einträge gekürzt, die E-Mail-Adresse des Kontos vom Gateway ersetzt",
   "art": "echt"
  },
  {
@@ -369,6 +387,15 @@
   "art": "echt"
  },
  {
+  "name": "shodan_kontingent",
+  "werkzeug": "shodan_kontingent",
+  "quelle": "Shodan",
+  "ziel": "Kontingent",
+  "datei": "shodan_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
+  "art": "echt"
+ },
+ {
   "name": "shodan_suche",
   "werkzeug": "shodan_suche",
   "quelle": "Shodan",
@@ -384,6 +411,15 @@
   "ziel": "198.51.100.23",
   "datei": "spur_kontext.json",
   "herkunft": "aus dem Musterfall: erfunden nach der Dokumentation der Quelle; keine echte Antwort gesehen",
+  "art": "erfunden"
+ },
+ {
+  "name": "spur_kontingent",
+  "werkzeug": "spur_kontingent",
+  "quelle": "Spur",
+  "ziel": "Kontingent",
+  "datei": "spur_kontingent.json",
+  "herkunft": "erfunden nach Dokumentation (Beispielantwort auf docs.spur.us/context-api/endpoints, gelesen am 28.11.2026)",
   "art": "erfunden"
  },
  {
@@ -500,7 +536,7 @@
   "quelle": "Gateway",
   "ziel": "Kontingent",
   "datei": "urlscan_kontingent.json",
-  "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
   "art": "echt"
  },
  {
@@ -546,6 +582,15 @@
   "ziel": "8.8.8.8",
   "datei": "virustotal_ip.json",
   "herkunft": "echte Antwort der Quelle zu einem öffentlich bekannten Testwert, abgefragt am 16.11.2026; Listen auf zwei Einträge gekürzt, E-Mail-Adressen, Telefonnummern und freie Texte Dritter ersetzt",
+  "art": "echt"
+ },
+ {
+  "name": "virustotal_kontingent",
+  "werkzeug": "virustotal_kontingent",
+  "quelle": "VirusTotal",
+  "ziel": "Kontingent",
+  "datei": "virustotal_kontingent.json",
+  "herkunft": "echte Antwort der Quelle zum Schlüssel der Prüfumgebung, abgefragt am 28.11.2026; unverändert",
   "art": "echt"
  },
  {

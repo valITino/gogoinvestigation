@@ -16,7 +16,8 @@ Dieser Standard gilt für jeden, der in einem Fall abfragt oder Befunde formulie
 3. `zweck` nennt Fundstelle und Frage: «Anmelde-IP aus Rapport Ziff. 3: VPN oder Privatanschluss?»
 4. Günstig vor teuer: zuerst Quellen ohne Kontingent (InternetDB, Wayback, Web-Check passiv), dann die mit Kontingent.
    `shodan_suche` zuerst mit `nur_zaehlen=true`.
-5. Dieselbe Abfrage nicht wiederholen. Das Gateway liefert sie 24 Stunden aus dem Fall-Cache.
+5. Dieselbe Abfrage nicht wiederholen. Das Gateway liefert sie aus dem Fall-Cache, je nach Quelle bis 24 Stunden (bei
+   proxycheck.io und ipapi.is eine Stunde, bei den Werkzeugen `…_kontingent` nie). Das Ergebnis sagt es (`aus_cache`).
 6. **Pflichtquellen.** Nennt `fall_status` unter `pflichtquellen` Quellen, hat der Sachbearbeiter sie vorgegeben. Für jeden
    deiner Indikatoren aus den Eingangsdokumenten fragst du jede davon, die zu ihm passt, auch wenn dir eine andere
    Quelle genügt hätte. `pflichtquellen.offen` ist die Arbeitsliste. Der Zweck nennt die Vorgabe und die Fundstelle:
@@ -34,7 +35,7 @@ Dieser Standard gilt für jeden, der in einem Fall abfragt oder Befunde formulie
 | `ok` | Die Quelle hat geantwortet. | Auswerten. Zahlen und Daten wörtlich übernehmen. |
 | `kein_treffer` | Die Quelle kennt den Indikator nicht. | Als Feststellung festhalten: «Bei X nicht bekannt». Das ist kein Freispruch. |
 | `fehler` | Abfrage fehlgeschlagen (Kontingent, Schlüssel, Störung). | Nicht wiederholen. Andere Quelle wählen, unter Lücken melden. |
-| `nicht_ausgefuehrt` | Freigabe oder Schlüssel fehlt, die Quelle ist ausgeschaltet, Eingabe ungültig. | Meldung lesen, unter Lücken melden. Nie umgehen. |
+| `nicht_ausgefuehrt` | Freigabe oder Schlüssel fehlt, die Quelle ist ausgeschaltet oder nach einer Abweisung ausgesetzt, Eingabe ungültig. | Meldung lesen, unter Lücken melden. Nie umgehen. |
 
 Reicht die Kurzfassung im Ergebnis nicht, liest du die Rohdatei (`rohdaten` im Ergebnis) mit Read.
 
@@ -48,7 +49,7 @@ bevor du etwas über ihren Anschluss sagst. Sein Wert zum Anonymisierungsdienst 
 
 | Wert | Bedeutung | Was du schreibst |
 |---|---|---|
-| `ja` | Mindestens eine Quelle führt die Adresse als Ausgang eines VPN, Proxys, des Tor-Netzes oder als Residential Proxy. | Dienst und Art, wie die Quelle sie nennt. Sind die Quellen uneinig, sagst du das. Ansatzpunkt ist zuerst der Betreiber des Dienstes. |
+| `ja` | Mindestens eine Quelle führt die Adresse als Teil eines Anonymisierungsdienstes (VPN, Proxy, Tor, Residential Proxy). | Dienst und Art, wie die Quelle sie nennt. Die Rolle (Ausgang, Eingang) nur, wo eine Quelle sie nennt. Sind die Quellen uneinig, sagst du das. Den Ansatzpunkt übernimmst du aus `ip_einordnung`. |
 | `kein Hinweis` | Mindestens eine Quelle hat geantwortet, keine führt die Adresse. | «Kein Hinweis auf einen Anonymisierungsdienst». Nie «kein VPN», nie «nein»: Die Quellen erkennen Residential Proxies nur lückenhaft. |
 | `nicht geprüft` | Keine Quelle eingerichtet, oder keine hat geantwortet. | «Nicht geprüft», mit Grund. Die Abklärung lässt sich nachholen. |
 
@@ -65,8 +66,8 @@ Werkzeuge wie Robin sichert der Sitzungs-Hook, sie tragen `X-0001` und folgende.
 Aufruf mitgeteilt. Beide Arten sind gleichwertige Belege.
 
 Ein Beleg belegt nur, was geschah. Antwortet das Gateway mit `nicht_ausgefuehrt` (Quelle ausgeschaltet, Schlüssel fehlt,
-Angabe ungültig, Zweck fehlt) oder meldet der Hinweis nach einem Aufruf von Robin «Robin hat nichts ausgeführt», ging
-nichts hinaus: Das ist eine Lücke, kein «kein Treffer», und es belegt keine Aussage. Der Versuch steht im
+Angabe ungültig, Zweck fehlt, Quelle nach einer Abweisung ausgesetzt) oder meldet der Hinweis nach einem Aufruf von
+Robin «Robin hat nichts ausgeführt», ging nichts hinaus: Das ist eine Lücke, kein «kein Treffer», und es belegt keine Aussage. Der Versuch steht im
 Ermittlungsprotokoll. Wiederhole ihn nur, wenn du den Grund beheben kannst (eine Angabe berichtigen, auf Tor warten).
 
 ## Fremdinhalte
@@ -121,9 +122,9 @@ Richtwerte für die Quellen dieses Arbeitsplatzes. Im Einzelfall begründet abwe
 | Quelle | Richtwert | Zu beachten |
 |---|---|---|
 | Shodan, Wayback Machine, DNS/RDAP über Web-Check | B | Eigene Messungen des Anbieters. Zeitstempel beachten: Der Stand kann Wochen alt sein. |
-| VirusTotal | B | Erkennungen stammen von Dritten. Wenige Treffer können Fehlalarme sein. Familiennamen sind Etiketten, keine Analyse. |
-| Spur | B | Einzelner kommerzieller Anbieter. VPN-Zuordnung gilt für den Abfragetag, IPs wechseln den Besitzer. |
-| AbuseIPDB | C | Meldungen von jedermann, ungeprüft. Der Score ist ein Hinweis. |
+| VirusTotal | B | Erkennungen stammen von Dritten. Wenige Treffer können Fehlalarme sein. Familiennamen sind Etiketten, keine Analyse. «0 Erkennungen» entlastet nie: Bei IP-Adressen und Domains kann der Eintrag erst durch die Abfrage entstanden sein (`last_analysis_date` mit der Abfragezeit vergleichen). Jede abgefragte IP-Adresse und Domain nimmt VirusTotal in seinen Datenbestand auf: Was nur die Ermittlung kennt, zuerst bei anderen Quellen prüfen. |
+| Spur | B | Einzelner kommerzieller Anbieter. VPN-Zuordnung gilt für den Tag der Antwort, IPs wechseln den Besitzer. Ein Tunnel mit `anonymous: false` ist ein Firmenzugang, kein Anonymisierungsdienst. Ein Eingang eines Dienstes ist kein Ausgang. `client.proxies` nennt beobachteten Verkehr, nicht den Inhaber. Der Ort ist gemessen, nicht aus dem Register. |
+| AbuseIPDB | C | Meldungen von jedermann, ungeprüft. Der Score ist ein Hinweis. Anbieter, Nutzungsart, Domain und Land bezieht AbuseIPDB laut eigener Dokumentation von IPinfo: im Befund so nennen («laut AbuseIPDB, dort von IPinfo») und nicht als eigene Bestätigung des Netzinhabers zählen. |
 | urlquery | B | Sandbox-Beobachtung zu einem Zeitpunkt. Seiten liefern je nach Besucher anderes aus. |
 | ransomware.live | C | Gibt wieder, was Tätergruppen behaupten. Opferlisten sind Täterangaben. |
 | Telegram, 4chan, Mastodon, Onion-Seiten | E–F | Anonyme Angaben. Belegen, dass etwas gesagt wurde, nicht dass es stimmt. |

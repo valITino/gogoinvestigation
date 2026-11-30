@@ -1056,7 +1056,10 @@ class Bedienung:
             raise Fehler("Für diese Quelle gibt es keine Testabfrage.")
         if q.name in aus_namen(plattform.einstellung(EINSTELLUNG_AUS)):      # das Gateway führte das Werkzeug ohnehin nicht aus
             raise Fehler(f"{q.name} ist ausgeschaltet. Für eine Testabfrage zuerst wieder einschalten.")
-        plan =[{"quelle": q.name, "werkzeug": "urlscan_kontingent", "argumente": {}}] if d.get("kontingent") else \
+        stand = next((w for w in q.werkzeuge if w.endswith("_kontingent")), None)       # urlscan.io, Shodan, VirusTotal, Spur
+        if d.get("kontingent") and not stand:
+            raise Fehler(f"{q.name} hat kein Werkzeug, das den Stand des Kontingents liest.")
+        plan = [{"quelle": q.name, "werkzeug": stand, "argumente": {}}] if d.get("kontingent") else \
             [{"quelle": q.name, "werkzeug": q.test[0], "argumente": q.test[1]}]
         r = subprocess.run([python(), "-X", "utf8", "-c", pruefen.LIVE_SKRIPT, str(PROJEKT), json.dumps(plan)], cwd=str(PROJEKT), env=umgebung(),
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, stdin=subprocess.DEVNULL)
