@@ -341,6 +341,10 @@ td>a:has(.zelle){text-decoration:none}
 
 /* ---------- Werte, Felder, Bäume ---------- */
 .w{overflow-wrap:anywhere} .w.leer{color:var(--gedaempft);font-style:italic}
+/* In den Tabellen eines Datenblatts bricht ein Wert mit Wörtern («Beispiel Hosting AG») nur zwischen den Wörtern um. Mit «anywhere» zählt für die
+   Breite der Spalte nur ein Buchstabe: Neben den Kennungen, die nicht umbrechen, blieben «AS» und «Titel» 28 und 37 px breit, und eine Zeile wurde
+   bis 496 px hoch (gemessen am 30.11.2026, Datenblatt I-01 bei 1440 px). Wird die Tabelle so breiter als die Mitte, rollt sie für sich seitlich */
+table.daten td .w:not(.kennung){overflow-wrap:break-word}
 .orig,.einheit{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 dl.felder{display:grid;grid-template-columns:minmax(170px,28%) 1fr;gap:0;margin:var(--a-2) 0 var(--a-4);font-size:var(--g-2);line-height:var(--z-2)}
 dl.felder dt{padding:6px var(--a-3) 5px 0;border-bottom:1px solid var(--raster);color:var(--tinte-2)}

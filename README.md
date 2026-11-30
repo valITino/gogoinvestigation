@@ -1954,7 +1954,8 @@ PowerShell 7:
   an einem erfundenen Fall mit gestellten Antworten): 173 Selbsttests bestanden. Bei 1440, 1280, 1200, 900 und 700 px Breite
   je 225 Ansichten geöffnet, mit 11'140 sichtbaren Tabellenzellen: kein Querüberlauf der Mitte oder der Seite, keine Kennung
   und kein Befehl über mehr als eine Zeile. Breite Tabellen rollen für sich seitlich, die erste Spalte bleibt stehen: bei
-  1440 px in 8 Ansichten (Abdeckung, Scans von urlscan.io, Stationen des Geldflusses), bei 1280 px in 15 (dazu die Rohdaten),
+  1440 px in 9 Ansichten (Abdeckung, Berichte von urlquery, Scans von urlscan.io, Stationen, Enden und Transaktionen des
+  Geldflusses), bei 1280 px in 15 (dazu die Rohdaten), bei 1200 px in 18, bei 900 px in 26,
   bei 700 px in 69. «Belege» rollt ab 1280 px nicht mehr. Tastatur und Fokus, 21
   Prüfpunkte: Sprungverweis, die Reihenfolge Leiste, Kopfzeile, Fallband, Mitte, ein sichtbarer Rahmen an jedem Ziel auf diesem Weg,
   Markierung, Pfad und Ansage in 23 Adressen, Rückweg, Fach, Menü und Fallband mit Eingabe und Esc, Hilfezeichen, Sortieren,
@@ -1981,6 +1982,13 @@ PowerShell 7:
   Wegwerf-Projekt mit `tools/pdf.py` und `tools/anhang.py` erzeugt), «Rapport» (neue Breite von «Einfach erklärt») und
   «Graf» (ohne sichtbaren Unterschied). Bei 200 % stehen Kopfzeile (81 px) und Fallband (89 px) weiter fest über der Mitte
   (280 von 450 px), so wie es der Bauplan vorsieht.
+  **Nachgemessen** (30.11.2026, gleiche Umgebung, nach dem Zusammenführen mit dem Paket «Schlüssel und Kontingente»): Im
+  Datenblatt brachen in den Tabellen «Berichte» von urlquery und «Scans» von urlscan.io die Werte zu AS und Titel
+  Buchstabe für Buchstabe um («Beispiel Hosting AG»). Die Spalten waren 28 und 37 px breit, eine Zeile bis 496 px hoch.
+  Vor dem Umbau waren es 99 und 203 px, weil die Kennungen daneben umbrachen. Jetzt brechen solche Werte nur zwischen den
+  Wörtern um, die Zeilen sind höchstens 116 px hoch, und die Tabelle rollt für sich seitlich. Danach alle 225 Ansichten in
+  fünf Breiten neu gemessen: Die Zahlen oben sind die nach dieser Korrektur, kein Querüberlauf, keine umgebrochene
+  Kennung, keine Fehler in der Konsole, keine Anfrage nach aussen.
   **Nicht geprüft:** die bedienbare Oberfläche nach dem Umbau, also Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat,
   Rückfrage-Fenster, die Formulare unter «Freigaben» und «Bedienen» und die Meldungen nach einer Handlung: Ein Agent startet
   die Oberfläche nur mit `--nur-lesen`. Die 14 Bilder der bedienbaren Oberfläche zeigen deshalb den Stand vor dem Umbau.
