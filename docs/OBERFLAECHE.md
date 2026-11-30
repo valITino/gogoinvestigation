@@ -32,7 +32,8 @@ Code startet, ihr bestätigt mit Ja und beendet es mit `/exit`. Die Antwort gebt
 sie gefallen ist. Mit `n` geht es ohne weiter, dann fragt der nächste Start wieder. Im Modus «nur lesen» fragt niemand.
 
 Auf der ersten Seite der bedienbaren Oberfläche steht unter «So geht es», was zu tun ist: Fall anlegen, ermitteln,
-Ergebnisse holen. Der Kasten ist aufgeklappt, solange es ausser dem Musterfall keinen Fall gibt.
+Ergebnisse holen. Solange es ausser dem Musterfall keinen Fall gibt, steht der Kasten aufgeklappt gleich unter dem Titel, die
+drei Schritte nebeneinander. Danach steht er zugeklappt am Fuss der Seite.
 
 Unter WSL öffnet der Befehl den Browser von Windows, denn in WSL selbst gibt es meist keinen. Ob dort wirklich ein
 Fenster aufging, kann er nicht feststellen. Deshalb steht die Adresse unter WSL immer auch im Terminal, und auf jedem
@@ -48,7 +49,7 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren. «Freigaben» führt zur Seite «Bedienen», wo die Freigaben heute stehen. Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Rohdaten, darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, an «Quellen» die bereiten von allen («14/28», sobald die Startseite einmal geladen ist). «Freigaben» führt zur Seite «Bedienen», wo die Freigaben heute stehen. Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
 | Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
@@ -135,10 +136,44 @@ der Fälle und die Meldung «Diese Adresse gibt es nicht.».
 
 ## Ansichten
 
+### Startseite: Fälle
+
+Die erste Seite (`#/`) sagt, was zu tun ist, und zeigt alle Fälle mit ihrem Stand:
+
+- **Kopf:** «Fälle», darunter die Zahl der Fälle und, wenn die Oberfläche bedienbar ist, wie viele Ermittlungen gerade laufen.
+  Rechts der Knopf «Neuer Fall» (nur bedienbar). Er ist gefüllt, solange nichts auf euch wartet.
+- **Braucht dich:** je Fall, dessen Stand Aufmerksamkeit braucht (Kette gebrochen, wartet auf dich, Akten ungeprüft, abgebrochen,
+  Angaben im Klartext, Unterlagen veraltet), eine Zeile mit Stand, Fall-ID, Satz und dem Knopf zum nächsten Schritt. Der Knopf der
+  ersten Zeile ist gefüllt. Bedienbar dazu, wenn Rückfragen ohne Antwort verfallen sind und wenn Claude Code auf dem Rechner fehlt.
+  Fünf Zeilen stehen da, der Rest hinter «alle n zeigen». Wartet nichts: «✓ Nichts wartet auf dich.»
+- **Fälle:** eine Tabelle mit Fall-ID (der Musterfall trägt die Marke «Muster»), Titel (darunter Eröffnung, Sachbearbeitung,
+  Klassifizierung), Stand, «Als Nächstes» (derselbe nächste Schritt wie im Fallband, als Verweis) und der Zeit des letzten
+  Protokolleintrags. Oben steht, was Aufmerksamkeit braucht, dann was läuft, ruht, offen und abgeschlossen ist, je die jüngste
+  Bewegung zuerst. Die ganze Zeile führt zur Fallübersicht. Der Stand kommt aus derselben Regel wie das Fallband. Für die
+  Protokollkette gilt hier, solange das Protokoll gleich bleibt, das Ergebnis der letzten Prüfung: Die Rohdateien prüft die
+  Oberfläche erneut, sobald der Fall offen ist. Bei
+  mehr als 40 Fällen rechnet die Seite den Stand für die 40 jüngsten, bei den übrigen steht «Stand: beim Öffnen». Eine
+  Fallakte, die sich nicht lesen lässt, steht als «– Fallakte nicht lesbar» da.
+- **Quellen:** eine Zeile, zum Beispiel «14 von 28 bereit · 14 ohne Schlüssel · 0 ausgeschaltet», darunter, welchen Quellen der
+  Schlüssel fehlt, und der Weg zur Seite «Quellen».
+
 ### 1. Fallübersicht
 
-Kennzahlen (Indikatoren, Abfragen, Quellen, Befunde, Antworten aus dem Fall-Cache, aktive Massnahmen), der Stand der
-Schritte, die offenen Punkte und die Abdeckung: eine Tabelle Indikator × Quelle. Jede Zelle zeigt einen von sieben
+Zuoberst der Auftrag (ein langer steht nach 220 Zeichen eingeklappt unter «mehr»). Dann der Block **Lage**: derselbe Stand
+wie im Fallband, ausgeschrieben, mit dem Knopf zum nächsten Schritt und einem zweiten Knopf, zum Beispiel «Rapport lesen» und
+«Ergebnisse holen» (das Fallband zeigt seinen Knopf dann nicht ein zweites Mal). «Stand laut Fallakte» heisst wie im Fallband:
+Die Oberfläche kennt keine laufende Sitzung, und dabei steht die Zeit des letzten Protokolleintrags. Im selben Block der
+**Fortschritt**: sechs Felder mit den Schritten (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je
+«erledigt», «offen» oder «nicht abgelegt» und woran die Oberfläche das erkennt (zum Beispiel «13 von 13 Befunden
+gegengeprüft»). Hervorgehoben ist der nächste offene Schritt. Die Felder sind eine Anzeige, kein Weg.
+
+Darunter vier **Kennzahlen**, jede führt hin: Indikatoren zur Liste der Indikatoren, Abfragen zu den Rohdaten, «Quellen genutzt»
+zur Abdeckung weiter unten, Befunde zum Rapport. Eine Zeile darunter nennt die Antworten aus dem Fall-Cache und die aktiven
+Massnahmen. Dann die **offenen Punkte** in drei Gruppen: Mängel (Protokollkette, fehlende oder fehlerhafte Befunde, Mängel der
+Prüfregeln), «Fehlgeschlagen, abgelehnt, nicht ausgeführt» (mit dem Beleg als Verweis) und Hinweise (Hinweise der Prüfregeln,
+Befunde ohne Gegenprüfung, Unterlagen, die älter sind als die Daten). Je Gruppe stehen fünf Zeilen da, der Rest hinter
+«alle n zeigen». Mit einer Vorgabe folgen die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
+Bedienbar steht am Fuss, was unter «Bedienen» sonst noch geht. Jede Zelle der Abdeckung zeigt einen von sieben
 Zuständen, als Zeichen und als Wort:
 
 | Zustand | Bedeutung |
@@ -673,12 +708,13 @@ wozu, und warum es fragt. Die Eingabe im Wortlaut und der Name des Werkzeugs ste
 
 ### Ergebnisse und Archiv
 
-Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat:
+Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Rohdaten stehen in
+der Leiste:
 
-- **Ansehen:** Rapport, Indikatoren, Rohdaten, Fallübersicht und Suche, je mit einem Satz, was dort zu finden ist.
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und
-  PDF zum Herunterladen. Dazu die Indikatorliste und das Protokoll als CSV und die Befunde als JSON. «Alle Unterlagen neu
-  erzeugen» ruft die Werkzeuge des Projekts auf.
+  PDF zum Herunterladen. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
+  JSON. «Alle Unterlagen neu erzeugen» ruft die Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die
+  Daten, ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt.
 - **Alles mitnehmen:** drei Archive (ZIP).
 
 | Archiv | Inhalt |

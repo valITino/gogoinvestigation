@@ -207,21 +207,57 @@ a.kachel:hover{border-color:var(--tinte-2)}
 p.leer,div.leer{margin:var(--a-4) 0;padding:var(--a-5);border:1px dashed var(--achse);border-radius:var(--r-2);color:var(--tinte-2);text-align:center}
 
 /* ---------- Lage, Fortschritt, «Braucht dich», Reiter: Bausteine der Startseite und der Fallübersicht ---------- */
-section.lage{margin:var(--a-4) 0 var(--a-5);padding:var(--a-4);border-radius:var(--r-2);background:var(--flaeche-2)}
+/* Seitenkopf: links Titel und Kennzeile, rechts die Handlung */
+.seitenkopf{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--a-3) var(--a-5);margin:0 0 var(--a-5)}
+.seitenkopf h1{margin:0}
+.seitenkopf p.kennzeile{margin:var(--a-1) 0 0}
+.seitenkopf>.knopf{flex:none}
+p.nichts{margin:var(--a-2) 0 var(--a-4);color:var(--tinte-2)}
+/* Block «Lage» der Fallübersicht: das Zeichen gross, Zeichen und Wort, der Satz, rechts die Knöpfe. Darunter der Fortschritt in sechs Feldern */
+section.lage{margin:var(--a-4) 0 var(--a-5);padding:var(--a-4) var(--a-5);border-radius:var(--r-2);background:var(--flaeche-2)}
 section.lage.s-kritisch{background:var(--kritisch-hell)}
 section.lage.s-achtung{background:var(--warnung-hell)}
 section.lage .haupt{min-height:40px;padding:9px var(--a-4)}
+.lage-kopf{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--a-3) var(--a-4)}
+.lage-zeichen{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--r-rund);background:var(--flaeche);
+  font:700 var(--g-6)/1 var(--schrift)}
+.lage-zeichen.z-gut{background:var(--gut-hell)} .lage-zeichen.z-warnung{background:var(--flaeche)} .lage-zeichen.z-kritisch{background:var(--flaeche)}
+.lage-zeichen.z-leer{border:1px dashed var(--achse);background:none}
+.lage-zeichen.z-laeuft::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--gut);animation:puls 1.6s ease-in-out infinite}
+.lage-text{flex:1 1 320px;min-width:0}
+p.lage-wort{margin:0;font-size:var(--g-2);line-height:var(--z-2)}
+p.lage-aussage{margin:var(--a-1) 0 0;font:600 var(--g-6)/var(--z-6) var(--schrift);overflow-wrap:anywhere}
+p.lage-unter{margin:var(--a-1) 0 0;color:var(--tinte-2)}
+.lage-knoepfe{flex:none;display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin-left:auto}
+section.lage>p.klein{margin:var(--a-2) 0 0}
 ol.fortschritt{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--a-2);margin:var(--a-4) 0 0;padding:0;list-style:none}
-ol.fortschritt li{margin:0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche);
+ol.fortschritt li{display:flex;flex-direction:column;margin:0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche);
   font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2);min-width:0;overflow-wrap:anywhere}
+ol.fortschritt .nr{font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--gedaempft);font-variant-numeric:tabular-nums}
+ol.fortschritt .name{font-weight:600}
+ol.fortschritt .klein{margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
 ol.fortschritt li.erledigt{color:var(--tinte)}
-ol.fortschritt li[aria-current="step"]{border-color:var(--tinte);color:var(--tinte);font-weight:600}
+ol.fortschritt li.erledigt .wort{color:var(--gut-text)}
+ol.fortschritt li[aria-current="step"]{border-color:var(--tinte);color:var(--tinte)}
 ol.fortschritt li.uebersprungen{border-style:dashed}
-ul.braucht-dich{margin:var(--a-3) 0;padding:0;list-style:none}
+ul.braucht-dich{margin:var(--a-3) 0 var(--a-4);padding:0;list-style:none}
 ul.braucht-dich>li{display:flex;flex-wrap:wrap;gap:var(--a-2) var(--a-3);align-items:center;margin:var(--a-2) 0;padding:var(--a-2) var(--a-3);
   border:1px solid var(--achse);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--flaeche)}
 ul.braucht-dich>li.s-kritisch{border-left-color:var(--kritisch)}
-ul.braucht-dich>li>:last-child{margin-left:auto}
+ul.braucht-dich .bd-satz{flex:1 1 280px;min-width:0}
+ul.braucht-dich>li>.knopf:last-child{margin-left:auto}
+/* Kennzahlen: eine Kachel, die an eine Stelle derselben Ansicht führt, ist ein Knopf und sieht aus wie die übrigen */
+.kachel>span{display:block}
+button.kachel{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:0;width:100%;min-height:0;padding:var(--a-3) var(--a-4);border-color:var(--achse);
+  color:inherit;font:inherit;text-align:left;transition:border-color var(--dauer-1)}
+button.kachel:hover{border-color:var(--tinte-2);background:var(--flaeche)}
+section.offene ul.punkte{margin:var(--a-1) 0 var(--a-2)}
+section.offene h3 .klein{font-weight:400}
+details.punkte-mehr>summary,details.mehr>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+details.mehr{margin:var(--a-1) 0 var(--a-2)}
+p.weitere-schritte{margin-top:var(--a-6);padding-top:var(--a-3);border-top:1px solid var(--raster)}
+@media (max-width:1100px){ol.fortschritt{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){ol.fortschritt{grid-template-columns:repeat(2,minmax(0,1fr))}}
 nav.reiter{display:flex;flex-wrap:wrap;gap:var(--a-4);margin:var(--a-3) 0;border-bottom:1px solid var(--raster)}
 nav.reiter>a{padding:6px 0;border-bottom:2px solid transparent;color:var(--tinte-2);text-decoration:none}
 nav.reiter>a:hover{color:var(--tinte)}
@@ -242,6 +278,8 @@ td .marke{vertical-align:top}
 td time{white-space:nowrap}
 /* Liste der Indikatoren: Die Spalte «Wert» ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach wenigen Zeichen um */
 table[data-name="Indikatoren"] td:nth-child(3){min-width:28ch}
+/* Liste der Fälle: Umbrechen darf der Titel, nicht der nächste Schritt und nicht die Köpfe */
+table[data-name="Fälle"] th,table[data-name="Fälle"] td:nth-child(4){white-space:nowrap}
 /* Suche: «Treffer» und «Auszug» sind roher Text aus Protokoll und Rohdaten, oft ohne Umbruchstelle (Prüfsumme, JSON in einer Zeile).
    Sie brechen notfalls mitten im Wort um. Sonst wird die Tabelle breiter als die Mitte, und die ganze Ansicht rollt quer */
 table[data-name="Suche"] td:nth-child(2),table[data-name="Suche"] td:nth-child(3){overflow-wrap:anywhere}
@@ -349,7 +387,7 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
     --schatten-1:0 4px 16px rgba(13,16,20,.12);--schatten-2:0 16px 48px rgba(13,16,20,.28);
     color-scheme:light;
   }
-  #nav,#spur,#leiste,#rand,#hinweis,.sprung,.tabellenleiste,form.aktion,#rueckfrage-hinweis,#rueckfrage-ebene,.dialog-ebene{display:none}
+  #nav,#spur,#leiste,#rand,#hinweis,.sprung,.tabellenleiste,form.aktion,#rueckfrage-hinweis,#rueckfrage-ebene,.dialog-ebene,.lage-knoepfe{display:none}
   /* Leisten mit Filtern und Knöpfen tragen .nicht-drucken. Die Regel aus /basis.css verliert gegen jede Regel hier, die display setzt: deshalb nochmals */
   .nicht-drucken{display:none}
   body{background:#fff}

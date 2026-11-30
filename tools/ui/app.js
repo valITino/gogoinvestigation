@@ -27,6 +27,7 @@ const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, s
   fach: "", fachNeu: 0,       // das Fach rechts: zu (leer), «spur» oder «chat», und wie viele Einträge der Arbeitsspur seit dem Schliessen dazukamen
   klartext: false,            // die Ansicht trägt das Band «lokal, Klartext»
   rueckfragen: 0,             // so viele Rückfragen warten, über alle Fälle
+  quellenZahl: null,          // {bereit, alle}: für den Eintrag «Quellen» der Leiste, sobald die Liste der Fälle sie geliefert hat
   wege: [], eintrag: "", eintraege: 0, start: Date.now().toString(36), rollstand: new Map(),      // für den Rückweg: die Adressen im offenen Fall, und je Eintrag im Verlauf des Browsers der Rollstand
   spurAnzahl: null, spurHolt: false,      // Arbeitsspur: Zahl der Einträge laut Server, und ob gerade ein Abruf läuft
   aus: false };       // wahr nach «Alles abschalten»: Der Server ist beendet, das Fenster fragt nichts mehr ab
@@ -1169,6 +1170,8 @@ function navStand() {
   setzen("ermittlung", e ? ((e.zeichen ? e.zeichen + " " : "") + e.wort) : "", "", e ? "s-" + e.stufe : "");
   setzen("ergebnisse", n.ergebnisse || "", "", "s-achtung");
   setzen("indikatoren", da && zustand.indikatoren.length ? String(zustand.indikatoren.length) : "");
+  const q = zustand.quellenZahl;
+  setzen("quellen", q ? `${q.bereit}/${q.alle}` : "", q ? `${q.bereit} von ${q.alle} bereit` : "");
   // «Freigaben» führt dorthin, wo sie heute stehen: Das Ziel nennt der Server mit den Angaben zum Fall
   const freigaben = $('a[data-nav="freigaben"]', nav), titel = $(".nav-falltitel", nav);
   if (freigaben && n.ziele && n.ziele.freigaben) freigaben.setAttribute("href", weg("fall", zustand.fall, n.ziele.freigaben));
@@ -1455,6 +1458,7 @@ async function laden() {
       : bedienbar() && !a.fall && a.ansicht === "fehler" ? await senden("/api/klartext/fehler", {})
       : await holen(pfad);
     if (lauf !== zustand.lauf) return;
+    if (daten.quellen && typeof daten.quellen.bereit === "number") { zustand.quellenZahl = daten.quellen; navStand(); }        // aus der Liste der Fälle
     einsetzen(mitte, daten.html);
     // Der Balken des Ladens nimmt Platz am Anfang der Mitte ein: Er geht, bevor der Rollstand gesetzt wird, sonst liegt die Stelle danach um einen Abstand daneben
     mitte.removeAttribute("aria-busy");
@@ -1542,11 +1546,11 @@ function kopfTakt() {
 }
 
 function bandKnopf() {
-  // Ein gefüllter Knopf je Bildschirm, oder keiner: Zeigt die Ansicht schon das Ziel des Knopfs im Fallband, fällt er weg.
-  // Hat die Ansicht selbst einen gefüllten Knopf, tritt der im Band auf den zweiten Rang zurück
+  // Ein gefüllter Knopf je Bildschirm, oder keiner: Zeigt die Ansicht schon das Ziel des Knopfs im Fallband, fällt er weg, ebenso, wenn sie
+  // denselben Knopf selbst trägt (Block «Lage» der Fallübersicht). Hat die Ansicht einen anderen gefüllten Knopf, tritt der im Band auf den zweiten Rang zurück
   const knopf = $("#kopf [data-naechster]");
   if (!knopf) return;
-  knopf.hidden = zustand.ansicht === knopf.dataset.naechster;
+  knopf.hidden = zustand.ansicht === knopf.dataset.naechster || $$("#mitte [data-naechster]").some(k => k.dataset.naechster === knopf.dataset.naechster);
   knopf.classList.toggle("haupt", !$("#mitte .haupt"));
 }
 
@@ -1702,6 +1706,17 @@ function einrichten(wurzel, a) {
   }
   const form = $(".suchform", wurzel);
   if (form) form.addEventListener("submit", (e) => { e.preventDefault(); location.hash = weg("fall", a.fall, "suche", $("#suchfeld").value.trim()); });
+  // Ein Knopf, der an eine Stelle derselben Ansicht führt (Kachel «Quellen genutzt», «Offene Punkte»): Er rollt hin, setzt den Fokus dorthin
+  // und lässt die Adresse, wie sie ist. Im Hash stehen die Ansichten
+  for (const k of $$("button[data-sprung]", wurzel)) {
+    k.addEventListener("click", () => {
+      const ziel = $$("[data-sprungziel]", wurzel).find(z => z.dataset.sprungziel === k.dataset.sprung);
+      if (!ziel) return;
+      ziel.tabIndex = -1;
+      ziel.scrollIntoView({ block: "start" });
+      ziel.focus({ preventScroll: true });
+    });
+  }
   // Wo ein Wert in der Rohdatei steht und was eine Zeit im Original war, zeigt das Schild beim Zeiger
   $$("[data-stelle]", wurzel).forEach(w => { if (!w.dataset.schild) w.dataset.schild = "Stelle in der Rohdatei: " + (w.dataset.stelle || "(die ganze Antwort)"); });
   $$("time[title]", wurzel).forEach(t => { t.dataset.schild = t.title; t.removeAttribute("title"); });

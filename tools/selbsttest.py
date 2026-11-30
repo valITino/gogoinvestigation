@@ -7081,6 +7081,10 @@ def _():
             and "img-src 'self'" in csp and "form-action 'none'" in csp and "http" not in csp, csp
         liste = json.loads(holen("/api/faelle")[2])
         assert {f["id"] for f in liste["faelle"]} >= {OBERFL, MUSTER, FALL} and not verstoesse(liste["html"], "x")
+        # dazu je Fall Stand und Stufe der Lage und einmal die Zahl der bereiten Quellen (für die Leiste). Die übrigen Schlüssel bleiben
+        muster_ = next(f for f in liste["faelle"] if f["id"] == MUSTER)
+        assert (muster_["stand"], muster_["stufe"]) == ("✓ abgeschlossen", "gut") and all({"stand", "stufe", "titel", "eroeffnet"} <= set(f) for f in liste["faelle"]), muster_
+        assert liste["quellen"] == {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())} and set(liste) == {"titel", "html", "faelle", "quellen"}
         for fall in (u["fall"], u["muster"]):
             q = urllib_quote(fall.id)
             for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):
@@ -7399,6 +7403,27 @@ def _():
         assert ui_seiten.lage(elf)["regel"] == 12, "ein neu erzeugtes Dokument gilt sofort"
         abfrage("LAGE-0011")
         assert ui_seiten.lage(elf)["regel"] == 11, "ein neuer Protokolleintrag macht das Dokument älter als die Daten"
+        # ---- Die Startseite: «Braucht dich» nach Regel, je Fall Stand und nächster Schritt. Eine Fallakte, die sich nicht lesen lässt, bricht sie nicht
+        kaputt = akte("LAGE-0030")
+        os.chmod(kaputt / "fall.json", 0o644)
+        plattform.text_schreiben(kaputt / "fall.json", "{kaputt")
+        grenze = ui_seiten.FAELLE_GRENZE
+        ui_seiten.FAELLE_GRENZE = 10_000        # im Wegwerf-Projekt liegen viele Fälle ohne Eröffnungsdatum: Sie stünden sonst hinter der Grenze
+        try:
+            stand = ui_seiten.faelle_stand()
+            text = Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
+        assert ui_seiten.stand_text(stand["LAGE-0001"]) == "✕ Kette gebrochen" and ui_seiten.stand_text(stand["LAGE-0003"]) == "! Akten ungeprüft", stand["LAGE-0001"]
+        assert ui_seiten.stand_text(stand["LAGE-0030"]) == "– Fallakte nicht lesbar" and stand["LAGE-0030"]["lage"] is None and ui_seiten.stand_text(stand[MUSTER]) == "✓ abgeschlossen"
+        braucht = text[text.index("Braucht dich ("):text.index("Fälle (")]
+        assert braucht.index("LAGE-0001") < braucht.index("LAGE-0003") < braucht.index("LAGE-0007") and MUSTER not in braucht and "LAGE-0030" not in braucht, braucht[:400]
+        assert "– Fallakte nicht lesbar" in text and "Ansehen und bereinigen" not in text and "Akten ansehen" in braucht, "nur lesen: Der Knopf führt zum Ansehen"
+        ui_seiten.FAELLE_GRENZE = 0         # über der Grenze rechnet die Liste nichts: Der Stand steht beim Öffnen da
+        try:
+            assert all(not e["gerechnet"] and e["lage"] is None for e in ui_seiten.faelle_stand().values()) and "Stand: beim Öffnen" in Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
         # ---- Der Server reicht Sitzung und Modus durch und gibt dem Skript dieselbe Aussage mit: lage und nav neben html, titel, indikatoren
         server = ui_server.starten(0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -7439,6 +7464,38 @@ def _():
     seite = Seite(ui_seiten.kopf(u["fall"]))
     zeile = next(a for t, a in seite.elemente if t == "div" and a.get("class") == "fallzeile")
     assert zeile["data-titel"] == "Oberfläche " + BOESE and zeile["data-fall"] == OBERFL and "Oberfläche " + BOESE in seite.text and not {"script", "img"} & seite.namen()
+
+
+@test("Oberfläche, Verweise: Jeder Verweis in eine Ansicht des Musterfalls führt zu einer Ansicht, die es gibt. Gesammelt aus Fallband, Startseite, "
+      "jeder Ansicht und den Bildschirmen der Bedienung im Modus «nur lesen»")
+def _():
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    server = ui_server.starten(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def holen(weg: str) -> tuple[int, dict]:
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+        try:
+            c.request("GET", weg)
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            c.close()
+    try:
+        html_ = [ui_seiten.kopf(muster), ui_seiten.faelle_seite(), ui_seiten.faelle_seite(True)]
+        html_ += [ui_server.ANSICHTEN[ansicht][1](muster, arg) for ansicht, arg in ui_ansichten(muster)]
+        html_ += [holen(f"/api/fall/{MUSTER}/{name}")[1]["html"] for name in ("uebersicht", "ermittlung", "akten", "bedienen", "zurueck", "ergebnisse")]
+        vorne = f"#/fall/{MUSTER}"
+        ziele = sorted({a["href"] for h in html_ for t, a in Seite(h).elemente if t == "a" and (a.get("href") == vorne or a.get("href", "").startswith(vorne + "/"))})
+        arten = {z[len(vorne):].lstrip("/").split("/")[0] or "uebersicht" for z in ziele}
+        assert len(ziele) > 100 and {"uebersicht", "rapport", "indikatoren", "indikator", "beleg", "roh", "rohdaten", "ergebnisse", "dokument"} <= arten, sorted(arten)
+        for ziel in ziele:
+            status, antwort = holen(f"/api/fall/{MUSTER}/{ziel[len(vorne):].lstrip('/') or 'uebersicht'}")
+            assert status == 200 and antwort.get("html"), f"{ziel}: {status} {str(antwort)[:160]}"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @test("Oberfläche, Kennzahlen zu nicht Ausgeführtem: Die Seite «Ergebnisse» zählt wie das Ermittlungsprotokoll. Was noch laufen kann, steht für sich als "
@@ -10182,6 +10239,50 @@ def _():
     assert any("Verlauf aus dem Chat" in h for h in hinweise)
     for f, abdruck in vorher.items():
         assert akte_abdruck(PROJEKT / "faelle" / f) == abdruck, f"{f}: Das Archiv hat die Fallakte verändert"
+
+
+@test("Oberfläche, ein gefüllter Knopf: In jedem HTML des Servers steht die Klasse «haupt» höchstens einmal, bedienbar und im Modus «nur lesen». "
+      "Er ist der nächste Schritt: auf der Startseite «Neuer Fall», solange nichts wartet, auf «Ergebnisse» das Erzeugen, wenn Unterlagen fehlen")
+def _():
+    u = bedien_vorbereiten()
+    port, korbseite = u["port"], u["korbseite"]
+
+    def gefuellt(html_: str) -> list[str]:
+        return [f'<{t} class="{a.get("class", "")}">' for t, a in Seite(html_).elemente if "haupt" in a.get("class", "").split()]
+
+    def ansicht(weg: str) -> str:
+        status, _kopf, inhalt = ui_anfrage(port, weg)
+        assert status == 200, f"{weg}: {status}"
+        return json.loads(inhalt)["html"]
+    gesehen = 0
+    for fall_id in (MUSTER, OBERFL, "BEDIEN-0001", "BEDIEN-0003"):
+        fall = ui_daten.Fall(fall_id)
+        je_art = {}     # jede Ansicht aus ANSICHTEN einmal, mit ihrem ersten Argument
+        for name, arg in ui_ansichten(fall):
+            je_art.setdefault(name, arg)
+        wege = [f"/api/fall/{fall_id}/{name}" + (f"/{urllib_quote(arg, safe='')}" if arg else "") for name, arg in je_art.items()]
+        wege += [f"/api/fall/{fall_id}/{name}" for name in ("kopf", "uebersicht", "ermittlung", "akten", "ergebnisse", "bedienen", "zurueck")]
+        bedienbar_ = [(weg, ansicht(weg)) for weg in wege] + [(f"Akten-Eingang {fall_id}", korbseite(fall_id)[1])]
+        lesend = [(f"{name} nur lesen", ui_server.ANSICHTEN[name][1](fall, arg)) for name, arg in je_art.items()]
+        lesend += [("Kopf nur lesen", ui_seiten.kopf(fall)), ("Fallübersicht nur lesen", ui_seiten.uebersicht(fall)), ("Ergebnisse nur lesen", ui_seiten.ergebnisse_seite(fall, False))]
+        for wo, html_ in bedienbar_ + lesend:
+            assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+            gesehen += 1
+    for wo, html_ in (("Fälle", ansicht("/api/faelle")), ("Fälle nur lesen", ui_seiten.faelle_seite(False)), ("Neuer Fall", korbseite("")[1])):
+        assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+        gesehen += 1
+    assert gesehen > 80, gesehen
+    # Startseite: «Neuer Fall» ist gefüllt, solange nichts auf den Sachbearbeiter wartet. Sonst ist es der Knopf der ersten Zeile von «Braucht dich»
+    wartet = {"regel": 3, "stufe": "achtung", "zeichen": "!", "wort": "Akten ungeprüft", "satz": "Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist.",
+              "unterzeile": "", "knopf": "Ansehen und bereinigen", "ziel": "akten", "zweit": "", "zweit_ziel": "", "laut_akte": False, "hinweise": []}
+    for lagen, erwartet in (({}, "#/neu"), ({MUSTER: {"lage": wartet, "zuletzt": "", "verfallen": "", "status": "", "lesbar": True, "gerechnet": True}},
+                                            f"#/fall/{MUSTER}/akten")):
+        s = Seite(ui_seiten.faelle_seite(True, lagen))
+        assert [a.get("href") for t, a in s.elemente if "haupt" in a.get("class", "").split()] == [erwartet], (erwartet, s.text[:300])
+    # Ergebnisse: Fehlen die Unterlagen, ist «Alle Unterlagen neu erzeugen» der eine gefüllte Knopf. Kein Archiv ist gefüllt, im Musterfall gar nichts
+    ohne = Seite(ansicht("/api/fall/BEDIEN-0001/ergebnisse"))
+    assert "noch nicht erzeugt" in ohne.text and [t for t, a in ohne.elemente if "haupt" in a.get("class", "").split()] == ["button"], ohne.text[:300]
+    assert not gefuellt(ansicht(f"/api/fall/{MUSTER}/ergebnisse")) and not gefuellt(ui_seiten.ergebnisse_seite(ui_daten.Fall("BEDIEN-0001"), False)), "nur lesen: nichts zu erzeugen"
 
 
 @test("Formate: Aus Word, OpenDocument, Excel, PowerPoint, RTF und E-Mail entsteht eine Textfassung im Speicher. Was sich nicht lesen lässt, sagt warum")

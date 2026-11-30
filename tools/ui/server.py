@@ -393,9 +393,26 @@ class Bearbeiter(BaseHTTPRequestHandler):
                                {"Content-Disposition": f'attachment; filename="{weg[1]}_{paket.dateiname(teile)}.zip"'})
         raise daten.NichtGefunden("Diese Adresse gibt es in der Oberfläche nicht.")
 
+    def lage_holen(self, fall: daten.Fall) -> tuple[dict, dict | None, bool]:
+        """Wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung: für das Fallband und den Block «Lage» der Fallübersicht,
+        damit beide dasselbe sagen. Dazu der Stand der Sitzung und ob die Oberfläche bedienbar ist."""
+        bedienbar = self.bedienung is not None
+        sitzung = sitzung_modul.stand(self.bedienung, fall.id)
+        return seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60), sitzung, bedienbar
+
     def api(self, weg: list[str], frage: dict) -> None:
         if weg == ["faelle"]:
-            return self.json({"titel": "Fälle", "html": seiten.faelle_seite(self.bedienung is not None), "faelle": daten.faelle()})
+            # Die Startseite: je Fall die Lage (leicht gerechnet, mit der Sitzung, die diese Oberfläche gestartet hat), was auf den Sachbearbeiter
+            # wartet, und die Quellen. Das Skript bekommt je Fall Stand und Stufe dazu und einmal die Zahl der bereiten Quellen (für die Leiste)
+            bedienbar = self.bedienung is not None
+            lagen = seiten.faelle_stand(bedienbar, self.zustand.fall, lambda fall_id: sitzung_modul.stand(self.bedienung, fall_id),
+                                        sitzung_modul.WARTEZEIT // 60)
+            fehlt = sitzung_modul.verfuegbar() if bedienbar else ""
+            faelle = [{**f, "stand": seiten.stand_text(lagen[f["id"]]) if f["id"] in lagen else "",
+                       "stufe": (lagen.get(f["id"], {}).get("lage") or {}).get("stufe", "")} for f in daten.faelle()]
+            q = seiten.quellen_zahlen()
+            return self.json({"titel": "Fälle", "html": seiten.faelle_seite(bedienbar, lagen, [fehlt] if fehlt else []), "faelle": faelle,
+                              "quellen": {"bereit": q["bereit"], "alle": q["alle"]}})
         if weg == ["rueckfragen"]:      # Rückfragen, die gerade auf den Sachbearbeiter warten, über alle Fälle: für den Dialog in jeder Ansicht
             fragen = sitzung_modul.offene_fragen(self.bedienung)
             antwort = {"anzahl": len(fragen), "html": formulare.rueckfrage_dialog(fragen)}
@@ -451,12 +468,13 @@ class Bearbeiter(BaseHTTPRequestHandler):
             if ansicht == "kopf":
                 # Das Fallband: wie der Fall steht und was als Nächstes dran ist, aus Fallakte und Sitzung. Daneben dieselbe Aussage für das
                 # Skript (lage) und was die Navigation an den Einträgen des Falls zeigt (nav)
-                bedienbar = self.bedienung is not None
-                sitzung = sitzung_modul.stand(self.bedienung, fall.id)
-                lage = seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60)
+                lage, sitzung, bedienbar = self.lage_holen(fall)
                 return self.json({"html": seiten.kopf(fall, lage), "titel": fall.daten.get("titel") or "",
                                   "indikatoren": [{"id": i.get("id"), "wert": i.get("wert"), "typ": i.get("typ")} for i in fall.indikatoren()],
                                   "lage": {k: lage[k] for k in ("regel", "stufe", "zeichen", "wort", "ziel")}, "nav": seiten.nav_stand(fall, sitzung, bedienbar)})
+            if ansicht == "uebersicht":     # dieselbe Lage wie im Fallband, und bedienbar die Wege zu den weiteren Schritten
+                lage, _sitzung, bedienbar = self.lage_holen(fall)
+                return self.json({"titel": f"Fallübersicht · {fall.id}", "html": seiten.uebersicht(fall, lage, bedienbar)})
             if ansicht in ANSICHTEN:
                 titel, bauen = ANSICHTEN[ansicht]
                 return self.json({"titel": f"{titel}{' ' + arg if arg and ansicht != 'suche' else ''} · {fall.id}", "html": bauen(fall, arg)})
