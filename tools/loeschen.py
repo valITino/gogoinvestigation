@@ -1092,9 +1092,9 @@ def root_vorspann(interaktiv: bool) -> list[str] | None:
 
 
 def andere_arbeitsplaetze(projekt: Path, projekte: list[str]) -> list[str]:
-    """Weitere Projektordner aus dem Verzeichnis, die es noch gibt. Was die Einrichtung installiert hat, brauchen auch sie."""
-    eigen = {_gleich(p) for p in _pfade(projekt)}
-    return [p for p in projekte if _gleich(p) not in eigen and all((Path(p) / k).is_file() for k in KENNZEICHEN)]
+    """Weitere Projektordner aus dem Verzeichnis, die es noch gibt. Was die Einrichtung installiert hat, brauchen auch sie.
+    Verglichen wird auf beiden Seiten aufgelöst: Derselbe Ordner, einmal über einen Verweis eingetragen, ist kein weiterer."""
+    return [p for p in projekte if not verzeichnis.gleicher_ordner(p, projekt) and all((Path(p) / k).is_file() for k in KENNZEICHEN)]
 
 
 def system_plan(projekt: Path, interaktiv: bool, docker_fremd: int | None, claude_fremd: int) -> dict:
