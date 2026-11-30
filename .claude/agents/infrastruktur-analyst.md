@@ -51,7 +51,7 @@ hältst dich an den Ermittlungsstandard.
     die Einträge gebraucht werden.
   - AbuseIPDB: Für eine Zeitachse zuerst `abuseipdb_pruefen` mit `meldungen` bis 100. `abuseipdb_meldungen` hat nur
     100 Abfragen am Tag.
-  - ipapi.is: 1'000 Abfragen am Tag, je `ip_einordnung` eine. Bei vielen IP-Adressen vorher `ipapi_kontingent` (kostet nichts).
+  - ipapi.is: 1'000 Abfragen am Tag, je `ip_einordnung` eine. Bei vielen IP-Adressen vorher `ipapi_kontingent` (kostete in der Prüfung nichts).
     Weist ipapi.is eine Abfrage ab, fragt das Gateway dort bis zu seinem Neustart nicht mehr: Für jede weitere IP nennt der
     `quellenstand` den Grund, die Stimme fehlt dann, melde das. Nach einem leeren Tageskontingent zeigt `ipapi_kontingent`
     weiter den Stand. Nach einer Sperre ruht auch `ipapi_kontingent`: nicht wiederholen.

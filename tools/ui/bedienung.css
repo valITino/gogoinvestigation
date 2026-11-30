@@ -1,322 +1,653 @@
-/* Bedienung der Oberfläche: Akten-Eingang, Auswahl, Chat, Rückfrage, Ergebnisse.
-   Eine eigene Datei, damit der Anhang für die Akte davon unberührt bleibt: tools/anhang.py bettet app.css ein. */
+/* Nur die Oberfläche: die Schale (Leiste, Kopfzeile, Fallband, Mitte, Fach), ihr Verhalten nach Breite, und alles, was die Bedienung braucht:
+   Formulare, Akten-Eingang, Chat, Rückfrage, Fenster, Meldungen, Quellen, Arbeitsplatz, Fehlerprotokoll.
+   Baut auf den Farbrollen, Massen und Bausteinen aus app.css auf und wird danach geladen: Bei gleichem Gewicht gilt, was hier steht.
+   Deshalb stehen auch die Regeln für den Druck des Gerüsts hier, am Ende der Datei.
+   Wie app.css gehört die Datei allein der Oberfläche: Die Datenblätter der Akte tragen tools/anhang_stil.css in sich. */
 
-/* Rechter Rand: oben die Arbeitsspur, darunter der Chat */
-#rand{border-left:1px solid var(--rand);background:var(--flaeche);display:flex;flex-direction:column;height:100vh;min-width:0}
-#rand[hidden]{display:none}
-#rahmen:has(#rand[hidden]){grid-template-columns:210px minmax(0,1fr)}
-#spur{border-left:0;height:auto;flex:1;min-height:0}
-#chatrand{border-top:2px solid var(--achse);max-height:60%}
-#chatrand[hidden]{display:none}
-@media (max-width:1100px){#rand{display:none}}
+/* ---------- Schale (Bauplan 3.1): links die Leiste, über der Mitte die Kopfzeile und, mit Fall, das Fallband, rechts das Fach.
+   Die Mitte rollt als einzige Fläche der Hauptspalte. Das Fach ist zu als Vorgabe: Dann ist seine Spalte 0 px breit ---------- */
+:root{--leiste-b:232px;--fach-b:0px}
+:root[data-fach]{--fach-b:360px}
+/* Knöpfe und Verweise als Knopf setzen display selbst: Was das Skript verbirgt (hidden), bliebe sonst stehen */
+[hidden]{display:none!important}
+html,body{height:100%}
+body{overflow:hidden}
+.sprung{position:absolute;left:-999px;top:0;z-index:80;padding:var(--a-2) var(--a-3);border-radius:var(--r-2);background:var(--erhoben);box-shadow:var(--schatten-1)}
+.sprung:focus{left:var(--a-2);top:var(--a-2)}
+#rahmen{display:grid;grid-template-columns:var(--leiste-b) minmax(0,1fr) var(--fach-b);height:100vh;height:100dvh}
+/* feste Spalten: Liegen Leiste oder Fach als Lade über der Mitte, rückt die Hauptspalte trotzdem nicht in ihre Spalte */
+#nav{grid-column:1} #haupt{grid-column:2} #rand{grid-column:3}
+#haupt{display:flex;flex-direction:column;min-width:0;height:100vh;height:100dvh}
+#leiste{position:relative;z-index:10;flex:none;border-bottom:1px solid var(--achse);background:var(--seite)}
+#kopf{position:relative;z-index:10;flex:0 0 auto;padding:0 var(--a-6);border-bottom:1px solid var(--achse);background:var(--flaeche-2)}
+#kopf:empty{display:none}
+#mitte{flex:1 1 auto;min-height:0;padding:var(--a-5) var(--a-6) 64px;overflow:auto;background:var(--flaeche);outline:none;--kleb-oben:calc(-1 * var(--a-5))}
+/* Lesetext höchstens 1120 px breit. Breite Tabellen und Bilder bekommen die ganze Breite, und mit jeder Tabelle ihre Leiste und ihr Fuss:
+   So steht «CSV» in jeder Ansicht bündig mit dem rechten Rand der Tabelle */
+#mitte>:not(.tabelle-breit):not(.breit):not(.tabellenleiste):not(.tabellenfuss){max-width:1120px}
+#mitte>h1:first-child,#mitte>.rueckweg+h1{margin-top:0}
+/* Die Mitte bekommt nach jedem Wechsel der Ansicht den Fokus (app.js), ohne Rahmen: Sonst stünde er nach jedem Schritt mit der Tastatur da.
+   Nach dem Sprungverweis «Zum Inhalt» zeigt sie ihn (das Skript setzt dann data-sprung, bis der Fokus weiterwandert) */
+#mitte[data-sprung]:focus{outline:2px solid var(--serie-text);outline-offset:-2px}
+/* nur für Vorleseprogramme: die Ansage nach einem Wechsel der Ansicht, die ausgeschriebene Form von «0/3» */
+.nur-text{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+/* Symbole: 16 px, nur Strich, in der Farbe der Schrift. Vom Server als <span class="sym" data-sym="…">, gezeichnet vom Skript */
+svg.sym{flex:none;width:16px;height:16px}
+span.sym{display:inline-flex;vertical-align:-3px}
 
-/* Erste Seite: «So geht es», die drei Schritte in der Oberfläche */
-.einstieg{border:1px solid var(--achse);border-radius:8px;padding:6px 12px;margin:10px 0 14px;max-width:78ch}
-.einstieg summary{cursor:pointer;font-weight:600}
-.einstieg ol{margin:8px 0 6px;padding-left:22px}
-.einstieg li{margin:4px 0}
+/* ---------- Leiste: oben der Arbeitsplatz, dazwischen der offene Fall (rollt für sich), unten angeheftet Verwaltung, Darstellung, Modus, Fassung.
+   «Hier bin ich» trägt Tinte (Strich, Fläche, Gewicht), nie Blau ---------- */
+#nav{display:flex;flex-direction:column;min-width:0;height:100vh;height:100dvh;overflow:hidden;border-right:1px solid var(--achse);background:var(--seite);
+  font-size:var(--g-3);line-height:var(--z-3)}
+#nav ul{margin:0;padding:0 var(--a-2);list-style:none}
+#nav li{margin:1px 0}
+/* 44 px wie die Kopfzeile daneben: eine Linie unter beiden */
+.nav-kopf{flex:none;display:flex;align-items:center;height:44px;padding:0 var(--a-4);border-bottom:1px solid var(--achse)}
+.nav-kopf a{font:650 var(--g-3)/var(--z-3) var(--schrift);color:var(--tinte);text-decoration:none;white-space:nowrap}
+#nav>ul.nav-gruppe{flex:none;padding-top:var(--a-2);padding-bottom:var(--a-2)}
+.nav-fall{flex:1 1 auto;min-height:0;overflow:auto;padding-bottom:var(--a-2)}
+.nav-fall:not(:empty){border-top:1px solid var(--raster)}
+.nav-fallkopf{display:flex;flex-direction:column;padding:var(--a-3) var(--a-4) 0}
+.nav-fallkopf .fallid{overflow:hidden;text-overflow:ellipsis}
+.nav-falltitel{overflow:hidden;font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2);white-space:nowrap;text-overflow:ellipsis}
+.nav-titel{margin:var(--a-3) 0 var(--a-1);padding:0 var(--a-4);font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--gedaempft)}
+#nav ul.nav-rest{margin-top:var(--a-2);padding-top:var(--a-2);border-top:1px solid var(--raster)}
+#nav a[data-nav]{display:flex;align-items:center;gap:var(--a-2);min-height:32px;padding:4px var(--a-2) 4px 9px;border-left:3px solid transparent;
+  border-radius:0 var(--r-2) var(--r-2) 0;color:var(--tinte);text-decoration:none}
+#nav a[data-nav] svg.sym{color:var(--tinte-2)}
+#nav a[data-nav]:hover{background:var(--auswahl)}
+#nav a[aria-current]{border-left-color:var(--tinte);background:var(--flaeche);font-weight:600}
+#nav a[aria-current] svg.sym{color:var(--tinte)}
+.nav-wort{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Zustand am Eintrag: immer Zeichen und Wort (das Skript setzt beides), die Farbe kommt nur dazu */
+.nav-stand{flex:none;font:500 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.nav-stand:empty{display:none}
+.nav-stand.s-achtung{color:var(--warnung-text)}
+.nav-stand.s-kritisch{color:var(--kritisch-text)}
+.nav-stand.s-laeuft::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--gut);vertical-align:1px;animation:puls 1.6s ease-in-out infinite}
+.nav-zahl{min-width:20px;height:20px;padding:0 6px;border-radius:var(--r-rund);background:var(--kritisch);color:#ffffff;
+  font:650 var(--g-1)/20px var(--schrift);text-align:center;font-variant-numeric:tabular-nums}
+.nav-fuss{flex:none;padding:var(--a-2) 0 var(--a-3);border-top:1px solid var(--achse)}
+/* Darstellung: System, Hell, Dunkel als drei verbundene Knöpfe, genau einer gedrückt */
+.darstellung{display:flex;margin:var(--a-2) var(--a-4) 0}
+.darstellung button{flex:1 1 0;padding:3px var(--a-1);border-radius:0}
+.darstellung button+button{margin-left:-1px}
+.darstellung button:first-child{border-radius:var(--r-2) 0 0 var(--r-2)}
+.darstellung button:last-child{border-radius:0 var(--r-2) var(--r-2) 0}
+.nav-modus{display:flex;align-items:center;gap:6px;margin:var(--a-2) var(--a-4) 0;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+#fassung p{margin:var(--a-2) var(--a-4) 0;font-size:var(--g-1);line-height:var(--z-1)}
 
-/* Pseudonymisierung: die Vorgabe auf dem lokalen Bildschirm, und «Risiko übernehmen» im Akten-Eingang */
-p.vorgabe{border-left:3px solid var(--achse);padding:6px 12px;margin:8px 0 14px;max-width:110ch;font-size:13.5px;color:var(--tinte-2)}
-details.risiko{border:1px solid var(--rand);border-radius:8px;padding:8px 14px;margin:12px 0;max-width:90ch}
-details.risiko>summary{cursor:pointer;font-weight:600}
-details.risiko[open]>summary{margin-bottom:6px}
+/* ---------- Kopfzeile: «Menü» (nur in schmalen Fenstern), der Pfad, im Fall die Suche und die Knöpfe zum Fach. Darunter, nur bei Bedarf,
+   eine stehende Zeile Auskunft (Fenster ohne Geheimnis, Fehler bei der Anmeldung) ---------- */
+.kopfzeile{display:flex;align-items:center;gap:var(--a-2) var(--a-3);min-height:43px;padding:0 var(--a-6)}
+.menue-knopf{display:none}
+.pfad{flex:1 1 auto;min-width:0;overflow:hidden}
+.pfad ol{display:flex;align-items:center;margin:0;padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2);white-space:nowrap}
+/* Wird es eng, gibt zuerst der Titel des Falls nach, dann der Name der Ansicht. Die Stufen davor bleiben ganz */
+.pfad li{flex:none;display:flex;align-items:center;gap:var(--a-1);margin:0}
+.pfad li+li{margin-left:var(--a-1)}
+.pfad li:last-child{flex:0 0 auto;min-width:0;max-width:60%}
+.pfad li.pfad-fall{flex:0 1 auto;min-width:0;max-width:none}
+.pfad li>*{flex:none}
+.pfad li svg.sym{width:12px;height:12px;color:var(--gedaempft)}
+.pfad a{color:var(--tinte-2);text-decoration:none}
+.pfad a:hover{color:var(--tinte);text-decoration:underline}
+.pfad [aria-current]{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--tinte);font-weight:600;text-overflow:ellipsis}
+.pfad li>.fallid{flex:none}
+.pfad li>.pfad-titel{flex:0 1 auto;min-width:0;max-width:320px;overflow:hidden;margin-left:var(--a-1);color:var(--gedaempft);text-overflow:ellipsis}
+form.suche{position:relative;flex:none;display:flex;align-items:center;margin:0}
+form.suche svg.sym{position:absolute;left:var(--a-2);color:var(--gedaempft);pointer-events:none}
+form.suche input{width:240px;padding-left:30px;font-size:var(--g-2)}
+.fachknopf{flex:none;padding:4px var(--a-3);font-size:var(--g-2);font-weight:500}
+.fachknopf[aria-expanded="true"]{border-color:var(--tinte);background:var(--auswahl)}
+.fach-zahl{color:var(--tinte-2);font-variant-numeric:tabular-nums}
+.fach-neu{font-size:var(--g-1);color:var(--gedaempft)}
+.fach-zahl:empty,.fach-neu:empty{display:none}
+#leiste p.auskunft{display:flex;align-items:center;gap:var(--a-2);margin:0;padding:6px var(--a-6);border-top:1px solid var(--raster);background:var(--neutral-hell);
+  font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte)}
+#leiste p.auskunft.fehler{background:var(--kritisch-hell);color:var(--kritisch-text)}
 
-/* Was die Ermittlung zu den Dokumenten gemeldet hat, und «nachbessern» in den Akten eines Falls */
-details.klartext-meldung,details.hinweis-vertrauen{flex-basis:100%;border:1px solid var(--warnung);border-left-width:3px;border-radius:8px;padding:8px 14px;margin:6px 0;background:var(--marke)}
-details.klartext-meldung>summary,details.hinweis-vertrauen>summary{cursor:pointer}
-details.klartext-meldung ul,details.hinweis-vertrauen ol{margin:6px 0;padding-left:22px}
-details.klartext-meldung p,details.hinweis-vertrauen p{margin:6px 0}
-details.nachbessern{margin:8px 0;max-width:90ch}
-details.nachbessern>summary{cursor:pointer}
-label.trotzdem{display:block;margin:8px 0 2px}
-label.trotzdem input{width:15px;height:15px;margin:0 4px 0 0;vertical-align:-2px}
+/* ---------- Rückweg, Schild, Meldungen ---------- */
+/* In einer Unteransicht die leise Zeile über dem Titel: «← zurück zu Rapport» */
+p.rueckweg{margin:0 0 var(--a-2);font-size:var(--g-2);line-height:var(--z-2)}
+p.rueckweg a{display:inline-flex;align-items:center;gap:6px;color:var(--tinte-2);text-decoration:none}
+p.rueckweg a:hover{color:var(--tinte);text-decoration:underline}
+/* Schild: beim Zeiger und beim Fokus, für gekürzte Werte, die Stelle in der Rohdatei, Originalzeiten. Es nimmt keine Maus */
+.schild{position:fixed;z-index:75;max-width:min(520px,calc(100vw - 16px));padding:var(--a-1) var(--a-2);border:1px solid var(--achse);border-radius:var(--r-2);
+  background:var(--erhoben);color:var(--tinte);box-shadow:var(--schatten-1);font:400 var(--g-1)/var(--z-1) var(--schrift);overflow-wrap:anywhere;pointer-events:none}
+/* Meldungen oben in der Mitte über der Bühne: Sie schieben nichts, liegen auch über einem Fenster, höchstens drei übereinander */
+#hinweis{position:fixed;top:52px;left:calc(var(--leiste-b) + (100vw - var(--leiste-b) - var(--fach-b)) / 2);z-index:70;display:flex;flex-direction:column;gap:var(--a-2);
+  width:min(420px,calc(100vw - 2 * var(--a-4)));transform:translateX(-50%)}
+#hinweis>.meldung{display:flex;gap:var(--a-2);align-items:flex-start;padding:var(--a-2) var(--a-2) var(--a-2) var(--a-3);border:1px solid var(--achse);border-left:3px solid var(--gut);
+  border-radius:var(--r-3);background:var(--erhoben);color:var(--tinte);box-shadow:var(--schatten-1);font-size:var(--g-2);line-height:var(--z-2);animation:meldung-ein var(--dauer-2) ease-out}
+#hinweis>.meldung.fehler{border-left-color:var(--kritisch)}
+#hinweis .meldung-text{flex:1 1 auto;min-width:0;padding:2px 0;overflow-wrap:anywhere}
+#hinweis .meldung-text>b{margin-right:var(--a-2)}
+#hinweis .erfolg .meldung-text>b{color:var(--gut-text)}
+#hinweis .fehler .meldung-text>b{color:var(--kritisch-text)}
+#hinweis details.mehr{margin-top:var(--a-1)}
+#hinweis details.mehr>summary{color:var(--tinte-2)}
+#hinweis details.mehr pre.rohtext{max-height:40vh}
+#hinweis>.meldung>button{flex:none;min-width:28px;padding:3px;color:var(--tinte-2)}
+#hinweis>.meldung-mehr{align-self:center;margin:0;padding:2px var(--a-3);border-radius:var(--r-rund);background:var(--erhoben);box-shadow:var(--schatten-1);
+  font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+@keyframes meldung-ein{from{opacity:0;transform:translateY(-8px)}}
 
-/* Arbeitsplatz: «Alles abschalten», und was danach im Fenster steht */
-form.abschalten{max-width:78ch}
-form.abschalten .knoepfe button{border-color:var(--kritisch,#b3261e);color:var(--kritisch,#b3261e);font-weight:600}
-main.abgeschaltet{max-width:70ch;min-height:0;margin:12vh auto;padding:22px 26px 18px;border:1px solid var(--rand);border-radius:10px;line-height:1.5}
-main.abgeschaltet h1{margin-bottom:10px}
-main.abgeschaltet li{margin:4px 0;overflow-wrap:anywhere}
-main.abgeschaltet h2{font-size:16px;margin:16px 0 4px;padding:0;border:0}
-main.abgeschaltet code{overflow-wrap:anywhere}
-/* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
-details.gefahrenbereich{max-width:104ch;border:1px solid var(--rand);border-radius:10px;padding:10px 14px;margin:8px 0 14px}
-details.gefahrenbereich[open]{border-color:var(--kritisch,#b3261e)}
-details.gefahrenbereich>summary{cursor:pointer;font-weight:600}
-details.gefahrenbereich h3{font-size:15px;margin:14px 0 4px}
-details.gefahrenbereich ul{margin:4px 0 10px;padding-left:22px}
-details.gefahrenbereich li{margin:3px 0;overflow-wrap:anywhere}
-form.loeschen{max-width:78ch}
-form.loeschen .feld input{max-width:340px}
-form.loeschen .knoepfe button{background:var(--kritisch,#b3261e);border-color:var(--kritisch,#b3261e);color:#fff;font-weight:600}
+/* ---------- Tabellen: Kennungen in Zellen brechen nicht um. Ein Wert aus einer Quelle steht auf einer Zeile, ein langer ist in der Mitte
+   gekürzt (app.js, kuerzen): Die Mitte steht weiter im Dokument, nur ohne Grösse. Filter, Sortieren, CSV und Kopieren nehmen den ganzen Wert ---------- */
+@media screen{td .mono,td code,td.kennung,td .kennung{white-space:nowrap;overflow-wrap:normal}}
+/* Bleibt eine Tabelle trotzdem breiter als die Mitte, rollt sie für sich seitlich, und ihre erste Spalte bleibt stehen (app.js, tabellenBreite).
+   Ein Ziel mit Fokus rollt der Browser nur in die Hülle, nicht neben die stehende Spalte: Links bleibt deshalb ihre Breite frei (--erste-spalte,
+   vom Skript gemessen), dazu 8 px für den Rahmen. Steht das Ziel schon in der Hülle, rollt der Browser gar nicht: Das übernimmt app.js
+   (fokusFrei). Bis zum 30.11.2026 lag die Spalte über Zellen der Abdeckung und Werten im Datenblatt mit Fokus */
+.tabelle-breit.rollt{overflow-x:auto;--kleb-oben:0px;scroll-padding-left:calc(var(--erste-spalte,0px) + var(--a-2))}
+.tabelle-breit.rollt td:first-child,.tabelle-breit.rollt th:first-child{position:sticky;left:0;z-index:1}
+.tabelle-breit.rollt td:first-child{background:var(--flaeche)}
+.tabelle-breit.rollt tr:hover>td:first-child{background:var(--flaeche-2)}
+.tabelle-breit.rollt th:first-child{z-index:3}
+.kurz-mitte{font-size:0}
+.kurz-mitte::before{content:"…";font-size:var(--g-1)}
+/* Führt die erste Zelle zu einer Ansicht, ist die ganze Zeile ihr Ziel für die Maus */
+tr.zeile-ziel{cursor:pointer}
+/* Tabellen bis acht Zeilen: keine Leiste, nur ein leises «CSV» am Fuss */
+p.tabellenfuss{margin:calc(-1 * var(--a-2)) 0 var(--a-3);text-align:right}
+p.tabellenfuss .leise{font-size:var(--g-2);font-weight:500}
 
-/* Knöpfe, und Verweise, die wie Knöpfe aussehen */
-a.knopf,label.knopf{display:inline-block;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:4px 12px;text-decoration:none;cursor:pointer}
-a.knopf:hover,label.knopf:hover{background:var(--seite)}
-a.knopf.haupt,button.haupt,form.uebernehmen .knoepfe button,form.aufnehmen .knoepfe button{background:var(--serie);border-color:var(--serie);color:#fff;font-weight:600}
-a.knopf.haupt:hover,button.haupt:hover,form.uebernehmen .knoepfe button:hover,form.aufnehmen .knoepfe button:hover{background:var(--serie);filter:brightness(1.1)}
-button:disabled{opacity:.5;cursor:not-allowed}
-button.klein-knopf{font-size:12.5px;padding:1px 8px}
-form.still .knoepfe button{font-weight:400}
-label.knopf:focus-within{outline:2px solid var(--serie);outline-offset:2px}
+/* Fallband: eine Zeile von 44 px mit Zustandsmarke, Freigaben und Schritten in Kurzform, dem Satz zur Lage und dem einen Knopf zum
+   nächsten Schritt. Aufgeklappt liegt das Feld mit den Einzelheiten über der Bühne. Das HTML kommt vom Server (tools/ui/seiten.py, kopf) */
+.fallzeile{display:flex;align-items:center;gap:var(--a-3);min-height:43px}
+.fallzeile>.marke{flex:none}
+details.fallstand{position:relative;flex:0 1 auto;min-width:0}
+details.fallstand>summary{display:flex;align-items:center;gap:var(--a-2);min-height:32px;margin-left:calc(-1 * var(--a-2));padding:0 var(--a-2);border-radius:var(--r-2);
+  list-style:none;white-space:nowrap;overflow:hidden}
+details.fallstand>summary::-webkit-details-marker{display:none}
+details.fallstand>summary:hover{background:var(--auswahl)}
+details.fallstand>summary>*{flex:none}
+/* der Winkel zum Aufklappen, gezeichnet: kein Schriftzeichen, kein Bild */
+details.fallstand>summary::after{content:"";flex:none;width:6px;height:6px;margin:-3px 2px 0 var(--a-1);border-right:1.5px solid var(--tinte-2);border-bottom:1.5px solid var(--tinte-2);transform:rotate(45deg)}
+details.fallstand[open]>summary::after{margin-top:3px;transform:rotate(-135deg)}
+.freigaben-kurz,.schritt-kurz{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.freigaben-kurz.z-warnung{color:var(--warnung-text)}
+.freigaben-kurz::before,.schritt-kurz::before{content:"·";margin-right:var(--a-2);color:var(--gedaempft)}
+.fallstand-feld{position:absolute;left:calc(-1 * var(--a-2));top:calc(100% + 6px);z-index:30;width:420px;max-width:calc(100vw - 2 * var(--a-4));max-height:calc(100vh - 120px);
+  padding:var(--a-3) var(--a-4);overflow:auto;border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-1);white-space:normal}
+.fallstand-feld p{margin:var(--a-2) 0}
+.fallstand-feld>p:first-child{margin-top:0;overflow-wrap:anywhere}
+.fallstand-feld p.klein{font-size:var(--g-1);line-height:var(--z-1)}
+.fallstand-feld p.feld-satz{font-weight:600}
+.fallid{font:600 var(--g-2)/var(--z-2) var(--mono)}
+.falltitel{font-weight:600}
+.lage-satz{flex:1 1 0;min-width:0;margin:0;overflow:hidden;font-size:var(--g-2);line-height:var(--z-2);white-space:nowrap;text-overflow:ellipsis}
+.fallzeile>.knopf{flex:none;margin-left:auto}
+/* im Feld: die sechs Schritte als Liste. Hervorgehoben ist der nächste offene Schritt, nicht der letzte erledigte */
+.schritte{margin:var(--a-3) 0;padding:var(--a-2) 0 0;border-top:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+.schritte li{display:flex;align-items:baseline;gap:var(--a-2);margin:0;padding:3px 0;color:var(--tinte-2)}
+.schritte li .klein{margin-left:auto;padding-left:var(--a-3);font-size:var(--g-1);line-height:var(--z-1);font-weight:400;text-align:right}
+.schritte .nr{flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid transparent;border-radius:50%;background:var(--raster);color:var(--tinte);
+  font-size:var(--g-1);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.schritte .erledigt{color:var(--tinte)}
+.schritte .erledigt .nr{background:var(--gut);color:#ffffff}
+.schritte .uebersprungen .nr{border:1px dashed var(--rand-bedien);background:none}
+.schritte .naechster{color:var(--tinte);font-weight:600}
+.schritte .naechster .nr{border-color:var(--tinte);background:var(--flaeche)}
+ul.freigaben{margin:var(--a-3) 0 var(--a-2);padding:var(--a-2) 0 0;border-top:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+ul.freigaben li{margin:0;padding:var(--a-1) 0}
+ul.freigaben li .klein{display:block;margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);overflow-wrap:anywhere}
 
-/* Akten-Eingang */
-.ablegen.gross{padding:24px 18px}
+/* ---------- Fach rechts: Arbeitsspur und Chat als zwei Reiter, zu als Vorgabe, es öffnet sich nie von selbst. Ab 1280 px angedockt (es schiebt
+   die Mitte), darunter eine Lade über der Mitte. Linien auf dieser Fläche in --rand, damit sie hell und dunkel sichtbar bleiben ---------- */
+#rand{display:flex;flex-direction:column;min-width:0;height:100vh;height:100dvh;border-left:1px solid var(--achse);background:var(--erhoben)}
+.fach-kopf{flex:none;display:flex;align-items:stretch;justify-content:space-between;height:44px;padding:0 var(--a-2) 0 var(--a-4);border-bottom:1px solid var(--achse)}
+.fach-reiter{display:flex;gap:var(--a-4)}
+.fach-reiter [role=tab]{min-height:0;padding:0;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--tinte-2);font-size:var(--g-2);font-weight:500}
+.fach-reiter [role=tab]:hover{color:var(--tinte);background:none}
+.fach-reiter [role=tab][aria-selected="true"]{border-bottom-color:var(--tinte);color:var(--tinte);font-weight:600}
+.fach-zu{align-self:center;min-width:28px;padding:3px;color:var(--tinte-2)}
+#spur{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.spurfilter{display:flex;flex-wrap:wrap;gap:var(--a-1);padding:var(--a-3) var(--a-3) var(--a-2)}
+.spurfilter button{padding:3px var(--a-2);font-size:var(--g-1)}
+#spurliste{flex:1;margin:0;padding:0 var(--a-3);overflow:auto;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+#spurliste li{margin:0;padding:var(--a-2) 0;border-top:1px solid var(--rand)}
+/* zwei Zeilen je Eintrag: oben Zeichen, Quelle und das Ziel (eine Zeile, ganz im Schild), unten leise Beleg, Zeit und die Art */
+.spurtext{display:flex;gap:6px;align-items:baseline;min-width:0}
+.spurtext>b{flex:none}
+.spurziel{flex:1 1 auto;min-width:0;overflow:hidden;font-size:var(--g-1);text-overflow:ellipsis;white-space:nowrap}
+.spurkopf{display:flex;gap:var(--a-2);align-items:center;margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+.spurkopf a{font:var(--g-1)/var(--z-1) var(--mono);white-space:nowrap}
+.spurkopf .marke{margin-left:auto}
+#spurfuss{padding:var(--a-2) var(--a-3);border-top:1px solid var(--rand);font-size:var(--g-1);line-height:var(--z-1)}
+#spurfuss div{margin-top:2px}
+#chatrand{display:flex;flex-direction:column;flex:1;min-height:0}
+#chatrand>.chat{flex:1;min-height:0}
+#chatrand .chat-kopf h2{font-size:var(--g-2)}
+
+/* ---------- Verhalten nach Breite (Bauplan 3.6). Nur am Bildschirm: Der Druck hat seine eigenen Regeln am Ende ---------- */
+@media screen and (max-width:1279px){
+  /* das Fach als Lade über der Mitte: Es sperrt sie nicht, Esc schliesst es */
+  :root[data-fach]{--fach-b:0px}
+  #rand{position:fixed;top:0;right:0;bottom:0;z-index:20;width:360px;max-width:100vw;box-shadow:-8px 0 24px rgba(13,16,20,.14)}
+}
+@media screen and (min-width:1100px) and (max-width:1279px){:root{--leiste-b:208px}}
+@media screen and (max-width:1099px){
+  /* die Leiste als Lade mit Wörtern, über den Knopf «Menü». Es gibt keine Leiste, die nur Zeichen trägt */
+  :root{--leiste-b:0px}
+  #nav{position:fixed;top:0;bottom:0;left:0;z-index:20;width:264px;max-width:100vw;box-shadow:8px 0 24px rgba(13,16,20,.14)}
+  :root:not([data-menue]) #nav{display:none}
+  .menue-knopf{display:inline-flex}
+  .kopfzeile,#leiste p.auskunft{padding-left:20px;padding-right:20px}
+  form.suche input{width:180px}
+  #kopf{padding:0 20px}
+  /* das Fallband ohne Satz: Er steht im aufgeklappten Feld. Zustandsmarke und Knopf bleiben */
+  .lage-satz{display:none}
+  #mitte{padding:var(--a-5) 20px 64px}
+}
+@media screen and (max-width:759px){
+  /* Kopfzeile in zwei Zeilen: Menü und Pfad, darunter Suche und Knöpfe */
+  .kopfzeile{flex-wrap:wrap;padding:6px 16px}
+  .pfad{flex:1 0 calc(100% - 104px)}
+  form.suche{flex:1 1 140px}
+  form.suche input{width:100%}
+  #leiste p.auskunft{padding-left:16px;padding-right:16px}
+  /* Fallband: die Zustandsmarke, darunter der Knopf (der leere Block nach dem Feld bricht die Zeile). «laut Akte», Freigaben und Schritte stehen
+     nur aufgeklappt (Bauplan 3.6). Bis zum 30.11.2026 standen sie auch hier und füllten das Band bei 200 % Vergrösserung. Die Warnung
+     «! Dark Web: Bereich fehlt» bleibt stehen */
+  #kopf{padding:0 16px}
+  details.fallstand>summary>.klein,.freigaben-kurz:not(.z-warnung),.schritt-kurz{display:none}
+  .fallzeile{flex-wrap:wrap;row-gap:6px;padding:6px 0}
+  .fallzeile::after{content:"";order:8;flex-basis:100%}
+  .fallzeile>.knopf{order:9;margin-left:0}
+  #rand{width:100vw}
+  #mitte{padding:var(--a-4) 16px 48px}
+}
+
+/* Während eine Ansicht lädt: ein schmaler Balken am oberen Rand der Mitte, statt dass nichts geschieht */
+#mitte[aria-busy=true]::before{content:"";position:sticky;display:block;top:var(--kleb-oben);height:3px;margin:calc(-1 * var(--a-5)) calc(-1 * var(--a-6)) 21px;
+  background:linear-gradient(90deg,transparent,var(--serie),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:laden 1s linear infinite}
+@keyframes laden{from{background-position:-40% 0}to{background-position:140% 0}}
+/* Dauert es länger als 400 ms, tritt die alte Ansicht zurück: Sie gilt nicht mehr */
+#mitte[aria-busy=true]>*{animation:daempfen 1ms linear 400ms forwards}
+@keyframes daempfen{to{opacity:.55}}
+@media (prefers-reduced-motion:reduce){#mitte[aria-busy=true]::before{background:var(--serie)}}
+
+/* ---------- Formulare ---------- */
+form.aktion{margin:var(--a-3) 0 var(--a-4)}
+form.aktion.klein-form{display:inline-block;margin:0 6px 6px 0;vertical-align:top}
+form.aktion.klein-form .ergebnis:empty{display:none}
+.felder-raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--a-3) var(--a-4);margin:var(--a-3) 0}
+.knoepfe{margin-top:var(--a-2)}
+.knopfzeile{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:flex-start;margin:var(--a-2) 0}
+.ergebnis:empty{display:none}
+.ergebnis .meldung{margin:var(--a-2) 0;font-weight:600}
+.ergebnis .banner{margin:var(--a-2) 0 0}
+/* Gefüllt ist der Schritt, der weiterführt: aufnehmen, übernehmen, die empfohlene Antwort auf eine Rückfrage */
+form.uebernehmen .knoepfe button,form.aufnehmen .knoepfe button,.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:transparent;color:var(--auf-serie)}
+form.uebernehmen .knoepfe button:hover,form.aufnehmen .knoepfe button:hover,.rueckfrage form.haupt-form .knoepfe button:hover{background:var(--serie-stark)}
+form.still .knoepfe button{font-weight:500}
+label.knopf:focus-within{outline:2px solid var(--serie-text);outline-offset:2px}
+label.trotzdem{display:block;margin:var(--a-2) 0 2px}
+label.trotzdem input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertical-align:-3px}
+
+/* ---------- Freigaben und Bedienen: je Freigabe eine Karte (Name und Zustand im Kopf, was sie erlaubt, wer sie erteilt hat), je Teil ein Block ---------- */
+.karte.freigabe-karte{max-width:860px}
+.freigabe-karte>.freigabe-kopf{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-2);margin:0 0 var(--a-1)}
+.freigabe-karte>p{margin:var(--a-1) 0}
+.freigabe-karte>.banner{margin:var(--a-2) 0}
+.freigabe-karte form.aktion{margin:var(--a-3) var(--a-2) 0 0}
+/* «Freigabe entziehen» ist ein Schritt der Gefahr: rote Schrift und roter Rand. Die Rückfrage davor ist rot, der Fokus steht dort auf «Abbrechen» */
+form.entziehen .knoepfe button{border-color:var(--kritisch-text);color:var(--kritisch-text)}
+section.teil+section.teil{margin-top:var(--a-5);border-top:1px solid var(--raster)}
+section.teil>h2{margin-top:var(--a-5)}
+section.teil:first-of-type>h2{margin-top:var(--a-3)}
+
+/* Erste Seite: «So geht es», die drei Schritte in der Oberfläche. Aufgeklappt drei nummerierte Spalten, in schmalen Fenstern untereinander */
+.einstieg{margin:var(--a-3) 0 var(--a-5);padding:var(--a-2) var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2)}
+.einstieg summary{font-weight:600}
+.einstieg ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--a-3) var(--a-5);margin:var(--a-3) 0 var(--a-2);padding:0;list-style:none;counter-reset:schritt}
+.einstieg li{margin:0;padding-left:30px;position:relative;counter-increment:schritt;font-size:var(--g-2);line-height:var(--z-2)}
+.einstieg li::before{content:counter(schritt);position:absolute;left:0;top:0;display:grid;place-items:center;width:20px;height:20px;border:1px solid var(--tinte);
+  border-radius:var(--r-rund);font:600 var(--g-1)/1 var(--schrift)}
+@media (max-width:759px){.einstieg ol{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- Akten-Eingang ---------- */
+.ablegen{margin:var(--a-3) 0;padding:var(--a-4);border:1px dashed var(--rand-bedien);border-radius:var(--r-2);text-align:center}
+.ablegen.gross{padding:var(--a-5) var(--a-4)}
+/* Blau: Hier löst das Loslassen etwas aus */
+.ablegen.ziel{border-color:var(--serie);background:var(--serie-hell)}
 .ablegen[aria-busy=true]{opacity:.7}
+.ablegen input{display:block;margin:var(--a-2) auto}
 .ablegen label.knopf{position:relative}
 .ablegen input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-ul.hochladen-stand{list-style:none;padding:0;margin:10px 0 0;font-size:13px;text-align:left}
+ul.hochladen-stand{margin:var(--a-3) 0 0;padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2);text-align:left}
 ul.hochladen-stand:empty{display:none}
 ul.hochladen-stand li{margin:2px 0;overflow-wrap:anywhere}
 ul.hochladen-stand .meldung{font-weight:600}
-.auswahlleiste{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px;position:sticky;top:0;background:var(--flaeche);padding:6px 0;z-index:2}
-.auswahlleiste .trenner{width:1px;height:20px;background:var(--achse);margin:0 4px}
+.auswahlleiste{position:sticky;top:var(--kleb-oben,0px);z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:var(--a-2) 0 2px;padding:6px 0;background:var(--flaeche)}
+.auswahlleiste .trenner{width:1px;height:20px;margin:0 var(--a-1);background:var(--achse)}
 .auswahlleiste select{max-width:220px}
-#ermittlung-wer:empty{display:none}
+/* Über dieser Tabelle klebt schon die Leiste der Auswahl: Ihr Kopf bleibt an seinem Ort */
+table.auswahltabelle th{position:static}
 table.auswahltabelle th:first-child,table.auswahltabelle td:first-child{width:30px;text-align:center}
-table.auswahltabelle tr.gewaehlt{background:var(--serie-hell)}
+table.auswahltabelle tr.gewaehlt>td{background:var(--auswahl)}
 table.auswahltabelle input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle}
-table.auswahltabelle details summary{cursor:pointer}
+details.nachbessern{max-width:90ch;margin:var(--a-2) 0}
+details.risiko{max-width:90ch;margin:var(--a-3) 0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.risiko>summary{font-weight:600}
+details.risiko[open]>summary{margin-bottom:6px}
 
-/* Ergebnisse */
-.wege{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:10px 0}
-a.weg{display:block;border:1px solid var(--rand);border-radius:8px;padding:10px 14px;text-decoration:none;color:inherit}
-a.weg:hover{border-color:var(--serie);background:var(--seite)}
-a.weg b{display:block;margin-bottom:2px}
-a.weg span{font-size:13px;color:var(--tinte-2)}
-ul.archive{list-style:none;padding:0}
-ul.archive li{display:grid;grid-template-columns:minmax(290px,auto) 1fr;gap:6px 16px;align-items:center;margin:8px 0}
-ul.archive a.knopf{text-align:center}
+/* ---------- Der lokale Bildschirm für Klartext: Violett heisst «lokal, Klartext» und sonst nichts ---------- */
+.klartext-band{margin:0 0 var(--a-4);padding:var(--a-2) var(--a-3);border-left:3px solid var(--klartext);border-radius:var(--r-2);background:var(--klartext-hell)}
+.klartext-band b{margin-right:var(--a-2);font-weight:600;color:var(--klartext)}
+.klartext-band .sym{margin-right:var(--a-2);color:var(--klartext)}
+/* Auf einem Bildschirm mit echten Angaben (app.js setzt data-klartext an die Mitte): oben 3 px Violett, und das Band bleibt beim Rollen stehen.
+   Was sonst oben klebt (Tabellenkopf, Leiste der Auswahl, rechte Spalte), rückt um seine Höhe darunter (--band-h, app.js) */
+#mitte[data-klartext]{border-top:3px solid var(--klartext);--kleb-oben:calc(var(--band-h,0px) - var(--a-5))}
+#mitte[data-klartext] .klartext-band{position:sticky;top:calc(-1 * var(--a-5));z-index:4}
+#mitte[data-klartext] .klartext-rand{top:calc(var(--band-h,0px) - var(--a-4));max-height:calc(100vh - 150px - var(--band-h,0px))}
+p.vorgabe{max-width:110ch;margin:var(--a-2) 0 var(--a-3);padding:6px var(--a-3);border-left:3px solid var(--achse);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+.klartext{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:var(--a-5);align-items:start}
+.klartext-rand{position:sticky;top:0;max-height:calc(100vh - 150px);padding-right:var(--a-1);overflow:auto;--kleb-oben:0px}
+pre.dokument{margin:var(--a-2) 0;padding:var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
+  font:var(--g-2)/21px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+mark.fund{padding:0 2px;border-radius:var(--r-1);color:inherit}
+mark.fund.s-ersetzen{background:var(--auswahl);outline:1px solid var(--rand-bedien)}
+mark.fund.s-offen{background:var(--warnung-hell);outline:1px dashed var(--warnung-text)}
+mark.fund.s-lassen{background:transparent;outline:1px dotted var(--gedaempft);text-decoration:line-through;text-decoration-color:var(--gedaempft)}
+mark.fund.ziel,.ziel>mark{outline:2px solid var(--tinte)}
+/* nur die Marke im Text, nicht der Aufklapper «Protokolleintrag» (details.technik) */
+span.technik{border-bottom:2px solid var(--gut)}
+ul.entscheide{padding:0;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
+ul.entscheide li{padding:6px 0;border-bottom:1px solid var(--raster)}
 
-/* Chat mit der Ermittlung */
+/* Was die Ermittlung zu den Dokumenten gemeldet hat (Achtung), und was nur Auskunft ist */
+details.klartext-meldung,details.hinweis-vertrauen{flex-basis:100%;margin:6px 0;padding:var(--a-2) var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--warnung-hell)}
+details.hinweis-vertrauen{border-left-color:var(--achse);background:var(--neutral-hell)}
+details.klartext-meldung ul,details.hinweis-vertrauen ol,details.hinweis-vertrauen ul{margin:6px 0;padding-left:22px}
+details.klartext-meldung p,details.hinweis-vertrauen p{margin:6px 0}
+details.quellen-hinweis{max-width:110ch;margin:var(--a-1) 0 var(--a-3)}
+
+/* ---------- Ergebnisse ---------- */
+ul.archive{padding:0;list-style:none}
+ul.archive li{display:grid;grid-template-columns:minmax(290px,auto) 1fr;gap:6px var(--a-4);align-items:center;margin:var(--a-2) 0}
+
+/* ---------- Chat mit der Ermittlung ---------- */
 .chat{display:flex;flex-direction:column;min-height:0}
-.chat.gross{border:1px solid var(--rand);border-radius:10px;margin:10px 0 14px}
-#ermittlung .ermittlung{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.chat.gross{min-height:440px;margin:var(--a-3) 0 var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2)}
+#ermittlung .ermittlung{display:flex;flex-wrap:wrap;gap:6px var(--a-3);align-items:center}
 #ermittlung .ermittlung p.stand{margin:0}
 #ermittlung .ermittlung .knopfzeile{margin:0}
 #ermittlung .ermittlung .knopfzeile:empty{display:none}
 #ermittlung .ermittlung form.klein-form{margin:0 6px 0 0}
 #ermittlung .ermittlung .banner{flex-basis:100%;margin:0}
-.chat-kopf{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--raster)}
-.chat-kopf h2{font-size:15px;margin:0;border:0;padding:0;flex:1}
-#chatrand .chat-kopf h2{font-size:14px}
-ol.chat-verlauf{list-style:none;margin:0;padding:8px 14px;overflow:auto;flex:1;min-height:80px;font-size:13.5px}
-.chat.gross{min-height:440px}
+#ermittlung .ermittlung details.mehr{margin:0}
+#ermittlung .ermittlung details.mehr[open]{flex-basis:100%}
+#ermittlung .ermittlung details.mehr p{margin:var(--a-1) 0 0}
+#ermittlung-wer:empty{display:none}
+/* «Vor dem Start»: je Zeile Zeichen, Name, Satz und der Weg dorthin. Die Auswahl der Pflichtquellen steht als eigene Zeile darin, eingeklappt.
+   Arbeitet die Ermittlung (data-arbeitet), bleibt nur sie stehen, als eigener Kasten wie bisher */
+section.vor-start{margin:var(--a-4) 0;padding:var(--a-2) var(--a-4) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche)}
+section.vor-start>h2{margin:var(--a-2) 0 var(--a-1)}
+ul.vor-start-liste{margin:0;padding:0;list-style:none}
+ul.vor-start-liste>li{margin:0;padding:var(--a-2) 0;border-top:1px solid var(--raster)}
+ul.vor-start-liste>li:first-child{border-top:0}
+li.vor-zeile{display:grid;grid-template-columns:16px 112px minmax(0,1fr) auto;gap:var(--a-1) var(--a-3);align-items:baseline;font-size:var(--g-2);line-height:var(--z-2)}
+.vor-zeichen{font-weight:700;text-align:center}
+.vor-name{font-weight:600}
+.vor-satz{min-width:0;overflow-wrap:anywhere}
+.vor-satz.vor-ganz{grid-column:2/-1;color:var(--tinte-2)}
+.vor-weg{white-space:nowrap}
+/* die Auswahl der Pflichtquellen: ohne eigenen Rahmen, bündig mit den Namen der Zeilen */
+li.vor-pflicht{padding-left:calc(16px + var(--a-3))}
+li.vor-pflicht details.pflicht{margin:0;padding:0;border:0}
+li.vor-pflicht details.pflicht>summary{padding:0}
+li.vor-pflicht details.pflicht>summary b{font-size:var(--g-2)}
+section.vor-start[data-arbeitet]{padding:0;border:0;background:none}
+section.vor-start[data-arbeitet]>h2,section.vor-start[data-arbeitet] li.vor-zeile{display:none}
+section.vor-start[data-arbeitet] li.vor-pflicht{padding:0}
+section.vor-start[data-arbeitet] li.vor-pflicht details.pflicht{padding:0 var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+section.vor-start[data-arbeitet] li.vor-pflicht details.pflicht>summary{padding:var(--a-2) 0}
+@media (max-width:759px){
+  li.vor-zeile{grid-template-columns:16px minmax(0,1fr)}
+  .vor-satz,.vor-weg,.vor-satz.vor-ganz{grid-column:2}
+}
+/* Vor dem ersten Start: Der Chat heisst «Ermittlung starten», sein leerer Verlauf ist verborgen, und er hat keine feste Höhe (app.js, chatHoehe).
+   Im grossen Chat steht keine Marke: Den Stand sagt die Marke darüber */
+.chat.gross [data-chat-status]{display:none}
+.chat.gross.start{min-height:0}
+.chat.start ol.chat-verlauf,.chat.start .chat-wartend{display:none}
+p.chat-hilfe{margin:6px 0 0}
+p.chat-hilfe:empty{display:none}
+details.start-erklaert{max-width:104ch;margin-top:var(--a-4)}
+.chat-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;padding:var(--a-2) var(--a-3);border-bottom:1px solid var(--rand)}
+.chat-kopf h2{flex:1;margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
+ol.chat-verlauf{flex:1;min-height:80px;margin:0;padding:var(--a-2) var(--a-3);overflow:auto;list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
 .chat.gross ol.chat-verlauf{min-height:160px}
 ol.chat-verlauf li{margin:6px 0}
-.chat-wer{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--tinte-2);margin-bottom:2px}
-.chat-text{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--rand);border-radius:10px;padding:7px 11px;background:var(--seite)}
+.chat-wer{display:flex;gap:var(--a-2);align-items:baseline;margin-bottom:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+.chat-text{padding:var(--a-2) var(--a-3);border:1px solid var(--rand);border-radius:var(--r-2);background:var(--flaeche-2);white-space:pre-wrap;overflow-wrap:anywhere}
+/* Die eigene Nachricht trägt die Fläche der Auswahl, nicht Blau */
 li.c-sachbearbeiter{margin-left:12%}
-li.c-sachbearbeiter .chat-text{background:var(--serie-hell);border-color:var(--serie)}
-li.c-sachbearbeiter.wartet .chat-text{border-style:dashed}
+li.c-sachbearbeiter .chat-text{background:var(--auswahl)}
+li.c-sachbearbeiter.wartet .chat-text{border:1px dashed var(--rand-bedien)}
 li.c-sachbearbeiter.zurueck .chat-text{text-decoration:line-through;opacity:.6}
 li.c-claude{margin-right:6%}
-.chat-zeile{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;font-size:13px;color:var(--tinte-2);overflow-wrap:anywhere}
-.chat-zeile time{font-size:11.5px;color:var(--gedaempft);font-variant-numeric:tabular-nums}
-.chat-zeile .mono{font-size:12px}
+.chat-zeile{display:flex;flex-wrap:wrap;gap:3px var(--a-2);align-items:baseline;color:var(--tinte-2);overflow-wrap:anywhere}
+.chat-zeile time{font-size:var(--g-1);color:var(--gedaempft);font-variant-numeric:tabular-nums}
+.chat-zeile .mono{font-size:var(--g-1)}
 .chat-quelle{font-weight:600}
 .chat-was{color:var(--tinte)}
-li.c-fehler .chat-zeile,li.c-fehler .chat-was{color:var(--kritisch)}
+li.c-fehler .chat-zeile,li.c-fehler .chat-was{color:var(--kritisch-text)}
 li.c-rueckfrage .chat-zeile,li.c-oberflaeche .chat-zeile{color:var(--tinte)}
 /* Unter einem Schritt: sein Zweck und der Name des Werkzeugs, wie er im Protokoll steht */
-.chat-dazu{display:flex;flex-wrap:wrap;gap:2px 10px;margin:1px 0 0 58px;font-size:12px;color:var(--gedaempft);overflow-wrap:anywhere}
-.chat-dazu .mono{font-size:11.5px}
-li.wichtig{border-left:3px solid var(--warnung);background:var(--marke);border-radius:0 8px 8px 0;padding:6px 10px}
+.chat-dazu{display:flex;flex-wrap:wrap;gap:2px var(--a-2);margin:1px 0 0 58px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft);overflow-wrap:anywhere}
+.chat-dazu .mono{font-size:var(--g-1)}
+ol.chat-verlauf li.wichtig{padding:6px var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);background:var(--warnung-hell)}
 /* Die Lage in einem Satz, über dem Verlauf */
-.chat-lage{margin:0;padding:7px 14px;border-bottom:1px solid var(--raster);font-size:13.5px;background:var(--seite);overflow-wrap:anywhere}
+.chat-lage{margin:0;padding:var(--a-2) var(--a-3);border-bottom:1px solid var(--rand);background:var(--flaeche-2);font-size:var(--g-2);line-height:var(--z-2);overflow-wrap:anywhere}
 .chat-lage[hidden]{display:none}
-.chat-lage::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--gedaempft);vertical-align:1px}
-.chat-lage.l-laeuft::before{background:var(--gut);animation:puls 1.4s ease-in-out infinite}
-.chat-lage.l-wartet{background:var(--marke);font-weight:600}
-.chat-lage.l-wartet::before{background:var(--warnung)}
+.chat-lage::before{content:"";display:inline-block;width:8px;height:8px;margin-right:var(--a-2);border-radius:50%;background:var(--gedaempft);vertical-align:1px}
+.chat-lage.l-laeuft::before{background:var(--gut);animation:puls 1.6s ease-in-out infinite}
+.chat-lage.l-wartet{background:var(--warnung-hell);font-weight:600}
+.chat-lage.l-wartet::before{background:var(--warnung);box-shadow:inset 0 0 0 1px var(--warnung-text)}
 .chat-lage.l-fehler::before{background:var(--kritisch)}
-@keyframes puls{50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.chat-lage.l-laeuft::before{animation:none}}
-.chat.zu .chat-lage{display:none}
 /* Antworten der Ermittlung: Überschriften, Listen und Tabellen statt Rohtext */
-.chat-text.md{white-space:normal;line-height:1.5}
+.chat-text.md{white-space:normal}
 .chat-text.md>:first-child{margin-top:0}
 .chat-text.md>:last-child{margin-bottom:0}
 .chat-text.md p{margin:6px 0}
-.chat-text.md h3,.chat-text.md h4,.chat-text.md h5,.chat-text.md h6{margin:12px 0 4px;line-height:1.3;border:0;padding:0}
-.chat-text.md h3{font-size:15.5px}
-.chat-text.md h4{font-size:14.5px}
-.chat-text.md h5,.chat-text.md h6{font-size:13.5px}
+.chat-text.md h3,.chat-text.md h4,.chat-text.md h5,.chat-text.md h6{margin:var(--a-3) 0 var(--a-1);padding:0;border:0;line-height:20px}
+.chat-text.md h3{font-size:15px}
+.chat-text.md h4{font-size:14px}
+.chat-text.md h5,.chat-text.md h6{font-size:13px}
 .chat-text.md ul,.chat-text.md ol{margin:6px 0;padding-left:22px}
 .chat-text.md li{margin:2px 0}
-.chat-text.md code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--flaeche);border:1px solid var(--rand);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
-.chat-text.md pre.rohtext{margin:8px 0;max-height:40vh;background:var(--flaeche)}
-.chat-text.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--achse);color:var(--tinte-2)}
-.chat-text.md hr{border:0;border-top:1px solid var(--rand);margin:10px 0}
-.md-tabelle{overflow-x:auto;margin:8px 0}
-.md-tabelle table{border-collapse:collapse;font-size:13px;width:auto}
-.md-tabelle th,.md-tabelle td{border:1px solid var(--rand);padding:3px 8px;text-align:left;vertical-align:top}
-.md-tabelle th{background:var(--flaeche);font-weight:600}
+.chat-text.md code{padding:0 var(--a-1);border:1px solid var(--rand);border-radius:var(--r-1);background:var(--flaeche);font:var(--g-1)/var(--z-1) var(--mono);overflow-wrap:anywhere}
+.chat-text.md pre.rohtext{max-height:40vh;margin:var(--a-2) 0;background:var(--flaeche)}
+.chat-text.md blockquote{margin:var(--a-2) 0;padding:2px var(--a-3);border-left:3px solid var(--achse);color:var(--tinte-2)}
+.chat-text.md hr{margin:var(--a-3) 0;border:0;border-top:1px solid var(--rand)}
+.md-tabelle{margin:var(--a-2) 0;overflow-x:auto}
+.md-tabelle table{width:auto;margin:0;border-collapse:collapse;font-size:var(--g-2);line-height:var(--z-2)}
+.md-tabelle th,.md-tabelle td{position:static;padding:3px var(--a-2);border:1px solid var(--rand);text-align:left;vertical-align:top}
+.md-tabelle th{background:var(--flaeche);color:var(--tinte);font-weight:600}
+.md-tabelle tr:hover>td{background:none}
 .chat.ohne-schritte li.c-schritt,.chat.ohne-schritte li.c-auftrag{display:none}
-.chat-wartend{padding:0 14px}
+.chat-wartend{padding:0 var(--a-3)}
 .chat-wartend p{margin:2px 0}
-form.chat-eingabe{padding:8px 14px 10px;border-top:1px solid var(--raster)}
-form.chat-eingabe textarea{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:8px;padding:6px 9px;resize:vertical}
+form.chat-eingabe{padding:var(--a-2) var(--a-3) var(--a-3);border-top:1px solid var(--rand)}
+form.chat-eingabe textarea{width:100%;resize:vertical}
 form.chat-eingabe .knopfzeile{margin:6px 0 0}
-form.chat-eingabe .ergebnis .banner{white-space:pre-wrap;margin:6px 0 0}
-.chat.zu ol.chat-verlauf,.chat.zu .chat-wartend,.chat.zu form.chat-eingabe,.chat.zu .chat-kopf label{display:none}
-.chat.zu .chat-kopf{border-bottom:0}
+form.chat-eingabe .ergebnis .banner{margin:6px 0 0;white-space:pre-wrap}
 
-/* Pflichtquellen: Auswahl vor dem Start und Stand laut Protokoll */
-details.pflicht{border:1px solid var(--rand);border-radius:10px;margin:10px 0;padding:0 14px}
-details.pflicht[open]{padding-bottom:10px}
-details.pflicht summary{cursor:pointer;padding:8px 0}
-details.pflicht summary b{font-size:15px}
-fieldset.pflicht-felder{border:0;margin:0;padding:0;min-width:0}
+/* ---------- Pflichtquellen: Auswahl vor dem Start und Stand laut Protokoll ---------- */
+details.pflicht{margin:var(--a-3) 0;padding:0 var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.pflicht[open]{padding-bottom:var(--a-3)}
+details.pflicht summary{padding:var(--a-2) 0}
+details.pflicht summary b{font-size:var(--g-3)}
+fieldset.pflicht-felder{min-width:0;margin:0;padding:0;border:0}
 fieldset.pflicht-felder:disabled{opacity:.6}
-fieldset.pflicht-felder>p{margin:2px 0 8px}
-.pflicht-gruppen{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px 24px;margin:8px 0;max-height:min(60vh,540px);overflow:auto;
-  border-top:1px solid var(--raster);border-bottom:1px solid var(--raster);padding:4px 0}
-.pflicht-gruppe h4{margin:6px 0 4px;font-size:13px;color:var(--tinte-2)}
+fieldset.pflicht-felder>p{margin:2px 0 var(--a-2)}
+.pflicht-gruppen{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px var(--a-5);max-height:min(60vh,540px);margin:var(--a-2) 0;padding:var(--a-1) 0;overflow:auto;
+  border-top:1px solid var(--raster);border-bottom:1px solid var(--raster)}
+.pflicht-gruppe h4{margin:6px 0 var(--a-1);color:var(--tinte-2)}
 label.pflicht-quelle{display:block;padding:2px 0 2px 24px;text-indent:-24px;cursor:pointer;overflow-wrap:anywhere}
 label.pflicht-quelle.gesperrt{color:var(--gedaempft);cursor:default}
-label.pflicht-quelle input{width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px}
+label.pflicht-quelle input{width:16px;height:16px;margin:0 var(--a-1) 0 0;vertical-align:-3px}
 #pflicht-stand:empty{display:none}
-#pflicht-stand h3{font-size:14px;margin:12px 0 4px}
+#pflicht-stand h3{margin:var(--a-3) 0 var(--a-1)}
 
-/* Rückfrage: in jeder Ansicht, über allem anderen */
-#rueckfrage-ebene{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:50;padding:20px}
+/* ---------- Fenster: die Rückfrage der Ermittlung und das eigene Fenster vor einem Schritt, ein Aussehen für beide ---------- */
+#rueckfrage-ebene,.dialog-ebene{position:fixed;inset:0;display:grid;place-items:center;padding:var(--a-5);background:rgba(13,16,20,.5)}
+#rueckfrage-ebene{z-index:50}
 #rueckfrage-ebene[hidden]{display:none}
-#rueckfrage-ebene .rueckfrage{background:var(--flaeche);max-width:720px;width:100%;max-height:86vh;overflow:auto;margin:0;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.dialog-ebene{z-index:60;animation:einblenden var(--dauer-2) ease-out}
+@keyframes einblenden{from{opacity:0}}
+.rueckfrage,.dialog{border:1px solid var(--achse);border-radius:var(--r-3);background:var(--erhoben);box-shadow:var(--schatten-2)}
+.rueckfrage{width:min(640px,92vw);max-height:86vh;margin:0;padding:var(--a-4) var(--a-5);overflow:auto;--kleb-oben:calc(-1 * var(--a-4))}
+.rueckfrage.art-aktiv,.rueckfrage.art-aussen{border-top:3px solid var(--kritisch)}
+.rueckfrage.art-frage{border-top:3px solid var(--tinte)}
+.rueckfrage h3{margin-top:0;font-size:var(--g-5);line-height:var(--z-5)}
+/* Der Fall als Kennzeile direkt unter dem Titel. Bei einer aktiven Massnahme: ob der Fall die Freigabe dafür hat */
+.rueckfrage h3+p.kennzeile{margin:calc(-1 * var(--a-1)) 0 var(--a-3)}
+.rueckfrage p.freigabe-stand{margin:var(--a-2) 0 var(--a-3);padding:6px var(--a-3);border-left:3px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
+  font-size:var(--g-2);line-height:var(--z-2)}
 #rueckfrage-ebene pre.rohtext{max-height:36vh}
-button#rueckfrage-hinweis{width:100%;border:0;cursor:pointer}
 /* Was getan werden soll, in Worten. Die Eingabe im Wortlaut steht eingeklappt darunter */
-.rueckfrage .satz{font-size:16px;font-weight:600;margin:8px 0;overflow-wrap:anywhere}
-.rueckfrage dl.angaben{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:6px 0 10px}
-.rueckfrage dl.angaben dt{color:var(--tinte-2);font-size:13px}
+.rueckfrage .satz{margin:var(--a-2) 0;font:600 var(--g-5)/var(--z-5) var(--schrift);overflow-wrap:anywhere}
+.rueckfrage dl.angaben{display:grid;grid-template-columns:max-content 1fr;gap:3px var(--a-3);margin:6px 0 var(--a-3)}
+.rueckfrage dl.angaben dt{font-size:var(--g-2);line-height:var(--z-3);color:var(--tinte-2)}
 .rueckfrage dl.angaben dd{margin:0;overflow-wrap:anywhere}
-.rueckfrage.art-aktiv,.rueckfrage.art-aussen{border-color:var(--kritisch)}
-.rueckfrage.art-frage{border-color:var(--serie)}
-.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:var(--serie);color:#fff}
-.rueckfrage form.haupt-form .knoepfe button:hover{filter:brightness(1.1)}
-.rueckfrage details.einzelheiten{margin-top:8px;font-size:13px}
-.rueckfrage details.einzelheiten summary{cursor:pointer;color:var(--tinte-2)}
+.rueckfrage details.einzelheiten{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2)}
+.rueckfrage details.einzelheiten summary{color:var(--tinte-2)}
 /* Eine Frage der Ermittlung: Auswahl und eigene Antwort */
-.rueckfrage form.antwort{margin:8px 0 4px}
-.rueckfrage details.beheben{margin:6px 0 10px;font-size:13.5px}
-.rueckfrage details.beheben summary{cursor:pointer;color:var(--tinte-2)}
+.rueckfrage form.antwort{margin:var(--a-2) 0 var(--a-1)}
+.rueckfrage details.beheben{margin:6px 0 var(--a-3);font-size:var(--g-2);line-height:var(--z-2)}
+.rueckfrage details.beheben summary{color:var(--tinte-2)}
 .rueckfrage details.beheben ol{margin:6px 0 0;padding-left:22px}
-.frage-feld{border:1px solid var(--rand);border-radius:8px;margin:10px 0;padding:10px 12px}
-.frage-feld .frage-titel{font-weight:600;margin:0 0 4px;overflow-wrap:anywhere}
-.frage-feld>p.klein{margin:0 0 4px}
-label.wahl{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer}
-label.wahl:hover,label.wahl:has(input:checked){background:var(--seite)}
-label.wahl input{width:16px;height:16px;margin:3px 0 0;flex:none}
+.frage-feld{margin:var(--a-3) 0;padding:var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+.frage-feld .frage-titel{margin:0 0 var(--a-1);font-weight:600;overflow-wrap:anywhere}
+.frage-feld>p.klein{margin:0 0 var(--a-1)}
+label.wahl{display:flex;gap:var(--a-2);align-items:flex-start;padding:5px 6px;border-radius:var(--r-2);cursor:pointer}
+label.wahl:hover{background:var(--flaeche-2)}
+label.wahl:has(input:checked){background:var(--auswahl)}
+label.wahl input{flex:none;width:16px;height:16px;margin:3px 0 0}
 label.wahl span span.klein{display:block}
-label.eigen{display:block;margin:8px 0 2px;font-size:13px;color:var(--tinte-2)}
-.frage-feld input[type=text]{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:5px 8px}
+label.eigen{display:block;margin:var(--a-2) 0 2px;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+.frage-feld input[type=text]{width:100%}
+/* Der Balken, der bleibt, wenn die Rückfrage zum Nachsehen weggeklickt ist */
+button#rueckfrage-hinweis{display:block;width:100%;margin:0;border-radius:0;text-align:center;font-weight:600}
+button#rueckfrage-hinweis:hover{background:var(--warnung-hell)}
+.dialog{width:min(520px,92vw);padding:var(--a-5) var(--a-5) var(--a-4)}
+.dialog.gefahr{border-top:3px solid var(--kritisch)}
+.dialog h2{margin:0 0 var(--a-2);padding:0;border:0;overflow-wrap:anywhere}
+.dialog p{margin:0 0 var(--a-4);color:var(--tinte-2);overflow-wrap:anywhere}
+.dialog input[type=text]{width:100%;margin:0 0 var(--a-4)}
+.dialog .knopfzeile{justify-content:flex-end;margin:0}
+/* Im roten Fenster ist der Knopf zum Bestätigen gefüllt. Der Fokus steht dort auf «Abbrechen» (app.js) */
+.dialog.gefahr button.gefahr{background:var(--gefahr);border-color:transparent;color:#ffffff}
+.dialog.gefahr button.gefahr:hover{background:var(--gefahr);filter:brightness(.9)}
 
-/* Fehlerprotokoll: die Zahl in der Navigation, die Seite mit Zahlen, Knöpfen, Filter und Einträgen */
-#nav a:has(.nav-zahl){display:flex;align-items:center;justify-content:space-between;gap:8px}
-.nav-zahl{min-width:20px;height:20px;border-radius:999px;background:var(--kritisch);color:#fff;font-size:11.5px;font-weight:650;line-height:20px;text-align:center;padding:0 6px;
-  font-variant-numeric:tabular-nums}
-.nav-zahl[hidden]{display:none}
+/* ---------- Arbeitsplatz: «Alles abschalten», und was danach im Fenster steht ---------- */
+form.abschalten,form.loeschen{max-width:78ch}
+form.abschalten .knoepfe button,form.loeschen .knoepfe button{border-color:var(--kritisch-text);color:var(--kritisch-text)}
+form.loeschen .feld input{max-width:340px}
+main.abgeschaltet{max-width:70ch;min-height:0;margin:12vh auto;padding:var(--a-5);border:1px solid var(--achse);border-radius:var(--r-3);background:var(--flaeche)}
+main.abgeschaltet h1{margin-bottom:var(--a-2)}
+main.abgeschaltet h2{margin:var(--a-4) 0 var(--a-1)}
+main.abgeschaltet li{margin:var(--a-1) 0;overflow-wrap:anywhere}
+main.abgeschaltet code{overflow-wrap:anywhere}
+/* Arbeitsplatz löschen: eingeklappt, damit niemand den Knopf im Vorbeigehen trifft. Aufgeklappt mit rotem Rand */
+details.gefahrenbereich{max-width:104ch;margin:var(--a-2) 0 var(--a-4);padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2)}
+details.gefahrenbereich[open]{border-color:var(--kritisch)}
+details.gefahrenbereich>summary{font-weight:600}
+details.gefahrenbereich h3{margin:var(--a-3) 0 var(--a-1)}
+details.gefahrenbereich ul{margin:var(--a-1) 0 var(--a-2);padding-left:22px}
+details.gefahrenbereich li{margin:3px 0;overflow-wrap:anywhere}
+
+/* ---------- Fehlerprotokoll und Seite «Quellen»: Zahlen, Filter, Liste ---------- */
 .kacheln.fehler-zahlen{max-width:640px}
-.kachel.k-kritisch{border-color:var(--kritisch)}
-.kachel.k-kritisch .wert{color:var(--kritisch)}
-.knopfzeile.fehler-knoepfe{gap:8px;align-items:center;margin:14px 0 8px}
-.fehler-knoepfe button{padding:6px 14px;font-weight:600}
-.fehler-knoepfe form.aktion.klein-form{margin:0}
-.fehler-knoepfe form.aktion.klein-form .knoepfe{margin:0}
-.fehler-knoepfe form.aktion.klein-form .knoepfe button{font-weight:400}
-p.fehler-durchsehen{border-left:3px solid var(--warnung);background:var(--marke);border-radius:0 8px 8px 0;padding:8px 12px;margin:8px 0 14px;max-width:104ch;font-size:13.5px}
-.fehler-filter{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:8px 0 6px;position:sticky;top:-22px;background:var(--flaeche);padding:8px 0;z-index:2}
-.fehler-filter input[type=search]{flex:0 1 300px;min-width:200px;padding:4px 9px}
-ol.fehlerliste{list-style:none;margin:0;padding:0;border:1px solid var(--rand);border-radius:10px;overflow:hidden}
+.kacheln.quellen-zahlen{max-width:760px}
+.quellen-zahlen .wert .klein{font-size:var(--g-3);font-weight:400}
+.knopfzeile.fehler-knoepfe{align-items:center;margin:var(--a-3) 0 var(--a-2)}
+.fehler-knoepfe form.aktion.klein-form,.fehler-knoepfe form.aktion.klein-form .knoepfe{margin:0}
+p.fehler-durchsehen{max-width:104ch;margin:var(--a-2) 0 var(--a-3);padding:var(--a-2) var(--a-3);border-left:3px solid var(--warnung);border-radius:var(--r-2);
+  background:var(--warnung-hell);font-size:var(--g-2);line-height:var(--z-2)}
+.fehler-filter,.listenfilter{position:sticky;top:var(--kleb-oben,0px);z-index:2;display:flex;flex-wrap:wrap;gap:6px var(--a-2);align-items:center;margin:var(--a-2) 0 6px;padding:var(--a-2) 0;background:var(--flaeche)}
+.fehler-filter input[type=search],.listenfilter input[type=search]{flex:0 1 300px;min-width:200px;min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+ol.fehlerliste,ul.quellenliste{margin:0;padding:0;overflow:hidden;border:1px solid var(--achse);border-radius:var(--r-2);list-style:none}
 ol.fehlerliste li{margin:0}
-ol.fehlerliste li[hidden]{display:none}
-ol.fehlerliste li.lauf-kopf{background:var(--seite);padding:6px 14px;font-size:12.5px;font-weight:600;color:var(--tinte-2);border-bottom:1px solid var(--raster)}
-ol.fehlerliste li.eintrag{padding:10px 14px 10px 11px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
-ol.fehlerliste li:last-child{border-bottom:0}
+ol.fehlerliste li[hidden],ul.quellenliste>li[hidden]{display:none}
+ol.fehlerliste li.lauf-kopf{padding:6px var(--a-3);border-bottom:1px solid var(--raster);background:var(--flaeche-2);font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+ol.fehlerliste li.eintrag{padding:var(--a-2) var(--a-3) var(--a-2) 9px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
 ol.fehlerliste li.s-fehler{border-left-color:var(--kritisch)}
-.eintrag-kopf{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12.5px;color:var(--tinte-2)}
+ol.fehlerliste li:last-child,ul.quellenliste>li:last-child{border-bottom:0}
+.eintrag-kopf{display:flex;flex-wrap:wrap;gap:var(--a-1) var(--a-2);align-items:center;font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 .eintrag-kopf time{font-variant-numeric:tabular-nums}
 .eintrag-bereich{font-weight:600;color:var(--tinte)}
-.eintrag-kopf button{margin-left:auto;opacity:.75}
-.eintrag-kopf button:hover,.eintrag-kopf button:focus-visible{opacity:1}
-p.eintrag-meldung{margin:4px 0 0;overflow-wrap:anywhere}
-details.eintrag-mehr{margin-top:4px;font-size:13px}
-details.eintrag-mehr>summary{cursor:pointer;color:var(--tinte-2)}
-details.eintrag-mehr pre.rohtext{margin:6px 0 2px;max-height:44vh}
-p.fehler-leer{border:1px dashed var(--achse);border-radius:10px;padding:18px;text-align:center;color:var(--tinte-2);margin:14px 0}
-p.fehler-leer[hidden]{display:none}
-details.fehler-erklaerung{margin:18px 0 0;max-width:104ch;font-size:13.5px}
-details.fehler-erklaerung>summary{cursor:pointer;font-weight:600}
-details.fehler-erklaerung ul{margin:6px 0;padding-left:22px}
-
-/* Rückfrage vor einem Schritt und Eingabe eines Namens: ein eigenes Fenster statt der Dialoge des Browsers */
-.dialog-ebene{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:60;padding:20px;animation:einblenden .12s ease-out}
-.dialog{background:var(--flaeche);border:1px solid var(--rand);border-radius:12px;max-width:520px;width:100%;padding:20px 22px 16px;box-shadow:0 16px 48px rgba(0,0,0,.35)}
-.dialog.gefahr{border-top:3px solid var(--kritisch)}
-.dialog h2{font-size:18px;margin:0 0 8px;padding:0;border:0;overflow-wrap:anywhere}
-.dialog p{margin:0 0 16px;color:var(--tinte-2);overflow-wrap:anywhere}
-.dialog input[type=text]{width:100%;font:inherit;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:6px 9px;margin:0 0 16px}
-.dialog .knopfzeile{justify-content:flex-end;gap:8px;margin:0}
-.dialog .knopfzeile button{padding:6px 16px;font-weight:600}
-button.gefahr{background:var(--kritisch);border-color:var(--kritisch);color:#fff}
-button.gefahr:hover{background:var(--kritisch);filter:brightness(1.1)}
-@keyframes einblenden{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.dialog-ebene{animation:none}}
-
-/* Seite «Quellen»: Zahlen, Filter, je Quelle eine Zeile mit Stand, Knöpfen und dem Feld für den Schlüssel */
-.kacheln.quellen-zahlen{max-width:760px}
-.quellen-zahlen .wert .klein{font-size:15px;font-weight:400}
-.listenfilter{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:10px 0 8px;position:sticky;top:-22px;background:var(--flaeche);padding:8px 0;z-index:2}
-.listenfilter input[type=search]{flex:0 1 300px;min-width:200px;padding:4px 9px}
-ul.quellenliste{list-style:none;margin:0;padding:0;border:1px solid var(--rand);border-radius:10px;overflow:hidden}
-ul.quellenliste>li{margin:0;padding:11px 14px 9px 11px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
-ul.quellenliste>li:last-child{border-bottom:0}
-ul.quellenliste>li[hidden]{display:none}
+.eintrag-kopf button{margin-left:auto}
+p.eintrag-meldung{margin:var(--a-1) 0 0;overflow-wrap:anywhere}
+details.eintrag-mehr{margin-top:var(--a-1);font-size:var(--g-2);line-height:var(--z-2)}
+details.eintrag-mehr>summary{color:var(--tinte-2)}
+details.eintrag-mehr pre.rohtext{max-height:44vh;margin:6px 0 2px}
+p.fehler-leer,p.liste-leer{margin:var(--a-4) 0;padding:var(--a-5);border:1px dashed var(--achse);border-radius:var(--r-2);color:var(--tinte-2);text-align:center}
+p.fehler-leer[hidden],p.liste-leer[hidden]{display:none}
+details.fehler-erklaerung{max-width:104ch;margin:var(--a-4) 0 0;font-size:var(--g-2);line-height:var(--z-2)}
+details.fehler-erklaerung>summary{font-weight:600}
+details.fehler-erklaerung ul,details.quellen-hinweis ul{margin:6px 0;padding-left:22px}
+/* je Quelle eine Zeile mit Stand, Knöpfen und dem Feld für den Schlüssel */
+ul.quellenliste>li{margin:0;padding:var(--a-3) var(--a-3) var(--a-2) 9px;border-left:3px solid transparent;border-bottom:1px solid var(--raster)}
 ul.quellenliste>li.s-bereit{border-left-color:var(--gut)}
-ul.quellenliste>li.s-aus{background:var(--seite)}
+ul.quellenliste>li.s-aus{background:var(--flaeche-2)}
 ul.quellenliste>li.s-aus h3,ul.quellenliste>li.s-aus .quelle-zweck{color:var(--tinte-2)}
-.quelle-kopf{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
-.quelle-kopf h3{font-size:15.5px;margin:0;padding:0;border:0}
-.quelle-schluessel{font-size:12.5px;color:var(--tinte-2)}
-.quelle-knoepfe{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end}
-.quelle-knoepfe form.aktion.klein-form{margin:0}
-.quelle-knoepfe .knoepfe{margin:0}
-.quelle-knoepfe .knoepfe button{padding:3px 10px;font-weight:400;font-size:13px}
-.quelle-knoepfe .ergebnis{max-width:440px;font-size:13px;text-align:left}
+.quelle-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-3);align-items:center}
+.quelle-kopf h3{margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
+.quelle-schluessel{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
+.quelle-knoepfe{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end;margin-left:auto}
+.quelle-knoepfe form.aktion.klein-form,.quelle-knoepfe .knoepfe{margin:0}
+.quelle-knoepfe .knoepfe button,.quelle-knoepfe>button{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
+ul.quellenliste>li.s-fehlt .quelle-knoepfe>button{font-weight:600}
+.quelle-knoepfe .ergebnis{max-width:440px;font-size:var(--g-2);line-height:var(--z-2);text-align:left}
 .quelle-knoepfe .ergebnis .banner,.quelle-knoepfe .ergebnis .meldung{margin:6px 0 0}
-p.quelle-zweck{margin:4px 0 2px;font-size:13.5px;max-width:110ch}
-details.quelle-mehr{font-size:13px;margin-top:2px}
-details.quelle-mehr>summary{cursor:pointer;color:var(--tinte-2)}
-details.quelle-mehr dl.felder{margin:8px 0;max-width:110ch;font-size:13px}
-.quelle-verwalten{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;margin:8px 0 6px;padding:10px 12px;border:1px solid var(--rand);border-radius:8px;background:var(--seite);max-width:860px}
+p.quelle-zweck{max-width:110ch;margin:var(--a-1) 0 2px;font-size:var(--g-2);line-height:var(--z-2)}
+details.quelle-mehr{margin-top:2px;font-size:var(--g-2);line-height:var(--z-2)}
+details.quelle-mehr>summary{color:var(--tinte-2)}
+details.quelle-mehr dl.felder{max-width:110ch;margin:var(--a-2) 0}
+.quelle-verwalten{display:flex;flex-wrap:wrap;gap:var(--a-2) var(--a-4);align-items:flex-end;max-width:860px;margin:var(--a-2) 0 6px;padding:var(--a-3);
+  border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
 .quelle-verwalten form.aktion{margin:0}
-form.schluessel-form{flex:1 1 380px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:end}
-form.schluessel-form .feld{margin:0}
-form.schluessel-form .knoepfe{margin:0}
+form.schluessel-form{flex:1 1 380px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px var(--a-2);align-items:end}
+form.schluessel-form .feld,form.schluessel-form .knoepfe{margin:0}
 form.schluessel-form .ergebnis{grid-column:1/-1}
 form.schluessel-form .ergebnis:empty{display:none}
 form.schluessel-form .ergebnis .banner,form.schluessel-form .ergebnis .meldung{margin:0}
 p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
-.quelle-knoepfe>button{padding:3px 10px;font-size:13px}
-ul.quellenliste>li.s-fehlt .quelle-knoepfe>button{border-color:var(--serie);color:var(--serie);font-weight:600}
-.feld input[type=password]{width:100%;font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:inherit;background:var(--flaeche);border:1px solid var(--achse);border-radius:6px;padding:6px 8px}
-p.liste-leer{border:1px dashed var(--achse);border-radius:10px;padding:18px;text-align:center;color:var(--tinte-2);margin:14px 0}
-p.liste-leer[hidden]{display:none}
-details.quellen-hinweis{max-width:110ch;margin:4px 0 12px}
-details.quellen-hinweis ul{margin:6px 0;padding-left:22px}
 
-/* Während eine Ansicht lädt: ein schmaler Balken am oberen Rand, statt dass nichts geschieht */
-#mitte[aria-busy=true]::before{content:"";position:sticky;display:block;top:-22px;margin:-22px -28px 19px;height:3px;background:linear-gradient(90deg,transparent,var(--serie),transparent);
-  background-size:40% 100%;background-repeat:no-repeat;animation:laden 1s linear infinite}
-@keyframes laden{from{background-position:-40% 0}to{background-position:140% 0}}
-@media (prefers-reduced-motion:reduce){#mitte[aria-busy=true]::before{animation:none;background:var(--serie)}}
-
-/* Meldung, die einen Wechsel der Ansicht übersteht */
-#hinweis{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(720px,90vw);background:var(--tinte);color:var(--flaeche);border-radius:8px;
-  padding:9px 12px 9px 16px;display:flex;gap:12px;align-items:flex-start;z-index:40;box-shadow:0 6px 22px rgba(0,0,0,.3);font-size:14px}
-#hinweis[hidden]{display:none}
-#hinweis button{background:none;border:0;color:inherit;font-size:18px;line-height:1;padding:0 4px}
-
-@media print{#rand,#rueckfrage-ebene,#hinweis,.auswahlleiste,.ablegen,.dialog-ebene,.listenfilter,.quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich{display:none}
-  #mitte[aria-busy=true]::before{display:none}}
+/* ---------- Druck des Gerüsts: Navigation, rechter Rand, Fenster und Bedienelemente fallen weg, die Mitte verliert Raster, feste Höhe und Rollen.
+   Die Farben setzt der Druckblock am Ende von app.css auf hell. Diese Regeln stehen hier, weil das Gerüst hier steht ---------- */
+@media print{
+  body{overflow:visible}
+  #rahmen,#haupt{display:block;height:auto}
+  #mitte{padding:0;overflow:visible}
+  /* Das Fallband druckt als eine Zeile: Fall-ID und Titel (aus den Merkmalen der Zeile), Zustandsmarke und Kurzform, darunter der Satz.
+     Ein aufgeklapptes Feld steht im Fluss, ohne zu schweben. Der Knopf fällt weg */
+  #kopf{padding:0 0 var(--a-2);border:0;background:none}
+  .fallzeile{display:block;min-height:0}
+  .fallzeile::before{content:attr(data-fall) " · " attr(data-titel);display:block;margin-bottom:var(--a-1);font-weight:600}
+  .fallzeile>.marke{vertical-align:top;margin-top:1px}
+  details.fallstand{display:inline-block;vertical-align:top}
+  details.fallstand>summary{min-height:0;margin:0;padding:0;white-space:normal;overflow:visible}
+  details.fallstand>summary::after{display:none}
+  .fallstand-feld{position:static;width:auto;max-width:640px;max-height:none;margin:var(--a-2) 0;padding:0;overflow:visible;border:0;background:none;box-shadow:none}
+  .fallstand-feld>p:first-child,.fallstand-feld>.feld-satz{display:none}
+  .lage-satz{margin:var(--a-1) 0 0;overflow:visible;white-space:normal}
+  .fallzeile>.knopf{display:none}
+  #nav,#leiste,#rand,#spur,#hinweis,.schild,#rueckfrage-ebene,.dialog-ebene,.sprung,form.aktion,form.aktion.klein-form,.auswahlleiste,.ablegen,.listenfilter,.fehler-filter,
+  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich,p.tabellenfuss{display:none}
+  #mitte[aria-busy=true]::before{display:none}
+  #mitte[data-klartext]{border-top:0}
+  #mitte[data-klartext] .klartext-band{position:static}
+  /* Papier rollt nicht: Ein gekürzter Wert steht ganz da. Kennungen in Zellen umbrechen dürfen sie wie vor diesem Umbau (die Regel ohne Umbruch gilt
+     nur am Bildschirm), sonst liefen sie über den Rand */
+  .kurz-mitte{font-size:inherit}
+  .kurz-mitte::before{content:none}
+  .tabelle-breit.rollt{overflow:visible}
+  .tabelle-breit.rollt td:first-child,.tabelle-breit.rollt th:first-child{position:static}
+}

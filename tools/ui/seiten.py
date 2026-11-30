@@ -15,6 +15,7 @@ import base64
 import html
 import json
 import re
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 from gateway import plattform, robin
@@ -34,6 +35,26 @@ ZELLE = {"Treffer": ("●", "gut"), "kein Treffer": ("○", "neutral"), "Fehlsch
 ART = {"feststellung": "Feststellung", "bewertung": "Bewertung", "hypothese": "Hypothese"}
 ART_ERKLAERT = {"feststellung": "Was eine Quelle unmittelbar zeigt.", "bewertung": "Was das Team aus Feststellungen schliesst.",
                 "hypothese": "Eine mögliche Erklärung, die noch nicht belegt ist."}
+# Die drei Freigaben, wie ein Mensch sie nennt. In fall.json und im Gateway heissen sie aktiv, darkweb, personenbezug
+FREIGABE_NAME = {"aktiv": "Aktive Massnahmen", "darkweb": "Dark Web", "personenbezug": "Kontoabfragen"}
+
+
+def freigabe_was(name: str) -> str:
+    """Was eine Freigabe erlaubt, in einem Satz, für die Oberfläche. Der Satz des Rapports (FREIGABE_TEXT) beginnt bei «Aktive Massnahmen» mit dem
+    Namen («Aktive Massnahmen: Das Ziel wird …»). Neben dem Namen stünde er dann zweimal: Hier fällt er vorn weg. FREIGABE_TEXT selbst bleibt, er geht in den Rapport."""
+    text, vorn = rapport.FREIGABE_TEXT[name], FREIGABE_NAME.get(name, name) + ": "
+    return text[len(vorn):] if text.startswith(vorn) else text
+
+# Wohin «Freigaben» und «Belege» führen: im Fallband, im Block «Lage», in den Kennzahlen, an den Einträgen der Leiste und am Fuss der Arbeitsspur
+ZIEL_FREIGABEN = "freigaben"
+ZIEL_BELEGE = "belege"
+# Woran die Oberfläche einen Schritt erkennt, ohne Dateinamen (tools/ui/daten.py nennt sie)
+SCHRITT_WORAN = {"fall.json vorhanden": "Fallakte angelegt", "arbeitsstand/plan.md vorhanden": "Plan abgelegt"}
+# Stufe der Lage -> Klasse ihrer Zustandsmarke. «läuft» hat kein Schriftzeichen: Die Marke zeichnet einen Punkt
+LAGE_MARKE = {"kritisch": "z-kritisch", "achtung": "z-warnung", "laeuft": "z-laeuft", "ruht": "z-neutral", "offen": "z-leer", "gut": "z-gut"}
+# Reihenfolge der Stufen in der Liste der Fälle: was Aufmerksamkeit braucht, zuerst
+STUFE_RANG = {"kritisch": 0, "achtung": 1, "laeuft": 2, "ruht": 3, "offen": 4, "gut": 5}
+FAELLE_GRENZE = 40      # für so viele Fälle (die jüngsten) rechnet die Liste der Fälle die Lage. Die übrigen zeigen ihren Stand beim Öffnen
 
 
 def esc(wert: object) -> str:
@@ -224,25 +245,211 @@ def rohdatei_inhalt(roh: daten.Rohdatei, fall_id: str, kurz: bool = False) -> st
     return f'<pre class="rohtext">{esc(text[:grenze])}</pre>{hinweis}'
 
 
-# --------------------------------------------------------------------------- Kopf des Falls
+# --------------------------------------------------------------------------- Lage des Falls und Fallband
 
-def kopf(fall: daten.Fall) -> str:
+def _eingang(fall: daten.Fall) -> tuple[list[str], list[str]]:
+    """Die Dokumente im Eingang des Falls: (geprüft, ungeprüft). Gemerkt, solange sich im Eingang nichts ändert: eingang_stand
+    rechnet die Prüfsumme jeder Datei, und der Kopf des Falls wird oft geholt."""
+    ordner = fall.pfad / "eingang"
+    dateien = sorted(p for p in ordner.iterdir() if p.is_file()) if ordner.is_dir() else []
+    namen = tuple(p.name for p in dateien)
+    if fall._merker.get("eingang-namen") != namen:      # der Merker vergleicht Grösse und Änderungszeit, nicht den Namen: Eine umbenannte Datei gilt als neue
+        fall._merker.pop("eingang", None)
+        fall._merker["eingang-namen"] = namen
+    return fall._gemerkt("eingang", dateien, lambda: eingang_stand(fall.pfad))
+
+
+def _protokoll_stand(fall: daten.Fall) -> tuple:
+    """Grösse und Änderungszeit der zwei Protokolldateien des Falls, so wie die Fallakte sie sich beim Lesen merkt. Die Dateien selbst
+    nennt nur die Datenschicht (tools/ui/daten.py): Die Ansichten kennen ihre Namen nicht."""
+    fall.eintraege()        # führt den gemerkten Stand nach und liest nur neu, wenn sich eine der zwei Dateien geändert hat
+    return fall._merker["eintraege"][0]
+
+
+def _dokumente(fall: daten.Fall) -> list[dict]:
+    """fall.dokumente(), gemerkt über die Dateien, von denen der Stand abhängt: die Dokumente selbst, das Protokoll und befunde.json.
+    Ungemerkt liest die Fallakte dafür bei jedem Abruf drei Dokumente ganz."""
+    stand = _protokoll_stand(fall)
+    if fall._merker.get("dokumente-protokoll") != stand:
+        fall._merker.pop("dokumente", None)
+        fall._merker["dokumente-protokoll"] = stand
+    ordner = fall.pfad / "rapport"
+    dateien = [ordner / f"{name}.{endung}" for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter") for endung in ("html", "pdf")]
+    return fall._gemerkt("dokumente", dateien + [fall.pfad / "befunde.json"], fall.dokumente)
+
+
+def _kette_ruhig(fall: daten.Fall) -> dict:
+    """Der Stand der letzten Kettenprüfung, solange die zwei Protokolldateien unverändert sind, sonst eine neue Prüfung. Für die Liste
+    der Fälle: Sie prüft so nicht bei jedem Abruf jede Rohdatei jedes Falls. Eine Rohdatei, die nachträglich verändert wurde, fällt auf,
+    sobald der Fall offen ist (dort prüft fall.kette() spätestens alle 20 Sekunden neu)."""
+    alt = fall._merker.get("kette")
+    return alt[1] if alt is not None and alt[0] == _protokoll_stand(fall) else fall.kette()
+
+
+def _eingaben(fall: daten.Fall, sitzung: dict | None, bedienbar: bool, leicht: bool = False) -> dict:
+    """Woraus die Lage gerechnet wird, alles aus der Fallakte und dem Stand der Sitzung:
+    K Kette unversehrt, S Status der Sitzung, U ungeprüfte und D alle Dokumente im Eingang, T Stellen mit einer geschützten Angabe im
+    Klartext, E Protokolleinträge, R Abschlussrapport erzeugt, A ein Dokument ist älter als die Daten."""
+    geprueft, ungeprueft = _eingang(fall)
+    dokumente = _dokumente(fall)
+    status = str((sitzung or {}).get("status") or "") if bedienbar else ""
+    if status == "beendet" and (sitzung or {}).get("unterlagen") == "laeuft":     # der Auftrag ist zu Ende, die Unterlagen entstehen noch
+        status = "laeuft"
+    return {"K": bool((_kette_ruhig(fall) if leicht else fall.kette())["ok"]), "S": status if status in ("laeuft", "wartet", "angehalten", "fehler") else "",
+            "U": len(ungeprueft), "D": len(geprueft) + len(ungeprueft), "T": len(fall.klartext_stellen()), "E": len(fall.eintraege()),
+            "R": any(d["name"] == "Abschlussrapport" and d["html"] for d in dokumente), "A": any(d["html"] and d["aktuell"] is False for d in dokumente)}
+
+
+def _ohne_antwort(sitzung: dict | None, frist_min: int) -> str:
+    """Rückfragen, die verfallen sind, ohne dass jemand geantwortet hat. Gezählt im Verlauf, den die Sitzung herausgibt (die letzten 60 Einträge)."""
+    offen = [z for z in (sitzung or {}).get("verlauf") or [] if z.get("art") == "rueckfrage" and z.get("entscheid") == "nicht beantwortet"]
+    if not offen:
+        return ""
+    um = str(offen[-1].get("zeit") or "")[:5]
+    satz = (f"1 Rückfrage blieb ohne Antwort{', um ' + um if um else ''}." if len(offen) == 1 else
+            f"{len(offen)} Rückfragen blieben ohne Antwort{', die letzte von ' + um if um else ''}.")
+    return f"{satz} Eine Rückfrage verfällt nach {frist_min} Minuten."
+
+
+def lage(fall: daten.Fall, sitzung: dict | None = None, bedienbar: bool = False, leicht: bool = False, frist_min: int = 30) -> dict:
+    """Wie der Fall steht und was als Nächstes dran ist: eine Aussage für Fallband, Fallübersicht, Liste der Fälle und Navigation.
+    Zwölf Regeln, die erste zutreffende gilt. Die Funktion liest nur. Sie stellt fest, sie vermutet nichts (keine Regel nach der Uhr).
+
+    `sitzung`: das Wörterbuch aus tools/ui/sitzung.py, stand(), oder None. Ohne Sitzung (Modus «nur lesen», nach einem Neustart, oder
+    die Ermittlung läuft an einem Terminal) kennt die Oberfläche nur die Fallakte: Dann gilt `laut_akte`.
+    `bedienbar`: Nur dann greifen die Regeln zur Sitzung (2, 4, 5, 6), und der Knopf führt dorthin, wo sich etwas tun lässt.
+    `leicht`: für die Liste der Fälle, liest nur Gemerktes (_kette_ruhig). `frist_min`: so lange wartet eine Rückfrage.
+
+    Zurück kommt: regel (1 bis 12), stufe (kritisch, achtung, laeuft, ruht, offen, gut), zeichen und wort (die Zustandsmarke), satz,
+    unterzeile, knopf und ziel (der nächste Schritt: Er führt hin und löst nichts aus), zweit und zweit_ziel (zweiter Knopf, nur für die
+    Fallübersicht), laut_akte, hinweise. `satz` und `hinweise` können Fremdinhalt tragen (die Sitzung nennt ihren letzten Schritt): Wer
+    sie anzeigt, schickt sie durch esc(). `ziel` ist eine Ansicht des Falls. `zweit_ziel` ist eine Ansicht des Falls, eine Adresse der
+    Oberfläche («#/fehler») oder eine Stelle derselben Ansicht («sprung:offene-punkte»)."""
+    e = _eingaben(fall, sitzung, bedienbar, leicht)
+    s, sagt = e["S"], str((sitzung or {}).get("lage") or "")
+    u, t, n = e["U"], e["T"], e["E"]
+    # heutiger Wortlaut des Kopfs. Die Oberfläche nennt die Zahl, nicht die Namen: Ein Dateiname kann eine Person nennen
+    ungeprueft = ("Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist (von Hand kopiert oder nachträglich verändert)." if u == 1 else
+                  f"Im Eingang liegen {u} Dokumente, die nicht durch die PII-Prüfung gegangen sind (von Hand kopiert oder nachträglich verändert).")
+    regeln = (      # Nr., Bedingung, Zeichen, Wort, Stufe, Satz, Unterzeile, Knopf, Ziel, zweiter Knopf, sein Ziel
+        (1, not e["K"], "✕", "Kette gebrochen", "kritisch", "Die Protokollkette ist nicht unversehrt.", "", "Belege ansehen", ZIEL_BELEGE, "Offene Punkte", "sprung:offene-punkte"),
+        (2, s == "wartet", "!", "wartet auf dich", "achtung", sagt or "Die Ermittlung wartet auf dich.", "", "Rückfrage beantworten", "ermittlung", "", ""),
+        (3, u > 0, "!", "Akten ungeprüft", "achtung", ungeprueft, "", "Ansehen und bereinigen" if bedienbar else "Akten ansehen", "akten", "", ""),
+        (4, s == "fehler", "✕", "abgebrochen", "kritisch", sagt or "Die Ermittlung ist abgebrochen.", "", "Zur Ermittlung", "ermittlung", "Fehlerprotokoll", "#/fehler"),
+        (5, s == "laeuft", "", "läuft", "laeuft", sagt or "Die Ermittlung läuft.", "", "Zusehen", "ermittlung", "", ""),
+        (6, s == "angehalten", "‖", "angehalten", "ruht", sagt or "Die Ermittlung ist angehalten.", "", "Zur Ermittlung", "ermittlung", "", ""),
+        (7, t > 0, "!", "Angaben im Klartext", "achtung", f"Die Ermittlung meldet {t} {'Stelle' if t == 1 else 'Stellen'} mit einer geschützten Angabe im Klartext.", "",
+         "Zu den Akten" if bedienbar else "Akten ansehen", "akten", "", ""),
+        (8, e["D"] == 0 and n == 0, "○", "ohne Akten", "offen", "Im Fall liegt noch kein Dokument.", "", "Akten aufnehmen" if bedienbar else "Akten ansehen", "akten", "", ""),
+        (9, n == 0, "○", "nicht begonnen", "offen", "Die Akten liegen bereit. Ermittelt wurde noch nicht." + ("" if bedienbar else " Ermittelt wird in der bedienbaren Oberfläche."),
+         "Dort startest du sie. Freigaben und Pflichtquellen sind freiwillig." if bedienbar else "", "Zur Ermittlung" if bedienbar else "", "ermittlung" if bedienbar else "",
+         "Freigaben", ZIEL_FREIGABEN),
+        (10, not e["R"], "○", "nicht abgeschlossen", "offen",
+         f"Die Ermittlung ist nicht abgeschlossen: {n} {'Eintrag' if n == 1 else 'Einträge'} im Protokoll, noch kein Abschlussrapport.", "",
+         "Zur Ermittlung" if bedienbar else "Belege ansehen", "ermittlung" if bedienbar else ZIEL_BELEGE, "Belege ansehen" if bedienbar else "", ZIEL_BELEGE if bedienbar else ""),
+        (11, e["A"], "!", "Unterlagen veraltet", "achtung", "Die Unterlagen sind älter als die Daten.", "Dort erzeugst du sie neu." if bedienbar else "",
+         "Zu den Ergebnissen" if bedienbar else "Ergebnisse ansehen", "ergebnisse", "Rapport lesen", "rapport"),
+        (12, True, "✓", "abgeschlossen", "gut", "Die Ermittlung ist abgeschlossen. Der Rapport liegt vor.", "", "Rapport lesen", "rapport", "Ergebnisse holen", "ergebnisse"))
+    treffer = [r for r in regeln if r[1]]
+    nr, _, zeichen, wort, stufe, satz, unterzeile, knopf, ziel, zweit, zweit_ziel = treffer[0]
+    # Was ebenfalls gilt und Aufmerksamkeit braucht, aber nicht die erste Regel war, steht als Hinweis da
+    hinweise = [r[5] for r in treffer[1:] if r[4] in ("kritisch", "achtung")]
+    verfallen = _ohne_antwort(sitzung, frist_min) if bedienbar else ""
+    return {"regel": nr, "stufe": stufe, "zeichen": zeichen, "wort": wort, "satz": satz, "unterzeile": unterzeile, "knopf": knopf, "ziel": ziel,
+            "zweit": zweit, "zweit_ziel": zweit_ziel, "laut_akte": sitzung is None, "hinweise": hinweise + ([verfallen] if verfallen else [])}
+
+
+_lage = lage        # kopf() und uebersicht() nehmen die Lage unter demselben Namen als Argument entgegen
+
+
+def _schritte(fall: daten.Fall) -> list[dict]:
+    """Die sechs Schritte für Fallband und Fallübersicht: Name, Klasse, Wort, woran die Oberfläche ihn erkennt (ohne Dateinamen) und ob er
+    der nächste ist. Der nächste ist der erste offene Schritt nach dem letzten erledigten, nicht der letzte erledigte."""
+    schritte = fall.schritte()
+    letzter = max((i for i, s in enumerate(schritte) if s["erledigt"]), default=-1)
+    return [{"name": s["name"], "erledigt": s["erledigt"], "naechster": i == letzter + 1,
+             "klasse": "erledigt" if s["erledigt"] else "uebersprungen" if s["uebersprungen"] else "offen",
+             "wort": "erledigt" if s["erledigt"] else "nicht abgelegt" if s["uebersprungen"] else "offen",
+             "woran": SCHRITT_WORAN.get(s["woran"], s["woran"])} for i, s in enumerate(schritte)]
+
+
+def _zuletzt(fall: daten.Fall) -> str:
+    """Die Zeit des spätesten Protokolleintrags (UTC), leer ohne Eintrag. Abfragen und Einträge weiterer Werkzeuge stehen in zwei Dateien:
+    Der letzte Eintrag der Liste ist deshalb nicht immer der späteste."""
+    return max((str(x.get("zeit_utc") or "") for x in fall.eintraege()), default="")
+
+
+def nav_stand(fall: daten.Fall, sitzung: dict | None = None, bedienbar: bool = False) -> dict:
+    """Was die Navigation an den Einträgen des Falls zeigt, immer als Zeichen und Wort und nur, wenn es etwas zu sagen gibt:
+    akten («✕ 2 ungeprüft» oder leer), freigaben («0/3»: erteilt von allen), ermittlung (Zeichen, Wort und Stufe, nur mit einer Sitzung, die
+    arbeitet, wartet, ruht oder abgebrochen ist), ergebnisse («! veraltet» oder leer), belege (Zahl der Protokolleinträge). Dazu unter
+    `ziele`, wohin «Freigaben» und «Belege» führen (ZIEL_FREIGABEN, ZIEL_BELEGE)."""
+    e = _eingaben(fall, sitzung, bedienbar)
+    freigaben = fall.freigaben()
+    ermittlung = {"wartet": ("!", "wartet auf dich", "achtung"), "fehler": ("✕", "abgebrochen", "kritisch"), "laeuft": ("", "läuft", "laeuft"),
+                  "angehalten": ("‖", "angehalten", "ruht")}.get(e["S"])
+    return {"akten": f"✕ {e['U']} ungeprüft" if e["U"] else "", "freigaben": f"{sum(1 for f in freigaben if f['erteilt'])}/{len(freigaben)}",
+            "ermittlung": dict(zip(("zeichen", "wort", "stufe"), ermittlung)) if ermittlung else None, "ergebnisse": "! veraltet" if e["A"] else "",
+            "belege": e["E"], "ziele": {"freigaben": ZIEL_FREIGABEN, "belege": ZIEL_BELEGE}}
+
+
+def kopf(fall: daten.Fall, lage: dict | None = None) -> str:
+    """Das Fallband: eine Zeile mit der Zustandsmarke, den Freigaben in Kurzform und dem Stand der Schritte, daneben der Satz zur Lage und
+    der eine Knopf zum nächsten Schritt. Aufgeklappt stehen Fall-ID und Titel, die sechs Schritte, die drei Freigaben und der Stand der
+    Protokollkette. Ohne `lage` rechnet die Funktion sie selbst, laut Akte."""
     d = fall.daten
-    freigaben = "".join(
-        f'<span class="marke z-{"gut" if f["erteilt"] else "leer"}" title="{esc(daten.rapport.FREIGABE_TEXT[f["name"]])}">'
-        f'{"✓" if f["erteilt"] else "○"} {esc(f["name"])}{": erteilt durch " + esc(f["durch"]) if f["erteilt"] else ": nicht erteilt"}</span>' for f in fall.freigaben())
-    schritte = "".join(
-        f'<li class="{"erledigt" if s["erledigt"] else "uebersprungen" if s["uebersprungen"] else "offen"}{" aktuell" if s["aktuell"] else ""}" '
-        f'title="{esc(s["woran"])}"{" aria-current=step" if s["aktuell"] else ""}><span class="nr">{i + 1}</span> {esc(s["name"])}'
-        f'<span class="klein">{"erledigt" if s["erledigt"] else "nicht abgelegt" if s["uebersprungen"] else "offen"}</span></li>'
-        for i, s in enumerate(fall.schritte()))
-    muster = '<span class="marke z-warnung">MUSTER: erfundener Fall</span> ' if d.get("muster") else ""
-    # Was jemand von Hand in den Eingang kopiert hat, ist nicht durch die PII-Prüfung gegangen. Die Oberfläche nennt die Zahl, nicht die Namen
-    ungeprueft = len(eingang_stand(fall.pfad)[1])
-    warnung = (f'<p class="banner" role="alert">Im Eingang {"liegt 1 Dokument" if ungeprueft == 1 else f"liegen {ungeprueft} Dokumente"}, die nicht durch die '
-               f'PII-Prüfung gegangen sind (von Hand kopiert oder nachträglich verändert). <a href="{pfad(fall.id, "akten")}">Ansehen und bereinigen</a></p>' if ungeprueft else "")
-    return (f'<div class="fallkopf"><div><span class="fallid">{esc(fall.id)}</span> {muster}<span class="falltitel">{esc(d.get("titel") or "")}</span></div>'
-            f'<div class="freigaben" aria-label="Freigaben">{freigaben}</div></div><ol class="schritte" aria-label="Stand der Ermittlung">{schritte}</ol>{warnung}')
+    stand = lage if lage is not None else _lage(fall)
+    muster = '<span class="marke art muster">MUSTER: erfundener Fall</span> ' if d.get("muster") else ""
+    marke = f'<span class="marke {LAGE_MARKE.get(stand["stufe"], "z-neutral")}">{esc((stand["zeichen"] + " " + stand["wort"]).strip())}</span>'
+    freigaben = fall.freigaben()
+    # Kurzform: die erteilten Freigaben beim Namen, mit «durch wen». Dark Web ohne Untersuchungsbereich sucht nicht: Das steht eigens da
+    ohne_bereich = any(f["erteilt"] and f["name"] == "darkweb" and not f.get("bereich") for f in freigaben)
+    erteilt = [f'{FREIGABE_NAME[f["name"]]} (durch {f["durch"]})' if f["durch"] else FREIGABE_NAME[f["name"]]
+               for f in freigaben if f["erteilt"] and not (f["name"] == "darkweb" and not f.get("bereich"))]
+    kurz = ((f'<span class="freigaben-kurz">Freigaben: {esc(", ".join(erteilt))}</span>' if erteilt else
+             "" if ohne_bereich else '<span class="freigaben-kurz">Freigaben: keine erteilt</span>')
+            + (' <span class="freigaben-kurz z-warnung">! Dark Web: Bereich fehlt</span>' if ohne_bereich else ""))
+    schritte = _schritte(fall)
+    punkte = []
+    for i, s in enumerate(schritte):
+        merkmal = ' class="' + s["klasse"] + (' naechster" aria-current="step"' if s["naechster"] else '"')       # der nächste Schritt ist hervorgehoben
+        punkte.append(f'<li{merkmal}><span class="nr">{i + 1}</span> {esc(s["name"])} '
+                      f'<span class="klein">{s["wort"]} · <span class="woran">{esc(s["woran"])}</span></span></li>')
+    zeilen = []
+    for f in freigaben:
+        if f["erteilt"]:
+            bereich = ""
+            if f["name"] == "darkweb":
+                bereich = (f' · Untersuchungsbereich: {esc(robin.BEREICHE[f["bereich"]][0])}' if f.get("bereich") else " · kein Untersuchungsbereich gewählt")
+            zusatz = (f'durch {esc(f["durch"] or "–")}' + (f' am {esc(rapport.zeit_zeigen(f["am"]))}' if f["am"] else "")
+                      + f' · Grundlage: {esc(f["vermerk"] or "–")}{bereich}')
+        else:
+            zusatz = esc(freigabe_was(f["name"]))
+        zeilen.append(f'<li><span class="marke z-{"gut" if f["erteilt"] else "leer"}">{"✓ erteilt" if f["erteilt"] else "○ nicht erteilt"}</span> '
+                      f'{esc(FREIGABE_NAME[f["name"]])} <span class="klein">{zusatz}</span></li>')
+    kette, eintraege = fall.kette(), fall.eintraege()
+    zuletzt = _zuletzt(fall)
+    kette_zeile = ("Protokollkette: " + ("✓ unversehrt" if kette["ok"] else "✕ gebrochen: " + esc((kette.get("fehler") or ["ohne Meldung"])[0]))
+                   + f' · {len(eintraege)} {"Eintrag" if len(eintraege) == 1 else "Einträge"}' + (f' · letzter Eintrag <span class="zuletzt">{zeit(zuletzt)}</span>' if zuletzt else ""))
+    laut_akte = ('<p class="klein">Stand laut Fallakte. Ob gerade ermittelt wird, sieht nur die Oberfläche, die die Ermittlung gestartet hat.</p>'
+                 if stand["laut_akte"] else "")
+    # Klassen woran, zuletzt, lage-hinweis: Daran gleicht das Skript den Block «Lage» einer offenen Fallübersicht mit dem Band ab (app.js, lageAbgleichen)
+    hinweise = "".join(f'<p class="klein lage-hinweis">{esc(h)}</p>' for h in stand["hinweise"])
+    knopf = (f'<a class="knopf haupt" data-naechster="{esc(stand["ziel"])}" href="{pfad(fall.id, stand["ziel"])}">{esc(stand["knopf"])}</a>'
+             if stand["knopf"] and stand["ziel"] else "")
+    # data-fall und data-titel: Im Druck stehen Fall-ID und Titel vor der Zeile (Stilregel), auch wenn das Feld zugeklappt ist.
+    # Der Satz steht im Feld nochmals ganz: Das Band kürzt ihn, wenn er nicht in die Zeile passt, und zeigt ihn in schmalen Fenstern nicht.
+    # Gekürzt steht er ganz im Schild beim Zeiger (data-schild, wie Pfad und Titel). Bis zum 30.11.2026 brach er bei 1360 px ohne Schild ab
+    return (f'<div class="fallzeile" data-fall="{esc(fall.id)}" data-titel="{esc(d.get("titel") or "")}">{muster}<details class="fallstand"><summary>{marke}'
+            + (' <span class="klein">laut Akte</span>' if stand["laut_akte"] else "")
+            + f' {kurz} <span class="schritt-kurz">{sum(1 for s in schritte if s["erledigt"])} von {len(schritte)} Schritten</span></summary>'
+            f'<div class="fallstand-feld"><p><span class="fallid">{esc(fall.id)}</span> <span class="falltitel">{esc(d.get("titel") or "")}</span></p>'
+            f'<p class="feld-satz">{esc(stand["satz"])}</p>'
+            f'<ol class="schritte" aria-label="Stand der Ermittlung">{"".join(punkte)}</ol>'
+            f'<ul class="freigaben" aria-label="Freigaben">{"".join(zeilen)}</ul>'
+            f'<p><a href="{pfad(fall.id, ZIEL_FREIGABEN)}">Freigaben ansehen</a></p>'
+            f'<p class="klein">{kette_zeile}</p>{laut_akte}{hinweise}</div></details>'
+            f'<p class="lage-satz" role="status" data-schild="{esc(stand["satz"])}">{esc(stand["satz"])}</p>{knopf}</div>')
 
 
 # --------------------------------------------------------------------------- Ansichten
@@ -257,16 +464,150 @@ def einstieg(faelle: list[dict]) -> str:
     return f'<details class="einstieg"{offen}><summary>So geht es</summary><ol>{punkte}</ol>{probe}</details>'
 
 
-def faelle_seite(bedienbar: bool = False) -> str:
+def _zeitpunkt(text: object) -> float:
+    """Eine Zeit aus Protokoll oder Fallakte als Zahl, zum Sortieren. Was sich nicht lesen lässt, gilt als 0 (zuletzt)."""
+    try:
+        d = datetime.fromisoformat(str(text or "").replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _datum(wert: object) -> str:
+    """Nur das Datum einer Zeit, in der Zeitzone des Arbeitsplatzes. Lässt sie sich nicht lesen, steht sie, wie sie ist."""
+    lokal, original = ds.zeit(wert)
+    return lokal[:10] if original else str(wert or "")
+
+
+def faelle_stand(bedienbar: bool = False, fall_holen=None, sitzung_holen=None, frist_min: int = 30) -> dict[str, dict]:
+    """Je Fall, was die Liste der Fälle von ihm zeigt: `lage` (leicht gerechnet, nur aus Gemerktem, siehe lage()), `zuletzt` (Zeit des
+    spätesten Protokolleintrags), `verfallen` (bedienbar: der Satz zu Rückfragen, die ohne Antwort verfallen sind), `status` der Sitzung,
+    `lesbar` (die Fallakte liess sich lesen) und `gerechnet` (die Lage ist gerechnet: für die FAELLE_GRENZE jüngsten Fälle).
+    `fall_holen`: Fall-ID -> daten.Fall (der Server reicht die Fälle, die er sich merkt). `sitzung_holen`: Fall-ID -> Stand der Sitzung oder None.
+    Ohne beides gilt der Stand laut Akte. Eine Fallakte, die sich nicht lesen lässt, bricht die Liste nicht: Sie steht als nicht lesbar da."""
+    aus: dict[str, dict] = {}
+    for nr, f in enumerate(daten.faelle()):        # die neuesten zuerst
+        sitzung = sitzung_holen(f["id"]) if sitzung_holen else None
+        eintrag = {"lage": None, "zuletzt": "", "verfallen": "", "status": str((sitzung or {}).get("status") or "") if bedienbar else "",
+                   "lesbar": True, "gerechnet": nr < FAELLE_GRENZE}
+        if eintrag["gerechnet"]:
+            try:
+                fall = (fall_holen or daten.Fall)(f["id"])
+                if not isinstance(fall.daten, dict):        # fall.json muss sich lesen lassen, auch wenn die Lage sie nicht braucht
+                    raise ValueError("fall.json ist kein Objekt")
+                eintrag.update(lage=lage(fall, sitzung, bedienbar, leicht=True, frist_min=frist_min), zuletzt=_zuletzt(fall),
+                               verfallen=_ohne_antwort(sitzung, frist_min) if bedienbar else "")
+            except Exception:       # fall.json, Protokoll oder Eingang lassen sich nicht lesen: Das steht in der Zeile, die Seite bleibt
+                eintrag.update(lesbar=False)
+        aus[f["id"]] = eintrag
+    return aus
+
+
+def stand_text(eintrag: dict) -> str:
+    """Der Stand eines Falls in der Liste als Text: Zeichen und Wort der Lage, «– Fallakte nicht lesbar» oder leer (Stand beim Öffnen)."""
+    if not eintrag["lesbar"]:
+        return "– Fallakte nicht lesbar"
+    lage_ = eintrag["lage"]
+    return (lage_["zeichen"] + " " + lage_["wort"]).strip() if lage_ else ""
+
+
+def quellen_zahlen() -> dict:
+    """Die Quellen in Zahlen, gezählt wie auf der Seite «Quellen» (QUELLE_STAND): bereit, Schlüssel fehlt (mit den Namen), ausgeschaltet."""
+    quellen = daten.quellen()
+    merkmal = [(q["name"], QUELLE_STAND[q["stand"]][0]) for q in quellen]
+    return {"alle": len(quellen), "bereit": sum(1 for _, m in merkmal if m == "bereit"), "fehlt": [n for n, m in merkmal if m == "fehlt"],
+            "aus": sum(1 for _, m in merkmal if m == "aus")}
+
+
+def quellen_kurz() -> dict:
+    """Die Zahl am Eintrag «Quellen» der Leiste: bereit von allen. Sie kommt mit der Liste der Fälle, mit dem Fallband jedes Falls und mit der
+    Seite «Quellen»: So steht sie auch in einem Fenster, das direkt in einem Fall öffnet, und nach einem neuen Schlüssel stimmt sie wieder."""
+    q = quellen_zahlen()
+    return {"bereit": q["bereit"], "alle": q["alle"]}
+
+
+def faelle_seite(bedienbar: bool = False, lagen: dict | None = None, hinweise: list | None = None) -> str:
+    """Die Startseite: zuoberst, was Aufmerksamkeit braucht («Braucht dich»), dann alle Fälle mit ihrem Stand und dem nächsten Schritt,
+    dann die Quellen in einer Zeile. `lagen`: je Fall, was faelle_stand() liefert (der Server reicht es mit Sitzung und Modus). Ohne `lagen`
+    rechnet die Seite selbst, laut Akte. `hinweise`: weitere Zeilen für «Braucht dich», die keinem Fall gehören (bedienbar: Claude Code fehlt)."""
     faelle = daten.faelle()
-    zeilen = [[f'<a href="{pfad(f["id"])}">{esc(f["id"])}</a>' + (' <span class="marke z-warnung">Muster</span>' if f["muster"] else ""), esc(f["titel"]),
-               zeit(f["eroeffnet"]), esc(f["sachbearbeiter"]), esc(f["klassifizierung"])] for f in faelle]
-    neu = ('<p><a class="knopf haupt" href="#/neu">Neuer Fall</a> <span class="klein">Akten hineinziehen, prüfen, wo nötig nochmals pseudonymisieren, Fall anlegen.</span></p>'
-           + einstieg(faelle) if bedienbar else "")
-    return ("<h1>Fälle</h1><p class='unter'>Alle Fallakten in diesem Arbeitsplatz." + ("" if bedienbar else " Die Oberfläche liest sie nur.") + "</p>" + neu
-            + (tabelle(["Fall", "Titel", "Eröffnet", "Sachbearbeitung", "Klassifizierung"], zeilen, "Fälle") if zeilen else
-               "<p>Noch kein Fall angelegt." + ("" if bedienbar else " Ein Fall entsteht in der bedienbaren Oberfläche unter «Neuer Fall» oder mit "
-                                                "<code>python3 tools/fall.py neu &lt;Fall-ID&gt; --titel \"…\" --rapport &lt;Dokument&gt;</code>.") + "</p>"))
+    stand = lagen if lagen is not None else faelle_stand(bedienbar)
+    leer = {"lage": None, "zuletzt": "", "verfallen": "", "status": "", "lesbar": True, "gerechnet": False}
+    je = {f["id"]: stand.get(f["id"], leer) for f in faelle}
+
+    def bewegung(f: dict) -> float:
+        return _zeitpunkt(je[f["id"]]["zuletzt"] or f["eroeffnet"])
+
+    def rang(f: dict) -> tuple:
+        lage_ = je[f["id"]]["lage"]
+        return (STUFE_RANG.get(lage_["stufe"], 9) if lage_ else 10 if je[f["id"]]["gerechnet"] else 11, -bewegung(f))
+
+    # «Braucht dich»: je Fall mit einer Lage der Stufe «kritisch» oder «achtung» eine Zeile, nach Regel und letzter Bewegung. Der Knopf
+    # der ersten Zeile ist gefüllt. Dazu verfallene Rückfragen und, was die Seite gereicht bekommt
+    dringend = sorted((f for f in faelle if je[f["id"]]["lage"] and je[f["id"]]["lage"]["stufe"] in ("kritisch", "achtung")),
+                      key=lambda f: (je[f["id"]]["lage"]["regel"], -bewegung(f)))
+    zeilen_bd = []
+    for f in dringend:
+        lage_ = je[f["id"]]["lage"]
+        knopf = (f'<a class="knopf{"" if zeilen_bd else " haupt"}" href="{pfad(f["id"], lage_["ziel"])}">{esc(lage_["knopf"])}</a>'
+                 if lage_["knopf"] and lage_["ziel"] else "")
+        zeilen_bd.append(f'<li class="s-{lage_["stufe"]}"><span class="marke {LAGE_MARKE[lage_["stufe"]]}">{esc(stand_text(je[f["id"]]))}</span>'
+                         f'<a class="fallid" href="{pfad(f["id"])}">{esc(f["id"])}</a><span class="bd-satz">{esc(lage_["satz"])}</span>{knopf}</li>')
+    for f in faelle:
+        if je[f["id"]]["verfallen"]:
+            zeilen_bd.append(f'<li class="s-achtung"><span class="marke z-warnung">! Hinweis</span><a class="fallid" href="{pfad(f["id"])}">{esc(f["id"])}</a>'
+                             f'<span class="bd-satz">{esc(je[f["id"]]["verfallen"])}</span></li>')
+    for satz in hinweise or []:
+        zeilen_bd.append(f'<li class="s-achtung"><span class="marke z-warnung">! Hinweis</span><span class="bd-satz">{esc(satz)}</span></li>')
+    # Wie bei den offenen Punkten der Fallübersicht: fünf Zeilen, der Rest eingeklappt. Sonst schiebt eine lange Liste die Fälle aus dem Bild
+    braucht = (f'<h2>Braucht dich ({len(zeilen_bd)})</h2><ul class="braucht-dich">{"".join(zeilen_bd[:5])}</ul>'
+               + (f'<details class="punkte-mehr"><summary>alle {len(zeilen_bd)} zeigen</summary><ul class="braucht-dich">{"".join(zeilen_bd[5:])}</ul></details>'
+                  if len(zeilen_bd) > 5 else "") if zeilen_bd else
+               '<h2>Braucht dich</h2><p class="nichts"><span class="z-gut">✓</span> Nichts wartet auf dich.</p>')
+
+    # Seitenkopf: Zahl der Fälle, bedienbar dazu, wie viele Ermittlungen laufen. «Neuer Fall» ist gefüllt, solange nichts auf dich wartet
+    laufend = sum(1 for f in faelle if je[f["id"]]["status"] in ("laeuft", "wartet"))
+    kennzeile = (f"{len(faelle)} {'Fall' if len(faelle) == 1 else 'Fälle'}"
+                 + (f" · {laufend} {'Ermittlung läuft' if laufend == 1 else 'Ermittlungen laufen'}" if bedienbar and laufend else ""))
+    neu = (f'<a class="knopf{"" if zeilen_bd else " haupt"}" href="#/neu"><span class="sym" data-sym="plus" aria-hidden="true"></span>Neuer Fall</a>'
+           if bedienbar else "")
+    kopf_ = f'<div class="seitenkopf"><div><h1>Fälle</h1><p class="kennzeile">{esc(kennzeile)}</p></div>{neu}</div>'
+
+    # Fälle: Stand und nächster Schritt je Fall. Die ganze Zeile führt zur Fallübersicht (das Skript macht sie anklickbar)
+    zeilen = []
+    for f in sorted(faelle, key=rang):
+        e = je[f["id"]]
+        lage_ = e["lage"]
+        if not e["lesbar"]:
+            stand_, weiter = f'<span class="marke z-leer">{esc(stand_text(e))}</span>', "–"
+        elif lage_:
+            stand_ = f'<span class="marke {LAGE_MARKE[lage_["stufe"]]}">{esc(stand_text(e))}</span>'
+            weiter = f'<a href="{pfad(f["id"], lage_["ziel"])}">{esc(lage_["knopf"])}</a>' if lage_["knopf"] and lage_["ziel"] else "–"
+        else:
+            stand_, weiter = '<span class="klein">Stand: beim Öffnen</span>', "–"
+        unter = " · ".join(x for x in (("eröffnet " + _datum(f["eroeffnet"])) if f["eroeffnet"] else "", f["sachbearbeiter"], f["klassifizierung"]) if x)
+        zeilen.append([f'<a href="{pfad(f["id"])}">{esc(f["id"])}</a>' + (' <span class="marke art muster">Muster</span>' if f["muster"] else ""),
+                       esc(f["titel"]) + (f'<div class="klein">{esc(unter)}</div>' if unter else ""), stand_, weiter,
+                       zeit(e["zuletzt"]) if e["zuletzt"] else '<span class="klein">eröffnet</span>' if e["lesbar"] and e["gerechnet"] else "–"])
+    if zeilen:
+        liste = f"<h2>Fälle ({len(zeilen)})</h2>" + tabelle(["Fall", "Titel", "Stand", "Als Nächstes", "Letzte Bewegung"], zeilen, "Fälle")
+    elif bedienbar:
+        liste = '<div class="leer"><p>Noch kein Fall angelegt. <a href="#/neu">Neuer Fall</a></p></div>'
+    else:
+        liste = ('<div class="leer"><p>Noch kein Fall angelegt.</p><details class="mehr"><summary>Am Terminal</summary><p>Ein Fall entsteht in der bedienbaren '
+                 'Oberfläche unter «Neuer Fall» oder mit <code>python3 tools/fall.py neu &lt;Fall-ID&gt; --titel "…" --rapport &lt;Dokument&gt;</code>.</p></details></div>')
+
+    # Quellen in einer Zeile: wie viele bereit sind, welchen der Schlüssel fehlt
+    q = quellen_zahlen()
+    fehlt = q["fehlt"]
+    quellen_ = (f'<h2>Quellen</h2><p class="quellen-zeile"><b>{q["bereit"]} von {q["alle"]} bereit</b> · {len(fehlt)} ohne Schlüssel · {q["aus"]} ausgeschaltet</p>'
+                + (f'<p class="klein">Schlüssel fehlt: {esc(", ".join(fehlt[:3]))}{f" und {len(fehlt) - 3} weitere" if len(fehlt) > 3 else ""}</p>' if fehlt else "")
+                + f'<p><a href="#/quellen">{"Quellen verwalten" if bedienbar else "Quellen ansehen"}</a></p>')
+
+    # «So geht es» (nur bedienbar): offen direkt unter dem Seitenkopf, solange es nur den Musterfall gibt, sonst zugeklappt am Fuss
+    kasten = einstieg(faelle) if bedienbar else ""
+    oben, unten = (kasten, "") if not any(not f["muster"] for f in faelle) else ("", kasten)     # dieselbe Regel wie in einstieg()
+    return kopf_ + oben + braucht + liste + quellen_ + unten
 
 
 QUELLE_STAND = {      # Stand einer Quelle -> (Merkmal für den Filter, Farbe, Marke)
@@ -341,15 +682,17 @@ def pflichtquellen_kurz(fall: daten.Fall) -> str:
             + (f", {z['offen']} offen" if z["offen"] else ""))
 
 
-def pflichtquellen_html(fall: daten.Fall, kopf: str = "<h2>Pflichtquellen</h2>") -> str:
+def pflichtquellen_html(fall: daten.Fall, kopf: str = "<h2>Pflichtquellen</h2>", knapp: bool = False) -> str:
     """Die Pflichtquellen eines Falls und was das Protokoll dazu zeigt: je Quelle, ob sie für jeden passenden Indikator gefragt
-    wurde. Leer ohne Vorgabe. Steht in der Fallübersicht und in der Ansicht «Ermittlung» (dort unter der Auswahl, mit eigenem Kopf)."""
+    wurde. Leer ohne Vorgabe. Steht in der Fallübersicht und in der Ansicht «Ermittlung» (dort unter der Auswahl, mit eigenem Kopf).
+    `knapp` (Fallübersicht): über der Tabelle nur der Stand, die Erklärung steht hinter dem Hilfezeichen."""
     s = fall.pflichtquellen()
     if not s:
         return ""
     z = s["zahlen"]
-    wer = ((f" am {esc(rapport.zeit_zeigen(s['am']))}" if s["am"] else "") + (f" durch {esc(s['durch'])}" if s["durch"] else "")
-           + (f", über die {esc(s['weg'])}" if s["weg"] else ""))
+    wer_text = ((f" am {rapport.zeit_zeigen(s['am'])}" if s["am"] else "") + (f" durch {s['durch']}" if s["durch"] else "")
+                + (f", über die {s['weg']}" if s["weg"] else ""))
+    wer = esc(wer_text)
     zeilen = []
     for r in s["zeilen"]:
         wort, farbe = PFLICHT_MARKE.get(r["stand"], (r["stand"], "neutral"))
@@ -369,36 +712,104 @@ def pflichtquellen_html(fall: daten.Fall, kopf: str = "<h2>Pflichtquellen</h2>")
                         + (f" und {len(belege) - 8} weitere" if len(belege) > 8 else "")) if belege else "–"])
     stand = (f"{z['erfuellt']} von {z['faellig']} fälligen Abfragen erfüllt" + (f", {z['fehlgeschlagen']} fehlgeschlagen" if z["fehlgeschlagen"] else "")
              + (f", {z['offen']} offen" if z["offen"] else "")) if z["faellig"] else "noch nichts fällig"
+    if knapp:
+        return (f"{kopf}<p class='klein'>Stand laut Protokoll: <b>{esc(stand)}</b>."
+                + hilfe(f"Vorgegeben{wer_text}. Jede dieser Quellen muss für jeden Indikator aus den Akten gefragt werden, zu dem sie passt. "
+                        "Suchquellen und Quellen für Gruppen und Konten mindestens einmal." + ("" if s["bekannt"] else " Die Indikatoren des Falls stehen noch nicht fest."))
+                + "</p>" + tabelle(["Quelle", "Stand", "Fällig", "Einzelheiten", "Belege"], zeilen, "Pflichtquellen", klasse="schlicht"))
     return (f"{kopf}<p class='klein'>Vorgegeben{wer}. Jede dieser Quellen muss für jeden Indikator aus den Akten gefragt werden, zu dem sie passt. "
             f"Suchquellen und Quellen für Gruppen und Konten mindestens einmal. Stand laut Protokoll: <b>{esc(stand)}</b>."
             + ("" if s["bekannt"] else " Die Indikatoren des Falls stehen noch nicht fest.") + "</p>"
             + tabelle(["Quelle", "Stand", "Fällig", "Einzelheiten", "Belege"], zeilen, "Pflichtquellen", klasse="schlicht"))
 
 
-def uebersicht(fall: daten.Fall) -> str:
+def _ziel_verweis(fall_id: str, text: str, ziel: str, klasse: str = "knopf") -> str:
+    """Ein Knopf, der hinführt: zu einer Ansicht des Falls, zu einer Adresse der Oberfläche («#/fehler») oder an eine Stelle derselben Ansicht
+    («sprung:offene-punkte»: ein Knopf ohne Adresse, das Skript rollt hin und lässt den Hash, wie er ist)."""
+    if ziel.startswith("sprung:"):
+        return f'<button type="button" data-sprung="{esc(ziel[7:])}">{esc(text)}</button>'
+    return f'<a class="{klasse}" href="{esc(ziel) if ziel.startswith("#/") else pfad(fall_id, ziel)}">{esc(text)}</a>'
+
+
+def lage_block(fall: daten.Fall, stand: dict) -> str:
+    """Der Block «Lage» der Fallübersicht: dieselbe Aussage wie das Fallband, ausgeschrieben. Das Zeichen gross, daneben Zeichen und Wort, der
+    Satz, die Unterzeile, rechts der Knopf zum nächsten Schritt (gefüllt) und der zweite Knopf. Darunter leise, worauf der Stand beruht und was
+    sonst Aufmerksamkeit braucht, und der Fortschritt in sechs Feldern. Der Fortschritt ist eine Anzeige: Nichts daran ist anklickbar."""
+    marke = LAGE_MARKE.get(stand["stufe"], "z-neutral")
+    knoepfe = ((f'<a class="knopf haupt" data-naechster="{esc(stand["ziel"])}" href="{pfad(fall.id, stand["ziel"])}">{esc(stand["knopf"])}</a>'
+                if stand["knopf"] and stand["ziel"] else "")
+               + (_ziel_verweis(fall.id, stand["zweit"], stand["zweit_ziel"]) if stand["zweit"] and stand["zweit_ziel"] else ""))
+    zuletzt = _zuletzt(fall)
+    leise = ([f'Stand laut Fallakte. Ob gerade ermittelt wird, sieht nur die Oberfläche, die die Ermittlung gestartet hat.'
+              + (f' Letzter Eintrag im Protokoll: <span class="zuletzt">{zeit(zuletzt)}</span>.' if zuletzt else " Im Protokoll steht noch kein Eintrag.")]
+             if stand["laut_akte"] else [])
+    felder = []
+    for i, s in enumerate(_schritte(fall)):
+        merkmal = ' class="' + s["klasse"] + ('" aria-current="step"' if s["naechster"] else '"')
+        felder.append(f'<li{merkmal}><span class="nr">{i + 1}</span><span class="name">{esc(s["name"])}</span>'
+                      f'<span class="wort">{"✓ " if s["erledigt"] else ""}{s["wort"]}</span><span class="klein woran">{esc(s["woran"])}</span></li>')
+    # Der Satz ist hier eine Statusmeldung wie im Band: Dort ist er in der Fallübersicht verborgen (nichts doppelt), und das Skript führt ihn hier
+    # nach, solange die Lage dieselbe bleibt (app.js, lageAbgleichen). Die Klassen woran, zuletzt, lage-hinweis dienen diesem Abgleich
+    return (f'<section class="lage s-{esc(stand["stufe"])}" aria-label="Lage"><div class="lage-kopf">'
+            f'<span class="lage-zeichen {marke}" aria-hidden="true">{esc(stand["zeichen"])}</span>'
+            f'<div class="lage-text"><p class="lage-wort"><span class="marke {marke}">{esc((stand["zeichen"] + " " + stand["wort"]).strip())}</span>'
+            + (' <span class="klein">laut Akte</span>' if stand["laut_akte"] else "") + "</p>"
+            f'<p class="lage-aussage" role="status">{esc(stand["satz"])}</p>' + (f'<p class="lage-unter">{esc(stand["unterzeile"])}</p>' if stand["unterzeile"] else "") + "</div>"
+            + (f'<div class="lage-knoepfe">{knoepfe}</div>' if knoepfe else "") + "</div>"
+            + "".join(f'<p class="klein">{t}</p>' for t in leise) + "".join(f'<p class="klein lage-hinweis">{esc(h)}</p>' for h in stand["hinweise"])
+            + f'<ol class="fortschritt" aria-label="Fortschritt">{"".join(felder)}</ol></section>')
+
+
+def uebersicht(fall: daten.Fall, lage: dict | None = None, bedienbar: bool = False) -> str:
+    """Die Fallübersicht: der Auftrag, die Lage mit dem nächsten Schritt und dem Fortschritt, die Kennzahlen, die offenen Punkte in drei
+    Gruppen, die Pflichtquellen (nur mit Vorgabe) und die Abdeckung Indikator × Quelle. Ohne `lage` rechnet die Funktion sie selbst, laut Akte.
+    `bedienbar`: Am Fuss stehen dann die Wege zu den weiteren Schritten unter «Bedienen»."""
+    stand = lage if lage is not None else _lage(fall, None, bedienbar)
     k = fall.kennzahlen()
     r, p = k["rapport"], k["protokoll"]
-    h = [f"<h1>Fallübersicht</h1><p class='unter'>{esc(fall.daten.get('auftrag') or 'Kein Auftrag in der Fallakte vermerkt.')}</p>"]
-    kacheln = [(r["indikatoren"], "Indikatoren", f"{r['bewertung']['boesartig']} bösartig, {r['bewertung']['verdaechtig']} verdächtig"),
-               (len(r["abfragen"]), "Abfragen", rapport.abfragen_zusatz(r)),
-               (len(r["quellen"]), "Quellen genutzt", f"{len(r['auswertungen'])} Auswertungen daraus" if r["auswertungen"] else ""),
-               (r["befunde"], "Befunde", f"{r['gegengeprueft']} gegengeprüft"),
-               (p["cache"], "aus dem Fall-Cache", "Antwort kam aus der Fallakte"), (p["aktiv"], "aktive Massnahmen", "Ziel wurde kontaktiert")]
-    h.append('<div class="kacheln">' + "".join(f'<div class="kachel"><div class="wert">{esc(w)}</div><div class="name">{esc(n)}</div><div class="zusatz">{esc(z)}</div></div>'
-                                              for w, n, z in kacheln) + "</div>")
-    h.append('<p class="klein">Dieselben Zahlen wie im Abschlussrapport (Abschnitt 3) und im Ermittlungsprotokoll: Sie kommen aus denselben Funktionen.</p>')
+    auftrag = str(fall.daten.get("auftrag") or "Kein Auftrag in der Fallakte vermerkt.")
+    if len(auftrag) > LANG:        # ein langer Auftrag: der Anfang, der Rest eingeklappt
+        schnitt = auftrag.rfind(" ", 0, LANG) if " " in auftrag[:LANG] else LANG
+        h = [f'<h1>Fallübersicht</h1><p class="unter">{esc(auftrag[:schnitt])} …</p>'
+             f'<details class="mehr auftrag"><summary>mehr</summary><p class="unter">… {esc(auftrag[schnitt:].strip())}</p></details>']
+    else:
+        h = [f'<h1>Fallübersicht</h1><p class="unter">{esc(auftrag)}</p>']
+    h.append(lage_block(fall, stand))
+    # Kennzahlen: vier Kacheln, jede führt hin. Erst der Wert, dann der Name, dann der Zusatz, im HTML wie in der Anzeige
+    kacheln = [(r["indikatoren"], "Indikatoren", f"{r['bewertung']['boesartig']} bösartig, {r['bewertung']['verdaechtig']} verdächtig", "indikatoren"),
+               (len(r["abfragen"]), "Abfragen", rapport.abfragen_zusatz(r), ZIEL_BELEGE),
+               (len(r["quellen"]), "Quellen genutzt", f"{len(r['auswertungen'])} Auswertungen daraus" if r["auswertungen"] else "", "sprung:abdeckung"),
+               (r["befunde"], "Befunde", f"{r['gegengeprueft']} gegengeprüft", "rapport")]
+    def kachel(w: object, n: str, z: str, ziel: str) -> str:
+        teile = f'<span class="wert">{esc(w)}</span><span class="name">{esc(n)}</span><span class="zusatz">{esc(z)}</span>'
+        if ziel.startswith("sprung:"):      # rollt zur Abdeckung derselben Ansicht: ein Knopf, keine Adresse
+            return f'<button type="button" class="kachel" data-sprung="{esc(ziel[7:])}">{teile}</button>'
+        return f'<a class="kachel" href="{pfad(fall.id, ziel)}">{teile}</a>'
+    h.append('<div class="kacheln">' + "".join(kachel(*k_) for k_ in kacheln) + "</div>")
+    cache, aktiv = p["cache"], p["aktiv"]
+    h.append(f'<p class="klein">{cache} {"Antwort" if cache == 1 else "Antworten"} aus dem Fall-Cache · {aktiv} {"aktive Massnahme" if aktiv == 1 else "aktive Massnahmen"}'
+             + hilfe("Dieselben Zahlen wie im Abschlussrapport (Abschnitt 3) und im Ermittlungsprotokoll: Sie kommen aus denselben Funktionen. "
+                     "Aus dem Fall-Cache: Die Antwort kam aus der Fallakte, die Quelle wurde nicht erneut gefragt. Aktive Massnahme: Das Ziel wurde kontaktiert.") + "</p>")
     if r["nicht_ausgefuehrt"]:
         h.append(f'<p class="klein">{esc(rapport.ohne_ausfuehrung_satz(r))}</p>')
-    h.append("<h2>Stand der Schritte</h2>" + tabelle(["Schritt", "Stand", "Woran die Oberfläche das erkennt"],
-                                                     [[esc(s["name"]), "erledigt" if s["erledigt"] else "nicht abgelegt" if s["uebersprungen"] else "offen", esc(s["woran"])] for s in fall.schritte()],
-                                                     "Schritte", klasse="schlicht"))
-    offen = offene_punkte(fall)
-    h.append("<h2>Offene Punkte</h2>" + ("<ul>" + "".join(f"<li>{o}</li>" for o in offen) + "</ul>" if offen else '<p class="klein">Keine.</p>'))
-    pflicht = pflichtquellen_html(fall)
+    # Offene Punkte in drei Gruppen, je die ersten fünf, der Rest eingeklappt
+    gruppen = offene_punkte_gruppen(fall)
+    alle = sum(len(punkte) for _, _, punkte in gruppen)
+    teile = [f'<section class="offene" data-sprungziel="offene-punkte"><h2>Offene Punkte ({alle})</h2>']
+    for _, titel, punkte in gruppen:
+        if not punkte:
+            continue
+        teile.append(f'<h3>{esc(titel)} <span class="klein">({len(punkte)})</span></h3><ul class="punkte">' + "".join(f"<li>{o}</li>" for o in punkte[:5]) + "</ul>"
+                     + (f'<details class="punkte-mehr"><summary>alle {len(punkte)} zeigen</summary><ul class="punkte">'
+                        + "".join(f"<li>{o}</li>" for o in punkte[5:]) + "</ul></details>" if len(punkte) > 5 else ""))
+    if not alle:
+        teile.append('<p class="nichts"><span class="z-gut">✓</span> Keine offenen Punkte.</p>')
+    h.append("".join(teile) + "</section>")
+    pflicht = pflichtquellen_html(fall, knapp=True)
     if pflicht:
         h.append(pflicht)
     a = fall.abdeckung()
-    h.append("<h2>Abdeckung: Indikator × Quelle</h2>")
+    h.append('<section class="breit abdeckung-block" data-sprungziel="abdeckung"><h2>Abdeckung: Indikator × Quelle</h2>')
     if a["zeilen"]:
         kopf_ = ["Indikator", "Typ"] + [f'<span class="hoch">{esc(s)}</span>' for s in a["spalten"]]
         zeilen = []
@@ -417,35 +828,57 @@ def uebersicht(fall: daten.Fall) -> str:
                  + "</p><p class='klein'>Ein Klick auf eine Zelle führt zum Beleg. «Passt nicht» heisst: Die Quelle sagt zu diesem Typ von Indikator nichts.</p>")
     else:
         h.append('<p class="klein">Noch keine Indikatoren.</p>')
+    h.append("</section>")
+    if bedienbar:       # was sonst noch geht, steht unter «Bedienen»: leise, am Fuss
+        h.append('<p class="klein weitere-schritte">Weitere Schritte: ' + " · ".join(
+            f'<a href="{pfad(fall.id, ziel)}">{text}</a>' for text, ziel in (("Abklärung von Hand erfassen", "bedienen"), ("Unterlagen einzeln erzeugen", "bedienen"),
+                                                                            ("Zurückführen", "zurueck"), ("Fall löschen", "bedienen"))) + "</p>")
     return "\n".join(h)
 
 
+# Die drei Gruppen der offenen Punkte, in der Reihenfolge der Fallübersicht
+PUNKTE_GRUPPEN = (("maengel", "Mängel"), ("fehlgeschlagen", "Fehlgeschlagen, abgelehnt, nicht ausgeführt"), ("hinweise", "Hinweise"))
+
+
 def offene_punkte(fall: daten.Fall) -> list[str]:
-    punkte: list[str] = []
+    """Die offenen Punkte als HTML-Zeilen, in fester Reihenfolge: Kette, Befunde und Prüfregeln, Fehlgeschlagenes, ältere Dokumente."""
+    return [h for _, h in _punkte(fall)]
+
+
+def offene_punkte_gruppen(fall: daten.Fall) -> list[tuple[str, str, list[str]]]:
+    """Dieselben offenen Punkte, nach PUNKTE_GRUPPEN geordnet: je (Gruppe, Titel, Zeilen). Innerhalb einer Gruppe bleibt die Reihenfolge."""
+    punkte = _punkte(fall)
+    return [(name, titel, [h for g, h in punkte if g == name]) for name, titel in PUNKTE_GRUPPEN]
+
+
+def _punkte(fall: daten.Fall) -> list[tuple[str, str]]:
+    """Je offener Punkt (Gruppe, HTML). Gruppen: «maengel» (Kette, fehlende oder fehlerhafte Befunde, Mängel der Prüfregeln), «fehlgeschlagen»
+    (Fehlschläge, Ablehnungen, nicht Ausgeführtes, mit Beleg), «hinweise» (Hinweise der Prüfregeln, Befunde ohne Gegenprüfung, ältere Dokumente)."""
+    punkte: list[tuple[str, str]] = []
     kette = fall.kette()
     if not kette["ok"]:
-        punkte.append(f'<b>Die Protokollkette ist nicht unversehrt.</b> {esc(kette["fehler"][0])}')
+        punkte.append(("maengel", f'<b>Die Protokollkette ist nicht unversehrt.</b> {esc(kette["fehler"][0])}'))
     b = fall.befunde()
     if b is None:
-        punkte.append("befunde.json fehlt noch. Die Befunde schreibt der Rapportführer.")
+        punkte.append(("maengel", "befunde.json fehlt noch. Die Befunde schreibt der Rapportführer."))
     elif b.get("_fehler"):
-        punkte.append(esc(b["_fehler"]))
+        punkte.append(("maengel", esc(b["_fehler"])))
     else:
         maengel, hinweise = rapport.pruefen(b, {e["id"]: e for e in fall.eintraege()}, True, fall.pfad)
-        punkte += [f"Mangel in befunde.json: {esc(m)}" for m in maengel] + [f"Hinweis zu befunde.json: {esc(x)}" for x in hinweise]
+        punkte += [("maengel", f"Mangel in befunde.json: {esc(m)}") for m in maengel] + [("hinweise", f"Hinweis zu befunde.json: {esc(x)}") for x in hinweise]
         ohne = [f.get("id", "?") for f in b.get("befunde") or [] if not f.get("gegenpruefung")]
         if ohne:
-            punkte.append(f"{len(ohne)} Befund(e) ohne Gegenprüfung: {esc(', '.join(ohne))}")
+            punkte.append(("hinweise", f"{len(ohne)} Befund(e) ohne Gegenprüfung: {esc(', '.join(ohne))}"))
     for e in fall.eintraege():
         if e.get("ergebnis") in ("fehler", "abgelehnt", "nicht_ausgefuehrt"):
             # Eine Abfrage, die nicht hinausging, weil die Quelle nach einer Abweisung ausgesetzt war, heisst wie im Ermittlungsprotokoll
             wie = "nicht gefragt (ausgesetzt)" if e.get("ergebnis") == "nicht_ausgefuehrt" and e.get("ausgesetzt") else \
                 {"abgelehnt": "abgelehnt", "nicht_ausgefuehrt": "nicht ausgeführt"}.get(e.get("ergebnis"), "fehlgeschlagen")
-            punkte.append(f'<a href="{pfad(fall.id, "beleg", e["id"])}">{esc(e["id"])}</a> {esc(e.get("quelle") or "")}: '
-                          f'{wie} ({esc(e.get("fehler") or "ohne Meldung")})')
+            punkte.append(("fehlgeschlagen", f'<a href="{pfad(fall.id, "beleg", e["id"])}">{esc(e["id"])}</a> {esc(e.get("quelle") or "")}: '
+                           f'{wie} ({esc(e.get("fehler") or "ohne Meldung")})'))
     for d in fall.dokumente():
         if d["html"] and d["aktuell"] is False:
-            punkte.append(f'{esc(d["titel"])}: {esc(d["vermerk"])}')
+            punkte.append(("hinweise", f'{esc(d["titel"])}: {esc(d["vermerk"])}'))
     return punkte
 
 
@@ -531,15 +964,26 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
     return "\n".join(h)
 
 
-def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "") -> str:
+# So viele Zeichen in Festbreite (13 px) fasst das Ziel im Kopf eines Eintrags über zwei Spalten des Rasters bei jeder Breite: zwei Spalten zu
+# mindestens 180 px und 24 px Abstand, 384 px. Ein längeres Ziel (Prüfsumme, Transaktion: 64 Zeichen) bekommt drei Spalten (Stilregel zu .kopf-breit.lang)
+ZIEL_ZWEI_SPALTEN = 48
+
+
+def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "", ergebnis: bool = True) -> str:
+    """Der Kopf eines Protokolleintrags: Quelle, Werkzeug, Ziel, Zeit, Ergebnis, Art, wer gefragt hat, der Zweck, Hinweise, eingeklappt der Eintrag im
+    Wortlaut. `ergebnis=False` lässt das Ergebnis weg, wo es schon darüber steht (Kennzeile des Belegs). Das Ziel bekommt mehr als eine Spalte des
+    Rasters (Stilregel zu .kopf-breit): Eine Domain oder Adresse bricht sonst schon nach gut 20 Zeichen um. Ein langes Ziel (eine Prüfsumme, eine
+    Transaktion) bekommt drei, sobald das Raster drei hat: In zwei passen knapp 50 Zeichen."""
     antwort, anfrage = e.get("antwort") or {}, e.get("anfrage") or {}
+    breit = ' class="kopf-breit lang"' if len(str(e.get("ziel") or "")) > ZIEL_ZWEI_SPALTEN else ' class="kopf-breit"'
     art = {"aktiv": "aktiv: Das Ziel wurde aufgerufen", "auswertung": "Auswertung: vom Gateway aus mehreren Abfragen errechnet", "lokal": "lokale Liste: keine Anfrage nach aussen",
            "tor": "über Tor (Robin)", "robin_lokal": "Robin, im Container: keine Abfrage nach aussen", "von_hand": "von Hand erfasst",
            "extern": "weiteres Werkzeug"}.get(e.get("art"), "passiv: Das Ziel wurde nicht kontaktiert")
-    felder = [("Quelle", esc(e.get("quelle") or "")), ("Werkzeug", f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>'),
-              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>'), ("Abfragezeit", zeit(e.get("zeit_utc"))), ("Ergebnis", ergebnis_marke(e, fall.pfad)), ("Art", esc(art)),
-              ("Durch", esc(wer or e.get("agent") or "–"))]
-    h = ['<div class="kopf">' + "".join(f"<div><b>{n}</b>{w}</div>" for n, w in felder) + "</div>", f"<p><b>Zweck:</b> {esc(e.get('zweck') or '–')}</p>"]
+    felder = [("Quelle", esc(e.get("quelle") or ""), ""), ("Werkzeug", f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>', ""),
+              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>', breit), ("Abfragezeit", zeit(e.get("zeit_utc")), "")]
+    felder += [("Ergebnis", ergebnis_marke(e, fall.pfad), "")] if ergebnis else []
+    felder += [("Art", esc(art), ""), ("Durch", esc(wer or e.get("agent") or "–"), "")]
+    h = ['<div class="kopf">' + "".join(f"<div{k}><b>{n}</b>{w}</div>" for n, w, k in felder) + "</div>", f"<p><b>Zweck:</b> {esc(e.get('zweck') or '–')}</p>"]
     if antwort.get("aus_cache"):
         ursprung = next((x for x in fall.eintraege() if x.get("id") == antwort["aus_cache"]), {})
         h.append(f'<p class="banner">Diese Antwort kam aus dem Fall-Cache. Ursprüngliche Abfrage: <a href="{pfad(fall.id, "beleg", antwort["aus_cache"])}">{esc(antwort["aus_cache"])}</a> '
@@ -576,26 +1020,55 @@ def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "") -> str:
     return "\n".join(h)
 
 
-def roh_vermerk(fall: daten.Fall, e: dict, roh: daten.Rohdatei | None) -> str:
+def roh_vermerk(fall: daten.Fall, e: dict, roh: daten.Rohdatei | None, marke: bool = True) -> str:
+    """Rohdatei, Grösse, Prüfsumme laut Protokoll und die Prüfung. `marke=False`: die Prüfung nur in Worten, wo ihre Marke schon zuoberst steht
+    (Kennzeile des Belegs)."""
     antwort = e.get("antwort") or {}
     if roh is None:
         return ""
     passt, text = fall.passt_zur_kette(e)
-    marke = f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span>'
+    zeichen = (f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span> ' if marke else "")
     return (f'<dl class="felder"><dt>Rohdatei</dt><dd><span class="mono">{esc(roh.name)}</span></dd><dt>Grösse</dt><dd>{esc(ds.groesse(roh.bytes))}</dd>'
-            f'<dt>SHA-256 laut Protokoll</dt><dd><span class="mono">{esc(antwort.get("sha256") or "")}</span></dd><dt>Prüfung</dt><dd>{marke} {esc(text)}</dd></dl>')
+            f'<dt>SHA-256 laut Protokoll</dt><dd><span class="mono">{esc(antwort.get("sha256") or "")}</span></dd><dt>Prüfung</dt><dd>{zeichen}{esc(text)}</dd></dl>')
+
+
+def kette_marke(fall: daten.Fall, e: dict) -> str:
+    """Passt die Rohdatei eines Eintrags noch zur Protokollkette? Als Zustandsmarke: «✓ passt zur Kette», «✕ passt nicht zur Kette» oder,
+    ohne Rohdatei, «○ keine Rohdatei»."""
+    passt, _text = fall.passt_zur_kette(e)
+    if passt is None:
+        return '<span class="marke z-leer">○ keine Rohdatei</span>'
+    return f'<span class="marke z-{"gut" if passt else "kritisch"}">{"✓ passt zur Kette" if passt else "✕ passt nicht zur Kette"}</span>'
+
+
+def beleg_bezug(fall: daten.Fall, beleg: str) -> str:
+    """Wohin ein Beleg gehört: die Indikatoren, zu denen der Eintrag zählt (wie im Datenblatt, fall.zu_indikator), und die Befunde, die ihn als
+    Beleg anführen. Je eine Zeile mit Verweisen. Fehlt beides, steht nichts da."""
+    indikatoren = [i.get("id", "") for i in fall.indikatoren() if i.get("id") and any(x.get("id") == beleg for x in fall.zu_indikator(i))]
+    b = fall.befunde() or {}
+    befunde = [f.get("id", "") for f in (b.get("befunde") or []) if f.get("id") and beleg in (f.get("belege") or [])]
+    zeilen = []
+    if indikatoren:
+        zeilen.append('<p class="klein beleg-bezug">Gehört zu: ' + ", ".join(f'<a href="{pfad(fall.id, "indikator", i)}">{esc(i)}</a>' for i in indikatoren) + "</p>")
+    if befunde:
+        zeilen.append('<p class="klein beleg-bezug">Angeführt in: ' + ", ".join(f'<a href="{pfad(fall.id, "rapport", f)}">{esc(f)}</a>' for f in befunde) + "</p>")
+    return "".join(zeilen)
 
 
 def beleg_seite(fall: daten.Fall, beleg: str) -> str:
+    """Ein Beleg: zuoberst das Ergebnis und ob die Rohdatei zur Kette passt, rechts der Weg zum vorigen und nächsten Eintrag, darunter, zu welchem
+    Indikator der Eintrag gehört und welcher Befund ihn anführt. Dann der Protokolleintrag, was die Quelle sagt, und die Rohdatei. Ergebnis und
+    Prüfung stehen als Marke nur zuoberst: Im Kopf des Eintrags fehlt das Ergebnis, bei der Rohdatei steht die Prüfung in Worten."""
     e, roh, blatt = fall.blatt(beleg)
     wer = fall.akteure().get(beleg, "")
     nachbarn = [x["id"] for x in fall.eintraege()]
     nr = nachbarn.index(beleg)
     blaettern = " ".join(f'<a href="{pfad(fall.id, "beleg", nachbarn[i])}">{t}</a>' for i, t in ((nr - 1, "← " + nachbarn[nr - 1] if nr else ""), (nr + 1, (nachbarn[nr + 1] + " →") if nr + 1 < len(nachbarn) else "")) if t and 0 <= i < len(nachbarn))
-    return (f'<h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="unter nicht-drucken">{blaettern}</p>{eintrag_kopf(fall, e, wer)}'
+    return (f'<div class="seitenkopf"><div><h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="kennzeile">{ergebnis_marke(e, fall.pfad)} {kette_marke(fall, e)}</p></div>'
+            f'<p class="blaettern nicht-drucken">{blaettern}</p></div>{beleg_bezug(fall, beleg)}{eintrag_kopf(fall, e, wer, ergebnis=False)}'
             f"<h2>Was die Quelle sagt</h2><p class='klein'>Feststellungen der Quelle, geordnet vom Darsteller. Jeder Wert stammt aus der Rohdatei. "
             f"Wer mit der Maus auf einem Wert bleibt, sieht die Stelle.</p>{blatt_html(blatt, roh, fall.id, beleg)}"
-            f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh) or '<p class=klein>keine</p>'}"
+            f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh, marke=False) or '<p class=klein>keine</p>'}"
             + (f'<p><a href="{pfad(fall.id, "roh", beleg)}">Rohdatei ansehen</a></p>' if roh is not None and roh.form != "fehlt" else ""))
 
 
@@ -610,6 +1083,57 @@ def roh_seite(fall: daten.Fall, beleg: str) -> str:
             + ('<p class="banner">Die Rohdatei fehlt in der Fallakte.</p>' if roh.form == "fehlt" else rohdatei_inhalt(roh, fall.id)))
 
 
+def belege_reiter(fall_id: str, hier: str) -> str:
+    """Die zwei Reiter über «Belege» und «Rohdaten»: alle Einträge des Protokolls, oder nur die mit Rohdatei. Der gewählte trägt aria-current."""
+    reiter = []
+    for ziel, text in (("belege", "Alle Einträge"), ("rohdaten", "Rohdaten")):
+        hier_ = ' aria-current="page"' if ziel == hier else ""
+        reiter.append(f'<a href="{pfad(fall_id, ziel)}"{hier_}>{text}</a>')
+    return f'<nav class="reiter nicht-drucken" aria-label="Belege">{"".join(reiter)}</nav>'
+
+
+# Bis zu so vielen Zeichen passt eine Meldung in «Belege» auch in eine schmale Spalte auf eine Zeile. Was länger ist, kann am Bildschirm am Ende gekürzt
+# sein (Stilregel zu .meldung) und trägt deshalb das Schild mit dem ganzen Text, erreichbar auch mit der Tastatur
+MELDUNG_ZEICHEN = 24
+
+
+def belege_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
+    """Alle Einträge des Protokolls an einem Ort, die neuesten zuerst. Auch was keine Rohdatei hat: Fehlschlag, «kein Treffer», abgelehnt,
+    nicht ausgeführt. Darüber, wie viele es sind und ob die Kette unversehrt ist. Bedienbar am Fuss der Weg, eine Abklärung von Hand zu erfassen."""
+    eintraege = fall.eintraege()
+    kette = fall.kette()
+    n = len(eintraege)
+    stand = ('<span class="z-gut">✓ Kette unversehrt</span>' if kette["ok"] else
+             f'<span class="z-kritisch">✕ Kette gebrochen: {esc((kette.get("fehler") or ["ohne Meldung"])[0])}</span>')
+    h = ["<h1>Belege</h1>", f'<p class="kennzeile">{n} {"Eintrag" if n == 1 else "Einträge"} · {stand}</p>', belege_reiter(fall.id, "belege")]
+    zeilen = []
+
+    def meldung(text: str) -> str:
+        # Am Bildschirm steht die Meldung auf einer Zeile, am Ende gekürzt (Stilregel zu .meldung): Eine Zeile der Liste bleibt eine Zeile. Eine lange
+        # zeigt das Schild ganz, beim Zeiger und beim Fokus. Ganz steht sie auch im Beleg und im Druck
+        lang = f' data-schild="{esc(text)}" tabindex="0"' if len(text) > MELDUNG_ZEICHEN else ""
+        return f'<span class="klein meldung"{lang}>{esc(text)}</span>'
+    # die neuesten zuerst: nach der Zeit laut Protokoll. Abfragen und Einträge weiterer Werkzeuge stehen in zwei Dateien, die Reihenfolge der Liste allein genügt nicht
+    for _nr, e in sorted(enumerate(eintraege), key=lambda x: (str(x[1].get("zeit_utc") or ""), x[0]), reverse=True):
+        art = daten.SPUR_ART.get(e.get("art"), "passiv")
+        zeilen.append([f'<a href="{pfad(fall.id, "beleg", e.get("id", ""))}">{esc(e.get("id", ""))}</a>', zeit(e.get("zeit_utc")), ergebnis_marke(e, fall.pfad),
+                       f'<span class="marke art">{esc(art)}</span>', esc(e.get("quelle") or ""), f'<span class="mono">{esc(rapport.kuerzen(e.get("ziel") or "", 60))}</span>',
+                       meldung(e["fehler"]) if e.get("fehler") else ""])
+    h.append(tabelle(["Beleg", "Zeit", "Ergebnis", "Art", "Quelle", "Ziel", "Meldung"], zeilen, "Belege") if zeilen else
+             '<p class="leer">Im Protokoll steht noch kein Eintrag.</p>')
+    if bedienbar:
+        h.append(f'<p class="klein weitere-schritte">Eine Quelle ohne Schnittstelle von Hand abgeklärt? <a href="{pfad(fall.id, "bedienen")}">Abklärung von Hand erfassen</a>: '
+                 "Der Eintrag geht in die Kette und steht hier als «von Hand».</p>")
+    return "\n".join(h)
+
+
+def groesse_zeilen(n: object) -> str:
+    """Eine Grösse für eine schmale Spalte: Sie bricht nur vor der Klammer um, «1272 Bytes» / «(1.2 kB)», nie zwischen Zahl und Einheit
+    (Stilregel zu .zusammen). Der Text bleibt derselbe wie der von darsteller.groesse."""
+    zahl, _, klammer = ds.groesse(n).partition(" (")
+    return f'<span class="zusammen">{esc(zahl)}</span>' + (f' <span class="zusammen">({esc(klammer)}</span>' if klammer else "")
+
+
 def rohdaten_seite(fall: daten.Fall) -> str:
     zeilen = []
     for e in fall.eintraege():
@@ -618,10 +1142,11 @@ def rohdaten_seite(fall: daten.Fall) -> str:
             continue
         zeilen.append([f'<a href="{pfad(fall.id, "roh", e["id"])}">{esc(e["id"])}</a>', esc(e.get("quelle") or ""), f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>',
                        f'<span class="mono">{esc(rapport.kuerzen(e.get("ziel") or "", 60))}</span>', f'<span class="mono">{esc(antwort["rohdaten"].split("/")[-1])}</span>',
-                       f'<span data-roh="{esc(antwort.get("bytes") or 0)}">{esc(ds.groesse(antwort.get("bytes") or 0))}</span>', zeit(e.get("zeit_utc"))])
+                       f'<span data-roh="{esc(antwort.get("bytes") or 0)}">{groesse_zeilen(antwort.get("bytes") or 0)}</span>', zeit(e.get("zeit_utc"))])
     kette = fall.kette()
     return (f"<h1>Rohdaten</h1><p class='unter'>Die unveränderten Antworten der Quellen, je Abfrage eine Datei. "
             f"{'✓ Alle Prüfsummen stimmen mit dem Protokoll überein.' if kette['ok'] else '✕ Die Prüfung hat Abweichungen ergeben, siehe Arbeitsspur.'}</p>"
+            + belege_reiter(fall.id, "rohdaten")
             + (tabelle(["Beleg", "Quelle", "Werkzeug", "Ziel", "Datei", "Grösse", "Abfragezeit"], zeilen, "Rohdaten") if zeilen else '<p class="klein">Noch keine Rohdaten.</p>'))
 
 
@@ -657,8 +1182,9 @@ def dokument_seite(fall: daten.Fall, name: str) -> str:
     fall.dokument(f"{name}.html")
     fid = quote(fall.id)
     pdf = f' · <a href="/fall/{fid}/dokument/{esc(name)}.pdf" download>PDF holen</a>' if (fall.pfad / "rapport" / f"{name}.pdf").is_file() else ""
+    # Den Weg zurück nennt die Zeile «← zurück zu …» über dem Titel (app.js, rueckwegZeigen): Hier steht nur, was sich mit dem Dokument tun lässt
     return (f'<h1>{esc(name)}</h1><p class="unter nicht-drucken">Das gespeicherte Dokument der Akte, unverändert. '
-            f'<a href="{pfad(fall.id, "ergebnisse")}">zurück zu den Ergebnissen</a> · <a href="/fall/{fid}/dokument/{esc(name)}.html?holen=1" download>HTML holen</a>{pdf}</p>'
+            f'<a href="/fall/{fid}/dokument/{esc(name)}.html?holen=1" download>HTML holen</a>{pdf}</p>'
             f'<iframe class="dokument" title="{esc(name)}" src="/fall/{fid}/dokument/{esc(name)}.html" sandbox="allow-same-origin"></iframe>')
 
 
@@ -667,27 +1193,20 @@ ARCHIVE = (("unterlagen,sitzung", "Unterlagen und Sitzungsprotokoll", "Rapport, 
            ("unterlagen", "Nur die Unterlagen", "Rapport, Ermittlungsprotokoll und Datenblätter (HTML und PDF), Indikatorliste, Befunde."),
            ("unterlagen,sitzung,akte", "Die ganze Fallakte", "Alles oben, dazu fall.json, die Dokumente des Eingangs, die Protokollkette, der Arbeitsstand und "
             "alle Rohdaten: die unveränderten Antworten der Quellen."))
-WEGE = (("rapport", "Rapport", "Befunde filtern und aufklappen bis zum Beleg, Beziehungsgraf, Geldfluss, Zeitachse."),
-        ("indikatoren", "Indikatoren", "Je Indikator ein Datenblatt: jeder Wert mit Quelle, Abfragezeit und Beleg."),
-        ("rohdaten", "Rohdaten", "Die Antworten der Quellen, unverändert, mit Prüfsumme."),
-        ("uebersicht", "Fallübersicht", "Kennzahlen, offene Punkte und die Abdeckung Indikator × Quelle."),
-        ("suche", "Suche", "Im ganzen Fall: Indikatoren, Befunde, Protokoll und Rohdaten."))
-
-
 def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
-    """Alles, was die Ermittlung hinterlassen hat, an einem Ort: ansehen, einzeln holen, als ein Archiv mitnehmen."""
+    """Alles, was die Ermittlung hinterlassen hat, an einem Ort: ansehen, einzeln holen, als ein Archiv mitnehmen. Gefüllt ist höchstens ein Knopf:
+    «Alle Unterlagen neu erzeugen», wenn Unterlagen fehlen oder älter sind als die Daten (bedienbar). Die Wege zu den Ansichten stehen in der Leiste."""
     from tools.ui import formulare
     fid = quote(fall.id)
     dokumente = fall.dokumente()
     h = ["<h1>Ergebnisse</h1><p class='unter'>Was die Ermittlung hinterlassen hat: ansehen, einzeln holen oder alles zusammen mitnehmen.</p>"]
-    if not any(d["html"] for d in dokumente):
+    keine = not any(d["html"] for d in dokumente)
+    if keine:
         h.append('<p class="banner">Zu diesem Fall sind noch keine Unterlagen erzeugt. Sie entstehen am Ende der Ermittlung'
                  + (", oder hier mit «Alle Unterlagen neu erzeugen»." if bedienbar else ".") + "</p>")
     veraltet = [d["titel"] for d in dokumente if d["html"] and d["aktuell"] is False]
     if veraltet:
         h.append(f'<p class="banner">Älter als die Daten: {esc(", ".join(veraltet))}. ' + ("Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." if bedienbar else "") + "</p>")
-    h.append('<h2>Ansehen</h2><div class="wege">' + "".join(
-        f'<a class="weg" href="{pfad(fall.id, ziel)}"><b>{esc(titel)}</b><span>{esc(text)}</span></a>' for ziel, titel, text in WEGE) + "</div>")
     zeilen = []
     for d in dokumente:
         stand = '<span class="marke z-leer">noch nicht erzeugt</span>' if not d["html"] else \
@@ -696,20 +1215,24 @@ def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
         holen = " · ".join(([f'<a href="/fall/{fid}/dokument/{d["name"]}.html?holen=1" download>HTML</a>'] if d["html"] else [])
                            + ([f'<a href="/fall/{fid}/dokument/{d["name"]}.pdf" download>PDF</a>'] if d["pdf"] else [])) or "–"
         zeilen.append([esc(d["titel"]), stand, ansehen, holen + ('' if d["pdf"] or not d["html"] else ' <span class="klein">(noch kein PDF)</span>')])
-    for name, titel in (("indikatoren.csv", "Indikatorliste"), ("Ermittlungsprotokoll.csv", "Ermittlungsprotokoll als Tabelle")):
+    for name, titel, ansicht in (("indikatoren.csv", "Indikatorliste", "indikatoren"), ("Ermittlungsprotokoll.csv", "Ermittlungsprotokoll als Tabelle", "")):
         da = (fall.pfad / "rapport" / name).is_file()
-        zeilen.append([esc(titel), '<span class="marke z-gut">✓ vorhanden</span>' if da else '<span class="marke z-leer">noch nicht erzeugt</span>', "–",
+        zeilen.append([esc(titel), '<span class="marke z-gut">✓ vorhanden</span>' if da else '<span class="marke z-leer">noch nicht erzeugt</span>',
+                       f'<a href="{pfad(fall.id, ansicht)}">Indikatoren</a>' if da and ansicht else "–",       # die Liste lässt sich in der Oberfläche ansehen
                        f'<a href="/fall/{fid}/dokument/{name}" download>CSV</a>' if da else "–"])
     befunde = (fall.pfad / "befunde.json").is_file()
     zeilen.append(["Befunde, strukturiert", '<span class="marke z-gut">✓ vorhanden</span>' if befunde else '<span class="marke z-leer">noch nicht geschrieben</span>',
                    f'<a href="{pfad(fall.id, "rapport")}">im Rapport</a>' if befunde else "–", f'<a href="/fall/{fid}/befunde.json" download>JSON</a>' if befunde else "–"])
     h.append("<h2>Unterlagen</h2>" + tabelle(["Dokument", "Stand", "Ansehen", "Herunterladen"], zeilen, "Unterlagen", klasse="schlicht"))
     if bedienbar:
-        h.append('<div class="knopfzeile">' + formulare.formular("dokumente", "", "Alle Unterlagen neu erzeugen", verborgen={"fall": fall.id, "was": "alles"}, danach="neu-laden", klasse="klein-form")
+        erzeugen = formulare.formular("dokumente", "", "Alle Unterlagen neu erzeugen", verborgen={"fall": fall.id, "was": "alles"}, danach="neu-laden", klasse="klein-form")
+        if any(not d["html"] for d in dokumente) or veraltet:       # eine Unterlage fehlt oder ist veraltet: Erzeugen ist der nächste Schritt, der eine gefüllte Knopf
+            erzeugen = erzeugen.replace('<button type="submit">', '<button type="submit" class="haupt">', 1)
+        h.append('<div class="knopfzeile">' + erzeugen
                  + "</div><p class='klein'>Erzeugt Abschlussrapport, Ermittlungsprotokoll, PDF und Datenblätter aus dem Stand der Daten. Einzeln: unter «Bedienen».</p>")
     h.append("<h2>Alles mitnehmen</h2><ul class='archive'>" + "".join(
-        f'<li><a class="knopf{" haupt" if i == 0 else ""}" href="/fall/{fid}/paket.zip?teile={teile}" download>{esc(titel)} (ZIP)</a><span class="klein">{esc(text)}</span></li>'
-        for i, (teile, titel, text) in enumerate(ARCHIVE)) + "</ul>"
+        f'<li><a class="knopf" href="/fall/{fid}/paket.zip?teile={teile}" download>{esc(titel)} (ZIP)</a><span class="klein">{esc(text)}</span></li>'
+        for teile, titel, text in ARCHIVE) + "</ul>"
         "<p class='klein'>Jedes Archiv enthält die Datei INHALT.txt: jede Datei mit Grösse und Prüfsumme, dazu der Stand der Protokollkette. "
         "Die Unterlagen sind pseudonymisiert. Den Rapport mit echten Angaben gibt es unter «Bedienen», «Zurückführen»: Er bleibt ausserhalb des Projektordners.</p>")
     zeilen_s, meldungen = protokollwerkzeug.sitzungen_laden(fall.id)
@@ -778,7 +1301,9 @@ def rapport_seite(fall: daten.Fall) -> str:
 
 
 def spur_daten(fall: daten.Fall, ab: int) -> dict:
-    return fall.spur(ab)
+    """Die Arbeitsspur ab einer Stelle. Jede erteilte Freigabe trägt dazu ihren Namen für die Anzeige («Dark Web» statt darkweb)."""
+    spur = fall.spur(ab)
+    return {**spur, "freigaben": [{**f, "anzeige": FREIGABE_NAME.get(f["name"], f["name"])} for f in spur["freigaben"]]}
 
 
 def begriffe() -> str:
