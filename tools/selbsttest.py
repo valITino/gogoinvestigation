@@ -17599,6 +17599,135 @@ def _():
     assert alt != text and len(muster_readme_maengel(alt, fall)) == 2, muster_readme_maengel(alt, fall)
 
 
+def pdf_seiten(daten: bytes) -> int:
+    """Die Seiten eines PDF ohne Zusatzpaket: die Seitenobjekte (/Type /Page). Chrome legt sie offen ab, nicht in Objektströmen. Zur
+    Sicherheit muss die Zahl zur Wurzel des Seitenbaums passen (/Type /Pages ohne /Parent, ihr /Count), sonst bricht die Zählung ab."""
+    seiten = len(re.findall(rb"/Type\s*/Page(?![A-Za-z])", daten))
+    wurzeln = [int(m.group(1)) for d in re.findall(rb"<<(?:(?!<<|>>).)*>>", daten, re.S)
+               if re.search(rb"/Type\s*/Pages\b", d) and b"/Parent" not in d for m in [re.search(rb"/Count\s+(\d+)", d)] if m]
+    if not seiten or wurzeln != [seiten]:
+        raise AssertionError(f"Seiten nicht zählbar: {seiten} Seitenobjekte, Wurzel des Seitenbaums {wurzeln}")
+    return seiten
+
+
+def muster_seiten_maengel(readme: str, muster_readme: str, seiten: dict[str, int]) -> list[str]:
+    """Wo README.md («Muster ansehen») oder muster/README.md (Tabelle oben) für ein PDF unter muster/ eine andere Seitenzahl nennen,
+    als das PDF hat, oder keine. Leer, wenn alles stimmt."""
+    genannt = {
+        "README.md": {d: int(n) for n, d in re.findall(r"\(PDF, (\d+) Seiten\)\]\(muster/([\w.]+\.pdf)\)", readme)},
+        "muster/README.md": {d: int(n) for d, n in re.findall(r"^\| \[([\w.]+\.pdf)\]\(\1\) \|.*?(\d+) Seiten A4\.", muster_readme, re.M)},
+    }
+    return [f"{datei}: {pdf} hat {n} Seiten, genannt: {zahlen.get(pdf, 'keine Zahl')}"
+            for datei, zahlen in genannt.items() for pdf, n in sorted(seiten.items()) if zahlen.get(pdf) != n]
+
+
+@test("Musterfall: README.md und muster/README.md nennen für jedes PDF unter muster/ so viele Seiten, wie es hat. Gegenprobe mit dem Stand "
+      "nach dem Zusammenführen am 30.11.2026 (Ermittlungsprotokoll mit 29 statt 33 Seiten) und mit einem Seitenbaum, der nicht aufgeht")
+def _():
+    seiten = {pdf.name: pdf_seiten(pdf.read_bytes()) for pdf in sorted((REPO / "muster").glob("*.pdf"))}
+    assert set(seiten) == {"Abschlussrapport.pdf", "Ermittlungsprotokoll.pdf", "Datenblaetter.pdf"}, seiten
+    if shutil.which("pdfinfo"):         # wo es pdfinfo gibt (Linux und macOS nach der Einrichtung), zählt es gleich
+        for name, n in seiten.items():
+            info = subprocess.run(["pdfinfo", str(REPO / "muster" / name)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+            assert re.search(rf"^Pages:\s+{n}$", info, re.M), f"{name}: pdfinfo zählt anders als {n}: {info}"
+    readme, muster_readme = lesen(REPO / "README.md"), lesen(REPO / "muster" / "README.md")
+    maengel = muster_seiten_maengel(readme, muster_readme, seiten)
+    assert not maengel, f"Seitenzahlen der Muster-PDF stimmen nicht (PDF neu erzeugt? Dann die Zahl nachführen): {maengel}"
+    # Gegenprobe: Nach dem Zusammenführen nannte das README oben 29 Seiten, muster/README.md schon 33
+    n = seiten["Ermittlungsprotokoll.pdf"]
+    alt = readme.replace(f"Ermittlungsprotokoll (PDF, {n} Seiten)", f"Ermittlungsprotokoll (PDF, {n - 4} Seiten)")
+    assert alt != readme and muster_seiten_maengel(alt, muster_readme, seiten) == \
+        [f"README.md: Ermittlungsprotokoll.pdf hat {n} Seiten, genannt: {n - 4}"], muster_seiten_maengel(alt, muster_readme, seiten)
+    alt = muster_readme.replace(f"{seiten['Datenblaetter.pdf']} Seiten A4", "Seiten A4")
+    assert alt != muster_readme and len(muster_seiten_maengel(readme, alt, seiten)) == 1, muster_seiten_maengel(readme, alt, seiten)
+    # Gegenprobe zur Zählung: zwei Seiten, die Wurzel stimmt; sagt die Wurzel drei, bricht sie ab
+    zwei = b"1 0 obj <</Type /Pages /Count 2 /Kids [2 0 R 3 0 R]>> endobj 2 0 obj <</Type /Page /Parent 1 0 R>> endobj 3 0 obj <</Parent 1 0 R /Type/Page>>"
+    assert pdf_seiten(zwei) == 2
+    try:
+        pdf_seiten(zwei.replace(b"/Count 2", b"/Count 3"))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("ein Seitenbaum, der nicht aufgeht, ergab trotzdem eine Zahl")
+
+
+def readme_selbsttest_maengel(readme: str, quelle: str) -> list[str]:
+    """Die Zahl der Selbsttests, die README.md nennt (Einrichtung, Schritt 6, und «Stand der Prüfung»), gegen die Zahl der Tests in
+    tools/selbsttest.py: Zeilen, die mit «@test(» beginnen (wie `grep -c '^@test('`). Leer, wenn beide Stellen stimmen.
+    Nicht mitgezählt sind die drei eingerückten Tests, die an ein Terminal der Plattform gebunden sind: Ein Lauf unter Linux und macOS
+    meldet zwei mehr, unter Windows einen mehr. So nennt das README eine Zahl, die auf jedem System gilt."""
+    anzahl = len(re.findall(r"^@test\(", quelle, re.M))
+    stellen = {"Einrichtung, Schritt 6": r"Einrichtung\s+mit\s+(\d+)\s+Selbsttests\s+prüfen", "Stand der Prüfung": r"^- (\d+) Selbsttests\s+ohne\s+Netz"}
+    return [f"README.md, {wo}: {treffer or 'keine Zahl'} statt {anzahl}"
+            for wo, muster in stellen.items() for treffer in [re.findall(muster, readme, re.M)] if treffer != [str(anzahl)]]
+
+
+@test("README.md nennt bei der Einrichtung und unter «Stand der Prüfung» dieselbe Zahl Selbsttests, und zwar so viele, wie tools/selbsttest.py "
+      "hat. Gegenprobe mit dem Stand nach dem Zusammenführen am 30.11.2026 (Einrichtung 202, Stand der Prüfung 207)")
+def _():
+    readme, quelle = lesen(REPO / "README.md"), lesen(REPO / "tools" / "selbsttest.py")
+    assert readme_selbsttest_maengel(readme, quelle) == [], readme_selbsttest_maengel(readme, quelle)
+    anzahl = len(re.findall(r"^@test\(", quelle, re.M))
+    alt = re.sub(r"Einrichtung mit \d+ Selbsttests", "Einrichtung mit 202 Selbsttests", readme)
+    assert alt != readme and readme_selbsttest_maengel(alt, quelle) == [f"README.md, Einrichtung, Schritt 6: ['202'] statt {anzahl}"], \
+        readme_selbsttest_maengel(alt, quelle)
+    # Ein Test mehr in der Quelle, das README nicht nachgeführt: beide Stellen fallen auf
+    assert len(readme_selbsttest_maengel(readme, quelle + '\n@test("neu")\ndef _():\n    pass\n')) == 2
+
+
+def auftrag_ohne_abgleich(zeilen: list[dict], abfragen: list[dict]) -> list[str]:
+    """Aufträge an den rapportfuehrer im Sitzungsprotokoll, die den jüngsten Abgleich mit der Fall-DB (fall_bezuege) davor nicht nennen
+    (Skill ermittlung, Phase 6: «Nenne dem rapportfuehrer dessen protokoll_id»). Gab es davor keinen Abgleich, ist auch das ein Mangel.
+    Leer, wenn jeder Auftrag seinen Abgleich nennt."""
+    abgleiche = sorted((e["zeit_utc"], e["nr"], e["id"]) for e in abfragen if e.get("werkzeug") == "fall_bezuege")
+    maengel = []
+    for z in zeilen:
+        eingabe = z.get("eingabe") if isinstance(z.get("eingabe"), dict) else {}
+        if z.get("ereignis") != "PreToolUse" or z.get("werkzeug") not in ("Agent", "Task") or eingabe.get("subagent_type") != "rapportfuehrer":
+            continue
+        prompt = eingabe.get("prompt")
+        prompt = str((prompt.get("anfang") if isinstance(prompt, dict) else prompt) or "")
+        davor = [pid for zeit, _, pid in abgleiche if zeit <= z["zeit_utc"]]
+        if not davor or not re.search(rf"\b{davor[-1]}\b", prompt):
+            maengel.append(f"{z.get('zeit_lokal')}: Der Auftrag nennt {davor[-1] if davor else 'keinen Abgleich davor'} nicht: {prompt!r}")
+    return maengel
+
+
+@test("Musterfall: Der Auftrag an den rapportfuehrer nennt die protokoll_id des jüngsten Abgleichs mit der Fall-DB, im Sitzungsprotokoll und "
+      "im Ermittlungsprotokoll (Skill ermittlung, Phase 6). Gegenprobe mit dem Auftrag, wie er bis zum 30.11.2026 lautete")
+def _():
+    fall = REPO / "faelle" / "MUSTER-2026-001"
+    abfragen = jsonl_lesen(fall / "protokoll" / "abfragen.jsonl")
+    abgleich = [e["id"] for e in abfragen if e.get("werkzeug") == "fall_bezuege"]
+    assert abgleich, "der Musterfall gleicht vor dem Rapport mit der Fall-DB ab"
+    # Das Ermittlungsprotokoll im Repo, Abschnitt 5 (Sitzungsverlauf): Dort steht der Auftrag der Hauptsitzung mit seinem Text
+    seite_ = lesen(fall / "rapport" / "Ermittlungsprotokoll.html")
+    fuenf = seite_[seite_.find("<h2>5 "):seite_.find("<h2>6 ")]
+    auftraege = re.findall(r"<td class='mono'>Agent</td><td class='klein'>([^<]*?) · rapportfuehrer: verlangt", fuenf)
+    assert auftraege and all(re.search(rf"\b{abgleich[-1]}\b", a) for a in auftraege), \
+        f"Ermittlungsprotokoll, Abschnitt 5: Der Auftrag an den rapportfuehrer nennt {abgleich[-1]} nicht: {auftraege}"
+    # Das Sitzungsprotokoll selbst liegt nicht im Repo. Es entsteht mit dem Musterfall (die Einrichtung baut ihn vor den Selbsttests)
+    sitzung = REPO / "protokoll" / "sitzungen" / "muster-sitzung-0001.jsonl"
+    zeilen = jsonl_lesen(sitzung) if sitzung.is_file() else []
+    if zeilen:
+        assert any(z.get("werkzeug") == "Agent" and (z.get("eingabe") or {}).get("subagent_type") == "rapportfuehrer" for z in zeilen)
+        assert auftrag_ohne_abgleich(zeilen, abfragen) == [], \
+            f"Sitzungsprotokoll des Musterfalls (neu bauen: python3 tools/musterfall.py): {auftrag_ohne_abgleich(zeilen, abfragen)}"
+    # Gegenprobe: der Auftrag, wie er bis zum 30.11.2026 lautete, und ein Auftrag vor jedem Abgleich
+    zeit = next(e["zeit_utc"] for e in abfragen if e["id"] == abgleich[-1])
+    alt = {"ereignis": "PreToolUse", "werkzeug": "Agent", "zeit_utc": zeit, "zeit_lokal": "",
+           "eingabe": {"subagent_type": "rapportfuehrer", "prompt": "Fall: MUSTER-2026-001\nBefunde aus dem Arbeitsstand schreiben."}}
+    neu = {**alt, "eingabe": {**alt["eingabe"], "prompt": alt["eingabe"]["prompt"] + f"\nJüngster Abgleich mit der Fall-DB (fall_bezuege): {abgleich[-1]}."}}
+    assert auftrag_ohne_abgleich([neu], abfragen) == [] and len(auftrag_ohne_abgleich([alt], abfragen)) == 1
+    assert len(auftrag_ohne_abgleich([{**neu, "zeit_utc": "2026-01-01T00:00:00Z"}], abfragen)) == 1, "vor dem Abgleich kann ihn kein Auftrag nennen"
+    # Eine ID, die nur mit dem Anfang übereinstimmt (P-00931), gilt nicht
+    falsch = {**neu, "eingabe": {**neu["eingabe"], "prompt": neu["eingabe"]["prompt"].replace(abgleich[-1], abgleich[-1] + "1")}}
+    assert len(auftrag_ohne_abgleich([falsch], abfragen)) == 1
+    html_alt = fuenf.replace(f" (fall_bezuege): {abgleich[-1]}.", "")
+    assert html_alt != fuenf and not all(re.search(rf"\b{abgleich[-1]}\b", a) for a in
+                                         re.findall(r"<td class='mono'>Agent</td><td class='klein'>([^<]*?) · rapportfuehrer: verlangt", html_alt))
+
+
 # --------------------------------------------------------------------------- Ausgabe
 
 for ok, name, grund in ergebnisse:

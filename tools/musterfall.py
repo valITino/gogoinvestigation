@@ -1009,8 +1009,12 @@ def _ermitteln_und_erzeugen(pfad: Path) -> int:
         hook({"hook_event_name": "UserPromptSubmit", "prompt": f"/ermittlung {FALL}"}, uhr.weiter(5))
         ids, ergebnisse = asyncio.run(ermitteln(uhr))
 
-        # 3. Befunde schreiben (rapportfuehrer, Fable 5.2), gegenprüfen (gegenpruefer, Opus 5.5), Rapport und Protokoll erzeugen
-        auftrag(6, uhr.weiter(0), "rapportfuehrer", "Befunde schreiben", f"Fall: {FALL}\nBefunde aus dem Arbeitsstand schreiben.", effort="high")
+        # 3. Befunde schreiben (rapportfuehrer, Fable 5.2), gegenprüfen (gegenpruefer, Opus 5.5), Rapport und Protokoll erzeugen.
+        # Die Führung nennt dem rapportfuehrer die protokoll_id des jüngsten Abgleichs mit der Fall-DB (Skill ermittlung, Phase 6). Bis zum
+        # 30.11.2026 fehlte sie im Auftrag
+        auftrag(6, uhr.weiter(0), "rapportfuehrer", "Befunde schreiben",
+                f"Fall: {FALL}\nBefunde aus dem Arbeitsstand schreiben.\nJüngster Abgleich mit der Fall-DB (fall_bezuege): {ids['db_bezuege']}.",
+                effort="high")
         hook({"hook_event_name": "SubagentStart", "agent_type": "rapportfuehrer", "agent_id": "agent-rapportfuehrer"}, uhr.weiter(0))
         plattform.text_schreiben(pfad / "befunde.json", json.dumps(befunde(ids, ergebnisse, uhr.weiter(240)), ensure_ascii=False, indent=2) + "\n")
         hook({"hook_event_name": "PostToolUse", "tool_name": "Write", "agent_type": "rapportfuehrer", "agent_id": "agent-rapportfuehrer",
