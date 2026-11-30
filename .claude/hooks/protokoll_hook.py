@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sitzungsprotokoll. Hält fest, was in einer Claude-Code-Sitzung verlangt und ausgeführt wurde:
 Eingaben des Sachbearbeiters, jeder Werkzeugaufruf (auch der Subagenten), Start und Ende der
-Subagenten, und welches Sprachmodell jeweils gearbeitet hat. Schreibt nach
+Subagenten, welches Sprachmodell mit welchem Effort verlangt war und welches gearbeitet hat, und
+jeden Wechsel des Modells mit Grund (Nutzungslimit, Modell nicht freigeschaltet). Schreibt nach
 protokoll/sitzungen/<Sitzung>.jsonl, hash-verkettet.
 
 Das Abfrageprotokoll der Fallakte führt das Gateway selbst. Dieser Hook ergänzt es um das
@@ -24,6 +25,7 @@ sys.path.insert(0, str(PROJEKT))
 
 from gateway import plattform, robin  # noqa: E402
 from gateway.akte import FAELLE, SITZUNGEN, beiseite_legen, jsonl_lesen, kette, ursprung_extern  # noqa: E402
+from tools import modelle  # noqa: E402
 
 plattform.utf8()
 
@@ -48,6 +50,8 @@ BELEG_SERVER = ("robin",)
 # folgt, läuft mit Sicherheit nicht mehr. Ohne es liesse sich ein abgelehnter Aufruf am Ende einer Sitzung nicht von einem
 # unterscheiden, der noch läuft.
 VORAB = ("PreToolUse", "PermissionRequest")
+# Das Werkzeug, mit dem ein Agent einen Subagenten beauftragt, unter beiden Namen (wie in tools/protokoll.py)
+AUFTRAG = ("Agent", "Task")
 
 
 def kuerzen(wert, tiefe: int = 3):
@@ -88,6 +92,134 @@ def modell_aus(transkript: object) -> str | None:
         if isinstance(modell, str) and modell.startswith("claude-"):
             return modell
     return None
+
+
+# --------------------------------------------------------------------------- Modell und Effort
+#
+# Was Claude Code dazu meldet (Claude Code 2.1.332, gesehen am 30.11.2026 im Programm und in Verläufen, siehe README «Modelle und
+# Effort»): Jedes Ereignis innerhalb eines Werkzeugaufrufs trägt «effort» mit dem Effort des laufenden Zugs (bei einem Subagenten
+# dessen Effort). SessionStart nennt das Modell der Sitzung. Der Aufruf des Agent-Werkzeugs nennt model und effort, wenn die Führung
+# sie mitgab, sonst gilt der Kopf der Agentendatei. Die Antwort des Agent-Werkzeugs nennt resolvedModel und, nach einem Wechsel
+# mitten im Lauf, modelsUsed. Der Verlauf des Subagenten (SubagentStop) nennt je Antwort das Modell, das geantwortet hat, und den
+# Effort. StopFailure meldet, weshalb ein Zug der Hauptsitzung abbrach (etwa rate_limit).
+# Was der Hook nicht belegen kann, schreibt er nicht als «verwendet»: Verlangtes steht unter «auftrag», Belegtes unter «verlauf»,
+# «auftrag_ergebnis» und «effort».
+
+def effort_aus(ereignis: dict) -> str | None:
+    wert = ereignis.get("effort")
+    stufe = wert.get("level") if isinstance(wert, dict) else wert
+    return stufe if isinstance(stufe, str) and stufe in modelle.EFFORTS else None
+
+
+def zuteilung() -> dict:
+    try:
+        return modelle.laden(PROJEKT / ".claude" / "modelle.json")
+    except (OSError, ValueError):
+        return {}
+
+
+def auftrag_angaben(eingabe: object) -> dict:
+    """Was beim Start eines Subagenten verlangt wurde: Modell und Effort, und woher die Angabe stammt. Ohne Angabe im Aufruf gilt
+    der Kopf der Agentendatei, ohne Kopf das Modell der Sitzung und der Standard-Effort von Claude Code."""
+    if not isinstance(eingabe, dict):
+        return {}
+    z = zuteilung()
+    typ = str(eingabe.get("subagent_type") or "general-purpose")[:80]
+    kopf = modelle.kopf_agent(typ, PROJEKT)
+    a: dict = {"aufgabe": typ}
+    angabe = eingabe.get("model")
+    if isinstance(angabe, str) and angabe.strip():
+        a["modell"], a["modell_herkunft"] = modelle.aus_angabe(z, angabe), "Aufruf"
+    elif kopf.get("model") and kopf["model"] != "inherit":
+        a["modell"], a["modell_herkunft"] = kopf["model"], "Kopf des Agenten"
+    else:
+        a["modell"], a["modell_herkunft"] = None, "Modell der Sitzung"
+    effort = eingabe.get("effort")
+    if isinstance(effort, str) and effort.strip():
+        a["effort"], a["effort_herkunft"] = effort.strip()[:20], "Aufruf"
+    elif kopf.get("effort"):
+        a["effort"], a["effort_herkunft"] = kopf["effort"], "Kopf des Agenten"
+    else:
+        a["effort"], a["effort_herkunft"] = None, "Standard von Claude Code"
+    zu = (z.get("aufgaben") or {}).get(typ)
+    if zu:
+        a["zuteilung"] = {"modell": zu["modell"], "effort": zu["effort"]}
+    auftrag = eingabe.get("prompt")
+    erste = auftrag.strip().splitlines()[0] if isinstance(auftrag, str) and auftrag.strip() else ""
+    if erste.lower().startswith("modellwechsel"):      # die Führung nennt den Grund eines Neustarts in der ersten Zeile
+        a["wechsel_angabe"] = erste[:300]
+    return a
+
+
+def text_aus(inhalt: object) -> str:
+    if isinstance(inhalt, str):
+        return inhalt
+    if isinstance(inhalt, list):
+        return "\n".join(b["text"] for b in inhalt if isinstance(b, dict) and isinstance(b.get("text"), str))
+    return ""
+
+
+def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
+    """Was Claude Code nach dem Start eines Subagenten zurückgab: seine Kennung, das Modell laut Claude Code, und ob die Antwort
+    nur die Meldung eines erschöpften Kontingents ist."""
+    aus: dict = {}
+    inhalt = antwort
+    if isinstance(antwort, dict):
+        for quelle, ziel in (("agentId", "agent_id"), ("status", "status"), ("resolvedModel", "modell")):
+            if isinstance(antwort.get(quelle), str):
+                aus[ziel] = antwort[quelle][:120]
+        if isinstance(antwort.get("modelsUsed"), list):
+            aus["modelle"] = [m for m in antwort["modelsUsed"] if isinstance(m, str)][:10]
+        inhalt = antwort.get("content")
+    abbruch = modelle.abbruch_aus_text(text_aus(inhalt)) or modelle.abbruch_aus_text(fehler if isinstance(fehler, str) else "")
+    if abbruch:
+        aus["abbruch"] = abbruch
+    return aus
+
+
+def _abbruch_nach(frueher: dict, bisher: list[dict]) -> dict | None:
+    """Endete der Auftrag ``frueher`` mit einem Abbruch? Gesucht wird in den Einträgen danach: im Ergebnis des Aufrufs und beim Ende
+    seines Subagenten (über dessen Kennung, sonst über die Art des Subagenten)."""
+    nr, typ = frueher.get("nr") or 0, (frueher.get("auftrag") or {}).get("aufgabe")
+    agent_id = None
+    for z in bisher:
+        if (z.get("nr") or 0) <= nr:
+            continue
+        ergebnis = z.get("auftrag_ergebnis") or {}
+        if z.get("tool_use_id") == frueher.get("tool_use_id") and z.get("ereignis") in ("PostToolUse", "PostToolUseFailure"):
+            if ergebnis.get("abbruch"):
+                return ergebnis["abbruch"]
+            agent_id = ergebnis.get("agent_id") or agent_id
+    for z in bisher:
+        if (z.get("nr") or 0) > nr and z.get("ereignis") == "SubagentStop" and z.get("abbruch") and \
+                (z.get("agent_id") == agent_id if agent_id else z.get("agent") == typ):
+            return z["abbruch"]
+    return None
+
+
+def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
+    """Weicht das verlangte Modell von der Zuteilung oder vom vorigen Versuch derselben Aufgabe ab, hält der Eintrag den Wechsel
+    fest: von welchem Modell, auf welches, und weshalb. Der Grund kommt aus dem Protokoll (Abbruch des vorigen Versuchs, Modell
+    nicht freigeschaltet), sonst aus der ersten Zeile des Auftrags."""
+    a = eintrag["auftrag"]
+    neu = a.get("modell")
+    if not neu:
+        return
+    frueher = next((z for z in reversed(bisher) if z.get("ereignis") == "PreToolUse" and (z.get("auftrag") or {}).get("aufgabe") == a["aufgabe"]), None)
+    von, grund = None, None
+    if frueher is not None:
+        abbruch = _abbruch_nach(frueher, bisher)
+        if abbruch:
+            von = frueher["auftrag"].get("modell")
+            grund = f"{modelle.ARTEN.get(abbruch.get('art'), 'Abbruch')}: {abbruch.get('meldung') or ''}".strip(": ")
+            a["vorher_nr"] = frueher.get("nr")
+    zugeteilt = (a.get("zuteilung") or {}).get("modell")
+    if von is None and zugeteilt and zugeteilt != neu:
+        von = zugeteilt
+        if not modelle.erlaubt(zugeteilt, modelle.freigeschaltet(PROJEKT)):
+            grund = f"{modelle.name(zuteilung(), zugeteilt)} ist {modelle.NICHT_FREI}"
+    if von and von != neu:
+        a["rueckfall"] = {"von": von, "auf": neu, "grund": grund or a.get("wechsel_angabe") or "Die Führung nannte keinen Grund."}
 
 
 def fall_erkennen(ereignis: dict, text: str) -> str | None:
@@ -294,11 +426,29 @@ def main() -> int:
                      "ereignis": art, "sitzung": sitzung, "fall": fall,
                      "agent": ereignis.get("agent_type") or "hauptsitzung",
                      "agent_id": ereignis.get("agent_id")}
+    if effort_aus(ereignis):        # der Effort des laufenden Zugs, wie Claude Code ihn meldet (bei einem Subagenten: dessen Effort)
+        eintrag["effort"] = effort_aus(ereignis)
     if art == "PostModelSwitch":      # jemand hat das Modell der Sitzung gewechselt, oder Claude Code ist ausgewichen
         modell = ereignis.get("to_model") if isinstance(ereignis.get("to_model"), str) else None
         eintrag["modell_vorher"], eintrag["anlass"] = ereignis.get("from_model"), ereignis.get("source")
     elif art == "SubagentStop":
         modell = modell_aus(ereignis.get("agent_transcript_path"))
+        verlauf = modelle.verlauf_lesen(ereignis.get("agent_transcript_path"), 20_000_000)
+        if verlauf["modelle"] or verlauf["effort"]:
+            eintrag["verlauf"] = {k: verlauf[k] for k in ("modelle", "verlangt", "effort") if verlauf[k]}
+        abbruch = verlauf["abbruch"] or modelle.abbruch_aus_text(ereignis.get("last_assistant_message"))
+        if abbruch:
+            eintrag["abbruch"] = abbruch
+    elif art == "SessionStart":       # das Modell, mit dem die Sitzung beginnt; geantwortet hat damit noch keines
+        modell = None
+        if isinstance(ereignis.get("model"), str):
+            eintrag["modell_start"] = ereignis["model"][:120]
+        eintrag["anlass"] = str(ereignis.get("source") or "")[:40]
+    elif art == "StopFailure":        # ein Zug der Hauptsitzung brach ab, etwa weil das Kontingent des Modells erschöpft ist
+        modell = modell_aus(ereignis.get("transcript_path"))
+        fehler = str(ereignis.get("error") or "unknown")[:60]
+        text = " ".join(str(ereignis.get("error_details") or ereignis.get("last_assistant_message") or "").split())[:300]
+        eintrag["abbruch"] = {"art": modelle.STOP_ARTEN.get(fehler, "fehler"), "fehler": fehler, "meldung": text}
     elif ereignis.get("tool_name") and not ereignis.get("agent_id") and art not in VORAB:
         modell = modell_aus(ereignis.get("transcript_path"))        # Schritt der Hauptsitzung
     else:
@@ -330,6 +480,13 @@ def main() -> int:
             eintrag["fehler"] = kuerzen(str(ereignis.get("error") or antwort_text or "unbekannt"))
             if ereignis.get("is_interrupt"):        # der Sachbearbeiter hat den laufenden Aufruf abgebrochen
                 eintrag["abgebrochen"] = True
+        if werkzeug in AUFTRAG:     # ein Auftrag an einen Subagenten: verlangt beim Start, belegt im Ergebnis
+            if art == "PreToolUse":
+                eintrag["auftrag"] = auftrag_angaben(eingabe)
+            elif art in ("PostToolUse", "PostToolUseFailure"):
+                ergebnis = auftrag_ergebnis(antwort, ereignis.get("error"))
+                if ergebnis:
+                    eintrag["auftrag_ergebnis"] = ergebnis
         if antwort is not None:
             eintrag["antwort_bytes"] = len(antwort_text.encode())
             eintrag["antwort_sha256"] = hashlib.sha256(antwort_text.encode()).hexdigest()
@@ -364,6 +521,8 @@ def main() -> int:
     datei = SITZUNGEN / f"{sitzung}.jsonl"
     with plattform.dateisperre(datei):
         bisher = jsonl_lesen(datei)
+        if eintrag.get("auftrag"):
+            rueckfall_bestimmen(eintrag, bisher)
         eintrag["nr"] = bisher[-1]["nr"] + 1 if bisher else 1
         eintrag["vorher"] = bisher[-1]["kette"] if bisher else hashlib.sha256(f"sitzung|{sitzung}".encode()).hexdigest()
         eintrag["kette"] = kette(eintrag["vorher"], eintrag)

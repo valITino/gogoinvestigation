@@ -743,6 +743,9 @@ def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
              + (f"<li>Ohne Abschluss: {offene} {'Aufruf' if offene == 1 else 'Aufrufe'}. Verlangt, aber weder beendet noch sicher abgelehnt: "
                 "Ein solcher Aufruf läuft noch, wartet auf eine Antwort oder wurde abgelehnt. Er zählt nicht als «nicht ausgeführt» "
                 "(Ermittlungsprotokoll, Abschnitt 4, Marke «ohne Abschluss»).</li>" if offene else "") +
+             # Welche Sprachmodelle mit welchem Effort gearbeitet haben und jeder Wechsel (Ermittlungsprotokoll, Abschnitt 6)
+             (f"<li>Sprachmodelle: {esc(protokollwerkzeug.modelle_kurz(protokollwerkzeug.modelle_auswerten(eigene), protokollwerkzeug.zuteilung_laden()))}</li>"
+              if eigene else "") +
              f"<li>Verlauf aus dem Chat: {verlaeufe} Datei{'en' if verlaeufe != 1 else ''} im Arbeitsstand des Falls. Eine Lesehilfe, kein Beleg.</li>"
              f"<li>Protokollkette der Abfragen: <span class='z-{'gut' if kette['ok'] else 'kritisch'}'>{'✓ unversehrt' if kette['ok'] else '✕ gebrochen'}</span>, "
              f"{len(fall.eintraege())} Einträge. Lesbar aufbereitet im Ermittlungsprotokoll.</li>"
