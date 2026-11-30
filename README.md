@@ -1014,22 +1014,31 @@ Sonnet 5.5**. Das geschieht in zwei Fällen:
 
 - *Das Modell ist an diesem Arbeitsplatz nicht freigeschaltet.* Das sieht die Führung schon beim Planen:
   `python3 tools/modelle.py plan` nennt je Aufgabe das erste freigeschaltete Modell der Reihe und was übersprungen
-  wurde. Die Führung verlangt dann ausdrücklich dieses Modell.
-- *Das Nutzungslimit des Modells ist erreicht.* Dann endet der Subagent mit der Meldung von Claude Code («You've hit
-  your … limit … Switch to another model to continue.»). Die Führung fragt `python3 tools/modelle.py naechstes
-  <Aufgabe> --nach <Modell>` und startet denselben Auftrag mit dem nächsten Modell neu, jede Stufe einmal. Die erste
-  Zeile des neuen Auftrags nennt den Grund. Ist die Reihe erschöpft, kommt die Aufgabe als Lücke in den Rapport.
+  wurde. Die Führung verlangt dann gleich dieses Modell und startet nichts neu. Die erste Zeile des Auftrags
+  («Modellwechsel: …», vom Plan als `wechsel_zeile` vorgegeben) nennt den Grund.
+- *Das Nutzungslimit des Modells ist erreicht, oder das Modell ist nicht verfügbar.* Dann endet der Subagent mit der
+  Meldung von Claude Code («You've hit your … limit … Switch to another model to continue.» oder «There's an issue
+  with the selected model (…). It may not exist or you may not have access to it.»). Die Führung fragt
+  `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell>` und startet denselben Auftrag mit dem nächsten Modell
+  neu, jede Stufe einmal. Die erste Zeile des neuen Auftrags nennt den Grund. Ist die Reihe erschöpft, kommt die
+  Aufgabe als Lücke in den Rapport.
 
 Fällt eine Aufgabe auf Opus 5.5 oder Sonnet 5.5 zurück, steigt ihr Effort um eine Stufe, höchstens bis `xhigh`. Die
-Gegenprüfung sucht im Rückfall zuerst ein Modell mit anderem Grundmodell als die Analysten. Gibt es keines, prüft sie
-trotzdem, und die Übergabe sagt, dass sie nicht unabhängig war. Trifft das Limit die Führung selbst, endet ihr Zug mit
-der Meldung von Claude Code. Dann schreibt ihr «weiter» (nicht noch einmal `/ermittlung`): Die Sitzung arbeitet auf
-ihrem eigenen Modell (Fable 5.2) weiter und übernimmt den Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model`
-das nächste Modell der Reihe.
+Gegenprüfung versucht zuerst die Modelle mit anderem Grundmodell als die Analysten, danach die übrigen: Liefen die
+Analysten auf Mythos 5.2, heisst das Opus 5.5, Sonnet 5.5, dann Fable 5.2. Prüft sie auf dem Grundmodell der
+Analysten, war sie nicht unabhängig, und die Übergabe sagt das. Mythos 5.2 kann sie nie übernehmen: Das
+Agent-Werkzeug nimmt nur Kürzel (`fable`, `opus`, `sonnet`), und der Kopf ihrer Agentendatei nennt Opus 5.5. Liefen
+die Analysten auf einem anderen Modell (etwa Opus 5.5 nach einem Rückfall), wechselt sie schon beim Planen, und die
+erste Zeile ihres Auftrags nennt den Grund «gleiches Grundmodell wie die Analysten».
+
+Trifft das Limit die Führung selbst, endet ihr Zug mit der Meldung von Claude Code. Dann schreibt ihr «weiter» (nicht
+noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter und übernimmt den
+Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model` das nächste Modell der Reihe.
 
 **Welche Modelle laufen dürfen,** entscheidet die Liste `availableModels`. Das Projekt lässt in `.claude/settings.json`
 die Reihe ohne Mythos zu: Fable 5.2, Opus 5.5, Sonnet 5.5. Verlangt ein Skill oder Agent ein Modell ausserhalb der
-Liste, übergeht Claude Code den Wunsch still und nimmt ein anderes. **Ohne Angabe ermittelt deshalb Fable 5.2.**
+Liste, nimmt Claude Code ein anderes, mit einer kurzen Meldung am Bildschirm und ohne den Auftrag anzuhalten. **Ohne
+Angabe ermittelt deshalb Fable 5.2.**
 
 **Wer Mythos 5.2 hat, erklärt das einmal:**
 
@@ -1067,7 +1076,9 @@ endete und jeden Rückfall mit Grund. Dazu Modell und Effort der Hauptsitzung, j
 abgebrochenen Zug. Das Ermittlungsprotokoll zeigt das in Abschnitt 6 «Sprachmodelle und Effort» und bei jedem Schritt
 unter «durch» (etwa «infrastruktur-analyst · Mythos 5.2, Effort high»), die CSV-Fassung in den Spalten `modell`,
 `modell_beleg`, `effort`, `effort_beleg`. «Verwendet» steht nur, wo Claude Code es festgehalten hat. Was nur verlangt
-ist, heisst «verlangt». Die Oberfläche nennt es in einem Satz unter «Protokoll der Sitzung».
+ist, heisst «verlangt». Hat Claude Code zu einem Schritt der Hauptsitzung kein Modell gemeldet (etwa zu einem Aufruf,
+der abgelehnt wurde), steht das Modell, auf dem die Sitzung damals stand, als «abgeleitet» da: das zuletzt belegte,
+nach einem Wechsel mit `/model` das neue. Die Oberfläche nennt es in einem Satz unter «Protokoll der Sitzung».
 
 **Was Claude Code dazu kann** (geprüft an Claude Code 2.1.332 am 30.11.2026, im Programm und in Verläufen dieses
 Rechners):
@@ -1078,8 +1089,12 @@ Rechners):
 - Ein Nutzungslimit (HTTP 429) wechselt das Modell nicht: Claude Code wartet oder bricht mit der Meldung ab. Die
   Option `--fallback-model` greift bei Überlastung und bei Modellen ohne Zugang, nicht beim Nutzungslimit. Deshalb
   macht die Führung den Rückfall selbst.
-- Steht ein Modell nicht in `availableModels`, nimmt Claude Code still das neueste erlaubte derselben Familie oder das
-  Modell der Sitzung («Subagent model … is not in the availableModels allowlist»).
+- Steht ein Modell nicht in `availableModels`, nimmt Claude Code das neueste erlaubte derselben Familie oder das
+  Modell der Sitzung («Subagent model … is not in the availableModels allowlist») und zeigt das zehn Sekunden lang am
+  Bildschirm an («… agent: Model "…" is restricted by your organization's settings. Using … instead.»). Der Auftrag
+  läuft weiter. Ob das Modell der Führung davon etwas erfährt, ist nicht geprüft.
+- Darf das Konto ein Modell nicht nutzen, endet der Aufruf mit der Fehlerart `model_not_found` und der Meldung «There's
+  an issue with the selected model (…). It may not exist or you may not have access to it.»
 - Hooks bekommen den Effort des laufenden Zugs (`effort.level`), `SessionStart` das Modell der Sitzung, `SubagentStop`
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
   Agent-Werkzeugs nennt `resolvedModel`. Im Verlauf steht je Antwort `message.model`, `requestedModel`, `effort` und
@@ -1363,6 +1378,7 @@ Was ihr wissen müsst:
 | `/ermittlung` bricht sofort ab, Claude Code meldet, das Modell sei nicht verfügbar | Mythos 5.2 ist freigeschaltet, das Konto hat aber keinen Zugang | `./setup.sh --ohne-mythos`. Vorab prüfen: `python3 tools/pruefen.py --live` |
 | Claude Code meldet beim Start eines Analysten, er laufe auf einem anderen Modell als verlangt | Das verlangte Modell ist nicht freigeschaltet | Die Führung verlangt nach dem Plan nur freigeschaltete Modelle. Kommt es trotzdem vor, steht es im Ermittlungsprotokoll, Abschnitt 6, als Abweichung. Wer Mythos hat: `./setup.sh --mythos` |
 | Ein Analyst antwortet nur mit «You've hit your … limit … Switch to another model» | Das Nutzungslimit dieses Modells ist erreicht | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Trifft es die Führung selbst: «weiter» schreiben, siehe [Modelle und Effort](#modelle-und-effort) |
+| Ein Analyst antwortet nur mit «There's an issue with the selected model (…). It may not exist or you may not have access to it.» | Das Konto darf dieses Modell nicht nutzen (oder es gibt es unter diesem Namen nicht), obwohl `availableModels` es zulässt | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Dauerhaft: `python3 tools/pruefen.py --live` zeigt, welche Modelle das Konto nutzen darf; ein Modell, das es nicht darf, aus der Liste nehmen (bei Mythos: `--ohne-mythos`) |
 | `/model` lehnt ein Modell ab | Das Projekt lässt nur die Rückfallreihe zu (Fable 5.2, Opus 5.5, Sonnet 5.5, Mythos 5.2 wenn freigeschaltet) | gewollt. Weitere Modelle: `availableModels` in `~/.claude/settings.json` ergänzen |
 | `fall.py freigabe` meldet «trifft ein Mensch am Terminal», obwohl ihr am Terminal sitzt | Fenster von Git Bash unter Windows | in PowerShell oder der Eingabeaufforderung ausführen |
 | `.\setup.ps1` meldet «Ausführung von Skripts ist deaktiviert» | Ausführungsrichtlinie von PowerShell | `.\setup.cmd` verwenden |
@@ -1944,6 +1960,21 @@ PowerShell 7:
   Hook-Eingabe (nur im Programm gelesen), ob Claude Code `availableModels` aus Projekt und lokalen Einstellungen
   zusammenfügt oder nur die lokale Liste gelten lässt (die Einrichtung schreibt deshalb die ganze Reihe), Mythos 5.2
   (in der Prüfumgebung nicht freigeschaltet), Windows und macOS.
+  *Nachgebessert nach einer unabhängigen Gegenprüfung (30.11.2026):* Der Rückfall der Gegenprüfung endete nach Opus 5.5
+  und Sonnet 5.5, obwohl Fable 5.2 frei und unversucht war; jetzt folgt es, als «nicht unabhängig». Der Plan konnte im
+  Aufruf `claude-mythos-5-2` verlangen, was das Agent-Werkzeug nicht annimmt; jetzt überspringt er es mit Grund. Die
+  Meldung «There's an issue with the selected model …» gilt als Abbruch «Modell nicht verfügbar», mit Neustart wie beim
+  Nutzungslimit. Ein Wechsel wegen der Unabhängigkeit steht mit Grund im Protokoll (`wechsel_zeile` des Plans) statt
+  «Die Führung nannte keinen Grund». Ein Schritt der Hauptsitzung ohne gemeldetes Modell hiess «verwendet» und nannte
+  nach einem Wechsel mit `/model` das alte Modell; jetzt heisst er «abgeleitet» und nennt das neue. Im Musterfall haben
+  Auftrag, Abbruch und Neustart des `blockchain-analyst` eigene Zeiten. Die Tests dazu prüfen jetzt auch die
+  Abschnitte 4 und 5 als Ganzes (Modell und Effort unter «durch», was beim Auftrag verlangt war, Start und Abbruch der
+  Sitzung, ein Aufruf vor einem abgebrochenen Zug als «nicht ausgeführt») und einen Abbruch ohne Kennung des
+  Subagenten. **Gesehen** (30.11.2026): die Meldung `model_not_found` («There's an issue with the selected model (…).
+  It may not exist or you may not have access to it.») und die Bildschirmmeldung «… is restricted by your
+  organization's settings. Using … instead.» (zehn Sekunden) im Programm von Claude Code 2.1.332; jede Korrektur mit
+  Gegenprobe (zurückgenommen, Test rot); die Selbsttests bestanden. **Nicht geprüft:** diese Meldungen an einem
+  echten Konto, und ob die Führung die Bildschirmmeldung zu sehen bekommt.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum
@@ -2163,7 +2194,7 @@ MCP-Server als Belege in die Fallakte.
   ist in einer echten Sitzung der Agent `gegenpruefer`. Die Analysten und `/ermittlung` sind es nicht.
 - **Die Umschaltung der Modelle in einer Sitzung.** Dass Claude Code den Wunsch nach Mythos übergeht, solange es
   nicht zugelassen ist, und umschaltet, sobald es das ist, steht so in der Dokumentation von Anthropic (Links
-  unter [Modelle je Phase](#modelle-und-effort)). Gesehen ist es hier nicht: In der Bauumgebung liess sich aus
+  unter [Modelle und Effort](#modelle-und-effort)). Gesehen ist es hier nicht: In der Bauumgebung liess sich aus
   Claude Code heraus kein zweites Claude Code mit einem Modell starten. Geprüft ist, was die Dateien verlangen
   und was die Einrichtung einträgt. Den Zugang eures Kontos prüft `python3 tools/pruefen.py --live`. Nach der
   ersten echten Ermittlung zeigt das Ermittlungsprotokoll, welches Modell welchen Teil gemacht hat. Diese

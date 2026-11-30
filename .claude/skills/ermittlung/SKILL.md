@@ -47,12 +47,16 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
 
 1. **Plan holen.** In Phase 2 führst du `python3 tools/modelle.py plan` aus. Die Ausgabe nennt je Aufgabe `modell`, `effort`,
    `agent_model` und `agent_effort` und unter `uebersprungen`, was nicht in Frage kommt, mit Grund (etwa Mythos 5.2, wenn es
-   an diesem Arbeitsplatz nicht freigeschaltet ist). Übernimm das als Abschnitt «Modelle» in den Plan.
+   an diesem Arbeitsplatz nicht freigeschaltet ist). Übernimm das als Abschnitt «Modelle» in den Plan. Ein Modell, das nicht
+   freigeschaltet ist, versuchst du gar nicht erst: Der Plan nennt schon das nächste freigeschaltete der Reihe.
 2. **Beim Start eines Subagenten** gibst du `effort` immer mit (der Wert aus `agent_effort`) und `model` nur, wenn der Plan ein
    `agent_model` nennt. Ohne `model` gilt der Kopf der Agentendatei: Nur so läuft ein Analyst auf Mythos 5.2, denn im Aufruf
-   lässt sich Mythos nicht angeben. Ein Modell, das der Plan überspringt, verlangst du nie: Claude Code nähme still ein anderes.
-3. **Abbruch wegen Nutzungslimit.** Antwortet ein Subagent nur mit einer Meldung von Claude Code wie «You've hit your … limit
-   … Switch to another model» oder «You're out of usage credits», hat er seinen Auftrag nicht erledigt. Dann führst du aus:
+   lässt sich Mythos nicht angeben. Ein Modell, das der Plan überspringt, verlangst du nie: Claude Code nähme ein anderes und
+   zeigte das nur kurz am Bildschirm an. Nennt der Plan für den Subagenten eine `wechsel_zeile`, ist sie die erste Zeile des
+   Auftrags, unverändert: So steht der Grund des Wechsels im Sitzungsprotokoll.
+3. **Abbruch: Nutzungslimit erreicht oder Modell nicht verfügbar.** Antwortet ein Subagent nur mit einer Meldung von Claude Code
+   wie «You've hit your … limit … Switch to another model», «You're out of usage credits» oder «There's an issue with the
+   selected model (…). It may not exist or you may not have access to it.», hat er seinen Auftrag nicht erledigt. Dann führst du aus:
    `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell des abgebrochenen Laufs> [--versucht <frühere Modelle>]`.
    Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** neu, mit `model` aus `agent_model` und `effort` aus
    `agent_effort`, und schreibst als erste Zeile des Auftrags:
@@ -62,9 +66,10 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
    Protokoll, und das Gateway beantwortet dieselbe Abfrage eine Zeit lang aus dem Fall-Cache. Eine Befundmeldung, die vor dem
    Abbruch abgelegt war, übernimmst du.
 4. **Gegenprüfung.** Bevor du den `gegenpruefer` startest, holst du sein Modell mit
-   `python3 tools/modelle.py plan --analysten <Modelle, auf denen die Analysten gearbeitet haben>`. Nennt sein Eintrag
-   `"unabhaengig": false`, steht kein Modell mit anderem Grundmodell bereit, und die Gegenprüfung ist nicht unabhängig: Das
-   sagst du in der Übergabe.
+   `python3 tools/modelle.py plan --analysten <Modelle, auf denen die Analysten gearbeitet haben>`. Weicht es von der Zuteilung
+   ab (etwa Fable 5.2, weil die Analysten auf Opus 5.5 liefen), nennt der Plan dazu eine `wechsel_zeile` mit dem Grund
+   «gleiches Grundmodell wie die Analysten»: Sie ist die erste Zeile seines Auftrags. Nennt sein Eintrag `"unabhaengig": false`,
+   steht kein Modell mit anderem Grundmodell bereit, und die Gegenprüfung ist nicht unabhängig: Das sagst du in der Übergabe.
 5. **Trifft das Limit dich selbst**, endet dein Zug mit der Meldung von Claude Code. Der Sachbearbeiter schreibt dann «weiter»
    (nicht noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter, und du fährst nach
    Phase 0, Ziff. 6 dort fort, wo die Arbeit liegt. Ist auch dieses Modell erschöpft, wählt er mit `/model` das nächste der Reihe.
@@ -249,7 +254,7 @@ unveränderte behalten ihr Urteil. Lücken, die inzwischen geschlossen sind, ber
 ## Phase 7: Gegenprüfung
 
 Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4. Sein Auftrag besteht nur aus der
-Fall-ID (bei einem Neustart nach einem Nutzungslimit davor die Zeile `Modellwechsel: …`). Er bekommt bewusst keine
+Fall-ID (davor die Zeile `Modellwechsel: …`, wenn der Plan eine `wechsel_zeile` nennt oder er nach einem Abbruch neu startet). Er bekommt bewusst keine
 Zusammenfassung von dir, damit er unvoreingenommen prüft. Er liefert je Befund ein Urteil.
 
 Gib die Urteile dem `rapportfuehrer` zurück. Er trägt sie ein, korrigiert oder streicht widerlegte Befunde und passt

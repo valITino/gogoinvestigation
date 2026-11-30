@@ -1109,15 +1109,16 @@ def robin_ablage_aufraeumen(docker: dict) -> None:
 #   gegenpruefer                                                claude-opus-5-5, Effort xhigh (anderes Grundmodell als die Analysten)
 #   rapportfuehrer, /abschlussrapport                           claude-fable-5-2, Effort high;  /protokoll  Effort low
 #
-# Kann ein Modell nicht arbeiten (Nutzungslimit, nicht freigeschaltet), übernimmt das nächste der Rückfallreihe Mythos 5.2,
-# Fable 5.2, Opus 5.5, Sonnet 5.5. Den Wechsel macht die Führung (Skill ermittlung, tools/modelle.py), nicht Claude Code: Ein
-# Nutzungslimit löst in Claude Code keinen Wechsel aus.
+# Kann ein Modell nicht arbeiten (Nutzungslimit, nicht verfügbar, nicht freigeschaltet), übernimmt das nächste der Rückfallreihe
+# Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Den Wechsel macht die Führung (Skill ermittlung, tools/modelle.py), nicht Claude Code:
+# Ein Nutzungslimit löst in Claude Code keinen Wechsel aus.
 #
 # Welche Modelle laufen dürfen, entscheidet die Liste availableModels in den Einstellungen von Claude Code. Das Projekt lässt
 # die Rückfallreihe ohne Mythos zu (.claude/settings.json: Fable 5.2, Opus 5.5, Sonnet 5.5). Verlangt ein Skill oder Agent ein
-# Modell ausserhalb der Liste, übergeht Claude Code das still. Wer Mythos hat, erklärt das einmal (--mythos oder OSINT_MYTHOS=ja
-# in .env). Die Einrichtung trägt dann die ganze Reihe mit Mythos in die lokale Liste ein (.claude/settings.local.json): So bleibt
-# die Reihe frei, ob Claude Code die Listen zusammenfügt oder nur die lokale gelten lässt.
+# Modell ausserhalb der Liste, nimmt Claude Code ein anderes und zeigt das nur kurz am Bildschirm an. Wer Mythos hat, erklärt
+# das einmal (--mythos oder OSINT_MYTHOS=ja in .env). Die Einrichtung trägt dann die ganze Reihe mit Mythos in die lokale Liste
+# ein (.claude/settings.local.json): So bleibt die Reihe frei, ob Claude Code die Listen zusammenfügt oder nur die lokale gelten
+# lässt.
 
 def mythos_wunsch(a: argparse.Namespace) -> bool | None:
     """Was zu Mythos erklärt wurde: True (vorhanden), False (nicht vorhanden), None (nichts gesagt, es bleibt wie es ist).

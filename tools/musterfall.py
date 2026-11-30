@@ -510,25 +510,29 @@ async def ermitteln(uhr: Uhr) -> tuple[dict[str, str], dict[str, dict]]:
               "tool_response": [{"type": "text", "text": json.dumps(ergebnis, ensure_ascii=False)}]}, zeit)
 
     A, M, D, B = "infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "blockchain-analyst"
-    # Die Führung startet die vier Analysten gleichzeitig, mit dem Effort aus dem Plan. Ohne model gilt der Kopf der Agentendatei: Mythos 5.2.
-    # Diese Schritte brauchen keine Zeit auf der gestellten Uhr (weiter(0)): So bleiben alle Zeiten im Abfrageprotokoll, wie sie waren.
+    # Die Führung startet die vier Analysten gleichzeitig, mit dem Effort aus dem Plan. Ohne model gilt der Kopf der Agentendatei:
+    # Mythos 5.2. Start, Abbruch und Neustart teilen sich die acht Sekunden bis zur ersten Abfrage (zusammen weiter(8)): So bleiben alle
+    # Zeiten im Abfrageprotokoll, wie sie waren, und jeder Schritt hat trotzdem seine eigene Zeit. Bis zum 30.11.2026 standen erster
+    # Start, Abbruch und Neustart des blockchain-analyst in derselben Sekunde.
     for nr, agent in enumerate((A, M, D, B), 1):
         auftrag(nr, uhr.weiter(0), agent, f"{agent}, Runde 1", f"Fall: {FALL}\nAuftrag: Infrastruktur, Phishing, Erpressung und Lösegeld klären "
                 "(Ausschnitt).\nGrenzen: nur passive Abfragen.", effort="high")
-    # Der erste Lauf des blockchain-analyst endet sofort am Nutzungslimit von Mythos 5.2. Die Führung fragt das nächste Modell der Reihe ab
-    # und startet denselben Auftrag auf Fable 5.2 neu, mit dem Grund in der ersten Zeile.
+    hook({"hook_event_name": "SubagentStart", "agent_type": A, "agent_id": f"agent-{A}"}, uhr.weiter(1))
     hook({"hook_event_name": "SubagentStart", "agent_type": B, "agent_id": f"agent-{B}-1"}, uhr.weiter(0))
-    subagent_ende(uhr.weiter(0), B, f"agent-{B}-1", MYTHOS, "high", abbruch=LIMIT)
+    hook({"hook_event_name": "SubagentStart", "agent_type": M, "agent_id": f"agent-{M}"}, uhr.weiter(1))
+    hook({"hook_event_name": "SubagentStart", "agent_type": D, "agent_id": f"agent-{D}"}, uhr.weiter(1))
+    # Der erste Lauf des blockchain-analyst endet gleich am Nutzungslimit von Mythos 5.2. Die Führung fragt das nächste Modell der Reihe ab
+    # und startet denselben Auftrag auf Fable 5.2 neu, mit dem Grund in der ersten Zeile.
+    subagent_ende(uhr.weiter(1), B, f"agent-{B}-1", MYTHOS, "high", abbruch=LIMIT)
     auftrag_ende(4, uhr.weiter(0), f"agent-{B}-1", MYTHOS, LIMIT)
     befehl = {"command": "python3 tools/modelle.py naechstes blockchain-analyst --nach claude-mythos-5-2", "description": "Nächstes Modell der Reihe"}
-    hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_muster_b01", "tool_input": befehl, **HAUPT}, uhr.weiter(0))
+    hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_muster_b01", "tool_input": befehl, **HAUPT}, uhr.weiter(1))
     hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "toolu_muster_b01", "tool_input": befehl, **HAUPT, "duration_ms": 80,
           "tool_response": {"stdout": '{"aufgabe": "blockchain-analyst", "modell": "claude-fable-5-2", "agent_model": "fable", "agent_effort": "high"}',
                             "stderr": "", "interrupted": False}}, uhr.weiter(0))
-    auftrag(5, uhr.weiter(0), B, f"{B}, Runde 1, Neustart", f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: {LIMIT}\nFall: {FALL}\n"
+    auftrag(5, uhr.weiter(1), B, f"{B}, Runde 1, Neustart", f"Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: {LIMIT}\nFall: {FALL}\n"
             "Auftrag: Lösegeldzahlung und Geldfluss klären (Ausschnitt).\nGrenzen: nur passive Abfragen.", model="fable", effort="high")
-    for agent in (A, M, D, B):
-        hook({"hook_event_name": "SubagentStart", "agent_type": agent, "agent_id": f"agent-{agent}"}, uhr.weiter(2))
+    hook({"hook_event_name": "SubagentStart", "agent_type": B, "agent_id": f"agent-{B}"}, uhr.weiter(2))
 
     # Der erste Versuch nennt keinen brauchbaren Zweck: Das Gateway fragt nichts ab und sagt, weshalb. Danach folgt die Abfrage mit Zweck.
     # Die beiden teilen sich die sieben Sekunden, die der erste Schritt sonst braucht: So bleibt jede Zeit im Abfrageprotokoll, wie sie war

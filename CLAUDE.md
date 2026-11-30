@@ -137,10 +137,12 @@ Modelle und Effort: Die Zuteilung steht an einer Stelle, `.claude/modelle.json`,
 stimmt damit überein. `/ermittlung` und die fünf Analysten arbeiten auf Claude Mythos 5.2 (Effort high), der
 `gegenpruefer` auf Claude Opus 5.5 (xhigh, absichtlich ein anderes Grundmodell als die Analysten), der `rapportfuehrer`
 auf Claude Fable 5.2 (high). Die Führung holt den Plan mit `python3 tools/modelle.py plan` und gibt beim Start jedes
-Subagenten Effort und, wo der Plan es nennt, Modell mit. Kann ein Modell nicht arbeiten (Nutzungslimit erreicht, an
-diesem Arbeitsplatz nicht freigeschaltet), startet sie denselben Auftrag mit dem nächsten Modell der Reihe Mythos 5.2,
-Fable 5.2, Opus 5.5, Sonnet 5.5 neu, jede Stufe einmal, und nennt den Grund. Die Zuteilung selbst ändert niemand während
-einer Ermittlung. Das Sitzungsprotokoll hält je Auftrag fest, was verlangt war und womit laut Claude Code gearbeitet wurde.
+Subagenten Effort und, wo der Plan es nennt, Modell mit. Ist ein Modell an diesem Arbeitsplatz nicht freigeschaltet,
+verlangt sie gleich das nächste freigeschaltete der Reihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5 (der Plan nennt es)
+und startet nichts neu. Bricht ein Subagent ab, weil das Nutzungslimit seines Modells erreicht oder das Modell nicht
+verfügbar ist, startet sie denselben Auftrag mit dem nächsten Modell der Reihe neu, jede Stufe einmal. Jeden Wechsel nennt
+sie mit Grund in der ersten Zeile des Auftrags. Die Zuteilung selbst ändert niemand während einer Ermittlung. Das
+Sitzungsprotokoll hält je Auftrag fest, was verlangt war und womit laut Claude Code gearbeitet wurde.
 
 ## Befehle
 

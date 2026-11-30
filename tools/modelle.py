@@ -3,8 +3,8 @@
 
     python3 tools/modelle.py plan [--analysten M,M]
         Plan für alle Aufgaben, als JSON: welches Modell und welcher Effort, und was die Führung beim Start eines
-        Subagenten mitgibt (agent_model, agent_effort). Ein Modell, das an diesem Arbeitsplatz nicht freigeschaltet ist,
-        wird übersprungen und mit Grund genannt.
+        Subagenten mitgibt (agent_model, agent_effort, bei einem Wechsel wechsel_zeile). Ein Modell, das an diesem
+        Arbeitsplatz nicht freigeschaltet ist oder sich im Aufruf nicht angeben lässt, wird übersprungen und mit Grund genannt.
     python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
         Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.
         Jede Stufe wird höchstens einmal versucht. Ohne weiteres Modell: "modell": null.
@@ -16,11 +16,14 @@ Die Zuteilung steht an einer Stelle: .claude/modelle.json. Der Kopf der Skills u
 
 Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundstellen im README unter «Modelle und Effort»):
   - Das Agent-Werkzeug nimmt model (nur die Kürzel sonnet, opus, haiku, fable) und effort (low, medium, high, xhigh, max).
-    Mythos 5.2 lässt sich dort nicht angeben, nur im Kopf der Agentendatei. Die Angabe im Aufruf geht dem Kopf vor.
+    Mythos 5.2 lässt sich dort nicht angeben, nur im Kopf der Agentendatei. Die Angabe im Aufruf geht dem Kopf vor. Ein
+    Subagent, dessen Kopf ein anderes Modell nennt (gegenpruefer, rapportfuehrer), kann deshalb nie auf Mythos 5.2 wechseln.
   - Ein Nutzungslimit (HTTP 429) löst keinen Wechsel auf ein anderes Modell aus. Der Subagent endet mit der Meldung von
-    Claude Code («You've hit your … limit … Switch to another model …»). Deshalb startet die Führung den Auftrag neu.
-  - Steht ein Modell nicht in availableModels, nimmt Claude Code still ein anderes. Deshalb fragt die Führung vorher
-    diesen Plan ab und verlangt nur freigeschaltete Modelle.
+    Claude Code («You've hit your … limit … Switch to another model …»), ein Modell ohne Zugang mit «There's an issue with
+    the selected model …». Deshalb startet die Führung den Auftrag neu.
+  - Steht ein Modell nicht in availableModels, nimmt Claude Code ein anderes und zeigt das nur kurz am Bildschirm an
+    («Model … is restricted by your organization's settings. Using … instead.»), ohne den Auftrag anzuhalten. Deshalb fragt
+    die Führung vorher diesen Plan ab und verlangt nur freigeschaltete Modelle.
 
 Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
 """
@@ -38,6 +41,10 @@ DATEI = PROJEKT / ".claude" / "modelle.json"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ANALYSTEN = ("infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "socmint-analyst", "blockchain-analyst")
 NICHT_FREI = "an diesem Arbeitsplatz nicht freigeschaltet (availableModels)"
+# Das Agent-Werkzeug nimmt nur Kürzel (fable, opus, sonnet). Ein Modell ohne Kürzel (Mythos 5.2) gilt nur, wenn es im Kopf der
+# Agentendatei steht. Verlangte der Plan es trotzdem, wiese Claude Code den Aufruf ab.
+NICHT_ANGEBBAR = "im Aufruf nicht angebbar (das Agent-Werkzeug nimmt nur Kürzel, und der Kopf der Agentendatei nennt ein anderes Modell)"
+GLEICHES_GRUNDMODELL = "gleiches Grundmodell wie die Analysten"
 
 # Meldungen von Claude Code, wenn ein Kontingent erschöpft ist. Gesehen am 30.11.2026 (Claude Code 2.1.332) im Verlauf eines
 # Subagenten: «You've hit your monthly spend limit · your Fable limit resets Dec 5, 1pm (UTC). Switch to another model to continue.»
@@ -45,6 +52,10 @@ NICHT_FREI = "an diesem Arbeitsplatz nicht freigeschaltet (availableModels)"
 # Nur diese Wortlaute zählen, und nur in einer kurzen Antwort: Ein Bericht, der etwa das Kontingent einer Quelle erwähnt
 # («rate limit» bei Shodan), ist kein Abbruch des Modells.
 LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage credits|requires usage credits|Switch to another model")
+# Meldungen von Claude Code, wenn das Konto ein Modell nicht nutzen darf oder es nicht gibt (Fehlerart model_not_found), aus dem
+# Programm 2.1.332 gelesen am 30.11.2026: «There's an issue with the selected model (…). It may not exist or you may not have access
+# to it.» und, bei Bedrock, Vertex oder Foundry, «The model … is not available on your … deployment.»
+NICHT_VERFUEGBAR_TEXT = re.compile(r"There['’]s an issue with the selected model|The model [^\n]{1,120}? is not available on your [^.\n]{0,40}deployment")
 KURZ = 600
 # Fehlerarten, die Claude Code im Ereignis StopFailure nennt (Hauptsitzung), auf die Arten dieses Arbeitsplatzes abgebildet
 STOP_ARTEN = {"rate_limit": "nutzungslimit", "billing_error": "nutzungslimit", "overloaded": "ueberlastet",
@@ -178,43 +189,63 @@ def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
 
 # --------------------------------------------------------------------------- Plan und Rückfall
 
+def versuchsreihe(z: dict, aufgabe: str, analysten: tuple | list = ()) -> list[str]:
+    """Die Reihenfolge, in der eine Aufgabe ihre Modelle versucht. Für die Gegenprüfung zuerst die Modelle mit einem anderen
+    Grundmodell als die Analysten (``analysten``: deren Modelle), danach die übrigen. Liefen die Analysten auf Mythos 5.2, heisst das
+    Opus 5.5, Sonnet 5.5, Fable 5.2, Mythos 5.2: Sind die beiden unabhängigen Modelle erschöpft, prüft Fable 5.2 trotzdem, aber als
+    «nicht unabhängig». Bis zum 30.11.2026 sperrte der Rückfall alles, was in der festen Reihe vor dem letzten Versuch stand: Nach
+    Opus 5.5 und Sonnet 5.5 kam dann gar keines mehr."""
+    reihe = aufgabe_reihe(z, aufgabe)
+    if z["aufgaben"][aufgabe].get("unabhaengig_von") != "analysten":
+        return reihe
+    fremd = {grundmodell(z, m) for m in analysten if m}
+    return [m for m in reihe if grundmodell(z, m) not in fremd] + [m for m in reihe if grundmodell(z, m) in fremd]
+
+
 def waehlen(z: dict, aufgabe: str, liste: list, versucht: tuple | list | set = (), analysten: tuple | list = ()) -> dict:
-    """Das Modell für den nächsten Start einer Aufgabe: das erste ihrer Reihe, das freigeschaltet und noch nicht versucht ist.
-    Für die Gegenprüfung zuerst eines mit einem anderen Grundmodell als die Analysten (``analysten``: deren Modelle)."""
+    """Das Modell für den nächsten Start einer Aufgabe: das erste ihrer Versuchsreihe, das freigeschaltet und noch nicht versucht ist
+    und das sich verlangen lässt. Für die Gegenprüfung zuerst eines mit einem anderen Grundmodell als die Analysten."""
     a = z["aufgaben"][aufgabe]
     if a.get("laeuft_in"):
         geerbt = waehlen(z, a["laeuft_in"], liste, versucht, analysten)
         return {**geerbt, "aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "laeuft_in": a["laeuft_in"],
-                "agent_model": None, "agent_effort": None}
-    uebersprungen, frei = [], []
-    for m in aufgabe_reihe(z, aufgabe):
+                "agent_model": None, "agent_effort": None, "wechsel_zeile": None}
+    agent = a.get("art") == "agent"
+    uebersprungen: list[dict] = []
+    wahl = None
+    for m in versuchsreihe(z, aufgabe, analysten):
         if m in versucht:
             continue
-        if erlaubt(m, liste):
-            frei.append(m)
-        else:
+        if not erlaubt(m, liste):
             uebersprungen.append({"modell": m, "grund": NICHT_FREI})
+        elif agent and m != a["modell"] and not alias(z, m):
+            uebersprungen.append({"modell": m, "grund": NICHT_ANGEBBAR})
+        else:
+            wahl = m
+            break
     unabhaengig = None
     if a.get("unabhaengig_von") == "analysten":
         fremd = {grundmodell(z, m) for m in analysten if m}
-        passend = [m for m in frei if grundmodell(z, m) not in fremd]
-        wahl = passend[0] if passend else (frei[0] if frei else None)
         unabhaengig = wahl is not None and grundmodell(z, wahl) not in fremd
-        uebersprungen += [{"modell": m, "grund": "gleiches Grundmodell wie die Analysten"} for m in frei
-                          if m != wahl and grundmodell(z, m) in fremd and passend and frei.index(m) < frei.index(wahl)]
-    else:
-        wahl = frei[0] if frei else None
-    reihe = aufgabe_reihe(z, aufgabe)
-    if wahl:        # nur, was vor der Wahl übersprungen wurde
-        uebersprungen = [u for u in uebersprungen if reihe.index(u["modell"]) < reihe.index(wahl) or u["grund"] != NICHT_FREI]
+        if unabhaengig:     # was in der festen Reihe vor der Wahl stand, aber dasselbe Grundmodell hat wie die Analysten
+            reihe = aufgabe_reihe(z, aufgabe)
+            uebersprungen += [{"modell": m, "grund": GLEICHES_GRUNDMODELL} for m in reihe[:reihe.index(wahl)]
+                              if m not in versucht and grundmodell(z, m) in fremd and erlaubt(m, liste)]
     effort = effort_fuer(z, aufgabe, wahl) if wahl else a["effort"]
-    agent = a.get("art") == "agent"
+    rueckfall = bool(wahl and wahl != a["modell"])
+    zeile = None
+    if agent and rueckfall and uebersprungen:
+        # Die erste Zeile des Auftrags: So steht der Grund des Wechsels im Sitzungsprotokoll (der Hook liest sie)
+        zeile = (f"Modellwechsel: {name(z, a['modell'])} → {name(z, wahl)}. Grund: "
+                 + "; ".join(f"{name(z, u['modell'])}: {u['grund']}" for u in uebersprungen)
+                 + (", die Gegenprüfung soll unabhängig bleiben" if any(u["grund"] == GLEICHES_GRUNDMODELL for u in uebersprungen) else ""))
     return {"aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "modell": wahl, "name": name(z, wahl) if wahl else None,
-            "effort": effort, "zugeteilt": a["modell"], "zugeteilter_effort": a["effort"], "rueckfall": bool(wahl and wahl != a["modell"]),
+            "effort": effort, "zugeteilt": a["modell"], "zugeteilter_effort": a["effort"], "rueckfall": rueckfall,
             # Was die Führung beim Start mitgibt: model nur, wenn vom Kopf der Agentendatei abgewichen wird (der Kopf nennt das zugeteilte
-            # Modell, Mythos lässt sich im Aufruf gar nicht angeben), effort immer
-            "agent_model": (alias(z, wahl) or wahl) if agent and wahl and wahl != a["modell"] else None,
+            # Modell), und dann immer als Kürzel (ein Modell ohne Kürzel wird oben übersprungen), effort immer
+            "agent_model": alias(z, wahl) if agent and rueckfall else None,
             "agent_effort": effort if agent and wahl else None,
+            "wechsel_zeile": zeile,
             "uebersprungen": uebersprungen, **({"unabhaengig": unabhaengig} if unabhaengig is not None else {})}
 
 
@@ -230,27 +261,29 @@ def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
 
 
 def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None) -> dict:
-    """Nach einem Abbruch auf ``nach``: das nächste Modell der Reihe. Was davor steht und was schon versucht ist, kommt nicht mehr
-    in Frage: Jede Stufe wird höchstens einmal versucht."""
-    reihe = aufgabe_reihe(z, aufgabe)
+    """Nach einem Abbruch auf ``nach``: das nächste Modell der Versuchsreihe. Was dort davor steht und was schon versucht ist, kommt
+    nicht mehr in Frage: Jede Stufe wird höchstens einmal versucht. Die Zeile «Modellwechsel: …» schreibt die Führung hier selbst,
+    mit der Meldung des Abbruchs als Grund."""
+    if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
+        analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
+    reihe = versuchsreihe(z, aufgabe, tuple(analysten or ()))
     nach = aus_angabe(z, nach) or nach
     gesperrt = set(versucht or []) | {nach}
     if nach in reihe:
         gesperrt |= set(reihe[:reihe.index(nach)])
-    if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
-        analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
-    return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach}
+    return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach, "wechsel_zeile": None}
 
 
 # --------------------------------------------------------------------------- Verlauf und Abbruch lesen
 
 def abbruch_aus_text(text: object) -> dict | None:
-    """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist. Nur eine kurze
-    Antwort zählt: Der Subagent hat dann nichts anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
+    """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist («nutzungslimit») oder
+    dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
+    anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
     if not isinstance(text, str) or not text.strip() or len(text.strip()) > KURZ:
         return None
-    m = LIMIT_TEXT.search(text)
-    return {"art": "nutzungslimit", "meldung": " ".join(text.split())[:300]} if m else None
+    art = "nutzungslimit" if LIMIT_TEXT.search(text) else "nicht_verfuegbar" if NICHT_VERFUEGBAR_TEXT.search(text) else None
+    return {"art": art, "meldung": " ".join(text.split())[:300]} if art else None
 
 
 def _art_der_fehlerzeile(e: dict) -> str:

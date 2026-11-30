@@ -324,10 +324,13 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
                    und was belegt ist (verwendete Modelle und Effort laut Claude Code, Ausgang, Abbruch)
         haupt      je Sitzung die Hauptsitzung: Modell beim Start, Modelle, die geantwortet haben, Effort, Wechsel, Abbrüche
         agenten    je Subagent (agent_id) Modell und Effort, mit der Angabe, ob sie belegt («verwendet») oder nur «verlangt» sind
-        haupt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das zuletzt belegte Modell
+        haupt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf dem die Sitzung zu dieser Zeit stand: das zuletzt
+                   belegte, oder nach einem Wechsel (PostModelSwitch) das neue, oder vor der ersten Antwort das Modell beim Start
 
     «verwendet» heisst: Claude Code hat es festgehalten, im Verlauf des Subagenten, in der Antwort des Agent-Werkzeugs oder beim
-    Werkzeugaufruf (effort). Was nur im Aufruf oder im Kopf der Agentendatei steht, heisst «verlangt»."""
+    Werkzeugaufruf (effort). Was nur im Aufruf oder im Kopf der Agentendatei steht, heisst «verlangt». Was aus haupt_bei kommt, heisst
+    «abgeleitet»: Zu diesem Schritt selbst hat Claude Code kein Modell gemeldet. Bis zum 30.11.2026 hiess es «verwendet», auch nach
+    einem Wechsel mit /model, und nannte dann das alte Modell."""
     je: dict[str, list[dict]] = {}
     for z in sitzung:
         je.setdefault(str(z.get("sitzung") or ""), []).append(z)
@@ -352,12 +355,14 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
             else:
                 if z.get("ereignis") == "SessionStart":
                     _dazu(h["start"], z.get("modell_start"))
+                    aktuell = z.get("modell_start") or aktuell
                 elif z.get("modell") and z.get("ereignis") not in ("PostModelSwitch", "SubagentStop"):
                     _dazu(h["modelle"], z["modell"])
                     aktuell = z["modell"]
                 _dazu(h["effort"], z.get("effort"))
                 if z.get("ereignis") == "PostModelSwitch":
                     h["wechsel"].append(z)
+                    aktuell = z.get("modell") or ""     # ab hier gilt das neue Modell; ohne Angabe ist nichts mehr bekannt
                 if z.get("ereignis") == "StopFailure":
                     h["abbrueche"].append(z)
                 if aktuell:
@@ -445,18 +450,23 @@ def modell_angabe(z: dict, mz: dict) -> dict:
         modell, modell_art = ag.get("modell"), ag.get("modell_art") or ""
         effort, effort_art = (z["effort"], "verwendet") if z.get("effort") else (ag.get("effort"), ag.get("effort_art") or "")
     else:
-        modell = z.get("modell") if z.get("ereignis") not in ("PostModelSwitch", "SubagentStop", "SessionStart") else None
-        modell = modell or mz["haupt_bei"].get((str(z.get("sitzung") or ""), z.get("nr")))
-        modell_art = "verwendet" if modell else ""
+        eigen = z.get("ereignis") not in ("PostModelSwitch", "SubagentStop", "SessionStart")
+        modell, modell_art = (z.get("modell"), "verwendet") if eigen and z.get("modell") else (None, "")
+        if not modell and eigen:
+            # Zu diesem Schritt hat der Hook kein Modell gelesen (etwa vor einem Aufruf): genannt wird das Modell, auf dem die Sitzung
+            # stand, als «abgeleitet». Ein Wechsel oder der Start der Sitzung ist kein Schritt eines Modells: Dort steht keines
+            modell, modell_art = mz["haupt_bei"].get((str(z.get("sitzung") or ""), z.get("nr"))), "abgeleitet"
         effort, effort_art = (z.get("effort"), "verwendet") if z.get("effort") else (None, "")
     return {"modell": modell or "", "modell_art": modell_art if modell else "", "effort": effort or "", "effort_art": effort_art if effort else ""}
 
 
 def modell_text(angabe: dict, zuteilung: dict | None = None) -> str:
-    """«Mythos 5.2, Effort high». Was nur verlangt und nicht belegt ist, trägt den Zusatz «(verlangt)»."""
+    """«Mythos 5.2, Effort high». Was nur verlangt und nicht belegt ist, trägt den Zusatz «(verlangt)», was aus dem Stand der Sitzung
+    abgeleitet ist, «(abgeleitet)»."""
     teile = []
     if angabe.get("modell"):
-        teile.append(modellwerkzeug.name(zuteilung or {}, angabe["modell"]) + (" (verlangt)" if angabe.get("modell_art") == "verlangt" else ""))
+        teile.append(modellwerkzeug.name(zuteilung or {}, angabe["modell"])
+                     + {"verlangt": " (verlangt)", "abgeleitet": " (abgeleitet)"}.get(angabe.get("modell_art") or "", ""))
     if angabe.get("effort"):
         teile.append(f"Effort {angabe['effort']}" + (" (verlangt)" if angabe.get("effort_art") == "verlangt" else ""))
     return ", ".join(teile)
@@ -480,6 +490,8 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
          "ist, übernimmt das nächste der Reihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. "
          "«Verlangt» heisst: So stand es im Auftrag oder im Kopf der Agentendatei. «Verwendet» heisst: So hat Claude Code es festgehalten, "
          "im Verlauf des Subagenten, in seiner Antwort oder bei einem Werkzeugaufruf. Was sich nicht belegen lässt, steht nur als «verlangt» da. "
+         "«Abgeleitet» heisst: Zu diesem Schritt der Hauptsitzung hat Claude Code kein Modell gemeldet, etwa weil er vor dem Aufruf "
+         "festgehalten wurde. Genannt ist das Modell, auf dem die Sitzung damals stand: das zuletzt belegte, nach einem Wechsel das neue. "
          "Dieselben Angaben stehen in den Abschnitten 2 bis 5 bei jedem Schritt unter «durch».</p>"]
     eingesetzt: dict[str, list[str]] = {}
     for z in sitzung:

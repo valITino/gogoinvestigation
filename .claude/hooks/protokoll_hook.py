@@ -219,7 +219,12 @@ def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
         if not modelle.erlaubt(zugeteilt, modelle.freigeschaltet(PROJEKT)):
             grund = f"{modelle.name(zuteilung(), zugeteilt)} ist {modelle.NICHT_FREI}"
     if von and von != neu:
-        a["rueckfall"] = {"von": von, "auf": neu, "grund": grund or a.get("wechsel_angabe") or "Die Führung nannte keinen Grund."}
+        # Die Zeile der Führung lautet «Modellwechsel: <alt> → <neu>. Grund: <Grund>» (tools/modelle.py plan, wechsel_zeile). Der
+        # Eintrag nennt alt und neu schon selbst: Als Grund zählt, was nach «Grund:» steht
+        angabe = a.get("wechsel_angabe") or ""
+        teil = re.split(r"Grund\s*:", angabe, maxsplit=1)
+        angabe = (teil[1] if len(teil) == 2 else angabe).strip()
+        a["rueckfall"] = {"von": von, "auf": neu, "grund": grund or angabe or "Die Führung nannte keinen Grund."}
 
 
 def fall_erkennen(ereignis: dict, text: str) -> str | None:
