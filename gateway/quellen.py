@@ -286,7 +286,8 @@ QUELLEN: tuple[Quelle, ...] = (
            ("urlscan_suche", "urlscan_ergebnis", "urlscan_kontingent", "urlscan_einreichen"),
            "Vorhandene Scans von Websites: Was lud die Seite, wohin verband sie sich, wie sah sie aus? Suche nach Domain, IP, URL, Hash, AS.",
            ("urlscan_kontingent", {}),
-           "Betreiber urlscan GmbH, Deutschland. Die Testabfrage liest nur das Kontingent und kostet nichts. Eingereicht wird "
+           "Betreiber urlscan GmbH, Deutschland. Die Testabfrage liest nur das Kontingent (zählte in der Prüfung am 28.11.2026 "
+           "nicht, der Anbieter sagt es nicht). Eingereicht wird "
            "ausschliesslich mit der Sichtbarkeit «private». Wie weit die Suche zurückreicht, nennt die Antwort "
            "(search_date_limit_days), am 16.11.2026 mit dem kostenlosen Konto 365 Tage. Die Nutzungsbedingungen vom 22.7.2020 nennen nur «personal, non-commercial use»: vor echten Fällen beim Anbieter klären.",
            freigabe={"urlscan_einreichen": "aktiv"},
@@ -368,7 +369,7 @@ QUELLEN: tuple[Quelle, ...] = (
            None, "Drittanbieter unbekannter Herkunft: Vor dem Einsatz prüfen, ob Selektoren dorthin dürfen. Der Anbieter der "
                  "Schnittstelle erhält zu jeder Anfrage den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Beim "
                  "Abonnieren einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld. Vorher im Browser "
-                 "prüfen, ob beide Schnittstellen noch angeboten werden: Ohne Browser liess sich das nicht prüfen.",
+                 "prüfen, ob «Telegram Channel» noch angeboten wird: Ohne Browser liess sich das nicht prüfen.",
            freigabe={"telegram_entitaet": "personenbezug", "telegram_suche": "personenbezug"},
            grenzen=Grenzen(
                rate="Legt der Anbieter jeder Schnittstelle je Plan fest. Für die beiden Schnittstellen nicht belegt. Kostenlose Pläne "
@@ -389,7 +390,9 @@ QUELLEN: tuple[Quelle, ...] = (
                            "Absenderadresse. Bei «Freemium» braucht schon der kostenlose Plan eine Kreditkarte.",
                beleg="docs.rapidapi.com (response-headers, additional-request-headers, api-pricing): gelesen am 28.11.2026, "
                      "monetizing-your-api-on-rapidapicom und hub-listing-monetize-tab am 30.11.2026. Am "
-                     "echten Dienst nicht geprüft: kein Schlüssel in der Prüfumgebung.",
+                     "echten Dienst nicht geprüft: kein Schlüssel in der Prüfumgebung. Ob «Telegram Channel» noch angeboten "
+                     "wird, ist offen (am 28. und 30.11.2026 ohne Browser nicht prüfbar): vor dem Abonnieren im Browser "
+                     "nachsehen.",
                kurz="RapidAPI Telegram: Kontingent je Schnittstelle unbekannt und möglicherweise klein. Nur gezielt fragen, jede "
                     "Antwort gilt im Fall 24 Stunden.")),
     Quelle("4chan", None, "kein Schlüssel nötig", ("chan_katalog", "chan_thread"),
@@ -465,7 +468,8 @@ QUELLEN: tuple[Quelle, ...] = (
                       "begrenzt sein. Abfragen des Gateways: krypto_adresse 2 bis 4. krypto_transaktion 2, dazu 2 je Token, "
                       "das nicht in der Liste bekannter Token steht (30 Tage im Cache). krypto_transaktionen 1 je Seite. "
                       "krypto_zuordnung 1 je TRON-Adresse (Sperrliste von Tether). krypto_geldfluss 2 bis 4 je Station, dazu "
-                      "bis 8 Abfragen der Sperrliste für die wichtigsten Enden und 2 bei Start über eine Transaktion. Was aus "
+                      "bis 8 Abfragen der Sperrliste für die wichtigsten Enden und 2 bei Start über eine Transaktion (dazu 2 "
+                      "je Token dieser Transaktion, das nicht in der Liste bekannter Token steht). Was aus "
                       "dem Fall-Cache kommt, kostet nichts.",
                stand="Kein Endpunkt und keine Kopfzeilen: Die Antwort vom 28.11.2026 trägt keine Angabe zu Grenze oder Rest. Den "
                      "Stand zeigt nur die Konsole von TronGrid.",
@@ -518,9 +522,11 @@ QUELLEN: tuple[Quelle, ...] = (
                stand="etherscan_kontingent: verbrauchte und freie Credits, Obergrenze, Zeit bis zur Rücksetzung.",
                bei_429="Etherscan meldet Abweisungen im Antwortkörper (status 0, NOTOK). Einen HTTP-Status nennt der Anbieter "
                        "nicht, gesehen ist HTTP 200 bei der Ablehnung einer Kette. «Max rate limit reached» (zu dicht "
-                       "gefragt) und «timeout occurred or server too busy» (laut Anbieter meist eine zu grosse Abfrage, sonst "
-                       "Überlast): Das Gateway wartet 1,5 Sekunden und fragt einmal nach (nicht bei "
-                       "etherscan_kontingent). Beginnt die Meldung mit «Free API access is not supported for this chain», ist die "
+                       "gefragt) und «timeout occurred or server too busy» (laut Anbieter meist eine zu grosse Abfrage, Abhilfe: "
+                       "enger fragen, sonst Überlast) erkennt das Gateway nur in einer Antwort mit HTTP 200: Dann wartet es "
+                       "1,5 Sekunden und fragt einmal nach (nicht bei etherscan_kontingent). Käme eine Abweisung mit HTTP "
+                       "429, gilt der Weg wie bei anderen Quellen. Beginnt die Meldung mit «Free API access is not supported "
+                       "for this chain», ist die "
                        "Kette nicht im Paket: Das Gateway fragt Etherscan für sie bis zum Neustart nicht mehr und hält die "
                        "ausgelassene Abfrage im Protokoll fest, wo Etherscan der einzige Weg ist (Gegenprüfung, Ketten ohne "
                        "Blockscout). Als blosser Ersatz für Blockscout wird es für diese Kette nicht mehr gefragt, ohne eigenen "

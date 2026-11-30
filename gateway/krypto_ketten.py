@@ -270,8 +270,8 @@ async def _reihum(v: Vorgang, anbieter: list[dict], ziel: str, ziel_typ: str, sc
         antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=schritt, nochmal=letzter,
                                **{**angaben, **a.get("angaben", {})})
         if antwort.ergebnis == "fehler" and antwort.fehler in (_ETHERSCAN_DROSSEL, _ETHERSCAN_BESETZT):
-            # Drossel und Überlast kommen bei Etherscan mit HTTP 200 im Körper, der Kern sieht darin keinen Anlass für einen zweiten
-            # Versuch. Der Anbieter rät, kurz zu warten und zu wiederholen: genau einmal
+            # Erkannt werden Drossel und Überlast nur in einer Antwort mit HTTP 200 (welchen Status sie tragen, ist weder dokumentiert
+            # noch gesehen). Der Kern sieht darin keinen Anlass für einen zweiten Versuch. Der Anbieter rät, kurz zu warten und zu wiederholen: genau einmal
             await kern.schlaf(1.5)
             antwort = await v.hole(a["quelle"], ziel, ziel_typ, a["url"], schritt=f"{schritt} (zweiter Versuch nach Drossel)", nochmal=False,
                                    **{**angaben, **a.get("angaben", {})})
@@ -394,7 +394,7 @@ _BLOCKSCOUT_PLAN = ("Blockscout bietet diese Kette im Paket dieses Schlüssels n
 # Ketten, die der Zugang mit Schlüssel abgewiesen hat, weil das Paket sie nicht deckt. Für sie gilt bis zum
 # Neustart des Gateways der Weg ohne Schlüssel (öffentliche Instanz der Kette).
 _OHNE_PLAN: set[str] = set()
-# Etherscan meldet Fehler mit HTTP 200 im Körper: status 0, message NOTOK, die Ursache in result. Wortlaute laut Dokumentation
+# Etherscan meldet Fehler im Körper: status 0, message NOTOK, die Ursache in result. Gesehen mit HTTP 200 (Ablehnung einer Kette). Wortlaute laut Dokumentation
 # des Anbieters (docs.etherscan.io, gelesen am 28.11.2026). Gesehen ist der erste: am 16.11.2026 für Gnosis und Base, am 28.11.2026 für Optimism.
 _ETHERSCAN_PLAN = ("Etherscan bietet diese Kette im Paket dieses Schlüssels nicht an («Free API access is not supported for this "
                    "chain»). Der kostenlose Schlüssel deckt nur einen Teil der Ketten (gesehen: Ethereum, Polygon, Arbitrum).")
@@ -404,7 +404,8 @@ _ETHERSCAN_DROSSEL = ("Etherscan drosselt: zu viele Anfragen je Sekunde für die
                       "zählen zusammen.")
 # Laut Anbieter die Meldung bei Überlast: «Unexpected err, timeout occurred or server too busy. Please try again later»
 _ETHERSCAN_BESETZT = ("Etherscan meldet «timeout occurred or server too busy»: laut Anbieter meist eine zu grosse Abfrage, sonst "
-                      "Überlast. Später erneut versuchen.")
+                      "Überlast. Nicht unverändert wiederholen: Bei einer Liste von Zahlungen enger fragen (kleineres limit, "
+                      "eine richtung oder ein wert), sonst später erneut versuchen.")
 # Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat, je mit dem Beleg der Ablehnung. Bis zum Neustart des Gateways wird
 # Etherscan für sie nicht mehr gefragt. Wo Etherscan danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll
 _ETHERSCAN_OHNE_PLAN: dict[str, str] = {}
