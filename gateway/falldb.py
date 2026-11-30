@@ -7,17 +7,18 @@
                                Volltext über FTS5 (Trigramme), wo SQLite es kann, sonst ein Rückfall auf LIKE mit
                                denselben Treffern.
 
-Was nie hineinkommt: Werte mit einem Platzhalter ([PERSON_01], [ORG_01] …), die Seite der Geschädigten, Texte aus
-Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall. Ein Platzhalter steht in jedem Fall für etwas anderes:
-[PERSON_01] in zwei Fällen ist nicht dieselbe Person. Deshalb wird er nie verglichen, und in Titeln anderer Fälle
-erscheint er als «[Platzhalter]».
+Was nie hineinkommt: Werte mit einem Platzhalter ([PERSON_01], [ORG_01], HEIMATORT_01, %5BPERSON_01%5D …), interne und
+reservierte IP-Adressen, die Seite der Geschädigten, Texte aus Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall. Ein
+Platzhalter steht in jedem Fall für etwas anderes: [PERSON_01] in zwei Fällen ist nicht dieselbe Person. Deshalb wird er nie
+verglichen, und in Titeln anderer Fälle erscheint er als «[Platzhalter]».
 
 Bezüge zwischen Fällen (``bezuege``):
 
     stark       derselbe normalisierte Wert in einem anderen Fall
     abgeleitet  der Rechner einer URL ist eine Domain (oder IP-Adresse) des anderen Falls, oder umgekehrt
     schwach     dasselbe Netz (IPv4 /24, IPv6 /64) oder dasselbe AS. Das AS zählt nur, wenn es in beiden Fällen aus einer
-                Auswertung von ip_einordnung belegt ist. Ein schwacher Bezug ist ein Hinweis, nie eine Feststellung.
+                Auswertung von ip_einordnung belegt ist. Ebenso derselbe Kontoname ohne bekannte Plattform («admin»).
+                Ein schwacher Bezug ist ein Hinweis, nie eine Feststellung.
 
 Ein Bezug sagt, dass ein Wert auch in einem anderen Fall vorkam. Er sagt nicht, dass dieselbe Person dahintersteht.
 
@@ -38,7 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import akte, plattform
 from .krypto_adressen import erkennen
@@ -106,14 +107,39 @@ def fall_id_pruefen(fall_id: str) -> str:
 
 # --------------------------------------------------------------------------- Normalisieren
 
+# Platzhalter erkennt die Fall-DB breiter als die Suche über Robin (robin.PLATZHALTER). Dort träfe ein zu breites Muster auch
+# Suchbegriffe wie «LOCKBIT_30». Hier kostet ein falsch erkannter Platzhalter nur einen Treffer, ein übersehener aber einen Vergleich
+# über Fälle hinweg, den der Eigentümer ausgeschlossen hat. Deshalb gilt zusätzlich:
+#   ohne Klammern  jede Folge aus Grossbuchstaben (auch mit Unterstrich) und _Nummer, wie die PII-Prüfung sie als Platzhalter annimmt
+#                  (HEIMATORT_01, FIRMA_02, NAME_03). Klein geschrieben («lockbit_30») ist es kein Platzhalter
+#   in Klammern    auch mit Bindestrich oder Leerzeichen vor der Nummer ([PERSON-01]) und in Prozent-Schreibweise (%5BPERSON_01%5D)
+# Bis zum 30.11.2026 erkannte die Fall-DB ohne Klammern nur die zwölf Typen, die dieser Arbeitsplatz vergibt (Befund der Gegenprüfung).
+_PLATZHALTER_OHNE = re.compile(r"(?<![\w\[])[A-ZÄÖÜ][A-ZÄÖÜ_]{2,30}_\d{1,3}(?![\w\]])")
+_PLATZHALTER_KLAMMER = re.compile(r"(?i:(?:\[|%5B)\s*[A-ZÄÖÜ][A-ZÄÖÜ_]*[_\- ]\d+\s*(?:\]|%5D))")
+
+
 def platzhalter(wert: object) -> bool:
-    """Trägt der Wert einen Platzhalter aus der Pseudonymisierung? Dann wird er nie aufgenommen, gesucht oder verglichen."""
-    return bool(PLATZHALTER.search(str(wert or "")))
+    """Trägt der Wert einen Platzhalter aus der Pseudonymisierung? Dann wird er nie aufgenommen, gesucht oder verglichen. Geprüft wird
+    auch die dekodierte Form einer Adresse (%5BPERSON_01%5D ist [PERSON_01])."""
+    text = str(wert or "")
+    if "_" not in text and "[" not in text and "%" not in text:     # jede Form braucht eins davon; so bleiben IP, Hash, Wallet schnell
+        return False
+    for _ in range(3):          # auch doppelt kodiert (%255B)
+        if PLATZHALTER.search(text) or _PLATZHALTER_OHNE.search(text) or _PLATZHALTER_KLAMMER.search(text):
+            return True
+        dekodiert = unquote(text)
+        if dekodiert == text:
+            return False
+        text = dekodiert
+    return False
 
 
 def verdeckt(text: object) -> str:
     """Text aus einem anderen Fall (Titel, Rolle): Platzhalter erscheinen ausserhalb ihres Falls nie, sie stehen dort für etwas anderes."""
-    return PLATZHALTER.sub(VERDECKT, str(text or ""))
+    t = str(text or "")
+    for muster in (_PLATZHALTER_KLAMMER, PLATZHALTER, _PLATZHALTER_OHNE):
+        t = muster.sub(VERDECKT, t)
+    return t
 
 
 def _entschaerfen(wert: str) -> str:
@@ -182,39 +208,131 @@ _EVM = re.compile(r"0x[0-9a-fA-F]{40}")
 _ONION = re.compile(r"(?:[a-z2-7]{16}|[a-z2-7]{56})")
 
 
+# Namen, die auch gewöhnliche Wörter sind («in der Session vom 3.10.», «ein Signal an …», «tox»): Sie gelten nur als Plattform, wenn
+# das Feld «plattform» sie nennt oder Anmerkung oder Rolle mit ihnen beginnt
+_PLATTFORM_MEHRDEUTIG = {"session", "signal", "tox"}
+
+
 def _plattform(i: dict) -> str:
-    """Die Plattform eines Kontos: Feld «plattform», sonst ein bekannter Name in Anmerkung oder Rolle. Sonst «unbekannt»."""
-    for text in (i.get("plattform"), i.get("anmerkung"), i.get("rolle")):
+    """Die Plattform eines Kontos: Feld «plattform», sonst ein Plattformname am Anfang von Anmerkung oder Rolle, sonst ein eindeutiger
+    Plattformname darin (der erste, der vorkommt). Sonst «unbekannt»."""
+    for feld in ("plattform", "anmerkung", "rolle"):
+        text = i.get(feld)
         if not text:
             continue
-        klein = str(text).casefold()
-        if klein.strip() in PLATTFORMEN:
-            return PLATTFORMEN[klein.strip()]
-        if klein.strip() in PLATTFORMEN.values():       # schon in der Schreibweise der Fall-DB (x, github …)
-            return klein.strip()
-        for wort in sorted(PLATTFORMEN, key=len, reverse=True):
-            if re.search(rf"(?<![\w.]){re.escape(wort)}(?![\w])", klein):
-                return PLATTFORMEN[wort]
+        klein = " ".join(str(text).casefold().split())
+        if klein in PLATTFORMEN:
+            return PLATTFORMEN[klein]
+        if klein in PLATTFORMEN.values():       # schon in der Schreibweise der Fall-DB (x, github …)
+            return klein
+        treffer = []
+        for wort in PLATTFORMEN:
+            for m in re.finditer(rf"(?<![\w.]){re.escape(wort)}(?![\w])", klein):
+                if feld == "plattform" or m.start() == 0 or wort not in _PLATTFORM_MEHRDEUTIG:
+                    treffer.append((m.start(), -len(wort), PLATTFORMEN[wort]))
+        if treffer:
+            return min(treffer)[2]
     return _UNBEKANNT
+
+
+# Erster Teil des Pfads, der bei einer Plattform keinen Namen nennt: Seiten, Beiträge, Suchen. Eine solche Adresse ergibt kein Konto
+_KEIN_NAME = {
+    "telegram": {"addstickers", "addemoji", "addtheme", "setlanguage", "share", "proxy", "socks", "iv", "login", "confirmphone", "bg", "invoice"},
+    "x": {"i", "home", "search", "explore", "hashtag", "intent", "share", "settings", "notifications", "messages", "login", "signup", "tos",
+          "privacy", "compose"},
+    "instagram": {"p", "reel", "reels", "tv", "explore", "accounts", "direct", "about", "legal"},
+    "facebook": {"events", "watch", "photo.php", "photo", "photos", "story.php", "permalink.php", "share", "sharer", "sharer.php", "login",
+                 "marketplace", "hashtag", "reel", "videos", "help", "privacy", "l.php", "home.php", "gaming"},
+    "github": {"settings", "login", "join", "features", "topics", "marketplace", "explore", "about", "search", "notifications", "pulls",
+               "issues", "new", "apps", "collections", "trending", "pricing", "enterprise"},
+}
+
+
+def _konto_aus_adresse(plattform_: str, teile: list[str], abfrage: str) -> str | None:
+    """Der Name eines Kontos aus dem Pfad einer Adresse auf einer bekannten Plattform, oder None, wenn der Pfad keinen Namen nennt.
+    Einladungen (+…) und Kanal-Nummern behalten ihre Schreibweise: Dort zählt sie."""
+    if not teile:
+        return None
+    erster, zweiter = teile[0], (teile[1] if len(teile) > 1 else "")
+    if erster.casefold() in _KEIN_NAME.get(plattform_, set()):
+        return None
+    if plattform_ == "telegram":
+        if erster == "s":                                   # t.me/s/<name>: Vorschau eines öffentlichen Kanals
+            return zweiter.lstrip("@").casefold() or None
+        if erster == "joinchat":                            # t.me/joinchat/<Einladung>, dasselbe wie t.me/+<Einladung>
+            return f"+{zweiter}" if zweiter else None
+        if erster.startswith("+"):
+            return erster if len(erster) > 1 else None
+        if erster == "c":                                   # t.me/c/<Nummer>/<Beitrag>: privater Kanal
+            return f"c/{zweiter}" if zweiter.isdigit() else None
+        return erster.lstrip("@").casefold()
+    if plattform_ == "youtube":
+        if erster.startswith("@"):
+            return erster[1:].casefold() or None
+        if erster == "channel":                             # youtube.com/channel/UC…: Die Nummer des Kanals
+            return f"channel/{zweiter}" if zweiter else None
+        if erster in ("c", "user"):                         # ältere Namen, eigener Namensraum
+            return f"{erster}/{zweiter.casefold()}" if zweiter else None
+        return None                                          # watch, shorts, playlist …: ein Video, kein Konto
+    if plattform_ == "facebook":
+        if erster == "profile.php":                         # facebook.com/profile.php?id=<Nummer> ist facebook.com/<Nummer>
+            nummer = (parse_qs(abfrage).get("id") or [""])[0]
+            return nummer if nummer.isdigit() else None
+        if erster == "groups":
+            return f"groups/{zweiter.casefold()}" if zweiter else None
+        if erster in ("pages", "people"):                   # facebook.com/pages/<Name>/<Nummer>
+            return teile[2] if len(teile) > 2 and teile[2].isdigit() else None
+        return erster.casefold()
+    if plattform_ == "instagram":
+        if erster == "stories":                             # instagram.com/stories/<name>/<Beitrag>
+            return zweiter.casefold() or None
+        return erster.lstrip("@").casefold()
+    if plattform_ == "reddit":
+        if erster in ("user", "u"):
+            return zweiter.casefold() or None
+        if erster == "r":                                   # ein Subreddit, kein Benutzer
+            return f"r/{zweiter.casefold()}" if zweiter else None
+        return None
+    if plattform_ == "tiktok":                              # tiktok.com/@<name>/video/…; ohne @ ein Video oder eine Seite
+        if not erster.startswith("@"):
+            return None
+        return erster[1:].casefold() or None
+    if plattform_ == "discord":                             # discord.gg/<Einladung>
+        return f"+{erster}"
+    if plattform_ == "github" and erster in ("orgs", "sponsors"):     # github.com/orgs/<name>
+        return zweiter.casefold() or None
+    return erster.lstrip("@").casefold()
+
+
+def _name(roh: str) -> str:
+    """Der Name in der Schreibweise der Fall-DB: klein und ohne @, ausser bei Einladungen (+…) und Kanal-Nummern (channel/…)."""
+    if roh.startswith("+"):
+        return roh
+    if roh.casefold().startswith("channel/"):
+        return "channel/" + roh.split("/", 1)[1]
+    return roh.lstrip("@").casefold()
 
 
 def _konto(wert: str, i: dict) -> str | None:
     """Konto mit Plattform: «plattform:name», der Name klein und ohne @ davor. Aus einer Adresse (t.me/name) ergibt sich die
-    Plattform aus dem Rechner, aus «@name@instanz» Mastodon. «telegram:name» bleibt, wie es ist."""
+    Plattform aus dem Rechner, aus «@name@instanz» Mastodon. «telegram:name» bleibt, wie es ist. Eine Adresse, deren Pfad keinen
+    Namen nennt (t.me/share/…, x.com/i/status/…, ein Video), ergibt None: lieber nicht aufgenommen als unter einem falschen Namen."""
     w = _entschaerfen(wert)
     if not w or any(z in w for z in " \t\n"):
         return None
     m = re.fullmatch(r"([a-z0-9]+):(?!//)(.+)", w, re.I)
     if m and m.group(1).casefold() in PLATTFORMEN.values():
-        return f"{m.group(1).casefold()}:{m.group(2).lstrip('@').casefold()}"
+        return f"{m.group(1).casefold()}:{_name(m.group(2))}"
     if "/" in w:
         t = urlsplit(w if "://" in w else "https://" + w)
-        host = (t.hostname or "").removeprefix("www.")
+        host = (t.hostname or "")
+        for vorsatz in ("www.", "m.", "mobile."):
+            host = host.removeprefix(vorsatz)
         teile = [p for p in t.path.split("/") if p]
-        if host in PLATTFORMEN and teile:
-            name = teile[-1] if host in ("reddit.com",) else teile[0]
-            return f"{PLATTFORMEN[host]}:{name.lstrip('@').casefold()}"
-        if teile and teile[0].startswith("@"):        # https://mastodon.example/@name
+        if host in PLATTFORMEN:
+            name = _konto_aus_adresse(PLATTFORMEN[host], teile, t.query)
+            return f"{PLATTFORMEN[host]}:{name}" if name else None
+        if teile and teile[0].startswith("@") and len(teile[0]) > 1:     # https://mastodon.example/@name
             return f"mastodon:{teile[0][1:].casefold()}@{host}"
         return None
     m = re.fullmatch(r"@?([^@\s]+)@([^@\s]+\.[^@\s]+)", w)
@@ -286,10 +404,19 @@ def normalisieren(typ: str, wert: object, i: dict | None = None) -> str | None:
     return None
 
 
+def intern(ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None) -> bool:
+    """Eine Adresse, die in jedem Haus wieder vorkommt (RFC 1918, Carrier-Grade NAT, lokal, Loopback, Multicast, reserviert,
+    unbestimmt). Dieselbe Adresse in zwei Fällen heisst dann nichts. Die Bereiche für Dokumentation (192.0.2.0/24, 198.51.100.0/24,
+    203.0.113.0/24) gehören nicht dazu: Sie sind die öffentlich bekannten Beispielwerte des Musterfalls und der Selbsttests."""
+    if ip is None:
+        return False
+    return ip.is_multicast or ip.is_reserved or ip.is_unspecified or any(ip in n for n in _OHNE_NETZ if n.version == ip.version)
+
+
 def netz(ip_text: str) -> str | None:
     """Das Netz einer Adresse für schwache Bezüge: IPv4 /24, IPv6 /64. Keins für interne und lokale Bereiche."""
     ip = _ip(ip_text)
-    if ip is None or ip.is_multicast or any(ip in n for n in _OHNE_NETZ if n.version == ip.version):
+    if ip is None or intern(ip):
         return None
     return str(ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 64}", strict=False))
 
@@ -304,22 +431,33 @@ def ausschluss(i: dict) -> str | None:
 
     typ                kein Typ aus ioc-extraktion
     platzhalter        der Wert trägt einen Platzhalter
+    intern             eine interne oder reservierte IP-Adresse (192.168.1.1, 127.0.0.1 …), auch als Rechner einer URL: Sie kommt
+                       in jedem Haus wieder vor, derselbe Wert in zwei Fällen hiesse nichts
     geschaedigtenseite die Extraktion hat ihn ausgenommen (abfragen: false) oder als Geschädigtenseite bezeichnet
     unlesbar           der Wert lässt sich für seinen Typ nicht lesen"""
+    return _einordnen(i)[0]
+
+
+def _einordnen(i: dict) -> tuple[str | None, str | None]:
+    """(Grund des Ausschlusses oder None, normalisierter Wert). Normalisiert nur einmal je Indikator."""
     typ, wert = i.get("typ"), i.get("wert")
     if typ not in TYPEN:
-        return "typ"
+        return "typ", None
     if platzhalter(wert):
-        return "platzhalter"
+        return "platzhalter", None
+    normal = normalisieren(str(typ), wert, i)
+    if typ == "ip" and intern(_ip(normal or "")) or typ == "url" and normal and intern(_ip((_url(str(wert)) or ("", ""))[1])):
+        return "intern", normal
     rolle = " ".join(str(i.get("rolle") or "").split()).casefold()
     if i.get("abfragen") is False or "geschädigtenseite" in rolle or "geschaedigtenseite" in rolle or "nicht abfragen" in rolle:
-        return "geschaedigtenseite"
-    if normalisieren(str(typ), wert, i) is None:
-        return "unlesbar"
-    return None
+        return "geschaedigtenseite", normal
+    if normal is None:
+        return "unlesbar", None
+    return None, normal
 
 
 AUSSCHLUSS_WORT = {"typ": "kein Typ aus der IOC-Extraktion", "platzhalter": "mit Platzhalter (nie verglichen)",
+                   "intern": "interne oder reservierte Adresse (kommt in jedem Haus vor)",
                    "geschaedigtenseite": "Geschädigtenseite oder von der Abfrage ausgenommen", "unlesbar": "für ihren Typ nicht lesbar"}
 
 
@@ -331,12 +469,11 @@ def vergleichbar(indikatoren: Iterable[dict], as_belege: dict[str, tuple[str, st
     for i in indikatoren:
         if not isinstance(i, dict):
             continue
-        grund = ausschluss(i)
+        grund, normal = _einordnen(i)
         if grund:
             ausgelassen[grund] = ausgelassen.get(grund, 0) + 1
             continue
         typ = str(i["typ"])
-        normal = normalisieren(typ, i["wert"], i)
         schluessel = (typ, normal or "")
         bewertung = i.get("bewertung") if i.get("bewertung") in BEWERTUNGEN else "unbekannt"
         if schluessel in aus:       # derselbe Wert zweimal im Fall (verschiedene Schreibweisen): ein Eintrag mit allen Belegen
@@ -414,10 +551,13 @@ def eintrag_pruefen(eintrag: dict) -> dict:
     dieselben Regeln: kein Platzhalter, nur bekannte Typen, normalisiert wie hier."""
     fall_id_pruefen(str(eintrag.get("fall_id") or ""))
     for i in eintrag.get("indikatoren") or []:
-        if platzhalter(i.get("wert")) or platzhalter(i.get("normal")):
+        grund, normal = _einordnen(i)           # prüft auch den Wert auf Platzhalter
+        if grund == "platzhalter" or platzhalter(i.get("normal")):
             raise Fehler(f"{eintrag['fall_id']}: Ein Wert mit Platzhalter gehört nie in die Fall-DB.")
-        if i.get("typ") not in TYPEN or normalisieren(i["typ"], i.get("wert"), i) != i.get("normal"):
+        if i.get("typ") not in TYPEN or normal != i.get("normal"):
             raise Fehler(f"{eintrag['fall_id']}: Indikator {i.get('id')} ist nicht in der Form der Fall-DB.")
+        if grund:           # auch ein Eintrag von früher hält sich an die Regeln von heute, sonst fehlt er im Index
+            raise Fehler(f"{eintrag['fall_id']}: Indikator {i.get('id')} gehört nicht in die Fall-DB ({AUSSCHLUSS_WORT.get(grund, grund)}).")
     return eintrag
 
 
@@ -451,18 +591,27 @@ def aufnehmen(fall_id: str, *, rapport: str = "geprueft", zeit: str | None = Non
     return {"fall": fall_id, "indikatoren": len(e["indikatoren"]), "ausgelassen": e["ausgelassen"], "neu": neu, "aufgenommen": e["aufgenommen"]}
 
 
+def misp_ablage(fall_id: str) -> Path:
+    """Wohin tools/db.py misp ein Ereignis legt, wenn kein Ziel genannt ist. Es gehört zur Fall-DB und geht mit dem Fall."""
+    return ort() / "misp" / f"{fall_id_pruefen(fall_id)}.json"
+
+
 def entfernen(fall_id: str) -> bool:
-    """Nimmt einen Fall aus der Fall-DB. Die Fallakte bleibt, wie sie ist. True, wenn er drin war."""
+    """Nimmt einen Fall aus der Fall-DB, samt seinem MISP-Ereignis unter db/misp/ (ein Export an einem selbst gewählten Ort bleibt).
+    Die Fallakte bleibt, wie sie ist. True, wenn er drin war."""
     datei = _quellordner() / f"{fall_id_pruefen(fall_id)}.json"
+    export = misp_ablage(fall_id)
+    export_da = export.is_file()
+    export.unlink(missing_ok=True)
     if not datei.is_file() and not _indexdatei().is_file():
-        return False
+        return export_da
     with _sperre():
         aktuell = _index_aktuell()
         war = datei.is_file()
         datei.unlink(missing_ok=True)
         if not (aktuell and _nachfuehren(fall_id, None, b"")):
             _neu_aufbauen()
-    return war
+    return war or export_da
 
 
 def eintrag_lesen(fall_id: str) -> dict | None:
@@ -613,16 +762,24 @@ def _meta(c: sqlite3.Connection) -> dict[str, str]:
 @contextlib.contextmanager
 def _index():
     """Eine Verbindung zum Index, der auf dem Stand der JSON-Dateien ist. Fehlt er, ist er veraltet oder beschädigt, wird er
-    vorher neu aufgebaut. Gibt None, wenn die Fall-DB keinen Fall enthält (dann gibt es nichts zu vergleichen)."""
-    if not faelle():
+    vorher neu aufgebaut. Gibt None, wenn die Fall-DB keinen Fall enthält (dann gibt es nichts zu vergleichen). Lässt er sich weder
+    lesen noch neu aufbauen (kein Platz, keine Rechte, ein Ordner, wo die Datei liegen sollte), kommt Fehler mit dem Grund."""
+    try:
+        c = None
+        if faelle():
+            if not _index_aktuell():
+                neu_aufbauen()
+            c = sqlite3.connect(str(_indexdatei()))
+    except (sqlite3.Error, OSError) as e:
+        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen") from e
+    if c is None:
         yield None
         return
-    if not _index_aktuell():
-        neu_aufbauen()
-    c = sqlite3.connect(str(_indexdatei()))
     c.row_factory = sqlite3.Row
     try:
         yield c
+    except sqlite3.Error as e:
+        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen") from e
     finally:
         c.close()
 
@@ -638,8 +795,8 @@ def stand(ohne: str | None = None) -> dict:
             zeilen = c.execute("SELECT fall_id, aufgenommen FROM faelle").fetchall()
             n = c.execute("SELECT COUNT(*) FROM indikatoren").fetchone()[0]
             m = _meta(c)
-    except (sqlite3.Error, OSError) as e:
-        return {"bereit": False, "grund": f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen"}
+    except Fehler as e:         # _index wandelt jeden Fehler beim Lesen und Aufbauen des Index in Fehler mit Grund
+        return {"bereit": False, "grund": str(e)}
     andere = [z for z in zeilen if z["fall_id"] != ohne]
     return {"bereit": True, "faelle": len(zeilen), "andere_faelle": len(andere), "indikatoren": n,
             "zuletzt_aufgenommen": max((z["aufgenommen"] for z in andere), default=None), "volltext": m.get("volltext") == "fts5",
@@ -697,9 +854,14 @@ def bezuege(eigene: list[dict], ohne: str | None = None) -> list[dict]:
             if platzhalter(x.get("wert")) or not x.get("normal"):
                 continue
             gruppe = _vergleichsgruppe(x["typ"])
+            # Ein Konto ohne bekannte Plattform («admin», «support»): Derselbe Name kann auf jeder Plattform jemand anderes sein
+            ohne_plattform = x["typ"] == "konto" and str(x["normal"]).startswith(f"{_UNBEKANNT}:")
             for z in c.execute(f"SELECT {_ZEILE} FROM indikatoren WHERE typ IN ({','.join('?' * len(gruppe))}) AND normal = ? AND fall_id IS NOT ?",
                                (*gruppe, x["normal"], ohne)):
-                merken(x, z, "stark", "gleicher Wert")
+                if ohne_plattform:
+                    merken(x, z, "schwach", "gleicher Kontoname, Plattform unbekannt")
+                else:
+                    merken(x, z, "stark", "gleicher Wert")
             if x["typ"] == "url" and x.get("rechner"):
                 for z in c.execute(f"SELECT {_ZEILE} FROM indikatoren WHERE typ IN ('domain','onion','ip') AND normal = ? AND fall_id IS NOT ?",
                                    (x["rechner"], ohne)):
@@ -795,7 +957,10 @@ def als_indikatoren(wert: str, typ: str | None = None) -> list[dict]:
     typen = [typ] if typ else typ_erkennen(wert)
     if typ and typ not in TYPEN:
         raise Fehler(f"Unbekannter Typ '{typ}'. Möglich: {', '.join(TYPEN)}.")
-    eigene, _ = vergleichbar([{"id": "", "typ": t, "wert": wert} for t in typen])
+    eigene, ausgelassen = vergleichbar([{"id": "", "typ": t, "wert": wert} for t in typen])
+    if not eigene and "intern" in ausgelassen:
+        raise Fehler("Das ist eine interne oder reservierte Adresse. Sie kommt in jedem Haus wieder vor und wird nicht über Fälle hinweg "
+                     "verglichen.")
     return eigene
 
 
@@ -926,11 +1091,15 @@ def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", o
         "sharing_group_id": "0", "published": False, "publish_timestamp": "0", "timestamp": zeit, "org_id": "0", "orgc_id": "0",
         "attribute_count": str(len(attribute)), "extends_uuid": "",
         "Orgc": {"id": "0", "uuid": org_uuid, "name": organisation},
-        "Tag": [{"name": f"tlp:{tlp}", "colour": TLP[tlp], "exportable": True}],
+        "Tag": [{"id": "0", "name": f"tlp:{tlp}", "colour": TLP[tlp], "exportable": True}],
         "Attribute": attribute}}
 
 
-# Pflichtfelder nach dem MISP core format (MUST). Der Selbsttest prüft jeden Export dagegen
-MISP_PFLICHT_EREIGNIS = ("uuid", "published", "info", "date", "timestamp", "publish_timestamp", "org_id", "orgc_id", "distribution")
-MISP_PFLICHT_ATTRIBUT = ("uuid", "type", "category", "value", "to_ids", "distribution", "timestamp", "deleted", "event_id")
+# Pflichtfelder nach dem MISP core format: was die RFC mit MUST oder SHALL verlangt (beides heisst nach RFC 2119 dasselbe). Gelesen
+# am 30.11.2026 in raw.md (github.com/MISP/misp-rfc, misp-core-format). Bis zum 30.11.2026 standen hier nur die MUST-Felder, und dem
+# Tag fehlte «id» (Befund der Gegenprüfung). Der Selbsttest prüft jeden Export dagegen
+MISP_PFLICHT_EREIGNIS = ("uuid", "published", "info", "date", "timestamp", "publish_timestamp", "org_id", "orgc_id", "distribution",
+                         "id", "threat_level_id", "analysis", "attribute_count")
+MISP_PFLICHT_ATTRIBUT = ("uuid", "type", "category", "value", "to_ids", "distribution", "timestamp", "deleted", "event_id", "id")
 MISP_PFLICHT_ORGC = ("uuid", "name", "id")
+MISP_PFLICHT_TAG = ("name", "colour", "id", "exportable")

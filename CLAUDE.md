@@ -134,9 +134,10 @@ meldet `tools/rapport.py` als Mangel.
 **Bezüge zu anderen Fällen.** Nach der IOC-Extraktion und vor dem Rapport ruft `/ermittlung` `fall_bezuege` auf: Das Gateway
 vergleicht die Indikatoren des Falls mit der Fall-DB (`db/`), ohne Abfrage nach aussen, und schreibt eine Auswertung mit
 Beleg. Ein Bezug heisst, ein Wert kam auch in einem anderen Fall vor, nicht dass dieselbe Person dahintersteht. Schwache
-Bezüge (gleiches Netz, gleiches AS) sind Hinweise, nie Feststellungen. Platzhalter werden nie über Fälle hinweg verglichen:
-`[PERSON_01]` in zwei Fällen ist nicht dieselbe Person. Ist der Rapport erzeugt, nimmt `tools/rapport.py` den Fall in die
-Fall-DB auf. Einzelheiten: `docs/FALL_DB.md`.
+Bezüge (gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform) sind Hinweise, nie Feststellungen, und stehen in einem
+eigenen Befund als Hypothese. Platzhalter werden nie über Fälle hinweg verglichen, in keiner Form (`[PERSON_01]`, `HEIMATORT_01`,
+`%5BPERSON_01%5D`): `[PERSON_01]` in zwei Fällen ist nicht dieselbe Person. Interne Adressen (`192.168.1.1`) ebenso wenig. Ist der
+Rapport erzeugt, nimmt `tools/rapport.py` den Fall in die Fall-DB auf. Einzelheiten: `docs/FALL_DB.md`.
 
 Das Team (Subagenten unter `.claude/agents/`): `infrastruktur-analyst`, `malware-url-analyst`, `darkweb-analyst`,
 `socmint-analyst`, `blockchain-analyst`, `gegenpruefer`, `rapportfuehrer`. Der gemeinsame Massstab steht im Skill `ermittlungsstandard`.

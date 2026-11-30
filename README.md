@@ -197,7 +197,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 176 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 181 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1207,19 +1207,25 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   wie im Fall, normalisierter Wert, Bewertung, Rolle, Belege), daraus ein Suchindex in SQLite (`db/index.sqlite`, Python
   `sqlite3`, keine neue Abhängigkeit, Volltext über FTS5 mit Rückfall). `db/` bleibt auf dem Rechner und steht nicht im Repository.
 - **Was nie hineinkommt.** Werte mit einem Platzhalter: `[PERSON_01]` in zwei Fällen ist nicht dieselbe Person, deshalb wird ein
-  Platzhalter nie verglichen. Die Seite der Geschädigten, Texte aus Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall.
+  Platzhalter nie verglichen. Als Platzhalter gilt auch die Form ohne Klammern mit jedem Typ (`HEIMATORT_01`, `@NAME_03`), mit
+  Bindestrich (`[PERSON-01]`) und in Prozent-Schreibweise (`%5BPERSON_01%5D`). Interne und reservierte IP-Adressen
+  (`192.168.1.1`, `127.0.0.1`), die Seite der Geschädigten, Texte aus Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall.
 - **Wann ein Fall hineinkommt.** Sobald sein Rapport erzeugt ist: `tools/rapport.py` nimmt ihn auf oder bringt ihn auf den Stand.
-  Wird ein Fall mit `tools/fall.py loeschen` entfernt, verschwindet er auch aus der Fall-DB.
+  Wird ein Fall mit `tools/fall.py loeschen` entfernt, verschwindet er auch aus der Fall-DB, samt seinem MISP-Export unter `db/misp/`.
 - **Der Abgleich.** `/ermittlung` ruft nach der IOC-Extraktion und vor dem Rapport `fall_bezuege` auf. Das Gateway vergleicht die
   Indikatoren mit allen anderen Fällen, ohne Abfrage nach aussen, und schreibt eine Auswertung mit Beleg `P-…` (Quelle «Fall-DB»).
   `fall_suche` sucht einen einzelnen Wert. **Stark**: derselbe Wert. **Abgeleitet**: der Rechner einer URL ist eine Domain des
-  anderen Falls. **Schwach**: dasselbe /24-Netz oder dasselbe AS (das AS nur, wenn es im Fall belegt ist). Schwache Bezüge sind
-  Hinweise, nie Feststellungen. Ein Bezug sagt nie, dass dieselbe Person dahintersteht.
+  anderen Falls. **Schwach**: dasselbe /24-Netz oder dasselbe AS (das AS nur, wenn es im Fall belegt ist), oder derselbe
+  Kontoname ohne bekannte Plattform. Schwache Bezüge sind Hinweise, nie Feststellungen. Ein Bezug sagt nie, dass dieselbe Person
+  dahintersteht. Ein Konto aus einer Adresse heisst nach seinem Namen, nicht nach dem ersten Teil des Pfads: `t.me/s/kanal_eins`
+  ist `telegram:kanal_eins`, ein Beitrag oder ein Video ergibt kein Konto.
 - **Im Rapport.** Abschnitt 7 enthält «Bezüge zu anderen Fällen» aus dem jüngsten Abgleich, mit Beleg, Stärke und einer Erklärung
-  in einfachen Worten. Ohne Treffer steht «Keine» mit dem Stand der Fall-DB. Ein Befund, der einen Bezug nennt, braucht den Beleg
-  dieses Abgleichs: Sonst meldet `rapport.py` einen Mangel.
+  in einfachen Worten. Ohne Treffer steht «Keine» mit dem Stand der Fall-DB. Ein Befund, der einen Bezug nennt («im Fall …», «in
+  früheren Fällen», «in der Falldatenbank»), braucht den Beleg dieses Abgleichs: Sonst meldet `rapport.py` einen Mangel. «In einem
+  anderen Verfahren» oder eine unbekannte Fall-ID ohne Beleg ergibt einen Hinweis, ebenso ein schwacher Bezug in einer Feststellung.
 - **«Im Hintergrund».** Ein eigener Dienst ist nicht nötig: Aufnahme und Abgleich laufen sofort, der Abgleich im Gateway, das
-  während jeder Ermittlung ohnehin läuft. 5'000 erfundene Fälle mit 150'000 Indikatoren gleicht es in 63 ms ab (gemessen am 30.11.2026).
+  während jeder Ermittlung ohnehin läuft. 5'000 erfundene Fälle mit 150'000 Indikatoren gleicht es in 64 bis 74 ms ab (gemessen am
+  30.11.2026).
 - **Für den Sachbearbeiter.** `python3 tools/db.py stand`, `suchen <Wert>`, `bezuege <Fall-ID>`, `aufnehmen`, `entfernen` (nur am
   Terminal), `neu-aufbauen` und `misp <Fall-ID>`: der Fall als Ereignis im MISP-Format (Verteilung nur eigene Organisation, TLP als
   Tag, Vorgabe amber), damit sich später eine MISP-Instanz füttern lässt. Agenten ist `tools/db.py` verboten, ebenso Lesen und
@@ -1284,7 +1290,7 @@ Technisch erzwungen, nicht nur dem Modell aufgetragen:
 | Kein selbst geschriebener Beleg | Abklärungen von Hand erfasst nur der Sachbearbeiter, am Terminal oder in der Oberfläche. Das Werkzeug verlangt ein Terminal, die Berechtigungen verbieten den Befehl für Agenten. | `tools/beleg.py`, `.claude/settings.json` |
 | Klartext bleibt beim Sachbearbeiter | `tools/pseudonymisieren.py` und `tools/reidentifizieren.py` laufen nur an einem Terminal und nicht aus Claude Code heraus. Die Berechtigungen verbieten beide Befehle für Agenten. Dokument, Zuordnungstabelle und Ausgabe müssen ausserhalb des Projektordners liegen. Das Pseudonymisieren sperrt sich selbst jede Netzverbindung. | `.claude/settings.json`, `tools/pseudonymisieren.py` |
 | Etiketten nur aus der geprüften Liste | Das Gateway liest die lokale Etikettenliste nur, wenn ihre Prüfsumme zum Verzeichnis passt. Sonst gilt sie als «nicht geprüft». | `gateway/krypto_listen.py` |
-| Platzhalter nie über Fälle hinweg | Die Fall-DB nimmt keinen Wert mit Platzhalter auf, sucht keinen und vergleicht keinen. Im Titel eines anderen Falls erscheint er als «[Platzhalter]». Agenten lesen und schreiben `db/` nicht und gleichen nur über das Gateway ab, mit Beleg. | `gateway/falldb.py`, `.claude/settings.json` |
+| Platzhalter nie über Fälle hinweg | Die Fall-DB nimmt keinen Wert mit Platzhalter auf, sucht keinen und vergleicht keinen, auch nicht ohne Klammern (`HEIMATORT_01`) oder in Prozent-Schreibweise. Im Titel eines anderen Falls erscheint er als «[Platzhalter]». Agenten lesen und schreiben `db/` nicht und gleichen nur über das Gateway ab, mit Beleg. | `gateway/falldb.py`, `.claude/settings.json` |
 | Protokoll und Rohdaten für die Schreibwerkzeuge gesperrt | Die Berechtigungen verbieten `Edit` und `Write` auf `fall.json`, Protokoll, Rohdaten und Eingang. Ein Shell-Befehl, der dort schreibt, steht auf keiner Erlaubt-Liste: Claude Code fragt dafür den Menschen. Veränderungen zeigt die Kette. | `.claude/settings.json` |
 | Die Oberfläche ändert nur für den Sachbearbeiter | Ändernde Anfragen brauchen das Geheimnis des Starts (nur im Speicher des Servers und im Browserfenster). Ohne Terminal oder aus Claude Code gestartet, läuft sie «nur lesen». Eine hochgeladene Datei nimmt der Server erst an, wenn das Geheimnis stimmt: Den Inhalt einer abgewiesenen Anfrage verwirft er, ohne ihn auszuwerten. Sie ruft die bestehenden Werkzeuge auf und schreibt nie selbst in Protokoll, Rohdaten, Eingang oder `fall.json`. Die Ablage mit Klartext und Zuordnungstabellen liegt ausserhalb des Projekts. Die Vorgabe `OSINT-Ablage` im Benutzerordner sperren die Berechtigungen für Agenten. | `tools/ui/bedienung.py`, `tools/oberflaeche.py`, `.claude/settings.json` |
 | Die Oberfläche führt nichts Fremdes aus | Der Server hört nur auf 127.0.0.1 und weist fremde Host-Köpfe ab. Inhalte aus Quellen erscheinen als Text, Rohdateien als Text oder Bild, eine Content-Security-Policy verbietet alles von aussen. Adressen aus dem Fall sind nie anklickbar. | `tools/ui/server.py`, `tools/ui/seiten.py` |
@@ -1414,7 +1420,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 176 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 181 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1907,7 +1913,7 @@ PowerShell 7:
   abgefragt. Die zweite Prüfung der Anbieterangaben für zehn Schlüssel (RapidAPI, ransomware.live, Etherscan,
   Chainabuse, ipapi.is, urlquery, urlscan.io, Blockscout, TronGrid, Iknaio) steht aus. Windows und macOS: Dort laufen
   die Selbsttests in der CI.
-- Die Fall-DB (Auftrag des Eigentümers vom 30.11.2026, [docs/FALL_DB.md](docs/FALL_DB.md)), Stand 30.11.2026. Neun
+- Die Fall-DB (Auftrag des Eigentümers vom 30.11.2026, [docs/FALL_DB.md](docs/FALL_DB.md)), Stand 30.11.2026. 14
   Selbsttests gelten ihr: die Normalisierung je Typ, Platzhalter und Geschädigtenseite (nie aufgenommen, nie gesucht, nie
   verglichen, im Titel verdeckt), die drei Stärken an zwei Wegwerf-Fällen (das AS nur mit Beleg aus einer gelungenen
   Auswertung), `fall_bezuege` und `fall_suche` im Gateway (Auswertung mit Beleg, Kette gültig, nichts geht hinaus, vom
@@ -1916,12 +1922,31 @@ PowerShell 7:
   Export im MISP-Format gegen die Pflichtfelder, Berechtigungen und Doku. In 30 Gegenproben war je eine Regel
   zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall zeigt
   einen Abgleich mit einem erfundenen früheren Fall.
-  **Gesehen** (Linux, Prüfumgebung): alle Selbsttests bestanden, der Musterfall bei zwei Läufen bytegleich, der neue
-  Abschnitt im PDF des Rapports, die Messung mit 1'000 und 5'000 erfundenen Fällen (Abgleich in 16 und 63 ms).
+  *Nachbesserung nach der Gegenprüfung vom 30.11.2026* (fünf Selbsttests mehr, einer erweitert). Behoben: Ein Konto aus einer
+  Adresse hiess nach dem ersten Teil des Pfads (`t.me/s/kanal_eins` und `t.me/s/kanal_zwei` waren beide `telegram:s`, ebenso
+  Einladungen, YouTube-Kanäle und Facebook-Profile), und das ergab starke Bezüge zwischen verschiedenen Kanälen. Platzhalter
+  ohne Klammern mit anderen Typen (`HEIMATORT_01`), mit Bindestrich und in Prozent-Schreibweise wurden aufgenommen und
+  verglichen. `192.168.1.1`, `127.0.0.1` und «admin» ohne Plattform ergaben starke Bezüge. Ein MISP-Export unter `db/misp/`
+  blieb nach dem Löschen des Falls liegen. Die Prüfregel erkannte «in zwei früheren Fällen», «Falldatenbank» und «Verfahren
+  dieses Arbeitsplatzes» nicht. Dem TLP-Tag fehlte `id` (SHALL in der MISP-RFC), der Test prüfte nur die MUST-Felder. Die
+  Plattform eines Kontos kam auch aus Wörtern wie «Session» oder «Signal» mitten im Satz. Im Musterfall stand der schwache
+  Bezug in einer Feststellung (B-14), jetzt als Hypothese B-15. Ein Index, der sich nicht aufbauen liess, brach `fall_bezuege`
+  ab statt einer Meldung. Für fünf Zusagen der Doku, die kein Test hielt, gibt es jetzt einen. 27 Gegenproben zu diesen
+  Korrekturen: alle rot, der unveränderte Stand grün; dazu fünf Gegenproben des Prüfers, von denen vier jetzt rot werden (die
+  fünfte trifft eine Stelle, die es nicht mehr gibt: den Fall deckt eine eigene Gegenprobe).
+  **Gesehen** (Linux, Prüfumgebung): 181 von 181 Selbsttests bestanden, der Musterfall bei zwei Läufen bytegleich, B-15 als
+  Hypothese und der Abschnitt im PDF des Rapports, die Proben des Prüfers mit dem neuen Code (verschiedene Kanäle getrennt,
+  Platzhalter abgewiesen, kein Bezug über interne Adressen, kein MISP-Export nach dem Löschen), die Messung mit 1'000 und
+  5'000 erfundenen Fällen (Abgleich in 14 und 64 bis 74 ms, Neuaufbau von 5'000 Fällen 3,7 bis 4,2 s gegen 3,3 bis 3,6 s vorher),
+  die Pflichtfelder in der MISP-RFC (raw.md, am 30.11.2026 nachgelesen).
   **Nicht geprüft:** der Import in eine echte MISP-Instanz (keine bereit: Ob MISP die lokalen Nummern «0» und die Farben der
   TLP-Tags so annimmt, ist offen), eine Ermittlung mit dem echten Claude Code, die `fall_bezuege` selbst aufruft, ein
   SQLite ohne FTS5 (nur nachgestellt), Windows und macOS (dort laufen die Selbsttests in der CI), die Suche in der
-  Oberfläche (folgt in einem eigenen Paket).
+  Oberfläche (folgt in einem eigenen Paket). Zur Nachbesserung: ob echte Dokumente Kontoadressen in Formen enthalten, die
+  die Tabelle in docs/FALL_DB.md nicht kennt (geprüft sind nur die dort genannten, mit erfundenen Namen); wie oft echte
+  Gruppennamen ganz in Grossbuchstaben mit `_Nummer` geschrieben sind und deshalb als Platzhalter wegfallen; ob die neuen
+  Hinweise der Prüfregel bei echten Befunden zu oft anschlagen (geprüft an erfundenen Sätzen); ob MISP die `id` «0» am Tag
+  annimmt.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

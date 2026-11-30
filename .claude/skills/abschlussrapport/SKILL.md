@@ -122,9 +122,12 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
 - **Bezüge zu anderen Fällen.** Den Abschnitt dieses Namens (in Abschnitt 7) setzt der Generator aus der jüngsten Auswertung
   von `fall_bezuege`: Stärke, Indikator, anderer Fall, Wert und Bewertung dort, Art des Bezugs, Beleg. Ohne Treffer steht
   «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht abgeglichen». Du schreibst ihn nicht ab. Ein Befund, der einen
-  Bezug nennt (die Fall-ID eines anderen Falls, «in einem früheren Fall»), braucht unter `belege` die Auswertung von
-  `fall_bezuege` oder `fall_suche`, die ihn zeigt. Zeigt sie zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS),
-  ist der Befund keine Feststellung, sondern eine Hypothese. So schreibst du einen Bezug: «Die IP-Adresse 203.0.113.7 kam
+  Bezug nennt (die Fall-ID eines anderen Falls, «in einem früheren Fall», «in zwei früheren Fällen», «in der Falldatenbank»,
+  «in einem Verfahren dieses Arbeitsplatzes»), braucht unter `belege` die Auswertung von `fall_bezuege` oder `fall_suche`, die
+  ihn zeigt. Stammt ein Hinweis auf ein anderes Verfahren aus dem Eingangsdokument, nennt der Befund die Fundstelle. Zeigt die
+  Auswertung zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform), ist der
+  Befund keine Feststellung, sondern eine Hypothese. Gibt es zu einem Fall starke und schwache Bezüge, gehört der schwache in
+  einen eigenen Befund mit `art: "hypothese"` (im Musterfall B-14 und B-15). So schreibst du einen Bezug: «Die IP-Adresse 203.0.113.7 kam
   auch im Fall 2026-0117 vor (aufgenommen am …), dort bewertet als bösartig.» Die Erläuterung sagt, dass das ein Ansatz ist,
   beide Fälle zusammen anzusehen, und nicht heisst, dass dieselbe Person dahintersteht. Platzhalter im Titel des anderen
   Falls stehen als «[Platzhalter]» da und bleiben so. Kam nach dem letzten Abgleich ein Indikator dazu, meldet das Werkzeug

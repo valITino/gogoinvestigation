@@ -168,7 +168,7 @@ So liest du einen Bezug:
 |---|---|---|
 | stark | derselbe Wert (nach Normalisierung: Kleinschreibung, IP kanonisch …) | Feststellung: «Wert X kam in Fall Y vor (aufgenommen am …), dort bewertet als …». Beleg: die Auswertung |
 | abgeleitet | der Rechner einer URL ist eine Domain oder IP des anderen Falls | Feststellung mit der Art des Bezugs, Beleg: die Auswertung |
-| schwach | nur dasselbe Netz (/24) oder derselbe Netzbetreiber (AS) | nie als Feststellung: als Hypothese oder unter Lücken. Viele Unbeteiligte teilen sich ein Netz |
+| schwach | nur dasselbe Netz (/24) oder derselbe Netzbetreiber (AS), oder derselbe Kontoname ohne bekannte Plattform | nie als Feststellung: als Hypothese in einem eigenen Befund oder unter Lücken. Viele Unbeteiligte teilen sich ein Netz, und «admin» gibt es auf jeder Plattform |
 
 - Ein Bezug sagt nicht, dass dieselbe Person dahintersteht: Server werden weitervermietet, VPN-Adressen teilen sich viele.
   Du nennst nie einen Täter, nur den Ansatzpunkt («Fall Y beiziehen», «gemeinsames Editionsbegehren»).

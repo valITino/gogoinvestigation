@@ -133,7 +133,7 @@ def cmd_bezuege(a: argparse.Namespace) -> int:
 
 def cmd_misp(a: argparse.Namespace) -> int:
     ereignis = falldb.misp_ereignis(a.fall, tlp=a.tlp or plattform.einstellung("OSINT_MISP_TLP", "amber"))
-    ziel = Path(a.nach).expanduser() if a.nach else falldb.ort() / "misp" / f"{a.fall}.json"
+    ziel = Path(a.nach).expanduser() if a.nach else falldb.misp_ablage(a.fall)
     ziel.parent.mkdir(parents=True, exist_ok=True)
     plattform.text_schreiben(ziel, json.dumps(ereignis, ensure_ascii=False, indent=2) + "\n")
     e = ereignis["Event"]

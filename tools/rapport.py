@@ -25,7 +25,8 @@ Der Rapport wird nur erzeugt, wenn jede Aussage belegt ist. Geprüft wird unter 
     abgelehnt hat, ist nie gefragt.
   - Das Abfrageprotokoll ist unverändert (Hash-Kette).
   - Ein Befund, der einen Bezug zu einem anderen Fall nennt, stützt sich auf die Auswertung von fall_bezuege (oder
-    fall_suche), die diesen Bezug zeigt. Zeigt sie zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS), ist
+    fall_suche), die diesen Bezug zeigt. Zeigt sie zu diesem Fall nur schwache Bezüge (gleiches Netz, gleiches AS, gleicher
+    Kontoname ohne Plattform), ist
     der Befund keine Feststellung.
 Abschnitt 7 enthält «Bezüge zu anderen Fällen» aus der jüngsten Auswertung von fall_bezuege. Ist der Rapport erzeugt,
 kommt der Fall in die Fall-DB des Arbeitsplatzes (gateway/falldb.py), ausser dem Musterfall: Spätere Fälle finden ihn dort.
@@ -209,9 +210,28 @@ def an_zugangsanbieter(e: dict) -> bool:
 
 # --------------------------------------------------------------------------- Bezüge zu anderen Fällen (Fall-DB)
 
-# Wie ein Befund einen Bezug zu einem anderen Fall nennt, auch ohne dessen Fall-ID
-BEZUG_WORT = re.compile(r"\b(?:in|aus|im|zu|mit|von)\s+(?:einem\s+|dem\s+)?(?:anderen|früheren|frueheren|weiteren)\s+Fall\b|\bFall-DB\b|"
-                        r"\bfallübergreifend|\bBezug zu(?:m)?\s+(?:einem\s+)?(?:anderen\s+)?Fall\b", re.I)
+# Wie ein Befund einen Bezug zu einem anderen Fall nennt, auch ohne dessen Fall-ID. Bis zum 30.11.2026 erkannte die Regel nur die
+# Einzahl «in einem früheren Fall» (Befund der Gegenprüfung): «in zwei früheren Fällen», «aus früheren Fällen bekannt» und «in der
+# Falldatenbank» gingen durch. Zwei Stufen:
+#   BEZUG_WORT     sicher ein Bezug zu einem Fall dieses Arbeitsplatzes («in einem früheren Fall», «in zwei früheren Fällen», «in
+#                  der Falldatenbank», «Verfahren dieses Arbeitsplatzes»): ohne Beleg der Auswertung ein Mangel
+#   BEZUG_ZWEIFEL  vielleicht einer («in einem anderen Verfahren», «in einer älteren Ermittlung», «in anderen Fällen»): Das kann aus
+#                  dem Eingangsdokument stammen oder allgemein gemeint sein, deshalb ohne Beleg ein Hinweis
+_VOR = r"\b(?:in|aus|im|zu|mit|von|bei|seit)\s+(?:\w+\s+){0,3}"
+_FRUEHER = r"(?:früheren|frueheren|älteren|aelteren|vorherigen|vorangegangenen|bisherigen)"
+_ANDERE = r"(?:anderen|andern|weiteren|mehreren)"
+_FAELLE = r"(?:Fall|Falle|Fälle|Fällen|Faelle|Faellen|Fallakten?)"
+BEZUG_WORT = re.compile(_VOR + _FRUEHER + r"\s+" + _FAELLE + r"\b|"
+                        r"\b(?:in|aus|im|zu|mit|von)\s+(?:einem\s+|dem\s+)?(?:anderen|weiteren)\s+Fall\b|\bFall-DB\b|\bFall-?Datenbank|"
+                        r"\bfallübergreifend|\bfalluebergreifend|\bBezug\s+zu(?:m)?\s+(?:einem\s+)?(?:anderen\s+)?Fall\b|"
+                        r"\b(?:Fall|Fälle|Fällen|Verfahren|Ermittlung(?:en)?)\s+dieses\s+Arbeitsplatzes", re.I)
+BEZUG_ZWEIFEL = re.compile(_VOR + r"(?:" + _FRUEHER + "|" + _ANDERE + r")\s+(?:Verfahren|Ermittlung(?:en)?|Untersuchung(?:en)?)\b|"
+                           + _VOR + _ANDERE + r"\s+(?:Fälle|Fällen|Faelle|Faellen)\b", re.I)
+# «Fall <Kennung>»: eine Kennung mit mindestens einer Ziffer, wie akte.FALL_RE sie zulässt. Gross geschrieben, damit «falls» nicht zählt
+FALL_GENANNT = re.compile(r"\bFall\s+([A-Za-z0-9][A-Za-z0-9._-]{2,63})")
+# Woran man einen schwachen Bezug im Text erkennt: Netz, Netzbetreiber, AS, gleicher Kontoname ohne Plattform
+SCHWACH_WORT = re.compile(r"\bNetz(?:es|betreiber[s]?|bereich)?\b|\b(?:/24|/64)\b|\bAS\s?\d+|\bselben\s+AS\b|\bgleichen\s+AS\b|"
+                          r"\bPlattform\s+unbekannt|\bohne\s+(?:bekannte\s+)?Plattform", re.I)
 
 
 def db_auswertungen(protokoll: dict[str, dict], pfad: Path | None) -> list[dict]:
@@ -234,31 +254,45 @@ def db_auswertungen(protokoll: dict[str, dict], pfad: Path | None) -> list[dict]
     return sorted(aus, key=lambda a: a["eintrag"].get("nr") or 0)
 
 
-def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> list[str]:
+def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> tuple[list[str], list[str]]:
     """Prüfregel: Ein Befund, der einen Bezug zu einem anderen Fall nennt, braucht den Beleg der Auswertung, die ihn zeigt. Genannt ist
     ein Bezug, wenn der Befund die Fall-ID eines anderen Falls nennt (aus der Fall-DB oder aus einer Auswertung der Fallakte) oder
-    in Worten von einem anderen Fall spricht. Zeigt die Auswertung zu dem genannten Fall nur schwache Bezüge, ist er keine Feststellung."""
+    in Worten von einem anderen Fall spricht (BEZUG_WORT). Zeigt die Auswertung zu dem genannten Fall nur schwache Bezüge, ist er
+    keine Feststellung. Gibt (Mängel, Hinweise) zurück. Ein Hinweis entsteht, wo der Bezug nicht sicher aus der Fall-DB stammt (ein
+    anderes Verfahren, eine Fall-ID, die die Fall-DB nicht kennt) und wo eine Feststellung neben starken Bezügen einen schwachen nennt."""
     text = " ".join(str(f.get(k) or "") for k in ("titel", "text", "erlaeuterung"))
     je_beleg = {a["eintrag"]["id"]: a for a in db}
     bekannt = {b["dort"].get("fall") for a in db for b in a["bezuege"]}
     with contextlib.suppress(OSError, falldb.Fehler):
         bekannt |= set(falldb.faelle())
     genannt = sorted(x for x in bekannt if x and x != eigener_fall and re.search(rf"(?<![\w-]){re.escape(str(x))}(?![\w-])", text))
-    if not genannt and not BEZUG_WORT.search(text):
-        return []
+    fremd = sorted({m.group(1).rstrip(".-") for m in FALL_GENANNT.finditer(text)
+                    if re.search(r"\d", m.group(1)) and m.group(1).rstrip(".-") not in bekannt and m.group(1).rstrip(".-") != eigener_fall})
     belege = [pid for pid in f.get("belege") or [] if pid in je_beleg]
+    # Eine Fall-ID, die weder die Fall-DB noch ein Abgleich kennt, neben einem zitierten Abgleich: Der zeigt sie nicht
+    unbekannt = ([f"{wo}: nennt den Fall {', '.join(fremd)}. Ihn kennen weder die Fall-DB noch die zitierte Auswertung "
+                  f"({', '.join(belege)}). Stammt die Angabe aus dem Eingangsdokument, die Fundstelle nennen."] if belege and fremd else [])
+    if not genannt and not BEZUG_WORT.search(text):
+        if not belege and (fremd or BEZUG_ZWEIFEL.search(text)):
+            return [], [f"{wo}: spricht von einem anderen Verfahren oder Fall{' (' + ', '.join(fremd) + ')' if fremd else ''}. Stammt das aus "
+                        "der Fall-DB, gehört die Auswertung von fall_bezuege oder fall_suche unter 'belege'. Stammt es aus dem "
+                        "Eingangsdokument, die Fundstelle nennen."]
+        return [], unbekannt
     if not belege:
         return [f"{wo}: nennt einen Bezug zu einem anderen Fall{' (' + ', '.join(genannt) + ')' if genannt else ''}. Ein solcher Befund braucht "
-                "unter 'belege' die Auswertung von fall_bezuege oder fall_suche, die den Bezug zeigt."]
-    maengel = []
+                "unter 'belege' die Auswertung von fall_bezuege oder fall_suche, die den Bezug zeigt."], []
+    maengel, hinweise = [], list(unbekannt)
     for fall in genannt:
         gezeigt = [b for pid in belege for b in je_beleg[pid]["bezuege"] if b["dort"].get("fall") == fall]
         if not gezeigt:
             maengel.append(f"{wo}: nennt den Fall {fall}, die zitierte Auswertung ({', '.join(belege)}) zeigt aber keinen Bezug zu ihm.")
         elif f.get("art") == "feststellung" and all(b.get("staerke") == "schwach" for b in gezeigt):
-            maengel.append(f"{wo}: Zum Fall {fall} zeigt die Auswertung nur schwache Bezüge (gleiches Netz oder gleiches AS). Ein schwacher "
-                           "Bezug ist ein Hinweis, keine Feststellung: als Hypothese führen.")
-    return maengel
+            maengel.append(f"{wo}: Zum Fall {fall} zeigt die Auswertung nur schwache Bezüge (gleiches Netz, gleiches AS oder gleicher "
+                           "Kontoname ohne Plattform). Ein schwacher Bezug ist ein Hinweis, keine Feststellung: als Hypothese führen.")
+        elif f.get("art") == "feststellung" and any(b.get("staerke") == "schwach" for b in gezeigt) and SCHWACH_WORT.search(text):
+            hinweise.append(f"{wo}: Die Feststellung zum Fall {fall} nennt auch einen schwachen Bezug (Netz, AS oder Kontoname ohne "
+                            "Plattform). Der ist ein Hinweis, keine Feststellung: in einen eigenen Befund mit art «hypothese» verschieben.")
+    return maengel, hinweise
 
 
 # --------------------------------------------------------------------------- Prüfung
@@ -330,7 +364,9 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
     for f in befunde:
         wo = f"Befund {f.get('id')}"
         art = f.get("art")
-        maengel.extend(db_bezug_maengel(f, wo, db, eigener_fall))
+        db_maengel, db_hinweise = db_bezug_maengel(f, wo, db, eigener_fall)
+        maengel.extend(db_maengel)
+        hinweise.extend(db_hinweise)
         if art not in ARTEN:
             maengel.append(f"{wo}: 'art' muss feststellung, bewertung oder hypothese sein.")
         if f.get("sicherheit") not in SICHERHEIT:
@@ -736,7 +772,8 @@ BEZUG_ERKLAERT = ("Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie en
                   "Ansatz, beide Fälle zusammen anzusehen. Er sagt nicht, dass dieselbe Person dahintersteht: Server werden vermietet und "
                   "weitergegeben, und hinter derselben Adresse können verschiedene Täter stehen. «Stark» heisst: derselbe Wert. «Abgeleitet»: Die "
                   "Adresse einer Webseite liegt auf der Domain oder IP-Adresse des anderen Falls. «Hinweis (schwach)»: nur dasselbe Netz oder "
-                  "derselbe Netzbetreiber (AS). Das teilen sich oft viele Unbeteiligte, es ist keine Feststellung. Platzhalter wie [ORG_01] "
+                  "derselbe Netzbetreiber (AS), oder derselbe Kontoname, ohne dass die Plattform bekannt ist. Das teilen sich oft viele "
+                  "Unbeteiligte, es ist keine Feststellung. Platzhalter wie [ORG_01] "
                   "werden nie verglichen: Sie stehen in jedem Fall für etwas anderes. Im Titel eines anderen Falls erscheinen sie als «[Platzhalter]».")
 
 
