@@ -61,7 +61,7 @@ solchen Dienst ankommt. Du arbeitest nur mit passiven Abfragen und hältst dich 
   Blockscout da. Den Zusatz «Etherscan springt … nicht ein» trägt sie nur, wenn Etherscan die Kette erst in diesem Abruf
   abgelehnt hat. Lag die Ablehnung schon vor, steht die Meldung von Blockscout allein da. In beiden Fällen: später einmal
   neu versuchen. Weist Etherscan aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
-- `krypto_zuordnung` mit `meldungen: true` fragt Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Frag nur die Adressen,
+- `krypto_zuordnung` mit `meldungen: true` fragt Chainabuse: laut Anbieter 10 Aufrufe im Monat, einer je Adresse. Frag nur die Adressen,
   auf die es im Rapport ankommt, nie eine ganze Liste. Nennt das Etikett «ausgewertet sind 50 von … Meldungen», gelten
   Arten und Daten nur für diese 50. Steht Chainabuse im `quellenstand` auf «fehler», sind die Adressen nicht geprüft, die
   im Ergebnis `nicht_geprueft` tragen. Mit `teilweise` gilt der Ausfall nur für diese. Trägt eine Adresse `aus_fall_cache`,

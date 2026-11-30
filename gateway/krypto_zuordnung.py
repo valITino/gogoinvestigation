@@ -469,7 +469,7 @@ class Zuordner:
         kopf = {"Authorization": "Basic " + base64.b64encode(f"{key}:{key}".encode()).decode()}
 
         def halt() -> tuple[str, str] | None:
-            # Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat. Nach einer Abweisung wird in diesem Vorgang keine
+            # Der Schlüssel aus dem Profil erlaubt laut Anbieter 10 Aufrufe im Monat (der Dienst meldete am 30.11.2026 eigene Zahlen). Nach einer Abweisung wird in diesem Vorgang keine
             # weitere Adresse gefragt: Jede Anfrage wäre wieder abgewiesen. Die Adresse gilt als nicht geprüft, nicht als unauffällig.
             # Eine Antwort, die im Fall schon liegt, wird trotzdem bedient, und jede ausgelassene Adresse steht im Protokoll
             return (self._chainabuse_aus[1], self._chainabuse_aus[0]) if self._chainabuse_aus else None

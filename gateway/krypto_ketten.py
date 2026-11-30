@@ -403,7 +403,8 @@ _ETHERSCAN_LUECKE = " Nicht wiederholen: als Lücke melden."
 _ETHERSCAN_DROSSEL = ("Etherscan drosselt: zu viele Anfragen je Sekunde für dieses Konto. Alle Arbeitsplätze mit demselben Schlüssel "
                       "zählen zusammen.")
 # Laut Anbieter die Meldung bei Überlast: «Unexpected err, timeout occurred or server too busy. Please try again later»
-_ETHERSCAN_BESETZT = "Etherscan meldet Überlast («timeout occurred or server too busy»). Später erneut versuchen."
+_ETHERSCAN_BESETZT = ("Etherscan meldet «timeout occurred or server too busy»: laut Anbieter meist eine zu grosse Abfrage, sonst "
+                      "Überlast. Später erneut versuchen.")
 # Ketten, die Etherscan mit diesem Schlüssel abgelehnt hat, je mit dem Beleg der Ablehnung. Bis zum Neustart des Gateways wird
 # Etherscan für sie nicht mehr gefragt. Wo Etherscan danach gefragt werden sollte, steht ein Eintrag «nicht_ausgefuehrt» im Protokoll
 _ETHERSCAN_OHNE_PLAN: dict[str, str] = {}
@@ -1061,7 +1062,7 @@ def _tron_deutung(status: int, daten: Any, text: str | None) -> tuple[str, str |
                           "TronGrid nachsehen, nicht sofort wiederholen." + kern.quelle_sagt(daten, text))
     if status == 403:
         return "fehler", ("TronGrid weist die Anfrage ab (HTTP 403): Kontingent ohne Schlüssel erschöpft oder Anschluss gesperrt. "
-                          "Einige Minuten warten oder TRONGRID_API_KEY eintragen (kostenlos, https://www.trongrid.io).")
+                          "Einige Minuten warten oder TRONGRID_API_KEY eintragen (Konsole von https://www.trongrid.io).")
     if isinstance(daten, dict) and (daten.get("success") is False or daten.get("Error")):
         return "fehler", f"TronGrid meldet: {saeubern(str(daten.get('error') or daten.get('Error')), 200)}"
     if status == 200 and daten is None:

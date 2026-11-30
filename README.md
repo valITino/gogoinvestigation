@@ -384,11 +384,11 @@ Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schl�
 | urlquery | `URLQUERY_API_KEY` | Konto auf [urlquery.net](https://urlquery.net) | Kostenlos am 28.11.2026: 50 Anfragen je Minute, 500 je Stunde und 500 je Tag, für alle Werkzeuge zusammen. Die Bedingungen nennen nur «personal, non-commercial purposes»: vor echten Fällen eine schriftliche Vereinbarung mit dem Anbieter einholen. |
 | ransomware.live | `RANSOMWARE_LIVE_API_KEY` | [my.ransomware.live](https://my.ransomware.live) | API PRO: 60 Anfragen je Minute (gesehen am 28.11.2026). Die schlüssellose API v2 ist laut Anbieter nur für private Nutzung, darum hier nur mit `RANSOMWARE_LIVE_V2=1`. Die Bedingungen verlangen die Quellenangabe mit Verweis: Rapport und Datenblätter nennen Quelle und Adresse, als Text. |
 | Telegram über RapidAPI | `RAPIDAPI_KEY` | [rapidapi.com](https://rapidapi.com), APIs «Telegram Channel» und «Telegram Scraper API» abonnieren | Nur für Kanal-Stammdaten und Kontoabfragen. Drittanbieter unbekannter Herkunft, vor dem Einsatz prüfen. Der Anbieter der Schnittstelle erhält den Benutzernamen des RapidAPI-Kontos: ein neutrales Konto verwenden. Einen Plan mit harter Grenze wählen, sonst kosten Aufrufe über dem Kontingent Geld. |
-| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, dann gedrosselt. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
-| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), kostenlos | TRON läuft auch ohne, dann stark gedrosselt oder abgewiesen: Der Anbieter sichert den Zugang ohne Schlüssel nicht zu. Für Geldflüsse über viele Stationen braucht es den Schlüssel. |
+| Ethereum-Familie (Blockscout) | `BLOCKSCOUT_API_KEY` | [dev.blockscout.com](https://dev.blockscout.com), kostenlos | Ethereum läuft auch ohne, über die öffentlichen Instanzen gedrosselt oder abgewiesen. Mit dem kostenlosen Schlüssel kommen Arbitrum und Gnosis verlässlich dazu. Für Polygon und Base verlangt Blockscout ein bezahltes Paket (gesehen am 16.11.2026). Blockscout stellt den Zugang ohne Schlüssel nach eigener Angabe ein: Der Schlüssel ist der Weg, den der Anbieter für Programme vorsieht. |
+| TRON (TronGrid) | `TRONGRID_API_KEY` | [trongrid.io](https://www.trongrid.io), Schlüssel in der Konsole (Preis nicht belegt) | TRON läuft auch ohne, dann stark gedrosselt oder abgewiesen: Der Anbieter sichert den Zugang ohne Schlüssel nicht zu. Für Geldflüsse über viele Stationen braucht es den Schlüssel. |
 | Etherscan | `ETHERSCAN_API_KEY` | [etherscan.io/apidashboard](https://etherscan.io/apidashboard), kostenlos | Weitere Ketten (Polygon, Arbitrum) und die Gegenprüfung von Ethereum-Transaktionen. Gnosis, Base, BNB Smart Chain und Optimism verlangen dort ein bezahltes Abo (Gnosis und Base so gesehen am 16.11.2026, Optimism am 28.11.2026). 100'000 Credits am Tag, den Stand zeigt `etherscan_kontingent`. Die Bedingungen lizenzieren die Pakete Free, Lite und Standard nur für «Personal & Research use»: vor echten Fällen klären. Die verlangte Angabe «Powered by Etherscan.io APIs» setzen Rapport und Datenblätter. |
 | Tronscan | `TRONSCAN_API_KEY` | [Anleitung von Tronscan](https://docs.tronscan.org/getting-started/api-keys), kostenlos | Namen von Börsen und Diensten für TRON-Adressen. Ohne ihn endet eine Verfolgung auf TRON bei «Sammeladresse, Dienst unbekannt». Grenzen des Schlüssels: nicht belegt. Die Nutzungsbedingungen vom 4.1.2022 verlangen für fremde Anwendungen eine schriftliche Zustimmung: vor echten Fällen klären. |
-| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. 10 Aufrufe im Monat, einer je Adresse, darum nur auf ausdrücklichen Wunsch. Die Bedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es einen eigenen Zugang auf Anfrage. |
+| Chainabuse | `CHAINABUSE_API_KEY` | Profil auf [chainabuse.com](https://www.chainabuse.com) | Betrugsmeldungen Geschädigter. Laut Anbieter 10 Aufrufe im Monat (der Dienst meldete am 30.11.2026 eigene, nicht dokumentierte Zahlen), einer je Adresse, darum nur auf ausdrücklichen Wunsch. Die Bedingungen lizenzieren nur «personal, non-commercial use». Für Strafverfolgung gibt es einen eigenen Zugang auf Anfrage. |
 | Iknaio GraphSense | `IKNAIO_API_KEY` | [iknaio.com/packages](https://iknaio.com/packages), Antragsteller werden geprüft | Etiketten und Cluster für Bitcoin, Ethereum, TRON. Nicht geprüft: Ein Schlüssel lag nie vor. Die Bedingungen untersagen, den Zugang Dritten zu geben und Daten zu veröffentlichen: vor echten Fällen klären. |
 | Shodan InternetDB, RIPEstat, Wayback Machine, Ahmia-Sperrliste, Telegram-Kanalvorschau, 4chan, Mastodon | keine | | Laufen sofort. |
 | Bitcoin (mempool.space), Krypto-Zuordnung (OFAC, TRM Labs, Ransomwhere, WalletExplorer), Krypto-Kurse (DefiLlama, EZB) | keine | | Laufen sofort. |
@@ -1812,7 +1812,13 @@ PowerShell 7:
   Recherchiert haben Sprachmodelle, je Schlüssel ein Auftrag mit Zitat und Fundstelle, kein Mensch. Ein zweiter,
   getrennter Auftrag hat die Angaben für sechs Schlüssel am 28.11.2026 an den Seiten der Anbieter nachgeprüft (Shodan,
   VirusTotal, Spur, AbuseIPDB, proxycheck.io, Tronscan): von 44 Aussagen 42 bestätigt, eine unklar, eine Empfehlung
-  verworfen. Für die übrigen zehn stand diese zweite Prüfung am 30.11.2026 aus.
+  verworfen. Für die übrigen zehn (ipapi.is, urlquery, urlscan.io, ransomware.live, RapidAPI, Chainabuse, Etherscan,
+  Blockscout, TronGrid, Iknaio) folgte sie am 30.11.2026: von 186 Aussagen 147 bestätigt, 6 widerlegt, 27 unklar,
+  6 nicht prüfbar (Seiten von RapidAPI und TronGrid, die sich ohne Browser nicht lesen lassen). Berichtigt sind die
+  widerlegten: ipapi.is setzt den Tageszähler um 00:00 UTC zurück, die Bedingungen von urlquery stehen unter einer
+  anderen Adresse, einen privaten Scan bei urlscan.io sieht jeder, der seine Kennung kennt, Chainabuse nennt Grenze
+  und Rest in Kopfzeilen, und TronGrid kostet mehr Abfragen, als dastand. Die unklaren sind als Beobachtung mit Datum
+  oder als «nicht belegt» gekennzeichnet.
   Was sich danach am Gateway geändert hat, ist in drei Runden gegengeprüft worden, je mit getrennten Aufträgen für Kern,
   IP-Einordnung, Krypto und Web, Verzeichnis und Doku. Runde 1: 63 Befunde (4 hoch, 16 mittel, 43 niedrig), ein zweiter
   Auftrag prüfte jeden am Code nach: 59 bestätigt, 3 unklar, 1 widerlegt. Runde 2 prüfte die Korrekturen: 53 Befunde,
@@ -1869,14 +1875,13 @@ PowerShell 7:
   urlscan.io, urlquery (v1 und v2), ransomware.live und Blockscout; urlscan.io mit 397 Treffern und `has_more`
   falsch; `ip_einordnung` für 8.8.8.8 und 185.220.101.1 (mit Tatzeit 14.11.2026) am 28. und 29.11.2026 mit dem neuen
   Wortlaut, darunter Antworten aus dem Fall-Cache mit der Zeit je Quelle. `tools/pruefen.py --live`: 22 von 23
-  befragten Quellen antworteten.
-  **Nicht geprüft:** Spur, RapidAPI und Iknaio (kein Schlüssel), Chainabuse (10 Aufrufe im Monat, nicht abgefragt),
-  Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
+  befragten Quellen antworteten. Chainabuse am 30.11.2026 mit einer Abfrage: HTTP 200 mit den Kopfzeilen
+  ratelimit-limit 750 und ratelimit-remaining 500, deren Bedeutung der Anbieter nicht dokumentiert.
+  **Nicht geprüft:** Spur, RapidAPI und Iknaio (am 30.11.2026 kein Schlüssel beim Eigentümer), Shodan mit Membership. Eine Antwort von ipapi.is mit `vpn` oder `egress_service`, jede Abweisung durch ipapi.is,
   Chainabuse oder Etherscan wegen Drossel, «server too busy», HTTP 503 mit `Retry-After` an einem echten Dienst: nur
   gegen Attrappen nach den Unterlagen der Anbieter. Die Wayback Machine war am 28.11.2026 nicht erreichbar. Was
   proxycheck.io und AbuseIPDB mit «Tor» meinen (Ausgang oder jeder Knoten), ist nicht belegt; ExoneraTor ist nicht
-  abgefragt. Die zweite Prüfung der Anbieterangaben für zehn Schlüssel (RapidAPI, ransomware.live, Etherscan,
-  Chainabuse, ipapi.is, urlquery, urlscan.io, Blockscout, TronGrid, Iknaio) steht aus. Windows und macOS: Dort laufen
+  abgefragt. Windows und macOS: Dort laufen
   die Selbsttests in der CI.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
