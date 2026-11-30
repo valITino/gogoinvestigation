@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Modell und Effort je Aufgabe der Ermittlung: Zuteilung, Plan und Rückfall.
+
+    python3 tools/modelle.py plan [--analysten M,M]
+        Plan für alle Aufgaben, als JSON: welches Modell und welcher Effort, und was die Führung beim Start eines
+        Subagenten mitgibt (agent_model, agent_effort). Ein Modell, das an diesem Arbeitsplatz nicht freigeschaltet ist,
+        wird übersprungen und mit Grund genannt.
+    python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
+        Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.
+        Jede Stufe wird höchstens einmal versucht. Ohne weiteres Modell: "modell": null.
+    python3 tools/modelle.py zeigen
+        Die Zuteilung in Worten.
+
+Die Zuteilung steht an einer Stelle: .claude/modelle.json. Der Kopf der Skills und Agenten (model:, effort:) stimmt damit
+überein, das prüft ein Selbsttest. Die Rückfallreihe ist Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5.
+
+Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundstellen im README unter «Modelle und Effort»):
+  - Das Agent-Werkzeug nimmt model (nur die Kürzel sonnet, opus, haiku, fable) und effort (low, medium, high, xhigh, max).
+    Mythos 5.2 lässt sich dort nicht angeben, nur im Kopf der Agentendatei. Die Angabe im Aufruf geht dem Kopf vor.
+  - Ein Nutzungslimit (HTTP 429) löst keinen Wechsel auf ein anderes Modell aus. Der Subagent endet mit der Meldung von
+    Claude Code («You've hit your … limit … Switch to another model …»). Deshalb startet die Führung den Auftrag neu.
+  - Steht ein Modell nicht in availableModels, nimmt Claude Code still ein anderes. Deshalb fragt die Führung vorher
+    diesen Plan ab und verlangt nur freigeschaltete Modelle.
+
+Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+PROJEKT = Path(__file__).resolve().parents[1]
+DATEI = PROJEKT / ".claude" / "modelle.json"
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+ANALYSTEN = ("infrastruktur-analyst", "malware-url-analyst", "darkweb-analyst", "socmint-analyst", "blockchain-analyst")
+NICHT_FREI = "an diesem Arbeitsplatz nicht freigeschaltet (availableModels)"
+
+# Meldungen von Claude Code, wenn ein Kontingent erschöpft ist. Gesehen am 30.11.2026 (Claude Code 2.1.332) im Verlauf eines
+# Subagenten: «You've hit your monthly spend limit · your Fable limit resets Dec 5, 1pm (UTC). Switch to another model to continue.»
+# Weitere Wortlaute aus dem Programm: «You've hit your session limit», «You're out of usage credits», «… requires usage credits».
+# Nur diese Wortlaute zählen, und nur in einer kurzen Antwort: Ein Bericht, der etwa das Kontingent einer Quelle erwähnt
+# («rate limit» bei Shodan), ist kein Abbruch des Modells.
+LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage credits|requires usage credits|Switch to another model")
+KURZ = 600
+# Fehlerarten, die Claude Code im Ereignis StopFailure nennt (Hauptsitzung), auf die Arten dieses Arbeitsplatzes abgebildet
+STOP_ARTEN = {"rate_limit": "nutzungslimit", "billing_error": "nutzungslimit", "overloaded": "ueberlastet",
+              "model_not_found": "nicht_verfuegbar", "server_error": "fehler", "unknown": "fehler"}
+ARTEN = {"nutzungslimit": "Nutzungslimit erreicht", "nicht_verfuegbar": "Modell nicht verfügbar",
+         "ueberlastet": "Modell überlastet", "fehler": "Fehler der Schnittstelle"}
+
+
+def laden(datei: Path | None = None) -> dict:
+    return json.loads((datei or DATEI).read_text(encoding="utf-8"))
+
+
+def name(z: dict, modell: str | None) -> str:
+    """Der lesbare Name: «Mythos 5.2». Unbekannte Modelle bleiben, wie Claude Code sie nennt."""
+    if not modell:
+        return "?"
+    return ((z.get("modelle") or {}).get(modell) or {}).get("name") or modell
+
+
+def alias(z: dict, modell: str) -> str | None:
+    """Das Kürzel, das das Agent-Werkzeug annimmt (fable, opus, sonnet). Mythos hat keines."""
+    return ((z.get("modelle") or {}).get(modell) or {}).get("alias")
+
+
+def aus_angabe(z: dict, angabe: object) -> str | None:
+    """Die Modell-ID zu einer Angabe im Aufruf: ein Kürzel (fable) oder eine ID (claude-fable-5-2)."""
+    if not isinstance(angabe, str) or not angabe.strip():
+        return None
+    angabe = angabe.strip()
+    for modell, d in (z.get("modelle") or {}).items():
+        if angabe in (modell, d.get("alias")):
+            return modell
+    return angabe
+
+
+def grundmodell(z: dict, modell: str | None) -> str:
+    return ((z.get("modelle") or {}).get(modell or "") or {}).get("grundmodell") or str(modell)
+
+
+def rang(z: dict, modell: str) -> int:
+    """Platz in der Rückfallreihe, 0 ist das stärkste Modell. Unbekannte Modelle stehen hinten."""
+    reihe = z.get("reihe") or []
+    return reihe.index(modell) if modell in reihe else len(reihe)
+
+
+def aufgabe_reihe(z: dict, aufgabe: str) -> list[str]:
+    """Die Modelle, die eine Aufgabe der Reihe nach versucht: ab ihrem zugeteilten Modell abwärts, oder ihre eigene Reihe."""
+    a = z["aufgaben"][aufgabe]
+    if a.get("reihe"):
+        return list(a["reihe"])
+    reihe = list(z["reihe"])
+    return reihe[reihe.index(a["modell"]):] if a["modell"] in reihe else [a["modell"]] + reihe
+
+
+def effort_fuer(z: dict, aufgabe: str, modell: str) -> str:
+    """Effort einer Aufgabe auf einem Modell: der zugeteilte, auf einem kleineren Modell der Rückfallreihe eine Stufe höher."""
+    a = z["aufgaben"][aufgabe]
+    effort = a["effort"]
+    regel = z.get("effort_im_rueckfall") or {}
+    if modell in (regel.get("modelle") or []) and rang(z, modell) > rang(z, a["modell"]):
+        decke = EFFORTS.index(regel.get("hoechstens") or "xhigh")
+        stufe = EFFORTS.index(effort)
+        effort = EFFORTS[max(stufe, min(stufe + 1, decke))]
+    return effort
+
+
+# --------------------------------------------------------------------------- Freigeschaltete Modelle
+
+def einstellungen(datei: Path) -> dict:
+    try:
+        daten = json.loads(datei.read_text(encoding="utf-8"))
+        return daten if isinstance(daten, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def erlaubt(modell: str, liste: list) -> bool:
+    """Ob availableModels das Modell zulässt. Ein Eintrag ist eine Modell-ID, ein Versionsanfang
+    (claude-fable-5 lässt auch 5.2 zu) oder eine Familie (fable). Eine leere Liste schränkt nichts ein."""
+    if not liste:
+        return True
+    return any(modell == e or modell.startswith((e + "-", e + "[", f"claude-{e}-")) for e in liste if isinstance(e, str))
+
+
+def freigeschaltet(projekt: Path | None = None) -> list[str]:
+    """Die Listen availableModels aus Projekt, lokalen Einstellungen und Benutzerkonto, zusammengefügt. Leer heisst: keine
+    Einschränkung. Verwaltete Einstellungen einer Organisation gehen vor, die sieht dieses Werkzeug nicht."""
+    projekt = projekt or PROJEKT
+    konto = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+    quellen = (projekt / ".claude" / "settings.json", projekt / ".claude" / "settings.local.json", konto)
+    return [m for q in quellen for m in (einstellungen(q).get("availableModels") or []) if isinstance(m, str)]
+
+
+# --------------------------------------------------------------------------- Kopf der Skills und Agenten
+
+def kopf(datei: Path) -> dict[str, str]:
+    """model: und effort: aus dem Kopf einer Skill- oder Agentendatei."""
+    try:
+        text = datei.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    teile = text.split("---")
+    if len(teile) < 3:
+        return {}
+    aus = {}
+    for feld in ("model", "effort"):
+        m = re.search(rf"^{feld}:\s*(\S+)\s*$", teile[1], re.M)
+        if m:
+            aus[feld] = m.group(1)
+    return aus
+
+
+def kopf_agent(typ: str, projekt: Path | None = None) -> dict[str, str]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", typ or ""):
+        return {}
+    return kopf((projekt or PROJEKT) / ".claude" / "agents" / f"{typ}.md")
+
+
+def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
+    """Wo der Kopf einer Datei nicht zur Zuteilung passt. Leer heisst: alles stimmt."""
+    aus = []
+    for aufgabe, a in z["aufgaben"].items():
+        if a.get("art") not in ("agent", "skill"):
+            continue
+        k = kopf((projekt or PROJEKT) / ".claude" / a["datei"])
+        for feld, soll in (("model", a["modell"]), ("effort", a["effort"])):
+            if k.get(feld) != soll:
+                aus.append(f"{a['datei']}: {feld} ist {k.get(feld) or 'nicht gesetzt'}, die Zuteilung sagt {soll} ({aufgabe})")
+    return aus
+
+
+# --------------------------------------------------------------------------- Plan und Rückfall
+
+def waehlen(z: dict, aufgabe: str, liste: list, versucht: tuple | list | set = (), analysten: tuple | list = ()) -> dict:
+    """Das Modell für den nächsten Start einer Aufgabe: das erste ihrer Reihe, das freigeschaltet und noch nicht versucht ist.
+    Für die Gegenprüfung zuerst eines mit einem anderen Grundmodell als die Analysten (``analysten``: deren Modelle)."""
+    a = z["aufgaben"][aufgabe]
+    if a.get("laeuft_in"):
+        geerbt = waehlen(z, a["laeuft_in"], liste, versucht, analysten)
+        return {**geerbt, "aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "laeuft_in": a["laeuft_in"],
+                "agent_model": None, "agent_effort": None}
+    uebersprungen, frei = [], []
+    for m in aufgabe_reihe(z, aufgabe):
+        if m in versucht:
+            continue
+        if erlaubt(m, liste):
+            frei.append(m)
+        else:
+            uebersprungen.append({"modell": m, "grund": NICHT_FREI})
+    unabhaengig = None
+    if a.get("unabhaengig_von") == "analysten":
+        fremd = {grundmodell(z, m) for m in analysten if m}
+        passend = [m for m in frei if grundmodell(z, m) not in fremd]
+        wahl = passend[0] if passend else (frei[0] if frei else None)
+        unabhaengig = wahl is not None and grundmodell(z, wahl) not in fremd
+        uebersprungen += [{"modell": m, "grund": "gleiches Grundmodell wie die Analysten"} for m in frei
+                          if m != wahl and grundmodell(z, m) in fremd and passend and frei.index(m) < frei.index(wahl)]
+    else:
+        wahl = frei[0] if frei else None
+    reihe = aufgabe_reihe(z, aufgabe)
+    if wahl:        # nur, was vor der Wahl übersprungen wurde
+        uebersprungen = [u for u in uebersprungen if reihe.index(u["modell"]) < reihe.index(wahl) or u["grund"] != NICHT_FREI]
+    effort = effort_fuer(z, aufgabe, wahl) if wahl else a["effort"]
+    agent = a.get("art") == "agent"
+    return {"aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "modell": wahl, "name": name(z, wahl) if wahl else None,
+            "effort": effort, "zugeteilt": a["modell"], "zugeteilter_effort": a["effort"], "rueckfall": bool(wahl and wahl != a["modell"]),
+            # Was die Führung beim Start mitgibt: model nur, wenn vom Kopf der Agentendatei abgewichen wird (der Kopf nennt das zugeteilte
+            # Modell, Mythos lässt sich im Aufruf gar nicht angeben), effort immer
+            "agent_model": (alias(z, wahl) or wahl) if agent and wahl and wahl != a["modell"] else None,
+            "agent_effort": effort if agent and wahl else None,
+            "uebersprungen": uebersprungen, **({"unabhaengig": unabhaengig} if unabhaengig is not None else {})}
+
+
+def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
+    """Der Plan für alle Aufgaben. Die Gegenprüfung richtet sich nach den Modellen der Analysten: den gegebenen oder den geplanten."""
+    aus = [waehlen(z, a, liste) for a in z["aufgaben"] if not z["aufgaben"][a].get("unabhaengig_von")]
+    geplant = [p["modell"] for p in aus if p["aufgabe"] in ANALYSTEN and p["modell"]]
+    for a in z["aufgaben"]:
+        if z["aufgaben"][a].get("unabhaengig_von"):
+            aus.append(waehlen(z, a, liste, analysten=analysten if analysten else geplant))
+    reihenfolge = list(z["aufgaben"])
+    return sorted(aus, key=lambda p: reihenfolge.index(p["aufgabe"]))
+
+
+def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None) -> dict:
+    """Nach einem Abbruch auf ``nach``: das nächste Modell der Reihe. Was davor steht und was schon versucht ist, kommt nicht mehr
+    in Frage: Jede Stufe wird höchstens einmal versucht."""
+    reihe = aufgabe_reihe(z, aufgabe)
+    nach = aus_angabe(z, nach) or nach
+    gesperrt = set(versucht or []) | {nach}
+    if nach in reihe:
+        gesperrt |= set(reihe[:reihe.index(nach)])
+    if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
+        analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
+    return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach}
+
+
+# --------------------------------------------------------------------------- Verlauf und Abbruch lesen
+
+def abbruch_aus_text(text: object) -> dict | None:
+    """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist. Nur eine kurze
+    Antwort zählt: Der Subagent hat dann nichts anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
+    if not isinstance(text, str) or not text.strip() or len(text.strip()) > KURZ:
+        return None
+    m = LIMIT_TEXT.search(text)
+    return {"art": "nutzungslimit", "meldung": " ".join(text.split())[:300]} if m else None
+
+
+def _art_der_fehlerzeile(e: dict) -> str:
+    fehler, api, status = str(e.get("error") or ""), str(e.get("apiError") or ""), e.get("apiErrorStatus")
+    if fehler == "rate_limit" or api in ("usage_limit_reached", "rate_limit_error") or status == 429 or "billing" in fehler:
+        return "nutzungslimit"
+    if status in (403, 404) or fehler in ("model_not_found", "permission_denied") or "not_found" in api:
+        return "nicht_verfuegbar"
+    if status == 529 or "overloaded" in fehler or "overloaded" in api:
+        return "ueberlastet"
+    return "fehler"
+
+
+def verlauf_lesen(pfad: object, grenze: int = 50_000_000) -> dict:
+    """Was ein Verlauf von Claude Code (eine JSON-Zeile je Eintrag) über Modell und Effort sagt.
+
+    modelle   die Modelle, die geantwortet haben (message.model), in der Reihenfolge ihres ersten Auftretens
+    verlangt  die Modelle, die Claude Code verlangt hat (requestedModel)
+    effort    der Effort je Zug, wie Claude Code ihn festhält (effort, perTurnEffort)
+    abbruch   endete der Verlauf mit einer Fehlermeldung statt einer Antwort: deren Art und Wortlaut
+
+    Gesehen am 30.11.2026 in Verläufen von Claude Code 2.1.332: requestedModel, effort und perTurnEffort stehen bei jeder Antwort,
+    eine Fehlermeldung trägt isApiErrorMessage, error (etwa rate_limit), apiError (etwa usage_limit_reached) und das Modell
+    «<synthetic>»."""
+    aus = {"modelle": [], "verlangt": [], "effort": [], "abbruch": None}
+    if not isinstance(pfad, str) or not pfad:
+        return aus
+    try:
+        with open(os.path.expanduser(pfad), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - grenze))
+            zeilen = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return aus
+    letzte = None
+    for zeile in zeilen:
+        if '"assistant"' not in zeile:
+            continue
+        try:
+            e = json.loads(zeile)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("type") != "assistant":
+            continue
+        letzte = e
+        nachricht = e.get("message") if isinstance(e.get("message"), dict) else {}
+        modell = nachricht.get("model")
+        if isinstance(modell, str) and modell.startswith("claude-") and modell not in aus["modelle"]:
+            aus["modelle"].append(modell)
+        verlangt = e.get("requestedModel")
+        if isinstance(verlangt, str) and verlangt.startswith("claude-") and verlangt not in aus["verlangt"]:
+            aus["verlangt"].append(verlangt)
+        if not e.get("isApiErrorMessage"):
+            for feld in ("perTurnEffort", "effort"):
+                wert = e.get(feld)
+                if isinstance(wert, str) and wert in EFFORTS and wert not in aus["effort"]:
+                    aus["effort"].append(wert)
+    if letzte is not None and letzte.get("isApiErrorMessage"):
+        nachricht = letzte.get("message") if isinstance(letzte.get("message"), dict) else {}
+        text = " ".join(b.get("text", "") for b in nachricht.get("content") or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+        aus["abbruch"] = {"art": _art_der_fehlerzeile(letzte), "meldung": " ".join(text.split())[:300],
+                          "fehler": str(letzte.get("apiError") or letzte.get("error") or "")[:80]}
+    return aus
+
+
+# --------------------------------------------------------------------------- Befehlszeile
+
+def _liste(text: str | None) -> list[str]:
+    return [t.strip() for t in (text or "").split(",") if t.strip()]
+
+
+def satz(z: dict, liste: list) -> str:
+    """Die Zuteilung in einem Satz, für Einrichtung und Prüfung."""
+    p = {x["aufgabe"]: x for x in plan(z, liste)}
+
+    def wer(aufgabe: str) -> str:
+        return f"{p[aufgabe]['name']} ({p[aufgabe]['effort']})" if p[aufgabe]["modell"] else "keinem freigeschalteten Modell"
+    frei = [name(z, m) for m in z["reihe"] if erlaubt(m, liste)]
+    return (f"Führung und Analysten arbeiten auf {wer('fuehrung')}, die Gegenprüfung auf {wer('gegenpruefer')}, Befunde und Rapport auf "
+            f"{wer('rapportfuehrer')}. Ist ein Kontingent erschöpft, übernimmt das nächste Modell der Reihe "
+            f"{', '.join(frei) if frei else '(keines freigeschaltet)'}.")
+
+
+def zeigen(z: dict, liste: list) -> str:
+    zeilen = [f"Rückfallreihe: {' → '.join(name(z, m) for m in z['reihe'])}"]
+    for p in plan(z, liste):
+        a = z["aufgaben"][p["aufgabe"]]
+        stand = (f"{p['name']}, Effort {p['effort']}" if p["modell"] else "kein Modell der Reihe freigeschaltet")
+        if p["rueckfall"]:
+            stand += f" (zugeteilt: {name(z, a['modell'])}, Effort {a['effort']}; " + \
+                     "; ".join(f"{name(z, u['modell'])} {u['grund']}" for u in p["uebersprungen"]) + ")"
+        if p.get("unabhaengig") is False:
+            stand += " NICHT UNABHÄNGIG: gleiches Grundmodell wie die Analysten"
+        zeilen.append(f"  {a['titel']:<22} {a['wer']:<34} {stand}")
+    return "\n".join(zeilen)
+
+
+def main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="tools/modelle.py", description=__doc__.split("\n\n")[0])
+    unter = p.add_subparsers(dest="befehl", required=True)
+    pl = unter.add_parser("plan")
+    pl.add_argument("--analysten", default="")
+    n = unter.add_parser("naechstes")
+    n.add_argument("aufgabe")
+    n.add_argument("--nach", required=True)
+    n.add_argument("--versucht", default="")
+    n.add_argument("--analysten", default="")
+    unter.add_parser("zeigen")
+    a = p.parse_args(argv)
+    z = laden()
+    liste = freigeschaltet()
+    if a.befehl == "plan":
+        print(json.dumps({"reihe": z["reihe"], "freigeschaltet": liste or "alle", "plan": plan(z, liste, _liste(a.analysten) or None)},
+                         ensure_ascii=False, indent=1))
+    elif a.befehl == "naechstes":
+        if a.aufgabe not in z["aufgaben"]:
+            print(f"FEHLER: Aufgabe {a.aufgabe} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
+            return 2
+        print(json.dumps(naechstes(z, a.aufgabe, a.nach, liste, _liste(a.versucht), _liste(a.analysten)), ensure_ascii=False, indent=1))
+    else:
+        print(zeigen(z, liste))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

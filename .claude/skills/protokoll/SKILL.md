@@ -4,6 +4,7 @@ description: Erzeugt das Ermittlungsprotokoll eines Falls (wann wurde was, wo, w
 argument-hint: "<Fall-ID>"
 disable-model-invocation: true
 model: claude-fable-5-2
+effort: low
 allowed-tools: Bash(python3 tools/protokoll.py *), Bash(python3 tools/audit_pruefen.py *), Bash(python tools/protokoll.py *), Bash(python tools/audit_pruefen.py *)
 ---
 
@@ -24,3 +25,7 @@ Das Protokoll speist sich aus zwei Quellen, die du nicht bearbeitest:
 
 Fragt der Sachbearbeiter, was zu einem bestimmten Indikator abgefragt wurde, durchsuche `abfragen.jsonl` nach dem
 Wert und nenne P-Nummer, Zeit, Quelle und Ergebnis.
+
+Fragt er, welches Sprachmodell mit welchem Effort gearbeitet hat, verweise auf Abschnitt 6 «Sprachmodelle und Effort»
+des Ermittlungsprotokolls. Gib dort «verlangt» und «verwendet» so wieder, wie sie stehen: Was nur verlangt ist, ist
+nicht belegt.

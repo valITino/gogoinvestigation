@@ -133,10 +133,14 @@ meldet `tools/rapport.py` als Mangel.
 Das Team (Subagenten unter `.claude/agents/`): `infrastruktur-analyst`, `malware-url-analyst`, `darkweb-analyst`,
 `socmint-analyst`, `blockchain-analyst`, `gegenpruefer`, `rapportfuehrer`. Der gemeinsame Massstab steht im Skill `ermittlungsstandard`.
 
-Modelle: Die Zuteilung steht in den Dateien. `/ermittlung` und die fünf Analysten verlangen Claude Mythos 5.2, der
-Abschluss (`gegenpruefer`, `rapportfuehrer`) Claude Fable 5.2. Claude Code schaltet nur dann auf Mythos, wenn es an
-diesem Arbeitsplatz freigeschaltet ist. Sonst läuft alles auf Fable 5.2. Niemand stellt etwas um, und beim Start
-eines Subagenten wird kein Modell angegeben.
+Modelle und Effort: Die Zuteilung steht an einer Stelle, `.claude/modelle.json`, und der Kopf der Skills und Agenten
+stimmt damit überein. `/ermittlung` und die fünf Analysten arbeiten auf Claude Mythos 5.2 (Effort high), der
+`gegenpruefer` auf Claude Opus 5.5 (xhigh, absichtlich ein anderes Grundmodell als die Analysten), der `rapportfuehrer`
+auf Claude Fable 5.2 (high). Die Führung holt den Plan mit `python3 tools/modelle.py plan` und gibt beim Start jedes
+Subagenten Effort und, wo der Plan es nennt, Modell mit. Kann ein Modell nicht arbeiten (Nutzungslimit erreicht, an
+diesem Arbeitsplatz nicht freigeschaltet), startet sie denselben Auftrag mit dem nächsten Modell der Reihe Mythos 5.2,
+Fable 5.2, Opus 5.5, Sonnet 5.5 neu, jede Stufe einmal, und nennt den Grund. Die Zuteilung selbst ändert niemand während
+einer Ermittlung. Das Sitzungsprotokoll hält je Auftrag fest, was verlangt war und womit laut Claude Code gearbeitet wurde.
 
 ## Befehle
 
@@ -150,6 +154,7 @@ python3 tools/anhang.py <Fall-ID>                                   Datenblätte
 python3 tools/oberflaeche.py [Fall-ID]                              Oberfläche im Browser: zeigt die Fallakte. Bedienen kann sie nur der Sachbearbeiter, ein Agent startet sie nur mit --nur-lesen
 python3 tools/audit_pruefen.py <Fall-ID>                            Protokollkette prüfen
 python3 tools/pruefen.py                                            Einrichtung prüfen
+python3 tools/modelle.py plan|zeigen                                Modell und Effort je Aufgabe, Rückfallreihe; naechstes <Aufgabe> --nach <Modell> nach einem Abbruch
 python3 tools/dienste.py                                            Zeigt, was läuft (Oberfläche, Web-Check, Robin, Tor). Abschalten und einschalten nur der Sachbearbeiter
 python3 tools/loeschen.py                                           Zeigt, was «Alles löschen» entfernen würde. Löschen nur der Sachbearbeiter
 ```

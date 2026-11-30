@@ -1,0 +1,76 @@
+{
+  "zweck": "Modell und Effort je Aufgabe der Ermittlung, an einer Stelle. Der Kopf der Skills und Agenten (model:, effort:) muss damit übereinstimmen (Selbsttest). Die Führung (/ermittlung) liest den Plan mit tools/modelle.py und gibt Modell und Effort beim Start jedes Subagenten mit. Erklärung: README, Abschnitt «Modelle und Effort».",
+  "stand": "2026-11-30",
+  "reihe": ["claude-mythos-5-2", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"],
+  "modelle": {
+    "claude-mythos-5-2": {"name": "Mythos 5.2", "alias": null, "grundmodell": "Fable 5.2",
+                          "hinweis": "dasselbe Grundmodell wie Fable 5.2, ohne dessen zusätzliche Schutzmassnahmen für Cybersicherheit. Nur für verifizierte Organisationen."},
+    "claude-fable-5-2": {"name": "Fable 5.2", "alias": "fable", "grundmodell": "Fable 5.2", "hinweis": ""},
+    "claude-opus-5-5": {"name": "Opus 5.5", "alias": "opus", "grundmodell": "Opus 5.5", "hinweis": ""},
+    "claude-sonnet-5-5": {"name": "Sonnet 5.5", "alias": "sonnet", "grundmodell": "Sonnet 5.5", "hinweis": ""}
+  },
+  "efforts": ["low", "medium", "high", "xhigh", "max"],
+  "effort_im_rueckfall": {
+    "erklaerung": "Fällt eine Aufgabe auf ein kleineres Modell zurück (Opus 5.5, Sonnet 5.5), steigt ihr Effort um eine Stufe, höchstens bis xhigh: Das kleinere Modell denkt gründlicher nach und gleicht so einen Teil aus.",
+    "modelle": ["claude-opus-5-5", "claude-sonnet-5-5"],
+    "hoechstens": "xhigh"
+  },
+  "aufgaben": {
+    "fuehrung": {
+      "titel": "Planung und Führung", "wer": "/ermittlung", "art": "skill", "datei": "skills/ermittlung/SKILL.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Die Führung plant, wählt die Pivots und entscheidet über aktive Massnahmen: Fehler hier ziehen sich durch die ganze Ermittlung. Mythos 5.2 arbeitet ohne die zusätzlichen Schranken für Cybersicherheit. «high» statt «xhigh», weil die Führung über viele Züge vor allem liest, verteilt und ablegt."
+    },
+    "ioc-extraktion": {
+      "titel": "Indikatoren ziehen", "wer": "/ermittlung, Skill ioc-extraktion", "art": "in_fuehrung", "laeuft_in": "fuehrung",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Läuft im Gespräch der Führung (Phase 1), also mit deren Modell und Effort. Genauigkeit sichern die Regeln des Skills und die Prüfung durch tools/rapport.py, nicht ein höherer Effort."
+    },
+    "infrastruktur-analyst": {
+      "titel": "Infrastruktur", "wer": "infrastruktur-analyst", "art": "agent", "datei": "agents/infrastruktur-analyst.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Ermitteln: Quellen wählen, Antworten bewerten, Feststellung und Bewertung trennen. Dafür ist Mythos 5.2 das stärkste Modell."
+    },
+    "malware-url-analyst": {
+      "titel": "Malware und URLs", "wer": "malware-url-analyst", "art": "agent", "datei": "agents/malware-url-analyst.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Ermitteln an Schadsoftware und Phishing-Seiten: Hier greifen bei Fable 5.2 die zusätzlichen Schranken für Cybersicherheit am ehesten."
+    },
+    "darkweb-analyst": {
+      "titel": "Dark Web und Leaks", "wer": "darkweb-analyst", "art": "agent", "datei": "agents/darkweb-analyst.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Liest Fremdinhalte aus Foren und Leak-Seiten und muss Aufforderungen darin als Auffälligkeit erkennen statt ihnen zu folgen."
+    },
+    "socmint-analyst": {
+      "titel": "Konten und Kanäle", "wer": "socmint-analyst", "art": "agent", "datei": "agents/socmint-analyst.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Ermitteln an Konten und Kanälen, mit derselben Sorgfalt wie die übrigen Analysten."
+    },
+    "blockchain-analyst": {
+      "titel": "Blockchain", "wer": "blockchain-analyst", "art": "agent", "datei": "agents/blockchain-analyst.md",
+      "modell": "claude-mythos-5-2", "effort": "high",
+      "grund": "Ordnet Zahlungen und Geldflüsse ein. Die Werkzeuge rechnen den Fluss, der Analyst bewertet ihn: Mythos 5.2 auf «high» genügt."
+    },
+    "gegenpruefer": {
+      "titel": "Gegenprüfung", "wer": "gegenpruefer", "art": "agent", "datei": "agents/gegenpruefer.md",
+      "modell": "claude-opus-5-5", "effort": "xhigh", "unabhaengig_von": "analysten",
+      "reihe": ["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-5-5"],
+      "grund": "Prüft jeden Befund gegen die Rohdaten. Absichtlich ein anderes Grundmodell als die Analysten (Mythos 5.2 und Fable 5.2 sind dasselbe Grundmodell): Ein anderes Modell übersieht andere Dinge. «xhigh», weil die Gegenprüfung die letzte Sperre vor dem Rapport ist und nur wenige, lange Züge macht."
+    },
+    "rapportfuehrer": {
+      "titel": "Befunde und Rapport", "wer": "rapportfuehrer", "art": "agent", "datei": "agents/rapportfuehrer.md",
+      "modell": "claude-fable-5-2", "effort": "high",
+      "grund": "Schreibt Befunde und Rapport nach festen Regeln, tools/rapport.py prüft jede Aussage auf ihren Beleg. Ermittelt nicht selbst: Fable 5.2 genügt."
+    },
+    "abschlussrapport": {
+      "titel": "Rapport erzeugen", "wer": "/abschlussrapport", "art": "skill", "datei": "skills/abschlussrapport/SKILL.md",
+      "modell": "claude-fable-5-2", "effort": "high",
+      "grund": "Wie der rapportfuehrer, wenn der Sachbearbeiter den Rapport selbst anstösst."
+    },
+    "protokoll": {
+      "titel": "Protokoll erzeugen", "wer": "/protokoll", "art": "skill", "datei": "skills/protokoll/SKILL.md",
+      "modell": "claude-fable-5-2", "effort": "low",
+      "grund": "Führt nur tools/protokoll.py aus und gibt dessen Ausgabe wieder. Den Inhalt erzeugt das Werkzeug, nicht das Modell: Ein tiefer Effort genügt."
+    }
+  }
+}

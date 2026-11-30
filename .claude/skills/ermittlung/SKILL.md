@@ -4,6 +4,7 @@ description: Führt eine OSINT-Ermittlung zu einem Fall von Anfang bis Ende durc
 argument-hint: "<Fall-ID> [Pfad zum pseudonymisierten Dokument]"
 disable-model-invocation: true
 model: claude-mythos-5-2
+effort: high
 ---
 
 # Ermittlung durchführen
@@ -34,13 +35,42 @@ Satz, was sie bedeutet. In der Oberfläche erscheint sie als Fenster und lässt 
 aus oder lehnt der Sachbearbeiter ab, frag nicht noch einmal: Triff eine vertretbare Annahme, nenne sie in deiner
 Antwort und im Rapport als Annahme, und fahre fort. In einer Frage steht nie eine geschützte Angabe.
 
-Zwei Modelle teilen sich die Arbeit, und die Zuteilung steht fest in den Dateien: Dieser Skill und die fünf
-Analysten verlangen Claude Mythos 5.2, der Abschluss (`gegenpruefer`, `rapportfuehrer`) Claude Fable 5.2.
-Claude Code schaltet nur dann auf Mythos, wenn es an diesem Arbeitsplatz freigeschaltet ist. Sonst läuft alles auf
-dem Modell der Sitzung. Du musst nichts umstellen und nichts prüfen.
-**Gib beim Start eines Subagenten kein Modell an**, sonst übersteuerst du diese Zuteilung.
-
 Unter Windows heisst der Interpreter `python` statt `python3`. Die Befehle unten gelten sonst unverändert.
+
+## Modelle und Effort
+
+Welches Modell mit welchem Effort welche Aufgabe macht, steht an einer Stelle: `.claude/modelle.json`. Effort heisst, wie
+gründlich ein Modell nachdenkt, bevor es antwortet (`low`, `medium`, `high`, `xhigh`, `max`). Kurz: Führung, Indikatoren und
+die fünf Analysten arbeiten auf Claude Mythos 5.2 (`high`), die Gegenprüfung auf Claude Opus 5.5 (`xhigh`, absichtlich ein
+anderes Grundmodell als die Analysten), Befunde und Rapport auf Claude Fable 5.2 (`high`). Kann ein Modell nicht arbeiten,
+gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilung änderst du nie selbst.
+
+1. **Plan holen.** In Phase 2 führst du `python3 tools/modelle.py plan` aus. Die Ausgabe nennt je Aufgabe `modell`, `effort`,
+   `agent_model` und `agent_effort` und unter `uebersprungen`, was nicht in Frage kommt, mit Grund (etwa Mythos 5.2, wenn es
+   an diesem Arbeitsplatz nicht freigeschaltet ist). Übernimm das als Abschnitt «Modelle» in den Plan.
+2. **Beim Start eines Subagenten** gibst du `effort` immer mit (der Wert aus `agent_effort`) und `model` nur, wenn der Plan ein
+   `agent_model` nennt. Ohne `model` gilt der Kopf der Agentendatei: Nur so läuft ein Analyst auf Mythos 5.2, denn im Aufruf
+   lässt sich Mythos nicht angeben. Ein Modell, das der Plan überspringt, verlangst du nie: Claude Code nähme still ein anderes.
+3. **Abbruch wegen Nutzungslimit.** Antwortet ein Subagent nur mit einer Meldung von Claude Code wie «You've hit your … limit
+   … Switch to another model» oder «You're out of usage credits», hat er seinen Auftrag nicht erledigt. Dann führst du aus:
+   `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell des abgebrochenen Laufs> [--versucht <frühere Modelle>]`.
+   Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** neu, mit `model` aus `agent_model` und `effort` aus
+   `agent_effort`, und schreibst als erste Zeile des Auftrags:
+   `Modellwechsel: <altes Modell> → <neues Modell>. Grund: <die Meldung von Claude Code, gekürzt>`.
+   Jede Stufe wird höchstens einmal versucht. Nennt die Ausgabe kein Modell (`"modell": null`), ist die Reihe erschöpft:
+   Die Aufgabe kommt als Lücke in den Rapport, mit diesem Grund. Was der Subagent vor dem Abbruch abgefragt hat, steht im
+   Protokoll, und das Gateway beantwortet dieselbe Abfrage eine Zeit lang aus dem Fall-Cache. Eine Befundmeldung, die vor dem
+   Abbruch abgelegt war, übernimmst du.
+4. **Gegenprüfung.** Bevor du den `gegenpruefer` startest, holst du sein Modell mit
+   `python3 tools/modelle.py plan --analysten <Modelle, auf denen die Analysten gearbeitet haben>`. Nennt sein Eintrag
+   `"unabhaengig": false`, steht kein Modell mit anderem Grundmodell bereit, und die Gegenprüfung ist nicht unabhängig: Das
+   sagst du in der Übergabe.
+5. **Trifft das Limit dich selbst**, endet dein Zug mit der Meldung von Claude Code. Der Sachbearbeiter schreibt dann «weiter»
+   (nicht noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter, und du fährst nach
+   Phase 0, Ziff. 6 dort fort, wo die Arbeit liegt. Ist auch dieses Modell erschöpft, wählt er mit `/model` das nächste der Reihe.
+
+Das Sitzungsprotokoll hält zu jedem Auftrag fest, welches Modell und welcher Effort verlangt waren, womit der Subagent laut
+Claude Code tatsächlich gearbeitet hat, und jeden Wechsel mit Grund. Dafür tust du nichts ausser den Schritten oben.
 
 ## Phase 0: Fall bereitstellen
 
@@ -119,7 +149,9 @@ Schreibe `arbeitsstand/plan.md`:
 - je Analyst: welche Indikatoren, welche Fragen, welche Quellen,
 - bei Pflichtquellen: `fall_status` nach der Extraktion noch einmal aufrufen. `pflichtquellen.offen` nennt jedes Paar aus
   Quelle und Indikator. Jedes Paar steht im Plan bei dem Analysten, dem das Werkzeug gehört,
-- was sich nicht klären lässt (fehlende Quelle, fehlende Freigabe, nur mit Klarnamen möglich).
+- was sich nicht klären lässt (fehlende Quelle, fehlende Freigabe, nur mit Klarnamen möglich),
+- den Abschnitt «Modelle»: je Analyst, Gegenprüfung und Rapport das Modell und den Effort aus `python3 tools/modelle.py plan`,
+  dazu, was übersprungen wurde und weshalb (siehe «Modelle und Effort» oben).
 
 Zuteilung:
 
@@ -139,7 +171,9 @@ Zeige dem Sachbearbeiter den Plan in höchstens zehn Zeilen und fahre fort.
 
 ## Phase 3: Ermitteln
 
-Starte die Analysten gleichzeitig. Jeder Auftrag ist in sich vollständig, denn der Analyst kennt dein Gespräch nicht:
+Starte die Analysten gleichzeitig, jeden mit `effort` und, wo der Plan es nennt, `model` (siehe «Modelle und Effort»).
+Bricht einer wegen eines Nutzungslimits ab, startest du seinen Auftrag nach Ziff. 3 dort neu. Jeder Auftrag ist in sich
+vollständig, denn der Analyst kennt dein Gespräch nicht:
 
 ```
 Fall: <Fall-ID>
@@ -204,7 +238,7 @@ Zustimmung: als Empfehlung in den Rapport.
 
 ## Phase 6: Befunde schreiben
 
-Beauftrage den `rapportfuehrer`: Er liest `arbeitsstand/` und schreibt `befunde.json` nach dem Skill
+Beauftrage den `rapportfuehrer` (Modell und Effort nach dem Plan): Er liest `arbeitsstand/` und schreibt `befunde.json` nach dem Skill
 `abschlussrapport`, alle Befunde mit `gegenpruefung: "offen"`. Er führt `python3 tools/rapport.py <Fall-ID> --nur-pruefen`
 aus und behebt formale Mängel.
 
@@ -214,8 +248,9 @@ unveränderte behalten ihr Urteil. Lücken, die inzwischen geschlossen sind, ber
 
 ## Phase 7: Gegenprüfung
 
-Beauftrage den `gegenpruefer`. Sein Auftrag besteht nur aus der Fall-ID. Er bekommt bewusst keine Zusammenfassung von
-dir, damit er unvoreingenommen prüft. Er liefert je Befund ein Urteil.
+Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4. Sein Auftrag besteht nur aus der
+Fall-ID (bei einem Neustart nach einem Nutzungslimit davor die Zeile `Modellwechsel: …`). Er bekommt bewusst keine
+Zusammenfassung von dir, damit er unvoreingenommen prüft. Er liefert je Befund ein Urteil.
 
 Gib die Urteile dem `rapportfuehrer` zurück. Er trägt sie ein, korrigiert oder streicht widerlegte Befunde und passt
 Sicherheit, Zusammenfassung und Kernaussagen an. Wurde ein Befund inhaltlich geändert, geht dieser eine Befund
@@ -236,10 +271,13 @@ Höchstens drei Durchgänge. Bleiben Mängel, erzeuge mit `--entwurf` und sage d
 
 Die Übergabe ist Teil des Abschlusses. Lass sie vom `rapportfuehrer` formulieren und gib seinen Text unverändert
 weiter. Nenne ihm dafür, was nur du weisst: welche Freigaben fehlten, welche Massnahmen der Sachbearbeiter
-abgelehnt hat, und den letzten Kettenwert aus der Ausgabe von `protokoll.py`. Die Übergabe nennt:
+abgelehnt hat, jeden Modellwechsel mit Grund (und ob die Gegenprüfung unabhängig war), und den letzten Kettenwert aus der
+Ausgabe von `protokoll.py`. Die Übergabe nennt:
 - wo die Ergebnisse liegen (`faelle/<Fall-ID>/rapport/Abschlussrapport.html`, `Ermittlungsprotokoll.html`, `indikatoren.csv`),
 - die drei bis fünf wichtigsten Befunde mit ihrer Sicherheit,
 - was offen blieb und warum,
+- jeden Modellwechsel in einem Satz mit Grund («Der blockchain-analyst lief nach einem Nutzungslimit von Mythos 5.2 auf
+  Fable 5.2 weiter»), Einzelheiten stehen im Ermittlungsprotokoll, Abschnitt 6,
 - was nur er tun kann: Freigaben erteilen, Abfragen mit Klarnamen im Haus nachholen, Platzhalter im Rapport
   im Haus zurückführen (`tools/reidentifizieren.py`, ausserhalb dieser Sitzung),
 - den letzten Kettenwert des Protokolls, falls er ihn im Journal festhalten will.
