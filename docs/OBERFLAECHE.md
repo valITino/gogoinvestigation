@@ -249,6 +249,8 @@ davon einem benannten Feld zugeordnet sind und wie viele unter «Weitere Angaben
 | `chan_katalog` | ja | 133 | 49 | 84 | echte Antwort |
 | `chan_thread` | ja | 36 | 17 | 19 | echte Antwort |
 | `etherscan_kontingent` | ja | 7 | 7 | 0 | echte Antwort |
+| `fall_bezuege` | nein (allgemeiner) | 129 | 0 | 129 | Inhalt erfunden, Form der echten Antwort |
+| `fall_suche` | nein (allgemeiner) | 34 | 0 | 34 | Inhalt erfunden, Form der echten Antwort |
 | `ip_abruf (AbuseIPDB)` | ja | 14 | 14 | 0 | echte Antwort |
 | `ip_abruf (RIPEstat)` | ja | 42 | 9 | 33 | echte Antwort |
 | `ip_abruf (Spur)` | ja | 20 | 14 | 6 | erfunden nach Dokumentation |

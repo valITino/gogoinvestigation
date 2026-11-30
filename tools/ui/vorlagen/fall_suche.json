@@ -1,0 +1,66 @@
+{
+ "werkzeug": "fall_suche",
+ "parameter": {
+  "wert": "rechnung-portal.example",
+  "typ": null
+ },
+ "grundlage": [],
+ "befund": {
+  "fall_db": {
+   "andere_faelle": 1,
+   "zuletzt_aufgenommen": "2025-11-20T16:40:00+01:00"
+  },
+  "gesucht": [
+   {
+    "typ": "domain",
+    "wert": "rechnung-portal.example"
+   }
+  ],
+  "zahlen": {
+   "stark": 0,
+   "abgeleitet": 1,
+   "schwach": 0
+  },
+  "bezuege": [
+   {
+    "staerke": "abgeleitet",
+    "art": "Domain ist der Rechner einer URL des anderen Falls",
+    "hier": {
+     "id": "",
+     "typ": "domain",
+     "wert": "rechnung-portal.example"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "url",
+     "wert": "https://rechnung-portal.example/zahlung",
+     "bewertung": "verdaechtig"
+    }
+   }
+  ],
+  "erklaerung": "Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle. «stark»: derselbe Wert. «abgeleitet»: Der Rechner einer URL ist eine Domain oder IP-Adresse des anderen Falls. «schwach»: nur dasselbe Netz oder derselbe Netzbetreiber (AS). Das teilen sich oft viele Unbeteiligte."
+ },
+ "details": {
+  "bezuege": [
+   {
+    "staerke": "abgeleitet",
+    "art": "Domain ist der Rechner einer URL des anderen Falls",
+    "hier": {
+     "id": "",
+     "typ": "domain",
+     "wert": "rechnung-portal.example"
+    },
+    "dort": {
+     "fall": "MUSTER-2025-017",
+     "titel": "Phishing gegen Webmail-Kunden der [Platzhalter] (Musterfall, erfunden)",
+     "aufgenommen": "2025-11-20",
+     "typ": "url",
+     "wert": "https://rechnung-portal.example/zahlung",
+     "bewertung": "verdaechtig"
+    }
+   }
+  ]
+ }
+}

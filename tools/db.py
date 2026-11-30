@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Fall-DB: Fälle für den Abgleich hinterlegen, suchen, Bezüge zeigen, im MISP-Format ausgeben.
+
+    python3 tools/db.py stand                              was in der Fall-DB liegt
+    python3 tools/db.py aufnehmen <Fall-ID>                einen Fall aufnehmen oder auf den Stand bringen
+    python3 tools/db.py entfernen <Fall-ID>                einen Fall aus der Fall-DB nehmen (nur am Terminal, die Fallakte bleibt)
+    python3 tools/db.py neu-aufbauen                       den Suchindex aus den JSON-Dateien neu aufbauen
+    python3 tools/db.py suchen <Wert> [--typ TYP]          einen Wert in allen Fällen suchen
+    python3 tools/db.py bezuege <Fall-ID>                  Bezüge eines Falls zu allen anderen Fällen
+    python3 tools/db.py misp <Fall-ID> [--nach DATEI] [--tlp amber]   der Fall als MISP-Ereignis (JSON)
+
+Die Fall-DB liegt in db/ im Projekt und bleibt auf diesem Rechner (nicht im Repository):
+db/faelle/<Fall-ID>.json je Fall die technischen Indikatoren der Täterseite, db/index.sqlite der Suchindex daraus.
+Werte mit einem Platzhalter ([PERSON_01] …) kommen nie hinein und werden nie verglichen.
+
+tools/rapport.py nimmt jeden Fall auf, sobald sein Rapport erzeugt ist. Das Gateway gleicht mit fall_bezuege und fall_suche ab,
+mit Beleg im Protokoll der Fallakte. Dieses Werkzeug ist für den Sachbearbeiter: Agenten ist es in den Einstellungen verboten,
+sie gleichen nur über das Gateway ab. Die Funktionen unten geben Daten zurück, ohne zu drucken: Eine Ansicht der Oberfläche
+kann sie direkt verwenden (stand, suchen, bezuege, misp, aufnehmen, neu_aufbauen).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from gateway import plattform  # noqa: E402
+
+if __name__ == "__main__":
+    plattform.start()
+
+from gateway import falldb  # noqa: E402
+from gateway.falldb import Fehler  # noqa: E402
+
+# ----- für Ansichten: Funktionen mit klaren Rückgabewerten, ohne Ausgabe
+
+stand = falldb.stand                    # -> {"bereit", "faelle", "indikatoren", "zuletzt_aufgenommen", "volltext", …}
+aufnehmen = falldb.aufnehmen            # (Fall-ID) -> {"fall", "indikatoren", "ausgelassen", "neu", "aufgenommen"}
+neu_aufbauen = falldb.neu_aufbauen      # () -> {"faelle", "indikatoren", "unlesbar", "volltext"}
+suchen = falldb.suchen                  # (Wert, Typ=None) -> {"eingabe", "typen", "treffer": [...], "zahlen", "volltext"}
+bezuege = falldb.bezuege_fall           # (Fall-ID) -> {"fall", "verglichen", "ausgelassen", "fall_db", "zahlen", "bezuege": [...]}
+misp = falldb.misp_ereignis             # (Fall-ID, tlp=…) -> {"Event": {...}}
+liste = falldb.faelle                   # () -> [Fall-ID, …]
+
+
+def entfernen(fall_id: str) -> bool:
+    """Nimmt einen Fall aus der Fall-DB, ohne Rückfrage. Wer das auslöst, entscheidet der Aufrufer: cmd_entfernen verlangt das
+    Terminal, tools/fall.py ruft es beim Löschen eines Falls."""
+    return falldb.entfernen(fall_id)
+
+
+# ----- am Terminal
+
+def _zeile(b: dict) -> str:
+    d, h = b["dort"], b["hier"]
+    hier = f"{h['id']} {h['typ']} {h['wert']}".strip()
+    return (f"  [{falldb.STAERKE_WORT.get(b['staerke'], b['staerke'])}] {hier}  ->  Fall {d['fall']} ({d['titel']}, aufgenommen {d['aufgenommen']})"
+            f"{' Entwurf' if d.get('rapport') else ''}: {d['typ']} {d['wert']}, Bewertung dort {d['bewertung']}. {b['art']}")
+
+
+def cmd_stand(_: argparse.Namespace) -> int:
+    s = falldb.stand()
+    if not s.get("bereit"):
+        print(f"Fall-DB nicht bereit: {s.get('grund')}")
+        return 1
+    print(f"Fall-DB ({falldb.ort()}): {s['faelle']} Fälle, {s['indikatoren']} Indikatoren, "
+          f"zuletzt aufgenommen {s['zuletzt_aufgenommen'] or '–'}, Volltext {'mit FTS5' if s['volltext'] else 'ohne FTS5 (Rückfall)'}.")
+    for f in falldb.faelle():
+        e = falldb.eintrag_lesen(f) or {}
+        print(f"  {f:<24} {len(e.get('indikatoren') or []):>4} Indikatoren   aufgenommen {str(e.get('aufgenommen') or '')[:16]}   {e.get('titel') or ''}")
+    if s.get("unlesbar"):
+        print(f"  Nicht lesbar und deshalb nicht im Index: {', '.join(s['unlesbar'])}")
+    return 0
+
+
+def cmd_aufnehmen(a: argparse.Namespace) -> int:
+    r = falldb.aufnehmen(a.fall)
+    aus = ", ".join(f"{n} {falldb.AUSSCHLUSS_WORT.get(g, g)}" for g, n in r["ausgelassen"].items())
+    print(f"Fall {r['fall']} {'aufgenommen' if r['neu'] else 'auf den Stand gebracht'}: {r['indikatoren']} Indikatoren"
+          + (f". Ausgelassen: {aus}" if aus else "") + ".")
+    return 0
+
+
+def cmd_entfernen(a: argparse.Namespace) -> int:
+    if a.fall not in falldb.faelle():
+        print(f"Fall {a.fall} steht nicht in der Fall-DB.")
+        return 1
+    if not plattform.terminal(sys.stdin, sys.stdout):
+        raise Fehler("Einen Fall aus der Fall-DB nehmen entscheidet ein Mensch am Terminal. Ohne Terminal wird es nicht angenommen.")
+    antwort = input(f"Fall {a.fall} wird aus der Fall-DB genommen. Andere Fälle finden seine Werte danach nicht mehr. Die Fallakte bleibt.\n"
+                    f"Zur Bestätigung '{a.fall}' eingeben: ").strip()
+    if antwort != a.fall:
+        print("Nicht bestätigt. Es wurde nichts geändert.")
+        return 2
+    entfernen(a.fall)
+    print(f"Fall {a.fall} ist nicht mehr in der Fall-DB.")
+    return 0
+
+
+def cmd_neu(_: argparse.Namespace) -> int:
+    r = falldb.neu_aufbauen()
+    print(f"Index neu aufgebaut: {r['faelle']} Fälle, {r['indikatoren']} Indikatoren, Volltext {'mit FTS5' if r['volltext'] else 'ohne FTS5 (Rückfall)'}."
+          + (f" Nicht lesbar: {', '.join(r['unlesbar'])}" if r["unlesbar"] else ""))
+    return 1 if r["unlesbar"] else 0
+
+
+def cmd_suchen(a: argparse.Namespace) -> int:
+    r = falldb.suchen(a.wert, a.typ)
+    print(f"Gesucht: {r['eingabe']} (als {', '.join(r['typen']) or 'Volltext'}). {len(r['treffer'])} Treffer.")
+    for b in r["treffer"]:
+        if b["staerke"] == "volltext":
+            d = b["dort"]
+            print(f"  [enthält] Fall {d['fall']} ({d['titel']}): {d['typ']} {d['wert']}, Bewertung {d['bewertung']}" + (f", Rolle: {d['rolle']}" if d.get("rolle") else ""))
+        else:
+            print(_zeile(b))
+    return 0
+
+
+def cmd_bezuege(a: argparse.Namespace) -> int:
+    r = falldb.bezuege_fall(a.fall)
+    z = r["zahlen"]
+    print(f"Fall {r['fall']}: {len(r['verglichen'])} Indikatoren verglichen mit {r['fall_db']['andere_faelle']} anderen Fällen. "
+          f"Bezüge: {z['stark']} stark, {z['abgeleitet']} abgeleitet, {z['schwach']} schwach (Hinweis).")
+    for b in r["bezuege"]:
+        print(_zeile(b))
+    print("Ein Bezug heisst: Der Wert kam auch im anderen Fall vor. Er sagt nicht, dass dieselbe Person dahintersteht. "
+          "Für den Rapport gleicht das Gateway ab (fall_bezuege), mit Beleg.")
+    return 0
+
+
+def cmd_misp(a: argparse.Namespace) -> int:
+    ereignis = falldb.misp_ereignis(a.fall, tlp=a.tlp or plattform.einstellung("OSINT_MISP_TLP", "amber"))
+    ziel = Path(a.nach).expanduser() if a.nach else falldb.ort() / "misp" / f"{a.fall}.json"
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    plattform.text_schreiben(ziel, json.dumps(ereignis, ensure_ascii=False, indent=2) + "\n")
+    e = ereignis["Event"]
+    print(f"MISP-Ereignis geschrieben: {ziel}\n  {len(e['Attribute'])} Attribute, davon {sum(1 for x in e['Attribute'] if x['to_ids'])} mit to_ids, "
+          f"Verteilung: nur eigene Organisation, {e['Tag'][0]['name']}.")
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Fall-DB: Fälle hinterlegen, suchen, Bezüge zeigen, MISP-Export.",
+                                formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
+    sub = p.add_subparsers(dest="befehl", required=True)
+    sub.add_parser("stand", help="was in der Fall-DB liegt").set_defaults(func=cmd_stand)
+    x = sub.add_parser("aufnehmen", help="einen Fall aufnehmen oder auf den Stand bringen")
+    x.add_argument("fall")
+    x.set_defaults(func=cmd_aufnehmen)
+    x = sub.add_parser("entfernen", help="einen Fall aus der Fall-DB nehmen (nur am Terminal)")
+    x.add_argument("fall")
+    x.set_defaults(func=cmd_entfernen)
+    sub.add_parser("neu-aufbauen", help="den Suchindex aus den JSON-Dateien neu aufbauen").set_defaults(func=cmd_neu)
+    x = sub.add_parser("suchen", help="einen Wert in allen Fällen suchen")
+    x.add_argument("wert")
+    x.add_argument("--typ", choices=falldb.TYPEN)
+    x.set_defaults(func=cmd_suchen)
+    x = sub.add_parser("bezuege", help="Bezüge eines Falls zu allen anderen Fällen")
+    x.add_argument("fall")
+    x.set_defaults(func=cmd_bezuege)
+    x = sub.add_parser("misp", help="den Fall als MISP-Ereignis ausgeben (JSON)")
+    x.add_argument("fall")
+    x.add_argument("--nach", metavar="DATEI", help="Zieldatei (Vorgabe: db/misp/<Fall-ID>.json)")
+    x.add_argument("--tlp", choices=tuple(falldb.TLP), help="TLP-Stufe als Tag (Vorgabe: amber, oder OSINT_MISP_TLP)")
+    x.set_defaults(func=cmd_misp)
+    a = p.parse_args()
+    try:
+        return a.func(a)
+    except Fehler as e:
+        print(f"FEHLER: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
