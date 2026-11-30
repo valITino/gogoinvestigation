@@ -59,6 +59,8 @@ if "OSINT_SELBSTTEST" not in os.environ:
 PROJEKT = Path(os.environ["OSINT_PROJEKT"])
 REPO = Path(os.environ["OSINT_ECHT"])
 os.environ["CLAUDE_CONFIG_DIR"] = str(PROJEKT / "leeres-konto")     # Einstellungen des eigenen Kontos bleiben aussen vor
+# Das Verzeichnis der Installationen (tools/verzeichnis.py): Was ein Test der Einrichtung dort einträgt, landet im Wegwerf-Ordner, nie beim Konto
+os.environ["OSINT_VERZEICHNIS"] = str(PROJEKT / "verzeichnis-der-installationen" / "installiert.json")
 WINDOWS = plattform.WINDOWS
 
 try:
@@ -78,6 +80,13 @@ try:
 except ModuleNotFoundError as e:
     print(f"{plattform.FEHLT} Python-Paket '{e.name}' fehlt. Bitte {plattform.SETUP} ausführen.")
     sys.exit(1)
+
+from tools import verzeichnis as verzeichnis_modul  # noqa: E402
+
+# Die Einrichtung fragt die Paketverwaltung, ob ein Paket installiert ist (nur lesend), und hält fest, was sie installiert hat. In den
+# Selbsttests antwortet dabei niemand: Kein Test hängt davon ab, was auf dem Prüfrechner installiert ist. Wer Antworten braucht, setzt
+# eine eigene Attrappe ein
+verzeichnis_modul.fragen = lambda befehl, zeit=120: (127, "")
 
 FALL = "TEST-0001"
 HOOKS = PROJEKT / ".claude" / "hooks"
@@ -13195,6 +13204,170 @@ def _():
     # Eingehängt wird das Volume nicht mehr, und abschalten löscht weiterhin nichts: Sichern und Entfernen stehen im Löschwerkzeug
     assert "-v" not in json.loads(lesen(PROJEKT / ".mcp.json"))["mcpServers"]["robin"]["args"]
     assert "robin_ablage_sichern" in lesen(PROJEKT / "tools" / "loeschen.py") and "robin_ablage_sichern" not in lesen(PROJEKT / "tools" / "dienste.py")
+
+
+@test("Verzeichnis der Installationen: Die Einrichtung hält ausserhalb des Projekts fest, was sie nachweislich selbst installiert oder eingeschaltet hat, "
+      "nur das und ohne Schlüssel. Was nicht passt, nimmt es nicht auf und lässt es beim Lesen weg")
+def _():
+    import stat as stat_
+    from tools import loeschen, verzeichnis as vz
+    wurzel = Path(tempfile.mkdtemp(prefix="osint-verzeichnis-test-")).resolve()
+    datei = wurzel / "zustand" / "osint-arbeitsplatz" / "installiert.json"
+    geheim = "-".join(("ERFUNDENER", "SCHLUESSEL", "V", "0001"))
+    lage: dict = {"apt": {"poppler-utils": True}, "snap": {}, "an": {}, "unbekannt": set(), "scheitert": False}
+    rufe: list[list[str]] = []
+
+    def kern(befehl: list[str]) -> list[str]:
+        b = list(befehl)
+        b = b[2:] if b[:2] == ["sudo", "-n"] else b
+        return b[2:] if b[:2] == ["env", "DEBIAN_FRONTEND=noninteractive"] else b
+
+    def lauf(befehl, zeit=900, log=None, env=None, cwd=None, anzeige=None):      # steht für Paketverwaltung, systemd und usermod
+        rufe.append(list(befehl))
+        b = kern(befehl)
+        if b[:1] == ["apt-get"] and "install" in b:
+            if lage["scheitert"]:
+                return 100, "E: Unable to locate package"
+            for p in (x for x in b[b.index("install") + 1:] if not x.startswith("-")):
+                lage["apt"][p] = True
+            return 0, ""
+        if b[:2] == ["snap", "install"]:
+            lage["snap"][b[2]] = True
+            return 0, ""
+        if b[:2] == ["systemctl", "is-enabled"]:
+            return (0, "enabled") if lage["an"].get(b[2]) else (1, "disabled")
+        if b[:3] == ["systemctl", "enable", "--now"]:
+            lage["an"][b[3]] = True
+            return 0, ""
+        if b[:3] == ["docker", "compose", "version"]:
+            return (0, "v2") if lage["apt"].get("docker-compose-v2") else (1, "")
+        return 0, ""
+
+    def fragen(befehl, zeit=120):                       # steht für dpkg-query und snap list: nur lesen
+        if befehl[:1] == ["dpkg-query"]:
+            if befehl[-1] in lage["unbekannt"]:
+                return 2, "dpkg-query: Fehler"
+            return (0, "install ok installed") if lage["apt"].get(befehl[-1]) else (1, f"dpkg-query: no packages found matching {befehl[-1]}")
+        if befehl[:2] == ["snap", "list"]:
+            return (0, "chromium") if lage["snap"].get(befehl[2]) else (1, "error: no matching snaps installed")
+        return 127, ""
+
+    echt = (einrichten.lauf, einrichten.root_praefix, einrichten.ui, einrichten.paketverwaltung_belegt, vz.fragen, einrichten.claude_stand, einrichten.claude_installieren,
+            einrichten.browser_einrichten, einrichten.tor_einrichten, einrichten.snap_bereit, einrichten.konto_in_gruppe, plattform.programm, plattform.systemd)
+    alt = {k: os.environ.get(k) for k in ("OSINT_VERZEICHNIS", "HOME", "USERPROFILE", "XDG_STATE_HOME", "LOCALAPPDATA", "SHODAN_API_KEY", "SUDO_USER", "USER")}
+    try:
+        # ---- 1. Der Ort: im Ordner des Kontos, nie im Projekt. So überlebt das Verzeichnis das Löschen des Projektordners
+        heim = wurzel / "heim"
+        heim.mkdir()
+        for k in ("OSINT_VERZEICHNIS", "XDG_STATE_HOME"):
+            os.environ.pop(k, None)
+        os.environ.update(HOME=str(heim), USERPROFILE=str(heim), LOCALAPPDATA=str(heim / "AppData" / "Local"))
+        if WINDOWS:
+            assert vz.ort() == heim / "AppData" / "Local" / "osint-arbeitsplatz" / "installiert.json", vz.ort()
+        elif sys.platform == "darwin":
+            assert vz.ort() == heim / "Library" / "Application Support" / "osint-arbeitsplatz" / "installiert.json", vz.ort()
+        else:
+            assert vz.ort() == heim / ".local" / "state" / "osint-arbeitsplatz" / "installiert.json", vz.ort()
+            os.environ["XDG_STATE_HOME"] = str(heim / "zustand")
+            assert vz.ort() == heim / "zustand" / "osint-arbeitsplatz" / "installiert.json", vz.ort()
+            os.environ["XDG_STATE_HOME"] = "relativ"        # gilt nach der Vorgabe nicht
+            assert vz.ort() == heim / ".local" / "state" / "osint-arbeitsplatz" / "installiert.json", vz.ort()
+        assert not loeschen.innerhalb(vz.ort(), PROJEKT) and not loeschen.innerhalb(vz.ort(), REPO), "das Verzeichnis liegt nie im Projekt"
+        os.environ["OSINT_VERZEICHNIS"] = str(datei)
+        os.environ["SHODAN_API_KEY"] = geheim       # ein Schlüssel in der Umgebung: Er darf nirgends im Verzeichnis landen
+
+        # ---- 2. Pakete: eingetragen wird nur, was vorher fehlte, installiert wurde und danach da ist
+        einrichten.lauf, vz.fragen = lauf, fragen
+        einrichten.root_praefix = lambda wofuer: ["sudo", "-n"]
+        einrichten.paketverwaltung_belegt = lambda *a, **k: ""
+        einrichten.stand = einrichten.Stand()
+        einrichten.ui, aus = oberflaeche([], interaktiv=False)
+        assert einrichten.paket_installieren("tor", LINUX)[0] and lage["apt"]["tor"]
+        einrichten.paket_installieren("pdftotext", LINUX)        # poppler-utils gab es schon: kein Eintrag
+        stand = vz.lesen(datei)
+        assert [(e["art"], e["verwaltung"], e["paket"], e["wofuer"]) for e in stand["eintraege"]] == [("paket", "apt", "tor", "tor")], stand
+        assert stand["projekte"] == [str(einrichten.PROJEKT)] and stand["eintraege"][0]["projekt"] == str(einrichten.PROJEKT) and stand["eintraege"][0]["am"]
+        lage["scheitert"] = True                            # die Installation scheitert: Es kam nichts dazu, also steht nichts da
+        einrichten.paket_installieren("browser", LINUX)
+        lage["scheitert"] = False
+        lage["unbekannt"].add("chromium")                   # die Paketverwaltung sagt nicht, ob es vorher da war: kein Nachweis, kein Eintrag
+        einrichten.paket_installieren("browser", LINUX)
+        assert [e["paket"] for e in vz.lesen(datei)["eintraege"]] == ["tor"], vz.lesen(datei)
+        # ---- 3. Docker: Pakete, und das Konto in der Gruppe docker, wenn es vorher nicht darin stand. Den Dienst schaltete hier das Paket selbst ein
+        lage["an"]["docker"] = True
+        einrichten.konto_in_gruppe = lambda konto, gruppe: False
+        plattform.systemd = lambda: True
+        os.environ.pop("SUDO_USER", None)
+        os.environ["USER"] = "tester"
+        assert einrichten.docker_installieren(LINUX) == ""
+        schluessel = [vz.schluessel(e) for e in vz.lesen(datei)["eintraege"]]
+        assert schluessel == ["paket:apt:tor", "paket:apt:docker.io", "paket:apt:docker-compose-v2", "gruppe:docker:tester"], schluessel
+        # Stand ein Konto schon in der Gruppe docker, hat nicht die Einrichtung es aufgenommen: kein Eintrag. Die Pakete waren da: auch keiner
+        einrichten.konto_in_gruppe = lambda konto, gruppe: True
+        os.environ["USER"] = "schon-drin"
+        assert einrichten.docker_installieren(LINUX) == "" and [vz.schluessel(e) for e in vz.lesen(datei)["eintraege"]] == schluessel
+        # ---- 4. Tor als Dienst: eingetragen, weil die Einrichtung ihn einschaltet und er vorher aus war. Ein zweites Mal kommt nichts dazu
+        einrichten.tor_starten(LINUX)
+        einrichten.tor_starten(LINUX)
+        assert [vz.schluessel(e) for e in vz.lesen(datei)["eintraege"]][-1] == "dienst:systemd:tor" and len(vz.lesen(datei)["eintraege"]) == 5
+        # ---- 5. Chromium als Snap und Claude Code mit dem Installer der Einrichtung
+        einrichten.snap_bereit = lambda: True
+        assert einrichten.browser_installieren({**LINUX, "id": "ubuntu"})[0]
+        pfad = str(heim / ".local" / "bin" / "claude")
+        folge = iter([(None, None, ""), (pfad, (2, 1, 300), "2.1.300 (Claude Code)")])
+        einrichten.claude_stand = lambda: next(folge, (pfad, (2, 1, 300), "2.1.300 (Claude Code)"))
+        einrichten.claude_installieren = lambda: None
+        einrichten.browser_einrichten = lambda a, s, d: None
+        einrichten.tor_einrichten = lambda a, s: None
+        plattform.programm = lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None
+        einrichten.voraussetzungen(einrichtung_optionen(ohne_docker=True), LINUX)
+        eintraege = vz.lesen(datei)["eintraege"]
+        assert [vz.schluessel(e) for e in eintraege][-2:] == ["snap:chromium", "claude"] and eintraege[-1]["pfad"] == pfad, eintraege
+        # ---- 6. Ohne Schlüssel: nur die Felder eines Eintrags. Was sonst mitkäme, schreibt das Verzeichnis nicht
+        assert vz.eintragen({"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor", "schluessel": geheim, "umgebung": dict(os.environ)}, PROJEKT) == ""
+        assert vz.eintragen({"art": "dienst", "name": "docker", "system": "systemd", "notiz": geheim}, PROJEKT) == ""
+        text = lesen(datei)
+        assert geheim not in text and "SHODAN" not in text, "im Verzeichnis steht kein Schlüssel"
+        roh = json.loads(text)
+        assert roh["art"] == vz.ART and all(set(e) <= {"art", *vz.FELDER[e["art"]], "am", "projekt"} for e in roh["eintraege"]), roh["eintraege"]
+        if not WINDOWS:
+            assert stat_.S_IMODE(datei.stat().st_mode) == 0o600 and stat_.S_IMODE(datei.parent.stat().st_mode) == 0o700, "nur für das eigene Konto"
+        # ---- 7. Was die Einrichtung nie installiert, nimmt das Verzeichnis nicht auf, und beim Lesen gilt es nicht (eine von Hand ergänzte Zeile)
+        for fremd in ({"art": "paket", "verwaltung": "apt", "paket": "openssh-server", "wofuer": "tor"}, {"art": "snap", "paket": "firefox", "wofuer": "browser"},
+                      {"art": "dienst", "name": "ssh", "system": "systemd"}, {"art": "gruppe", "gruppe": "sudo", "konto": "tester"},
+                      {"art": "gruppe", "gruppe": "docker", "konto": "a b; rm"}, {"art": "claude", "pfad": "/usr/bin/python3"}, {"art": "befehl", "was": "rm -rf /"}):
+            assert vz.eintragen(fremd, PROJEKT), f"angenommen: {fremd}"
+        roh["eintraege"].append({"art": "paket", "verwaltung": "apt", "paket": "openssh-server", "wofuer": "tor"})
+        datei.write_text(json.dumps(roh), encoding="utf-8")
+        stand = vz.lesen(datei)
+        assert stand["ungueltig"] == 1 and "openssh-server" not in json.dumps(stand["eintraege"]), stand
+        assert vz.lesen(wurzel / "gibt-es-nicht.json")["eintraege"] == [] and vz.lesen(wurzel / "gibt-es-nicht.json")["fehler"] == ""
+        (wurzel / "kaputt.json").write_text("{kein json", encoding="utf-8")
+        assert vz.lesen(wurzel / "kaputt.json")["fehler"] and vz.eintragen({"art": "paket", "verwaltung": "apt", "paket": "tor", "wofuer": "tor"}, PROJEKT,
+                                                                           wurzel / "kaputt.json"), "eine unlesbare Datei wird nicht überschrieben"
+        # ---- 8. Abschliessen: Bleibt kein Projektordner, verschwindet die Datei samt Ordner. Sonst nur, was erledigt ist
+        zweit = str(wurzel / "zweiter")
+        vz.projekt_eintragen(Path(zweit), datei)
+        lage_, _ = vz.abschliessen(einrichten.PROJEKT, {"paket:apt:tor"}, datei)
+        stand = vz.lesen(datei)
+        assert lage_ == "aktualisiert" and stand["projekte"] == [zweit] and "paket:apt:tor" not in [vz.schluessel(e) for e in stand["eintraege"]], stand
+        assert vz.abschliessen(Path(zweit), set(), datei) == ("entfernt", "") and not datei.exists() and not datei.parent.exists()
+        assert vz.abschliessen(Path(zweit), set(), datei) == ("fehlt", "")
+        # ---- 9. Die Einrichtung hält den Projektordner fest, aber nicht bei «nur prüfen»: Dann ändert sie nichts
+        quelle = lesen(PROJEKT / "tools" / "einrichten.py")
+        haupt = quelle[quelle.index("def main(argv"):]
+        assert haupt.index("if a.nur_pruefen:") < haupt.index("verzeichnis.projekt_eintragen(PROJEKT)") < haupt.index("python_umgebung()"), "nur prüfen schreibt nichts"
+        assert "tools/verzeichnis.py" in einrichten.__doc__
+    finally:
+        (einrichten.lauf, einrichten.root_praefix, einrichten.ui, einrichten.paketverwaltung_belegt, vz.fragen, einrichten.claude_stand, einrichten.claude_installieren,
+         einrichten.browser_einrichten, einrichten.tor_einrichten, einrichten.snap_bereit, einrichten.konto_in_gruppe, plattform.programm, plattform.systemd) = echt
+        einrichten.stand = einrichten.Stand()
+        for k, w in alt.items():
+            if w is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = w
+        shutil.rmtree(wurzel, ignore_errors=True)
 
 
 @test("Robin, Bereitschaft: «Abbild geladen» heisst nicht «bereit». Die Prüfung startet Robin, fragt nach Tor und den Suchmaschinen und sagt klar, wenn Tor das Netz nicht erreicht. "
