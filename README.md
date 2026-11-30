@@ -2007,6 +2007,15 @@ PowerShell 7:
   Fensters, nachher keines. Kein Querüberlauf, kein Fehler in der Konsole. Am Bindestrich umbrechen nur noch Wörter im
   Fliesstext («Python-Umgebung», «Fall-DB»). 18 Gegenproben zum erweiterten Test wurden rot, die Probe ohne Änderung blieb
   grün. **Nicht geprüft:** wie oben die bedienbare Oberfläche selbst, und Windows.
+  **Vor dem Pull Request** (30.11.2026): Die Prüfroutine mit dem Ordner für Zwischendateien hinter einem Verweis (so
+  liegt er unter macOS, `/var` → `/private/var`) fand zwei rote Tests. Das Verzeichnis verglich Projektordner als Text:
+  Derselbe Ordner, einmal über den Verweis und einmal direkt eingetragen, stand zweimal darin, und die Deinstallation
+  hielt ihn für einen weiteren Arbeitsplatz und liess im System alles stehen. Jetzt hält das Verzeichnis den Ordner
+  aufgelöst fest und vergleicht beide Seiten aufgelöst, ebenso der Plan der Deinstallation. Ein eigener Abschnitt im
+  ersten Test prüft das mit einem echten Verweis, auch ohne Verweis vor dem Ordner für Zwischendateien (unter Windows nur,
+  wenn das Konto Verweise anlegen darf). **Gesehen** (Linux, Prüfumgebung): vier Gegenproben (Eintragen, Lesen,
+  Abschliessen, Plan je ohne die Korrektur) wurden rot, die Probe ohne Änderung blieb grün, die Prüfroutine danach in
+  allen drei Lagen grün. **Nicht geprüft:** macOS selbst (dort läuft die CI).
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
   Terminal ablehnt, und erbten bis dahin die Eingabe dessen, der die Tests startet. **Gesehen** am 19.11.2026 in der
   Prüfumgebung, an einem nachgestellten Terminal und ohne die Variablen von Claude Code: Auf dem Stand vor dieser
