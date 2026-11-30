@@ -285,6 +285,22 @@ async function formularSenden(form) {
   } finally { knopf.disabled = false; }
 }
 
+function befehleZusammen(text) {
+  // Ein Text als Knoten, in dem kein Befehl zum Abschreiben mitten im Schalter umbricht, dieselbe Regel wie befehle_zusammen in
+  // tools/ui/formulare.py: Ein Schalter («-f», «--now») und hinter «von Hand» jedes Wort mit Bindestrich («apt-get») stehen als
+  // .zusammen. Ein Wort mit / oder \ ist ein Pfad und darf umbrechen. Bis zum 30.11.2026 stand hier «rm -» am Zeilenende und
+  // «f ~/.local/bin/claude» in der nächsten Zeile. Alles bleibt Text: Nichts davon wird als HTML gelesen
+  const hand = /\b[Vv]on Hand\b/.exec(text);
+  const ab = hand ? hand.index + hand[0].length : Infinity;
+  const teile = [];
+  for (const m of String(text).matchAll(/\s+|\S+/g)) {
+    const wort = m[0];
+    const halten = !/^\s/.test(wort) && !/[\/\\]/.test(wort) && ((wort.length > 1 && wort.startsWith("-")) || (wort.includes("-") && m.index >= ab));
+    teile.push(halten ? el("span", { klasse: "zusammen", text: wort }) : wort);
+  }
+  return teile;
+}
+
 function abgeschaltet(daten) {
   // «Alles abschalten»: Der Server beendet sich gleich. Nichts mehr abfragen, das Geheimnis vergessen und sagen, was jetzt gilt
   zustand.aus = true;
@@ -292,11 +308,27 @@ function abgeschaltet(daten) {
   zustand.geheimnis = "";
   try { sessionStorage.removeItem("geheimnis"); } catch (e) { /* ohne Speicher gibt es nichts zu räumen */ }
   const liste = el("ul");
-  for (const punkt of daten.punkte || []) liste.append(el("li", { text: punkt }));
+  for (const punkt of daten.punkte || []) liste.append(el("li", {}, ...befehleZusammen(punkt)));
+  if (daten.deinstalliert) {
+    // «Vollständig deinstallieren»: Die Seite zeigt den Bericht, so wie er im Ordner der Sicherung liegt. Seine letzte Zeile (der
+    // Projektordner) schreibt der Helfer, sobald die Oberfläche beendet ist. Der Bericht bricht nicht um: Seine Zeilen stehen wie in
+    // der Datei, und der Kasten rollt für sich seitlich (tabindex: auch mit der Tastatur)
+    const bleibt = el("ul");
+    for (const punkt of daten.bleibt || []) bleibt.append(el("li", {}, ...befehleZusammen(punkt)));
+    document.body.replaceChildren(el("main", { klasse: "abgeschaltet" }, el("h1", { text: "Arbeitsplatz deinstalliert" }),
+      el("p", { text: daten.meldung || "Der Arbeitsplatz ist von diesem Rechner deinstalliert." }), liste,
+      el("h2", { text: "Was bleibt" }), bleibt,
+      el("h2", { text: "Bericht" }), el("p", {}, "Er liegt hier: ", el("code", { text: daten.bericht || "" }),
+        ". Die letzte Zeile, ob der Projektordner verschwunden ist, kommt in wenigen Sekunden dazu."),
+      el("pre", { klasse: "bericht", tabindex: "0", "aria-label": "Bericht", text: daten.bericht_text || "" }),
+      el("p", { text: "Dieses Fenster kann geschlossen werden." })));
+    document.title = "Deinstalliert · OSINT-Arbeitsplatz";
+    return;
+  }
   if (daten.geloescht) {
     // «Alles löschen»: Der Arbeitsplatz ist weg. Die Seite sagt, was gelöscht wurde, wo die Sicherung liegt und was bleibt
     const bleibt = el("ul");
-    for (const punkt of daten.bleibt || []) bleibt.append(el("li", { text: punkt }));
+    for (const punkt of daten.bleibt || []) bleibt.append(el("li", {}, ...befehleZusammen(punkt)));
     document.body.replaceChildren(el("main", { klasse: "abgeschaltet" }, el("h1", { text: "Arbeitsplatz gelöscht" }),
       el("p", { text: daten.meldung || "Der Arbeitsplatz ist von diesem Rechner gelöscht." }), liste,
       el("h2", { text: "Was bleibt" }), bleibt,
