@@ -22,8 +22,9 @@ Optionen:
     --ohne-webcheck           nur Web-Check auslassen
     --ohne-robin              nur Robin (Dark Web) auslassen
     --mythos                  erklären: Dieses Konto darf Claude Mythos 5.2 nutzen. Die Ermittlung schaltet dann
-                              von selbst darauf um, der Abschluss bleibt auf Claude Fable 5.2.
-    --ohne-mythos             die Erklärung zurücknehmen: alles läuft auf Claude Fable 5.2
+                              von selbst darauf um. Gegenprüfung (Opus 5.5) und Rapport (Fable 5.2) bleiben, wie
+                              .claude/modelle.json sie zuteilt.
+    --ohne-mythos             die Erklärung zurücknehmen: Die Ermittlung läuft auf Claude Fable 5.2
     --env-von DATEI           Schlüssel aus einer vorbereiteten Datei nach .env übernehmen
     --testen                  am Ende je eingerichteter Quelle eine harmlose Testabfrage senden
     --hilfe                   diese Hilfe
@@ -75,11 +76,14 @@ sys.path.insert(0, str(PROJEKT))
 from gateway import plattform  # noqa: E402
 from gateway.plattform import AUS, FEHLT, GUT, NEU, PY, SETUP, WINDOWS  # noqa: E402
 from gateway.quellen import QUELLEN  # noqa: E402
+from tools import modelle as modellwerkzeug  # noqa: E402
 from tools._oberflaeche import Abbruch, Oberflaeche  # noqa: E402
 
-MODELLE = {"fable": "claude-fable-5-2", "mythos": "claude-mythos-5-2"}
+MODELLE = {"fable": "claude-fable-5-2", "mythos": "claude-mythos-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5"}
 JA, NEIN = {"ja", "j", "yes", "y", "true", "1", "an"}, {"nein", "n", "no", "false", "0", "aus"}
-CLAUDE_MIN = (2, 1, 295)        # ab dieser Version ist der Arbeitsplatz geprüft (Hooks, Berechtigungen, Modellwahl je Skill)
+# Ab dieser Version ist der Arbeitsplatz geprüft (Hooks, Berechtigungen, Modellwahl je Skill). 2.1.332: Das Agent-Werkzeug nimmt model
+# (mit dem Kürzel fable) und effort, die Hooks melden den Effort, StopFailure gibt es (gesehen am 30.11.2026)
+CLAUDE_MIN = (2, 1, 332)
 LOGS = Path(tempfile.gettempdir()) / "osint-setup"
 VENV = plattform.venv_python(PROJEKT)
 TOR = plattform.TOR_PROXY
@@ -1098,17 +1102,22 @@ def robin_ablage_aufraeumen(docker: dict) -> None:
 
 # --------------------------------------------------------------------------- Schritt 5: Claude Code
 
-# Modelle je Phase. Die Zuteilung steht fest in den Dateien des Projekts:
+# Modelle und Effort je Aufgabe. Die Zuteilung steht an einer Stelle, .claude/modelle.json, und der Kopf der Skills und Agenten
+# (model:, effort:) stimmt damit überein (Selbsttest):
 #
-#   /ermittlung und die fünf Analysten verlangen   claude-mythos-5-2    (model: im Kopf von Skill und Agenten)
-#   gegenpruefer, rapportfuehrer, /abschlussrapport, /protokoll verlangen   claude-fable-5-2
+#   /ermittlung (Führung, Indikatoren) und die fünf Analysten   claude-mythos-5-2, Effort high
+#   gegenpruefer                                                claude-opus-5-5, Effort xhigh (anderes Grundmodell als die Analysten)
+#   rapportfuehrer, /abschlussrapport                           claude-fable-5-2, Effort high;  /protokoll  Effort low
 #
-# Ob Mythos tatsächlich läuft, entscheidet die Liste availableModels in den Einstellungen von Claude Code.
-# Das Projekt lässt nur Fable 5.2 zu (.claude/settings.json). Verlangt ein Skill oder Agent ein Modell ausserhalb
-# der Liste, übergeht Claude Code das und nimmt das Modell der Sitzung. Ohne weiteres Zutun läuft also alles auf
-# Fable 5.2. Wer Mythos hat, erklärt das einmal (--mythos oder OSINT_MYTHOS=ja in .env). Die Einrichtung trägt
-# Mythos dann in die lokale Liste ein (.claude/settings.local.json). Claude Code fügt die Listen zusammen, und von
-# da an schalten Skill und Agenten von selbst um.
+# Kann ein Modell nicht arbeiten (Nutzungslimit, nicht freigeschaltet), übernimmt das nächste der Rückfallreihe Mythos 5.2,
+# Fable 5.2, Opus 5.5, Sonnet 5.5. Den Wechsel macht die Führung (Skill ermittlung, tools/modelle.py), nicht Claude Code: Ein
+# Nutzungslimit löst in Claude Code keinen Wechsel aus.
+#
+# Welche Modelle laufen dürfen, entscheidet die Liste availableModels in den Einstellungen von Claude Code. Das Projekt lässt
+# die Rückfallreihe ohne Mythos zu (.claude/settings.json: Fable 5.2, Opus 5.5, Sonnet 5.5). Verlangt ein Skill oder Agent ein
+# Modell ausserhalb der Liste, übergeht Claude Code das still. Wer Mythos hat, erklärt das einmal (--mythos oder OSINT_MYTHOS=ja
+# in .env). Die Einrichtung trägt dann die ganze Reihe mit Mythos in die lokale Liste ein (.claude/settings.local.json): So bleibt
+# die Reihe frei, ob Claude Code die Listen zusammenfügt oder nur die lokale gelten lässt.
 
 def mythos_wunsch(a: argparse.Namespace) -> bool | None:
     """Was zu Mythos erklärt wurde: True (vorhanden), False (nicht vorhanden), None (nichts gesagt, es bleibt wie es ist).
@@ -1150,12 +1159,17 @@ def skillmodelle() -> dict[str, str]:
     return kopfmodelle("skills/*/SKILL.md")
 
 
-def erlaubt(modell: str, liste: list) -> bool:
-    """Ob availableModels das Modell zulässt. Ein Eintrag ist eine Modell-ID, ein Versionsanfang
-    (claude-fable-5 lässt auch 5.2 zu) oder eine Familie (fable). Eine leere Liste schränkt nichts ein."""
-    if not liste:
-        return True
-    return any(modell == e or modell.startswith((e + "-", e + "[", f"claude-{e}-")) for e in liste if isinstance(e, str))
+erlaubt = modellwerkzeug.erlaubt      # Ob availableModels ein Modell zulässt: eine Regel, in tools/modelle.py
+
+
+def modellsatz(mythos: bool, liste: list | None = None) -> str:
+    """Die Zuteilung in einem Satz, aus .claude/modelle.json. ``liste``: die freigeschalteten Modelle, sonst die Rückfallreihe,
+    mit Mythos nur, wenn ``mythos``."""
+    try:
+        z = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")
+    except (OSError, ValueError):
+        return "Die Zuteilung der Modelle fehlt (.claude/modelle.json)."
+    return modellwerkzeug.satz(z, liste if liste is not None else [m for m in z["reihe"] if mythos or m != MODELLE["mythos"]])
 
 
 def modellzuteilung() -> dict:
@@ -1174,15 +1188,23 @@ def modellzuteilung() -> dict:
     skills = {name: wirksam(m) for name, m in skillmodelle().items() if m != "inherit"}
     mythos = MODELLE["mythos"]
     verlangen_mythos = [f"/{n}" for n, m in skillmodelle().items() if m == mythos] + [n for n, m in agentenmodelle().items() if m == mythos]
+    try:
+        z = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")
+        reihe, plan, abweichungen = z["reihe"], modellwerkzeug.plan(z, liste), modellwerkzeug.abweichungen(z, PROJEKT)
+    except (OSError, ValueError, KeyError) as e:
+        reihe, plan, abweichungen = [], [], [f".claude/modelle.json lässt sich nicht lesen: {e}"]
     return {"sitzung": sitzung, "liste": liste, "mythos_frei": bool(liste) and erlaubt(mythos, liste),
             "agenten": agenten, "skills": skills, "ermittlung": verlangen_mythos,
             "abschluss": [n for n, m in agentenmodelle().items() if m == MODELLE["fable"]]
-                         + [f"/{n}" for n, m in skillmodelle().items() if m == MODELLE["fable"]]}
+                         + [f"/{n}" for n, m in skillmodelle().items() if m == MODELLE["fable"]],
+            # die Rückfallreihe: welche Modelle freigeschaltet sind, der Plan je Aufgabe, und wo ein Kopf nicht zur Zuteilung passt
+            "reihe": reihe, "reihe_frei": [m for m in reihe if erlaubt(m, liste)], "plan": plan, "abweichungen": abweichungen}
 
 
 def lokale_einstellungen(robin: bool, mythos: bool | None) -> tuple[list[str], bool, bool]:
-    """Schreibt .claude/settings.local.json: freigeschaltete MCP-Server und, wenn erklärt, Mythos in availableModels.
-    Fremde Einträge bleiben erhalten. Gibt (freigeschaltete Server, Datei neu angelegt, Altlast entfernt) zurück."""
+    """Schreibt .claude/settings.local.json: freigeschaltete MCP-Server und, wenn Mythos erklärt ist, die ganze Rückfallreihe mit
+    Mythos in availableModels. Fremde Einträge bleiben erhalten. Gibt (freigeschaltete Server, Datei neu angelegt, Altlast entfernt)
+    zurück."""
     datei = PROJEKT / ".claude" / "settings.local.json"
     erstmals = not datei.is_file()
     daten = einstellungen(datei)
@@ -1191,8 +1213,13 @@ def lokale_einstellungen(robin: bool, mythos: bool | None) -> tuple[list[str], b
     daten["enabledMcpjsonServers"], daten["disabledMcpjsonServers"] = an, ab
 
     liste = [m for m in daten.get("availableModels") or [] if isinstance(m, str)] if isinstance(daten.get("availableModels"), list) else []
-    if mythos is True and MODELLE["mythos"] not in liste:
-        liste.append(MODELLE["mythos"])
+    if mythos is True:
+        # Die ganze Reihe, nicht nur Mythos: Lässt Claude Code die lokale Liste allein gelten, bleibt der Rückfall so möglich
+        try:
+            reihe = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")["reihe"]
+        except (OSError, ValueError, KeyError):
+            reihe = [MODELLE[n] for n in ("mythos", "fable", "opus", "sonnet")]
+        liste += [m for m in reihe if m not in liste]
     elif mythos is False:
         liste = [m for m in liste if m != MODELLE["mythos"]]
     if liste:
@@ -1289,18 +1316,21 @@ def claude_code(a: argparse.Namespace, robin: bool) -> None:
     if WINDOWS:
         gateway_python()
     z = modellzuteilung()
-    fable, mythos = MODELLE["fable"], MODELLE["mythos"]
     if z["mythos_frei"]:
-        zeile(GUT if vorher else NEU, "Mythos 5.2", "freigeschaltet. Die Ermittlung schaltet von selbst um, der Abschluss bleibt auf Fable 5.2.")
+        zeile(GUT if vorher else NEU, "Mythos 5.2", "freigeschaltet. Die Ermittlung schaltet von selbst um.")
         if not vorher:
             stand.neu.append("Mythos 5.2 für die Ermittlung freigeschaltet")
             if not a.testen:
-                stand.offen.append(f"Prüfen, ob euer Konto Mythos 5.2 nutzen darf (zwei kurze Testaufrufe): {PY} tools/pruefen.py --live   "
-                                   f"Falls nicht: {SETUP} --ohne-mythos")
+                stand.offen.append(f"Prüfen, ob euer Konto Mythos 5.2 und die übrigen Modelle der Rückfallreihe nutzen darf (je ein kurzer "
+                                   f"Testaufruf): {PY} tools/pruefen.py --live   Falls Mythos nicht antwortet: {SETUP} --ohne-mythos")
     else:
-        zeile(AUS, "Mythos 5.2", f"nicht freigeschaltet, alles läuft auf Fable 5.2. Wer Mythos hat: {SETUP} --mythos")
-    zeile(GUT, "Modell Ermittlung", f"{mythos if z['mythos_frei'] else z['sitzung']}   ({', '.join(z['ermittlung'])})")
-    zeile(GUT, "Modell Abschluss", f"{fable}   ({', '.join(z['abschluss'])}, und alles ausserhalb der Ermittlung)")
+        zeile(AUS, "Mythos 5.2", f"nicht freigeschaltet, die Ermittlung läuft auf Fable 5.2. Wer Mythos hat: {SETUP} --mythos")
+    zeile(GUT if z["reihe_frei"] else FEHLT, "Rückfallreihe",
+          "freigeschaltet: " + (", ".join(z["reihe_frei"]) or "keines") + (f"   nicht: {', '.join(m for m in z['reihe'] if m not in z['reihe_frei'])}"
+                                                                          if len(z["reihe_frei"]) < len(z["reihe"]) else ""))
+    zeile(GUT, "Zuteilung", modellsatz(z["mythos_frei"], z["liste"]))
+    for fehler in z["abweichungen"]:
+        zeile(FEHLT, "Zuteilung", fehler)
     if altlast:
         zeile(NEU, "Sitzungsmodell", f"zurück auf {z['sitzung']}. Auf Mythos schaltet jetzt /ermittlung selbst um.")
 
@@ -1648,7 +1678,7 @@ class Assistent:
             namen = ", ".join(was for was, _ in b["fehlend"])
             return namen if w["installieren"] else f"nichts. Es fehlt weiterhin: {namen}"
         if thema == "modelle":
-            return "Ermittlung auf Mythos 5.2, Abschluss auf Fable 5.2" if w["mythos"] else "alles auf Fable 5.2"
+            return "Ermittlung auf Mythos 5.2" if w["mythos"] else "Ermittlung auf Fable 5.2"
         if thema == "schluessel":
             text = f"{sum(1 for q in SCHLUESSELQUELLEN if self.hat_schluessel(q))} von {len(SCHLUESSELQUELLEN)} Quellen mit Schlüssel"
             neu = [q.name for q in SCHLUESSELQUELLEN if w["werte"].get(q.env)]
@@ -1694,10 +1724,9 @@ class Assistent:
 
     def frage_modelle(self, f: str) -> None:
         nr = ui.auswahl(TITEL["modelle"], "Darf euer Konto Claude Mythos 5.2 nutzen?",
-                        [("Nein", "alles läuft auf Fable 5.2"), ("Ja", "die Ermittlung schaltet von selbst auf Mythos 5.2")],
+                        [("Nein", "die Ermittlung läuft auf Fable 5.2"), ("Ja", "die Ermittlung schaltet von selbst auf Mythos 5.2")],
                         1 if self.w["mythos"] else 0,
-                        ["Mythos 5.2 steht nur Organisationen offen, die Anthropic verifiziert hat. Der Abschluss (Gegenprüfung, "
-                         "Rapport, Protokoll) läuft in jedem Fall auf Fable 5.2.",
+                        ["Mythos 5.2 steht nur Organisationen offen, die Anthropic verifiziert hat. Mit Ja: " + modellsatz(True),
                          "Im Zweifel Nein. Die Antwort lässt sich jederzeit ändern."], f)
         self.w["mythos"] = nr == 1
 
@@ -1909,7 +1938,7 @@ class Assistent:
     def kurzstand(self) -> str:
         w = self.w
         stumm = bool(w["proxy"]) and not (self.tor_lage()[1] == TOR_ANTWORTET if w["proxy"] == TOR else self.proxy_antwortet(w["proxy"]))
-        return " · ".join(("Ermittlung auf Mythos 5.2" if w["mythos"] else "alles auf Fable 5.2",
+        return " · ".join(("Ermittlung auf Mythos 5.2" if w["mythos"] else "Ermittlung auf Fable 5.2",
                            f"{sum(1 for q in SCHLUESSELQUELLEN if self.hat_schluessel(q))} von {len(SCHLUESSELQUELLEN)} Schlüsseln",
                            "Proxy " + (proxy_zeigen(w["proxy"]) if w["proxy"] else "keiner") + (" (antwortet nicht)" if stumm else "")))
 
@@ -1967,7 +1996,7 @@ def main(argv: list[str]) -> int:
         return 0
     if "--ermittlungsmodell" in unbekannt:
         print(f"FEHLER: --ermittlungsmodell gibt es nicht mehr. Wer Mythos 5.2 hat, erklärt das einmal: {SETUP} --mythos\n"
-              "        Die Ermittlung schaltet dann von selbst um, der Abschluss bleibt auf Fable 5.2.", file=sys.stderr)
+              "        Die Ermittlung schaltet dann von selbst um. Die übrigen Aufgaben teilt .claude/modelle.json zu.", file=sys.stderr)
         return 2
     if unbekannt:
         print(f"FEHLER: Unbekannte Option: {' '.join(unbekannt)}   (Hilfe: {SETUP} --hilfe)", file=sys.stderr)

@@ -4,7 +4,8 @@
     python3 tools/pruefen.py            Umgebung, Konfiguration, Modelle, Quellen, Selbsttests (ohne Netz)
     python3 tools/pruefen.py --live     zusätzlich je eingerichteter Quelle eine harmlose Testabfrage, ein Start von Robin
                                         (erreicht Tor im Container das Netz? Gesucht wird nichts) und
-                                        je Modell (Fable 5.2, Mythos 5.2 wenn freigeschaltet) ein kurzer Testaufruf.
+                                        je freigeschaltetem Modell der Rückfallreihe (Mythos 5.2 wenn erklärt, Fable 5.2,
+                                        Opus 5.5, Sonnet 5.5) ein kurzer Testaufruf.
                                         Jede Testabfrage geht hinaus, nie aus dem Fall-Cache: Sie prüft Schlüssel und Netz jetzt.
                                         Wo der Anbieter es erlaubt, liest sie nur das Kontingent und verbraucht nichts.
     python3 tools/pruefen.py --live --mit-knappen   auch Quellen, deren Testabfrage ein knappes Kontingent kostet (Chainabuse)
@@ -272,30 +273,38 @@ def proxy_melden(env: dict[str, str]) -> bool:
 
 
 def modelle(nur_merken: bool) -> dict:
-    """Zeigt, welches Modell in welcher Phase läuft. Die Zuteilung steht fest in Skills und Agenten.
-    Ob Mythos greift, entscheidet die Liste availableModels (siehe tools/einrichten.py)."""
+    """Zeigt Modell und Effort je Aufgabe, wie .claude/modelle.json sie zuteilt, und welche Modelle der Rückfallreihe
+    freigeschaltet sind. Ob ein Modell laufen darf, entscheidet die Liste availableModels (siehe tools/einrichten.py)."""
     z = modellzuteilung()
     if nur_merken:
         return z
-    fable, mythos = MODELLE["fable"], MODELLE["mythos"]
+    fable = MODELLE["fable"]
     if z["mythos_frei"]:
         zeile(GUT, "Mythos 5.2", "freigeschaltet: Die Ermittlung schaltet von selbst um")
     else:
-        zeile(AUS, "Mythos 5.2", f"nicht freigeschaltet. Wer es hat: {SETUP} --mythos")
-    zeile(GUT, "Modell Ermittlung", f"{mythos if z['mythos_frei'] else z['sitzung']}   ({', '.join(z['ermittlung'])})")
-    falsch = sorted(n for n in ("gegenpruefer", "rapportfuehrer") if z["agenten"].get(n) != fable)
-    if falsch:
-        zeile(FEHLT, "Modell Abschluss", f"nicht auf {fable}: {', '.join(falsch)}")
-        noetig_fehlt.append("Modell des Abschlusses")
-    elif z["sitzung"] != fable:     # eigene Wahl in .claude/settings.local.json: erlaubt, aber nicht der Zuschnitt des Projekts
-        zeile(AUS, "Modell Abschluss", f"Agenten auf {fable}, die Sitzung selbst aber auf {z['sitzung']}")
+        zeile(AUS, "Mythos 5.2", f"nicht freigeschaltet, die Ermittlung läuft auf Fable 5.2. Wer Mythos hat: {SETUP} --mythos")
+    if z["reihe_frei"]:
+        zeile(GUT, "Rückfallreihe", "freigeschaltet: " + ", ".join(z["reihe_frei"]))
+    else:
+        zeile(FEHLT, "Rückfallreihe", "kein Modell der Reihe freigeschaltet (availableModels)")
+        noetig_fehlt.append("Rückfallreihe der Modelle")
+    for p in z["plan"]:
+        if p["aufgabe"] == "ioc-extraktion":
+            continue        # läuft in der Führung, mit deren Modell
+        text = f"{p['name'] or 'kein Modell frei'}, Effort {p['effort']}   ({p['wer']})"
+        if p["rueckfall"]:
+            text += f"   statt {p['zugeteilt']}: " + "; ".join(u["grund"] for u in p["uebersprungen"])
+        if p.get("unabhaengig") is False:
+            text += "   nicht unabhängig: gleiches Grundmodell wie die Analysten"
+        zeile(GUT if p["modell"] and p.get("unabhaengig") is not False else AUS, f"Modell {p['titel']}", text)
+    if z["abweichungen"]:
+        for fehler in z["abweichungen"]:
+            zeile(FEHLT, "Zuteilung", fehler)
+        noetig_fehlt.append("Zuteilung der Modelle")
+    if z["sitzung"] != fable:     # eigene Wahl in .claude/settings.local.json: erlaubt, aber nicht der Zuschnitt des Projekts
+        zeile(AUS, "Sitzungsmodell", f"{z['sitzung']} statt {fable}")
         schritte.append("In .claude/settings.local.json steht ein eigenes \"model\". Soll ausserhalb der Ermittlung Fable 5.2 "
                         "laufen, diese Zeile entfernen.")
-    else:
-        zeile(GUT, "Modell Abschluss", f"{fable}   ({', '.join(z['abschluss'])}, und alles ausserhalb der Ermittlung)")
-    if not z["ermittlung"]:
-        zeile(FEHLT, "Modell Ermittlung", "kein Skill und kein Agent verlangt Mythos: Die Umschaltung fehlt")
-        noetig_fehlt.append("Zuteilung der Modelle")
     return z
 
 
@@ -361,7 +370,8 @@ def live_modelle() -> None:
     if not angemeldet:
         zeile(AUS, "Modelle", "nicht getestet: " + ("Claude Code fehlt" if angemeldet is None else "Claude Code ist nicht angemeldet"))
         return
-    for modell in [MODELLE["fable"]] + ([MODELLE["mythos"]] if z["mythos_frei"] else []):
+    # Jedes freigeschaltete Modell der Rückfallreihe: Ein Rückfall auf ein Modell, das das Konto nicht hat, brächte nichts
+    for modell in z["reihe_frei"] or [MODELLE["fable"]]:
         with ui.arbeit(f"{modell} wird gefragt"):
             ergebnis, text = modell_testen(modell)
         if ergebnis == "ok":
@@ -373,6 +383,9 @@ def live_modelle() -> None:
             if modell == MODELLE["mythos"]:
                 schritte.append(f"Mythos 5.2 ist freigeschaltet, antwortet aber nicht. Anmeldung prüfen. Hat das Konto keinen "
                                 f"Zugang: {SETUP} --ohne-mythos")
+            elif modell != MODELLE["fable"]:
+                schritte.append(f"{modell} antwortet nicht. Ein Rückfall auf dieses Modell würde scheitern, die Ermittlung nimmt dann "
+                                "das nächste der Reihe. Anmeldung und Konto prüfen.")
     if not z["mythos_frei"]:
         zeile(AUS, MODELLE["mythos"], f"nicht freigeschaltet, deshalb nicht getestet ({SETUP} --mythos)")
 
