@@ -9235,7 +9235,8 @@ def ui_vorbereiten() -> dict:
 
 def ui_ansichten(fall: "ui_daten.Fall") -> list[tuple[str, str]]:
     """Jede Ansicht eines Falls mit jedem Argument: alle Indikatoren, alle Belege, alle Rohdateien."""
-    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"), ("suche", BOESE)]
+    wege = [("uebersicht", ""), ("rapport", ""), ("indikatoren", ""), ("belege", ""), ("rohdaten", ""), ("dokumente", ""), ("ergebnisse", ""), ("suche", ""), ("suche", "alert"),
+            ("suche", BOESE)]
     wege += [("indikator", i["id"]) for i in fall.indikatoren()]
     wege += [(a, e["id"]) for e in fall.eintraege() for a in ("beleg", "roh")]
     wege += [("dokument", d["name"]) for d in fall.dokumente() if d["html"]]
@@ -9528,7 +9529,9 @@ def _():
     assert eingesetzt and eingesetzt <= {"daten.html", "d.html", "d.feld", 'd.tafel || ""', 'd.pflicht || ""'}, f"eingesetzt wird nur HTML aus Antworten des eigenen Servers: {eingesetzt}"
     assert skript.count("einsetzen(") == 7, "jede Stelle, die HTML einsetzt, ist oben geprüft"
     assert not re.search(r"insertAdjacentHTML|document\.write|\beval\(|new Function|outerHTML\s*=|srcdoc", skript)
-    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + lesen(PROJEKT / "tools" / "ui" / "app.css") + seite_) if not a.startswith("http://www.w3.org/")]
+    # Beide Stildateien der Oberfläche: Bis zum 28.11.2026 fehlte hier die der Bedienung. Aufgehalten hätte die Content-Security-Policy eine fremde Adresse dort trotzdem
+    stile_ = lesen(PROJEKT / "tools" / "ui" / "app.css") + lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+    fremd_ = [a for a in re.findall(r"https?://[^\s\"'`)]+", skript + stile_ + seite_) if not a.startswith("http://www.w3.org/")]
     assert not fremd_, f"Die Oberfläche nennt fremde Adressen: {fremd_[:3]}"
     assert re.findall(r"<script[^>]*>", seite_) == ['<script src="/app.js">'] and "csvSicher" in skript and "[=+\\-@" in skript
 
@@ -9568,12 +9571,17 @@ def _():
             and "img-src 'self'" in csp and "form-action 'none'" in csp and "http" not in csp, csp
         liste = json.loads(holen("/api/faelle")[2])
         assert {f["id"] for f in liste["faelle"]} >= {OBERFL, MUSTER, FALL} and not verstoesse(liste["html"], "x")
+        # dazu je Fall Stand und Stufe der Lage und einmal die Zahl der bereiten Quellen (für die Leiste). Die übrigen Schlüssel bleiben
+        muster_ = next(f for f in liste["faelle"] if f["id"] == MUSTER)
+        assert (muster_["stand"], muster_["stufe"]) == ("✓ abgeschlossen", "gut") and all({"stand", "stufe", "titel", "eroeffnet"} <= set(f) for f in liste["faelle"]), muster_
+        assert liste["quellen"] == {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())} and set(liste) == {"titel", "html", "faelle", "quellen"}
         for fall in (u["fall"], u["muster"]):
             q = urllib_quote(fall.id)
-            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):
+            for name in ("kopf", "spur", "spur?ab=3", "spur?ab=unsinn", "verlauf", "verlauf?v=7", "verlauf?v=unsinn", "ermittlung", "bedienen", "freigaben", "zurueck", "akten",
+                         "ergebnisse"):
                 status, kopf, inhalt = holen(f"/api/fall/{q}/{name}")
                 assert status == 200 and json.loads(inhalt), f"{fall.id} {name}: {status}"
-                if name in ("ermittlung", "bedienen", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
+                if name in ("ermittlung", "bedienen", "freigaben", "zurueck", "akten", "ergebnisse"):       # die Bildschirme der Bedienung: im Modus «nur lesen» ohne Formular
                     assert not verstoesse(json.loads(inhalt)["html"], fall.id) and not {"form", "input", "textarea"} & Seite(json.loads(inhalt)["html"]).namen(), name
                 gezaehlt += 1
             for teile in ("unterlagen", "unterlagen,sitzung", "unterlagen,sitzung,akte"):       # das Archiv entsteht im Speicher: Auch es schreibt nichts
@@ -9681,11 +9689,14 @@ def _():
     neu = {s["name"]: s for s in ui_daten.Fall("LEER-0001").schritte()}
     assert neu["Fall angelegt"]["erledigt"] and neu["Fall angelegt"]["aktuell"], neu["Fall angelegt"]
     assert not any(s["erledigt"] for name, s in neu.items() if name != "Fall angelegt"), [name for name, s in neu.items() if s["erledigt"]]
-    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
+    for ansicht_ in ("uebersicht", "rapport", "indikatoren", "belege", "rohdaten", "dokumente"):       # auch ein leerer Fall lässt sich ansehen
         assert ui_server.ANSICHTEN[ansicht_][1](ui_daten.Fall("LEER-0001"), ""), ansicht_
     plattform.baum_loeschen(leer)
     kopf = Seite(ui_seiten.kopf(muster)).text
-    assert MUSTER in kopf and all(s in kopf for s in ui_daten.SCHRITTE) and all(f["name"] in kopf for f in muster.freigaben()), "Kopf: Fall-ID, Freigaben und Schritte"
+    # Die Freigaben stehen im Kopf, wie ein Mensch sie nennt (Aktive Massnahmen, Dark Web, Kontoabfragen). Bis zum 28.11.2026 standen dort die Schlüssel aus fall.json
+    assert set(ui_seiten.FREIGABE_NAME) == {f["name"] for f in muster.freigaben()}, "jede Freigabe hat einen Namen für die Anzeige"
+    assert MUSTER in kopf and all(s in kopf for s in ui_daten.SCHRITTE) and all(ui_seiten.FREIGABE_NAME[f["name"]] in kopf for f in muster.freigaben()), \
+        "Kopf: Fall-ID, Freigaben und Schritte"
     # Passt das gespeicherte Dokument noch zu den Daten?
     assert all(d["aktuell"] for d in muster.dokumente() if d["html"]) and [d["name"] for d in muster.dokumente()] == ["Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"]
     letzter = kette_pruefen(MUSTER)["letzter_hash"]
@@ -9715,6 +9726,379 @@ def _():
         assert "älter als die Daten" in ui_seiten.dokumente_seite(ui_daten.Fall("KOPIE-2026-001")) and "älter als die Daten" in ui_seiten.uebersicht(ui_daten.Fall("KOPIE-2026-001"))
     finally:
         plattform.baum_loeschen(kopie)
+
+
+@test("Oberfläche, Lage: Eine Regel sagt, wie der Fall steht und was als Nächstes dran ist. Zwölf Zeilen, die erste zutreffende gilt, "
+      "bedienbar und im Modus «nur lesen». Der Knopf führt in eine Ansicht, die es gibt, und das Fallband zeigt nichts Ausführbares")
+def _():
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    angelegt: list[Path] = []
+
+    def akte(kennung: str, dokument: str = "", geprueft: bool = True) -> Path:
+        """Eine künstliche Fallakte: leer, oder mit einem Dokument im Eingang (durch die PII-Prüfung gegangen oder von Hand kopiert)."""
+        pfad = PROJEKT / "faelle" / kennung
+        angelegt.append(pfad)
+        for ordner in fallwerkzeug.UNTERORDNER:
+            (pfad / ordner).mkdir(parents=True)
+        fallwerkzeug.schreiben(pfad / "fall.json", {"fall_id": kennung, "titel": "Lage " + kennung, "freigaben": {}})
+        if dokument:
+            plattform.text_schreiben(pfad / "eingang" / dokument, "Rapport: [PERSON_01] meldet einen Vorfall.\n")
+        if dokument and geprueft:
+            summe = hashlib.sha256((pfad / "eingang" / dokument).read_bytes()).hexdigest()
+            plattform.text_schreiben(pfad / "eingang" / ".freigabe.json", json.dumps({"dateien": {dokument: {"sha256": summe, "ergebnis": "sauber"}}}))
+        return pfad
+
+    def abfrage(kennung: str) -> Path:
+        """Ein Protokolleintrag mit Rohdatei, geschrieben vom Gateway selbst: Die Kette stimmt. Zurück kommt die Rohdatei."""
+        e = ui_eintrag(kern.fall_laden(kennung), "shodan_internetdb", "Shodan InternetDB", "203.0.113.7", {"ip": "203.0.113.7", "ports": [443]})
+        return PROJEKT / "faelle" / kennung / e["antwort"]["rohdaten"]
+
+    def veraendern(roh: Path) -> None:
+        os.chmod(roh, 0o644)
+        plattform.text_schreiben(roh, lesen(roh) + " ")
+
+    sitzung = {name: {"status": name, "lage": satz, "unterlagen": "", "verlauf": []} for name, satz in (
+        ("wartet", "Die Ermittlung wartet auf dich: Sie hat eine Frage."), ("fehler", "Die Ermittlung ist abgebrochen. Der Grund steht im Verlauf."),
+        ("laeuft", "Die Ermittlung läuft. 12 Schritte bisher."), ("angehalten", "Die Ermittlung ist angehalten. «Fortsetzen» nimmt sie wieder auf, eine Nachricht auch."))}
+    belege = ui_seiten.ZIEL_BELEGE
+    try:
+        # ---- Je Regel eine Fallakte, die genau sie auslöst. Die Regeln zur Sitzung (2, 4, 5, 6) brauchen keine echte Sitzung: nur ihr Wörterbuch
+        akte("LAGE-0001", "rapport-01.txt")                     # 1: eine Rohdatei wurde nach der Abfrage verändert
+        veraendern(abfrage("LAGE-0001"))
+        akte("LAGE-0003", "von hand.txt", geprueft=False)       # 3: ein Dokument, das nicht durch die PII-Prüfung ging
+        klartext = akte("LAGE-0007", "rapport-01.txt")          # 7: Die Ermittlung meldet eine geschützte Angabe im Klartext
+        plattform.text_schreiben(klartext / "arbeitsstand" / "klartext.json", json.dumps({"stellen": [{"dokument": "rapport-01.txt", "zeile": 5, "was": "Telefonnummer"}]}))
+        akte("LAGE-0008")                                       # 8: leere Akte
+        akte("LAGE-0009", "rapport-01.txt")                     # 9: Akten liegen bereit, ermittelt wurde noch nicht
+        akte("LAGE-0010", "rapport-01.txt")                     # 10: Einträge im Protokoll, noch kein Abschlussrapport
+        abfrage("LAGE-0010")
+        veraltet = akte("LAGE-0011", "rapport-01.txt")          # 11: Der Abschlussrapport nennt einen Kettenwert, der nicht mehr der letzte ist
+        abfrage("LAGE-0011")
+        plattform.text_schreiben(veraltet / "rapport" / "Abschlussrapport.html", "<p>Letzter Kettenwert: <span class='mono'>" + "0" * 64 + "</span></p>")
+        assert ui_daten.Fall("LAGE-0011").kette()["ok"] and ui_daten.Fall("LAGE-0011").dokumente()[0]["aktuell"] is False, ui_daten.Fall("LAGE-0011").dokumente()[0]
+        assert not ui_daten.Fall("LAGE-0001").kette()["ok"] and ui_daten.Fall("LAGE-0010").kette()["ok"], "die künstlichen Fallakten stehen nicht so da wie gedacht"
+        # Fall, Sitzung, erwartet bedienbar, erwartet im Modus «nur lesen»: je (Regel, Wort, Knopf, Ziel)
+        zwoelf = (12, "abgeschlossen", "Rapport lesen", "rapport")
+        faelle_ = [
+            ("LAGE-0001", None, (1, "Kette gebrochen", "Belege ansehen", belege), (1, "Kette gebrochen", "Belege ansehen", belege)),
+            (MUSTER, sitzung["wartet"], (2, "wartet auf dich", "Rückfrage beantworten", "ermittlung"), zwoelf),
+            ("LAGE-0003", None, (3, "Akten ungeprüft", "Ansehen und bereinigen", "akten"), (3, "Akten ungeprüft", "Akten ansehen", "akten")),
+            (MUSTER, sitzung["fehler"], (4, "abgebrochen", "Zur Ermittlung", "ermittlung"), zwoelf),
+            (MUSTER, sitzung["laeuft"], (5, "läuft", "Zusehen", "ermittlung"), zwoelf),
+            (MUSTER, {"status": "beendet", "unterlagen": "laeuft", "lage": "Der Auftrag ist zu Ende. Die Unterlagen werden erzeugt."}, (5, "läuft", "Zusehen", "ermittlung"), zwoelf),
+            (MUSTER, sitzung["angehalten"], (6, "angehalten", "Zur Ermittlung", "ermittlung"), zwoelf),
+            ("LAGE-0007", None, (7, "Angaben im Klartext", "Zu den Akten", "akten"), (7, "Angaben im Klartext", "Akten ansehen", "akten")),
+            ("LAGE-0008", None, (8, "ohne Akten", "Akten aufnehmen", "akten"), (8, "ohne Akten", "Akten ansehen", "akten")),
+            ("LAGE-0009", None, (9, "nicht begonnen", "Zur Ermittlung", "ermittlung"), (9, "nicht begonnen", "", "")),
+            ("LAGE-0010", None, (10, "nicht abgeschlossen", "Zur Ermittlung", "ermittlung"), (10, "nicht abgeschlossen", "Belege ansehen", belege)),
+            ("LAGE-0011", None, (11, "Unterlagen veraltet", "Zu den Ergebnissen", "ergebnisse"), (11, "Unterlagen veraltet", "Ergebnisse ansehen", "ergebnisse")),
+            (MUSTER, None, zwoelf, zwoelf),
+            (MUSTER, {"status": "beendet", "unterlagen": "bereit", "lage": "Die Ermittlung ist abgeschlossen. Die Unterlagen liegen unter «Ergebnisse»."}, zwoelf, zwoelf)]
+        gesehen = set()
+        ansichten = set(ui_server.ANSICHTEN) | {"akten", "ermittlung", "bedienen", "freigaben"}       # was der Server unter /api/fall/<Fall-ID>/… als Ansicht baut
+        schluessel = {"regel", "stufe", "zeichen", "wort", "satz", "unterzeile", "knopf", "ziel", "zweit", "zweit_ziel", "laut_akte", "hinweise"}
+        for kennung, s, erwartet_b, erwartet_l in faelle_:
+            for bedienbar, erwartet in ((True, erwartet_b), (False, erwartet_l)):
+                fall = ui_daten.Fall(kennung)
+                lage = ui_seiten.lage(fall, s if bedienbar else None, bedienbar)
+                ist = (lage["regel"], lage["wort"], lage["knopf"], lage["ziel"])
+                assert ist == erwartet and set(lage) == schluessel, f"{kennung}, Sitzung {s and s['status']}, bedienbar {bedienbar}: {ist} statt {erwartet}"
+                assert lage["laut_akte"] is (s is None or not bedienbar) and lage["stufe"] in ui_seiten.LAGE_MARKE and lage["satz"], lage
+                assert not lage["ziel"] or lage["ziel"] in ansichten, f"Der Knopf führt in eine Ansicht, die es nicht gibt: {lage['ziel']}"
+                assert not lage["zweit_ziel"] or lage["zweit_ziel"] in ansichten or lage["zweit_ziel"] in ("#/fehler", "sprung:offene-punkte"), lage["zweit_ziel"]
+                # Im Modus «nur lesen» gibt es keine Sitzung. Bekäme die Regel trotzdem eine gereicht, greifen ihre Zeilen 2, 4, 5 und 6 nicht
+                assert bedienbar or ui_seiten.lage(fall, s, False)["regel"] == erwartet[0], "ohne Bedienung greifen die Regeln zur Sitzung nicht"
+                html_ = ui_seiten.kopf(fall, lage)
+                seite = Seite(html_)
+                assert not verstoesse(html_, kennung), (kennung, verstoesse(html_, kennung)[:3])
+                assert kennung in seite.text and lage["wort"] in seite.text and lage["satz"] in seite.text and ("laut Akte" in seite.text) is lage["laut_akte"], seite.text[:300]
+                knoepfe = [a for t, a in seite.elemente if t == "a" and "haupt" in a.get("class", "").split()]
+                # Genau ein gefüllter Knopf, oder keiner. Er ist ein Verweis: Er führt hin und löst nichts aus
+                assert [(a["href"], a.get("data-naechster")) for a in knoepfe] == ([(f"#/fall/{kennung}/{lage['ziel']}", lage["ziel"])] if lage["knopf"] else []), knoepfe
+                assert not {"form", "input", "button"} & seite.namen(), "Das Fallband enthält kein Formular"
+                gesehen.add((lage["regel"], bedienbar))
+        assert {r for r, b in gesehen if b} == set(range(1, 13)) and {r for r, b in gesehen if not b} == {1, 3, 7, 8, 9, 10, 11, 12}, sorted(gesehen)
+        # ---- Wortlaute, an denen andere Stellen hängen, und was der Knopf nie heisst
+        neun = ui_seiten.lage(ui_daten.Fall("LAGE-0009"), None, False)
+        assert neun["satz"].endswith("Ermittelt wird in der bedienbaren Oberfläche.") and not neun["unterzeile"], neun
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0009"), None, True)["unterzeile"] == "Dort startest du sie. Freigaben und Pflichtquellen sind freiwillig."
+        drei = ui_seiten.lage(ui_daten.Fall("LAGE-0003"), None, True)
+        assert drei["satz"].startswith("Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist") and "von hand" not in ui_seiten.kopf(ui_daten.Fall("LAGE-0003"), drei), \
+            "Die Oberfläche nennt die Zahl der ungeprüften Dokumente, nicht ihre Namen"
+        assert "PII-Prüfung" not in ui_seiten.kopf(muster), "ohne ungeprüftes Dokument steht der Satz nicht im Kopf"
+        for kennung, s, _b, _l in faelle_:
+            for bedienbar in (True, False):
+                knopf = ui_seiten.lage(ui_daten.Fall(kennung), s, bedienbar)["knopf"]
+                assert not re.search(r"starten|erzeugen|löschen|entziehen", knopf), f"Der Knopf führt hin, er löst nichts aus: {knopf}"
+        # ---- Die erste zutreffende Regel gilt. Was sonst Aufmerksamkeit braucht, steht als Hinweis da und im aufgeklappten Feld des Kopfs
+        beides = ui_seiten.lage(ui_daten.Fall("LAGE-0003"), sitzung["wartet"], True)
+        assert beides["regel"] == 2 and beides["hinweise"] == [drei["satz"]] and drei["satz"] in Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0003"), beides)).text, beides
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0001"), sitzung["wartet"], True)["regel"] == 1, "eine gebrochene Kette geht allem vor"
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0011"), sitzung["laeuft"], True)["hinweise"] == ["Die Unterlagen sind älter als die Daten."]
+        # ---- Rückfragen, die ohne Antwort verfallen sind: gezählt im Verlauf der Sitzung, mit der Frist, die der Server reicht
+        verlauf = [{"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "12:03:10"}, {"art": "rueckfrage", "entscheid": "erlaubt", "zeit": "12:09:00"},
+                   {"art": "schritt", "zeit": "12:10:00"}, {"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "12:14:55"}]
+        verfallen = ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf}, True, frist_min=45)["hinweise"]
+        assert verfallen == ["2 Rückfragen blieben ohne Antwort, die letzte von 12:14. Eine Rückfrage verfällt nach 45 Minuten."], verfallen
+        assert ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf[:1]}, True)["hinweise"] == ["1 Rückfrage blieb ohne Antwort, um 12:03. Eine Rückfrage verfällt nach 30 Minuten."]
+        assert ui_seiten.lage(muster, {**sitzung["laeuft"], "verlauf": verlauf[1:3]}, True)["hinweise"] == []
+        # ---- Der Kopf im Einzelnen: Hervorgehoben ist der nächste offene Schritt, nicht der letzte erledigte. Keine Dateinamen als Erkennung
+        leer = Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0008")))
+        schritte = [a for t, a in leer.elemente if t == "li" and (a.get("class") or "-").split()[0] in ("erledigt", "offen", "uebersprungen")]
+        assert [a["class"] for a in schritte] == ["erledigt", "offen naechster", "offen", "offen", "offen", "offen"] and [a.get("aria-current") for a in schritte][1] == "step", schritte
+        assert "Fallakte angelegt" in leer.text and "fall.json" not in leer.text and "1 von 6 Schritten" in leer.text and "Freigaben: keine erteilt" in leer.text, leer.text[:400]
+        voll = Seite(ui_seiten.kopf(muster))
+        assert "5 von 6 Schritten" in voll.text and "MUSTER: erfundener Fall" in voll.text and not [a for t, a in voll.elemente if a.get("aria-current")], \
+            "Im Musterfall ist der letzte Schritt erledigt: Keiner ist der nächste"
+        assert f"{len(muster.eintraege())} Einträge" in voll.text and "✓ unversehrt" in voll.text and "✕ gebrochen" in Seite(ui_seiten.kopf(ui_daten.Fall("LAGE-0001"))).text
+        # Erteilte Freigaben stehen in der Zeile beim Namen, mit «durch wen». Dark Web ohne Untersuchungsbereich sucht nicht: Das steht eigens da
+        frei = akte("LAGE-0020")
+        fallwerkzeug.schreiben(frei / "fall.json", {"fall_id": "LAGE-0020", "titel": "Freigaben", "freigaben": {
+            "aktiv": {"erteilt": True, "durch": "MUS", "am": "2026-11-20T09:00:00Z", "vermerk": "Auftrag vom 20.11.2026"},
+            "darkweb": {"erteilt": True, "durch": "MUS", "am": "2026-11-20T09:05:00Z", "vermerk": "Verfügung"}}})
+        erteilt = ui_daten.Fall("LAGE-0020")
+        assert [f["erteilt"] for f in erteilt.freigaben()] == [True, True, False], erteilt.freigaben()
+        text = Seite(ui_seiten.kopf(erteilt)).text
+        assert "Freigaben: Aktive Massnahmen (durch MUS)" in text and "! Dark Web: Bereich fehlt" in text and "Grundlage: Auftrag vom 20.11.2026" in text and "kein Untersuchungsbereich gewählt" in text, text
+        # ---- Was die Navigation an den Einträgen des Falls zeigt: Zeichen und Wort, und nur, wenn es etwas zu sagen gibt
+        ziele = {"freigaben": ui_seiten.ZIEL_FREIGABEN, "belege": belege}
+        assert ui_seiten.nav_stand(muster) == {"akten": "", "freigaben": "0/3", "ermittlung": None, "ergebnisse": "", "belege": len(muster.eintraege()), "ziele": ziele}
+        assert ui_seiten.nav_stand(muster, sitzung["wartet"], True)["ermittlung"] == {"zeichen": "!", "wort": "wartet auf dich", "stufe": "achtung"}
+        assert ui_seiten.nav_stand(muster, sitzung["wartet"], False)["ermittlung"] is None and ui_seiten.nav_stand(muster, sitzung["laeuft"], True)["ermittlung"]["wort"] == "läuft"
+        assert ui_seiten.nav_stand(ui_daten.Fall("LAGE-0003"))["akten"] == "✕ 1 ungeprüft" and ui_seiten.nav_stand(ui_daten.Fall("LAGE-0011"))["ergebnisse"] == "! veraltet"
+        assert ui_seiten.nav_stand(erteilt)["freigaben"] == "2/3" and set(ziele.values()) <= ansichten, "«Freigaben» und «Belege» führen in Ansichten, die es gibt"
+        assert ui_server.formulare.STATUS_WORT["wartet"] == "wartet auf dich" == ui_seiten.nav_stand(muster, sitzung["wartet"], True)["ermittlung"]["wort"], "ein Wort für einen Zustand"
+        # ---- Was gemerkt wird, und was nicht. Der Eingang: Eine umbenannte Datei hat dieselbe Grösse und Zeit, ist aber nicht mehr die geprüfte
+        neun_ = ui_daten.Fall("LAGE-0009")
+        assert ui_seiten._eingang(neun_) == (["rapport-01.txt"], []) and "eingang" in neun_._merker
+        (neun_.pfad / "eingang" / "rapport-01.txt").rename(neun_.pfad / "eingang" / "umbenannt.txt")
+        assert ui_seiten._eingang(neun_) == ([], ["umbenannt.txt"]) and ui_seiten.lage(neun_)["regel"] == 3, "Der Merker des Eingangs muss den Namen der Dateien kennen"
+        (neun_.pfad / "eingang" / "umbenannt.txt").rename(neun_.pfad / "eingang" / "rapport-01.txt")
+        assert ui_seiten.lage(neun_)["regel"] == 9
+        # Die Kette: Für die Liste der Fälle (leicht) gilt der Stand der letzten Prüfung, solange das Protokoll gleich bleibt. Ohne frühere Prüfung wird geprüft
+        akte("LAGE-0012", "rapport-01.txt")
+        roh = abfrage("LAGE-0012")
+        offen_ = ui_daten.Fall("LAGE-0012")
+        assert ui_seiten.lage(offen_, leicht=True)["regel"] == 10 and "kette" in offen_._merker
+        veraendern(roh)
+        assert ui_seiten._kette_ruhig(offen_)["ok"] is True and ui_seiten.lage(offen_, leicht=True)["regel"] == 10, "leicht prüft die Rohdateien nicht neu"
+        assert ui_seiten.lage(ui_daten.Fall("LAGE-0012"), leicht=True)["regel"] == 1, "ohne gemerkten Stand prüft auch die leichte Fassung die Kette"
+        abfrage("LAGE-0012")        # das Protokoll wächst: Der gemerkte Stand gilt nicht mehr, auch die leichte Fassung prüft neu
+        assert ui_seiten.lage(offen_, leicht=True)["regel"] == 1, "nach einem neuen Protokolleintrag gilt der alte Stand der Kette nicht mehr"
+        # Die Dokumente: gemerkt, bis sich eines von ihnen, das Protokoll oder befunde.json ändert
+        elf = ui_daten.Fall("LAGE-0011")
+        assert ui_seiten.lage(elf)["regel"] == 11 and ui_seiten._dokumente(elf) is ui_seiten._dokumente(elf), "ohne Änderung liest die Oberfläche die Dokumente nicht neu"
+        letzter = kette_pruefen("LAGE-0011")["letzter_hash"]
+        plattform.text_schreiben(veraltet / "rapport" / "Abschlussrapport.html", f"<p>Letzter Kettenwert: <span class='mono'>{letzter}</span></p>")
+        assert ui_seiten.lage(elf)["regel"] == 12, "ein neu erzeugtes Dokument gilt sofort"
+        abfrage("LAGE-0011")
+        assert ui_seiten.lage(elf)["regel"] == 11, "ein neuer Protokolleintrag macht das Dokument älter als die Daten"
+        # ---- Die Startseite: «Braucht dich» nach Regel, je Fall Stand und nächster Schritt. Eine Fallakte, die sich nicht lesen lässt, bricht sie nicht
+        kaputt = akte("LAGE-0030")
+        os.chmod(kaputt / "fall.json", 0o644)
+        plattform.text_schreiben(kaputt / "fall.json", "{kaputt")
+        grenze = ui_seiten.FAELLE_GRENZE
+        ui_seiten.FAELLE_GRENZE = 10_000        # im Wegwerf-Projekt liegen viele Fälle ohne Eröffnungsdatum: Sie stünden sonst hinter der Grenze
+        try:
+            stand = ui_seiten.faelle_stand()
+            text = Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
+        assert ui_seiten.stand_text(stand["LAGE-0001"]) == "✕ Kette gebrochen" and ui_seiten.stand_text(stand["LAGE-0003"]) == "! Akten ungeprüft", stand["LAGE-0001"]
+        assert ui_seiten.stand_text(stand["LAGE-0030"]) == "– Fallakte nicht lesbar" and stand["LAGE-0030"]["lage"] is None and ui_seiten.stand_text(stand[MUSTER]) == "✓ abgeschlossen"
+        braucht = text[text.index("Braucht dich ("):text.index("Fälle (")]
+        assert braucht.index("LAGE-0001") < braucht.index("LAGE-0003") < braucht.index("LAGE-0007") and MUSTER not in braucht and "LAGE-0030" not in braucht, braucht[:400]
+        assert "– Fallakte nicht lesbar" in text and "Ansehen und bereinigen" not in text and "Akten ansehen" in braucht, "nur lesen: Der Knopf führt zum Ansehen"
+        ui_seiten.FAELLE_GRENZE = 0         # über der Grenze rechnet die Liste nichts: Der Stand steht beim Öffnen da
+        try:
+            assert all(not e["gerechnet"] and e["lage"] is None for e in ui_seiten.faelle_stand().values()) and "Stand: beim Öffnen" in Seite(ui_seiten.faelle_seite()).text
+        finally:
+            ui_seiten.FAELLE_GRENZE = grenze
+        # ---- Der Server reicht Sitzung und Modus durch und gibt dem Skript dieselbe Aussage mit: lage und nav neben html, titel, indikatoren
+        server = ui_server.starten(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+            c.request("GET", f"/api/fall/{MUSTER}/kopf")
+            antwort = json.loads(c.getresponse().read())
+            c.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert set(antwort) == {"html", "titel", "indikatoren", "lage", "nav"} and antwort["html"] == ui_seiten.kopf(muster, ui_seiten.lage(muster)), sorted(antwort)
+        assert antwort["lage"] == {"regel": 12, "stufe": "gut", "zeichen": "✓", "wort": "abgeschlossen", "ziel": "rapport"}, antwort["lage"]
+        # nav: was die Leiste an den Einträgen des Falls zeigt, dazu die Zahl an «Quellen». Ein Fenster, das direkt im Fall öffnet, holt die Liste der Fälle nie
+        assert antwort["nav"] == {**ui_seiten.nav_stand(muster), "quellen": {"bereit": ui_seiten.quellen_zahlen()["bereit"], "alle": len(ui_daten.quellen())}}, antwort["nav"]
+        quelle = lesen(PROJEKT / "tools" / "ui" / "server.py")
+        assert "seiten.lage(fall, sitzung, bedienbar, frist_min=sitzung_modul.WARTEZEIT // 60)" in quelle and "sitzung_modul.stand(self.bedienung, fall.id)" in quelle, \
+            "Der Zweig kopf reicht Sitzung, Modus und die Frist der Rückfrage durch"
+    finally:
+        for pfad in angelegt:
+            plattform.baum_loeschen(pfad)
+
+
+@test("Lage, Fremdinhalt: Was die Sitzung zur Lage sagt, kann aus einer Quelle stammen. Im Fallband steht es als Text und wird nie ausgeführt")
+def _():
+    u = ui_vorbereiten()
+    # Die Lage der Sitzung nennt den letzten Schritt der Ermittlung (tools/ui/sitzung.py, lage): Ziel und Titel darin kommen von fremden Seiten
+    for status in ("laeuft", "wartet", "fehler", "angehalten"):
+        sitzung = {"status": status, "lage": "Die Ermittlung läuft. Gerade: " + BOESE, "unterlagen": "",
+                   "verlauf": [{"art": "rueckfrage", "entscheid": "nicht beantwortet", "zeit": "<b>12"}]}
+        for fall in (u["fall"], u["muster"]):
+            lage = ui_seiten.lage(fall, sitzung, True)
+            assert BOESE in lage["satz"] and lage["regel"] in (2, 4, 5, 6), lage
+            html_ = ui_seiten.kopf(fall, lage)
+            seite = Seite(html_)
+            assert not verstoesse(html_, fall.id), verstoesse(html_, fall.id)[:3]
+            assert "<script>alert(1)</script>" in seite.text and BOESE in seite.text and "<b>12" in seite.text, f"{status}: Der Satz der Sitzung steht nicht als Text im Kopf"
+            assert not {"script", "img", "b"} & seite.namen() and "<script" not in html_ and "<img" not in html_, sorted(seite.namen())
+    # Auch der Titel des Falls ist frei eingetippt: Er steht im Feld als Text und in einem Merkmal der Zeile (für den Druck), nirgends als Markup
+    seite = Seite(ui_seiten.kopf(u["fall"]))
+    zeile = next(a for t, a in seite.elemente if t == "div" and a.get("class") == "fallzeile")
+    assert zeile["data-titel"] == "Oberfläche " + BOESE and zeile["data-fall"] == OBERFL and "Oberfläche " + BOESE in seite.text and not {"script", "img"} & seite.namen()
+
+
+@test("Oberfläche, Vor dem Start und Belege: «Vor dem Start» nennt Akten, Freigaben, Pflichtquellen, Quellen und Abrechnung je mit Zeichen, Satz und Weg, "
+      "und arbeitet die Ermittlung, bleibt nur die Auswahl. Eine lange Meldung in «Belege» steht ganz im Schild, ein Beleg nennt Ergebnis und Kettenprüfung "
+      "einmal, eine Freigabe ihren Namen einmal. Das Skript hält Start, Knöpfe, Rückfrage-Fenster und das Nachführen der Belege")
+def _():
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+    angelegt: list[Path] = []
+
+    def akte(kennung: str, dokument: str = "", geprueft: bool = True, freigaben: dict | None = None) -> "ui_daten.Fall":
+        """Eine künstliche Fallakte wie im Test «Lage»: leer oder mit einem Dokument im Eingang, dazu die Freigaben in fall.json."""
+        pfad = PROJEKT / "faelle" / kennung
+        angelegt.append(pfad)
+        for ordner in fallwerkzeug.UNTERORDNER:
+            (pfad / ordner).mkdir(parents=True)
+        fallwerkzeug.schreiben(pfad / "fall.json", {"fall_id": kennung, "titel": "Vor dem Start " + kennung, "freigaben": freigaben or {}})
+        if dokument:
+            plattform.text_schreiben(pfad / "eingang" / dokument, "Rapport: [PERSON_01] meldet einen Vorfall.\n")
+        if dokument and geprueft:
+            summe = hashlib.sha256((pfad / "eingang" / dokument).read_bytes()).hexdigest()
+            plattform.text_schreiben(pfad / "eingang" / ".freigabe.json", json.dumps({"dateien": {dokument: {"sha256": summe, "ergebnis": "sauber"}}}))
+        return ui_daten.Fall(kennung)
+
+    def zeilen(html_: str) -> dict[str, tuple[str, str, str]]:
+        """Je Zeile von «Vor dem Start»: Name -> (Zeichen, Satz, Ziel des Wegs). Das Zeichen ist für Vorleseprogramme verborgen, der Satz sagt es in Worten."""
+        aus = {}
+        for li in re.findall(r'<li class="vor-zeile"[^>]*>(.*?)</li>', html_, re.S):
+            name = re.search(r'<b class="vor-name">(.*?)</b>', li)
+            zeichen = re.search(r'<span class="vor-zeichen[^"]*" aria-hidden="true">(.*?)</span>', li)
+            satz = re.search(r'<span class="vor-satz[^"]*">(.*?)</span>', li)
+            weg = re.search(r'<a class="vor-weg" href="([^"]*)">', li)
+            aus[html_unescape(name.group(1)) if name else "Abrechnung"] = (zeichen.group(1) if zeichen else "", html_unescape(re.sub(r"<[^>]+>", "", satz.group(1))) if satz else "",
+                                                                           weg.group(1) if weg else "")
+        return aus
+    try:
+        q = ui_seiten.quellen_zahlen()
+        quellen = f'{q["bereit"]} von {q["alle"]} bereit'
+        am = "2026-11-20T09:00:00Z"
+        faelle_ = {
+            "VOR-0001": (akte("VOR-0001"), ("○", "Im Fall liegt noch kein Dokument.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0002": (akte("VOR-0002", "rapport-01.txt"), ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("○", "keine erteilt (freiwillig)")),
+            "VOR-0003": (akte("VOR-0003", "von hand.txt", geprueft=False), ("✕", "1 Dokument im Fall, davon 1 nicht durch die PII-Prüfung gegangen", "akten"),
+                         ("○", "keine erteilt (freiwillig)")),
+            "VOR-0004": (akte("VOR-0004", "rapport-01.txt", freigaben={"aktiv": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Auftrag"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("✓", "Aktive Massnahmen (durch MUS) erteilt.")),
+            "VOR-0005": (akte("VOR-0005", "rapport-01.txt", freigaben={"darkweb": {"erteilt": True, "durch": "MUS", "am": am, "vermerk": "Verfügung"}}),
+                         ("✓", "1 Dokument im Fall, geprüft.", "akten"), ("!", "Dark Web ist erteilt, aber ohne Untersuchungsbereich: So sucht Robin nicht."))}
+        for kennung, (fall, (a_zeichen, a_satz, a_ziel), (f_zeichen, f_satz)) in faelle_.items():
+            html_ = ui_formulare.vor_dem_start(fall, False, "Abrechnung: Probe " + BOESE)
+            z = zeilen(html_)
+            assert list(z) == ["Akten", "Freigaben", "Quellen", "Abrechnung"], (kennung, list(z))
+            assert z["Akten"][0] == a_zeichen and z["Akten"][1].startswith(a_satz) and z["Akten"][2] == f"#/fall/{kennung}/{a_ziel}", (kennung, z["Akten"])
+            assert z["Freigaben"][:2] == (f_zeichen, f_satz) and z["Freigaben"][2] == f"#/fall/{kennung}/{ui_seiten.ZIEL_FREIGABEN}", (kennung, z["Freigaben"])
+            assert z["Quellen"][1].startswith(quellen) and z["Quellen"][2] == "#/quellen" and z["Abrechnung"] == ("", "Abrechnung: Probe " + BOESE, ""), (kennung, z)
+            assert 'id="abrechnung"' in html_ and " data-pflicht " in html_ and "data-arbeitet" not in html_.split(">", 1)[0], kennung
+            assert not verstoesse(html_, kennung) and "<script>" not in html_, verstoesse(html_, kennung)[:3]
+            # Arbeitet die Ermittlung, trägt der Block das Merkmal: Dann bleibt nur die Auswahl der Pflichtquellen stehen (Stilregel), und sie ruht
+            arbeitet = ui_formulare.vor_dem_start(fall, True)
+            assert "data-arbeitet" in arbeitet.split(">", 1)[0] and " data-pflicht " in arbeitet and 'id="abrechnung"' not in arbeitet, kennung
+        stil = lesen(PROJEKT / "tools" / "ui" / "bedienung.css")
+        assert "section.vor-start[data-arbeitet]>h2,section.vor-start[data-arbeitet] li.vor-zeile{display:none}" in stil
+        # Die Ansicht «Ermittlung» in der Reihenfolge des Gebrauchs: Stand, Vor dem Start, Chat, wer woran arbeitet, eingeklappt was beim Start geschieht
+        seite_ = ui_formulare.ermittlung_seite(faelle_["VOR-0002"][0], object(), None)
+        stellen = [seite_.index(s) for s in ('id="ermittlung"', "data-vor-start", "data-chat ", 'id="ermittlung-wer"', "Was beim Start geschieht")]
+        assert stellen == sorted(stellen), stellen
+        assert not [a for t, a in Seite(seite_).elemente if "haupt" in a.get("class", "").split()], "den gefüllten Knopf setzt das Skript, der Server keinen"
+        # Belege: Die Meldung steht am Bildschirm auf einer Zeile. Ist sie länger als die Spalte, trägt sie das Schild mit dem ganzen Text und den Fokus
+        fall = u["fall"]
+        belege = Seite(ui_seiten.belege_seite(fall))
+        meldungen = {a.get("data-schild"): a for t, a in belege.elemente if t == "span" and "meldung" in a.get("class", "").split()}
+        lang = next(e for e in fall.eintraege() if e["id"] == u["ids"]["fehler"])["fehler"]
+        assert len(lang) > ui_seiten.MELDUNG_ZEICHEN and lang in meldungen and meldungen[lang].get("tabindex") == "0", sorted(map(str, meldungen))
+        assert None in meldungen and "Freigabe 'aktiv' fehlt" in belege.text, "eine kurze Meldung steht ganz da, ohne Schild"
+        assert "@media screen{table[data-name=\"Belege\"] .meldung{" in lesen(PROJEKT / "tools" / "ui" / "app.css")
+        # Ein Beleg nennt Ergebnis und Kettenprüfung zuoberst, einmal. Die Rohdatei behält beides (dort steht keine Kennzeile)
+        muster = u["muster"]
+        mit_roh = next(e["id"] for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
+        beleg_html, roh_html = ui_seiten.beleg_seite(muster, mit_roh), ui_seiten.roh_seite(muster, mit_roh)
+        assert Seite(beleg_html).text.count("passt zur Kette") == 1 and "<b>Ergebnis</b>" not in beleg_html and "Die Prüfsumme der Rohdatei stimmt" in beleg_html, mit_roh
+        assert "<b>Ergebnis</b>" in roh_html and "✓ passt zur Kette" in roh_html and '<div class="kopf-breit"><b>Ziel</b>' in beleg_html + roh_html
+        # Eine Freigabe nennt ihren Namen einmal: Der Satz des Rapports beginnt bei «Aktive Massnahmen» mit ihm, die Oberfläche lässt ihn dort weg
+        assert ui_seiten.freigabe_was("aktiv") == "Das Ziel wird aufgerufen und kann das bemerken." and ui_seiten.rapport.FREIGABE_TEXT["aktiv"].startswith("Aktive Massnahmen: ")
+        assert ui_seiten.freigabe_was("darkweb") == ui_seiten.rapport.FREIGABE_TEXT["darkweb"], "ein Satz, der nicht mit dem Namen beginnt, bleibt ganz"
+        for html_ in (ui_formulare.bedienen_seite(muster, None, teil="freigaben"), ui_formulare.bedienen_seite(muster, object(), teil="freigaben"), ui_seiten.kopf(muster)):
+            assert "Aktive Massnahmen: " not in html_ and "Das Ziel wird aufgerufen und kann das bemerken." in html_
+        # Das Skript (kein Test führt es aus: hier seine Bruchstücke im Wortlaut). Vor dem ersten Start heisst der grosse Chat «Ermittlung starten», ohne
+        # leeren Verlauf und ohne feste Höhe. Gefüllt ist «Ermittlung starten» oder, bei angehaltener Sitzung, «Fortsetzen», nie im Fach. Unter den
+        # Knöpfen steht, was sie tun. «Vor dem Start» folgt dem Stand des Chats
+        js = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        for stueck in ('const start = gross && d.status === "aus" && !d.sitzung && !d.frueher && !c.knoten.size;',
+                       'if (feld.classList.contains("start") !== start) { feld.classList.toggle("start", start); chatHoehe(); }',
+                       'if (feld.classList.contains("start")) { feld.style.height = ""; return; }',
+                       '$("[data-chat-titel]", feld).textContent = start ? "Ermittlung starten" : "Chat mit der Ermittlung";',
+                       'const k = el("button", { type: "button", klasse: haupt && gross ? "haupt" : "", text });',
+                       'knopf("Ermittlung starten", () => chatSenden("ermittlung_starten", {}, "vorgaben"), true,',
+                       'knopf("Fortsetzen", () => chatSenden("ermittlung_fortsetzen", {}, ""), d.status === "angehalten",',
+                       'was = "Senden wartet auf das Ende des laufenden Auftrags.";', '"Fortsetzen: macht dort weiter. Neu starten: neue Sitzung, der Chat bleibt."',
+                       'hilfe.textContent = `${was} Strg+Eingabe löst «${erster.textContent}» aus.`;',
+                       'if (vor) vor.toggleAttribute("data-arbeitet", d.status === "laeuft" || d.status === "wartet");',
+                       # Rückfrage-Fenster: Fokus bleibt darin, nimmt ihn nur für eine neue Rückfrage, Esc wirkt wie «Erst nachsehen»
+                       'function frageKennung(html) { const m = /name="frage" value="([^"]*)"/.exec(html || ""); return m ? m[1] : ""; }',
+                       'if (neu !== alt && !ebene.hidden) fenster.focus();', '"data-spaeter": ""', 'const spaeter = $("[data-spaeter]", ebene);',
+                       'document.addEventListener("keydown", rueckfrageFokus);', 'if (e.key !== "Tab" || ebene.hidden || $(".dialog-ebene")) return;',
+                       # Belege: Kommen Einträge dazu, holt die Ansicht sie nach und behält Filter, Sortierung und Rollstand
+                       '(zustand.ansicht === "belege" ? belegeNachfuehren() : kopfLaden(fall))', "async function belegeNachfuehren() {"):
+            assert stueck in js, f"app.js: «{stueck}» fehlt"
+    finally:
+        for pfad in angelegt:
+            plattform.baum_loeschen(pfad)
+
+
+@test("Oberfläche, Verweise: Jeder Verweis in eine Ansicht des Musterfalls führt zu einer Ansicht, die es gibt. Gesammelt aus Fallband, Startseite, "
+      "jeder Ansicht und den Bildschirmen der Bedienung im Modus «nur lesen»")
+def _():
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    server = ui_server.starten(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def holen(weg: str) -> tuple[int, dict]:
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+        try:
+            c.request("GET", weg)
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            c.close()
+    try:
+        html_ = [ui_seiten.kopf(muster), ui_seiten.faelle_seite(), ui_seiten.faelle_seite(True)]
+        html_ += [ui_server.ANSICHTEN[ansicht][1](muster, arg) for ansicht, arg in ui_ansichten(muster)]
+        html_ += [holen(f"/api/fall/{MUSTER}/{name}")[1]["html"] for name in ("uebersicht", "ermittlung", "akten", "bedienen", "freigaben", "zurueck", "ergebnisse")]
+        vorne = f"#/fall/{MUSTER}"
+        ziele = sorted({a["href"] for h in html_ for t, a in Seite(h).elemente if t == "a" and (a.get("href") == vorne or a.get("href", "").startswith(vorne + "/"))})
+        arten = {z[len(vorne):].lstrip("/").split("/")[0] or "uebersicht" for z in ziele}
+        assert len(ziele) > 100 and {"uebersicht", "rapport", "indikatoren", "indikator", "beleg", "roh", "rohdaten", "ergebnisse", "dokument"} <= arten, sorted(arten)
+        for ziel in ziele:
+            status, antwort = holen(f"/api/fall/{MUSTER}/{ziel[len(vorne):].lstrip('/') or 'uebersicht'}")
+            assert status == 200 and antwort.get("html"), f"{ziel}: {status} {str(antwort)[:160]}"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @test("Oberfläche, Kennzahlen zu nicht Ausgeführtem: Die Seite «Ergebnisse» zählt wie das Ermittlungsprotokoll. Was noch laufen kann, steht für sich als "
@@ -9774,6 +10158,19 @@ def _():
     liste = ui_seiten.rohdaten_seite(fall)
     dateien = {e["antwort"]["rohdaten"] for e in fall.eintraege() if (e.get("antwort") or {}).get("rohdaten")}
     assert all(d.split("/", 1)[1] in liste for d in dateien) and len(dateien) > 100
+    # Belege: jeder Eintrag des Protokolls, auch ohne Rohdatei (Fehlschlag, abgelehnt), die neuesten zuerst. Rohdaten ist ihr zweiter Reiter
+    belege_html = ui_seiten.belege_seite(fall)
+    alle = [a["href"].rsplit("/", 1)[1] for t, a in Seite(belege_html).elemente if t == "a" and "/beleg/" in a.get("href", "")]
+    zeiten = {e["id"]: str(e.get("zeit_utc") or "") for e in fall.eintraege()}
+    assert sorted(alle) == sorted(zeiten) and ids["fehler"] in alle and [zeiten[x] for x in alle] == sorted((zeiten[x] for x in alle), reverse=True), alle[:5]
+    assert not verstoesse(belege_html, fall.id) and f'<a href="#/fall/{OBERFL}/belege" aria-current="page">' in belege_html and f'href="#/fall/{OBERFL}/belege"' in liste
+    # Ein Beleg sagt zuoberst, ob seine Rohdatei zur Kette passt, und wohin er gehört: zu welchem Indikator, in welchem Befund er angeführt ist
+    muster = u["muster"]
+    befund = muster.befunde()["befunde"][0]
+    kopf_ = Seite(ui_seiten.beleg_seite(muster, befund["belege"][0])).text
+    assert "✓ passt zur Kette" in kopf_ and "Angeführt in: " in kopf_ and befund["id"] in kopf_.split("Angeführt in: ", 1)[1][:200], kopf_[:400]
+    zu_ = next(i for i in muster.indikatoren() if muster.zu_indikator(i))
+    assert "Gehört zu: " in Seite(ui_seiten.beleg_seite(muster, muster.zu_indikator(zu_)[0]["id"])).text
     # Eine nachträglich veränderte Rohdatei fällt auf: in der Ansicht, in der Übersicht und in der Arbeitsspur
     kopie = PROJEKT / "faelle" / "KOPIE-2026-002"
     shutil.copytree(fall.pfad, kopie)
@@ -9808,6 +10205,28 @@ def _():
     stil = lesen(PROJEKT / "tools" / "ui" / "app.css")
     assert "@media print" in stil and "#nav,#spur" in stil.split("@media print")[1] and "prefers-color-scheme" in stil and "prefers-color-scheme" in lesen(PROJEKT / "tools" / "_html.py"), \
         "Druck und dunkle Darstellung"
+
+
+@test("Oberfläche, Schale: Wo echte Angaben stehen, bietet das Skript kein CSV, kein Fach, keinen Chat und kein Suchfeld an. Ein Fenster ohne Geheimnis "
+      "sperrt seine Formulare, statt sie erst beim Absenden scheitern zu lassen")
+def _():
+    from tools.ui import formulare as ui_formulare
+    js, formulare_quelle = lesen(PROJEKT / "tools" / "ui" / "app.js"), lesen(PROJEKT / "tools" / "ui" / "formulare.py")
+    # Kein CSV aus Klartext: Der Server kennzeichnet die zwei Tabellen mit echten Angaben (Akten-Eingang, Angaben und Platzhalter), das Skript baut dort
+    # keinen Knopf «CSV». Die Datei läge sonst im Ordner für Downloads, ausserhalb der geschützten Ablage
+    assert ui_formulare.ohne_csv(ui_seiten.tabelle(["A"], [["1"]], "Probe")).count("<table data-ohne-csv ") == 1
+    assert formulare_quelle.count("ohne_csv(tabelle(") == 2, "genau die zwei Tabellen mit echten Angaben"
+    assert 'ohne_csv(tabelle([ALLE, "Datei"' in formulare_quelle and 'ohne_csv(tabelle(["Platzhalter", "Klartext"' in formulare_quelle
+    assert 'const ohneCsv = tabelle.hasAttribute("data-ohne-csv");' in js
+    # Die eine Zeile, die Fach, Chat und Suche auf Klartext-Bildschirmen sperrt. Das Suchfeld (leisteBauen) und das Fach samt Chat (fachOffen) fragen sie
+    assert 'const fachFall = () => (zustand.klartext ? "" : zustand.fall || "");' in js and 'zustand.klartext = Boolean($(".klartext-band", mitte));' in js
+    assert "fall = fachFall();" in js and 'if (!fachFall()) return "";' in js
+    # Ein Fenster ohne das Geheimnis kann nichts ändern: Seine Formulare sind gesperrt (inert)
+    assert 'if (zustand.bedienung && !zustand.geheimnis) for (const form of $$("form.aktion", wurzel)) form.setAttribute("inert", "");' in js
+    # Das Gerüst: Kopfzeile und Ansage dazu, die Mitte ist der Hauptbereich und sagt nicht mehr bei jedem Wechsel die ganze Ansicht an
+    assert '<div id="leiste"></div>' in ui_server.SEITE and '<div id="ansage" class="nur-text" role="status"></div>' in ui_server.SEITE
+    mitte = re.search(r'<div id="mitte"[^>]*>', ui_server.SEITE).group(0)
+    assert 'role="main"' in mitte and 'tabindex="-1"' in mitte and "aria-live" not in mitte, mitte
 
 
 @test("Oberfläche startet mit einem Befehl und prüft sich selbst: Seiten antworten, ein fremder Host-Kopf wird abgewiesen")
@@ -9896,7 +10315,7 @@ def _():
     from tools.ui import bedienung as grenzen, sitzung as fristen
     assert f"{grenzen.DATEI_GROESSE // (1024 * 1024)} MB je Datei, {grenzen.KORB_GROESSE // (1024 * 1024)} MB und {grenzen.KORB_EINTRAEGE} Dateien je Eingang" in doku
     assert all(endung in doku for endung in gewandelt if endung != ".pdf") and "PDF" in doku and f"innert {fristen.WARTEZEIT // 60} Minuten" in doku
-    assert "Stand: 19.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
+    assert "Stand: 30.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
     assert "«So geht es»" in doku and "fragt der Start einmal danach" in doku, "die Doku nennt den Einstieg auf der ersten Seite und die Frage beim Start"
     assert "\nABRECHNUNG\n" not in doku + readme, "Platzhalter in der Dokumentation"
     # Das README nennt die Zahl der ändernden Aktionen so, wie der Code sie hat
@@ -10823,7 +11242,17 @@ def _():
     assert eintrag["erteilt"] is True and eintrag["durch"] == "MUS, Sachbearbeiter" and eintrag["weg"] == "Oberfläche" and eintrag["am"], eintrag
     assert freigabe_erteilt(json.loads(lesen(pfad / "fall.json")), "aktiv") and not freigabe_erteilt(json.loads(lesen(pfad / "fall.json")), "darkweb")
     kopf = Seite(json.loads(ui_anfrage(port, f"/api/fall/{fall}/kopf")[2])["html"]).text
-    assert "aktiv: erteilt durch MUS, Sachbearbeiter" in kopf
+    # Der Kopf nennt die Freigabe, wie ein Mensch sie nennt, mit «durch wen» in der Zeile und der Grundlage im aufgeklappten Feld.
+    # Bis zum 28.11.2026 stand dort der Schlüssel aus fall.json («aktiv: erteilt durch …»)
+    assert "Freigaben: Aktive Massnahmen (durch MUS, Sachbearbeiter)" in kopf and "durch MUS, Sachbearbeiter am " in kopf, kopf[:600]
+    assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in kopf and "aktiv: erteilt" not in kopf, kopf[:900]
+    # Die Ansicht «Freigaben»: je Freigabe eine Karte, ohne gefüllten Knopf. «Freigabe entziehen» fragt vorher nach, rot: Es löscht in der Fallakte,
+    # wer erteilt hat und auf welcher Grundlage
+    frei_html = json.loads(ui_anfrage(port, f"/api/fall/{fall}/freigaben")[2])["html"]
+    frei = Seite(frei_html)
+    entziehen = [a for t, a in frei.elemente if t == "form" and a.get("data-aktion") == "freigabe" and "entziehen" in a.get("class", "").split()]
+    assert len(entziehen) == 1 and "data-gefahr" in entziehen[0] and entziehen[0]["data-frage"].startswith(f"Freigabe «Aktive Massnahmen» für Fall {fall} entziehen?"), entziehen
+    assert "Grundlage: Auftrag der Staatsanwaltschaft vom 16.11.2026" in frei.text and not verstoesse(frei_html, fall) and not any("haupt" in a.get("class", "").split() for t, a in frei.elemente)
     assert aktion("freigabe", {"fall": fall, "art": "aktiv", "entziehen": "1"})[0] == 200 and not json.loads(lesen(pfad / "fall.json"))["freigaben"]["aktiv"]["erteilt"]
     # Der Weg am Terminal bleibt, wie er war: ohne Terminal keine Freigabe, kein Entfernen und kein Löschen, und fall.json trägt dort keinen Vermerk «Oberfläche»
     for befehl, angaben in ((fallwerkzeug.cmd_freigabe, argparse.Namespace(fall=fall, art="darkweb", durch="x", vermerk="y", entziehen=False, bereich="threat_intel")),
@@ -10945,6 +11374,10 @@ def _():
     assert "urlquery: URL in der Sandbox aufrufen lassen" in seite.text and "Der Betreiber der Zielseite sieht einen Besuch" in seite.text and "Zweck laut Ermittlung" in seite.text
     assert "nicht mehr fragen" not in seite.text and s["lage"].startswith("Die Ermittlung wartet auf dich") and s["frage"]["art"] == "zustimmung" and s["frage"]["worte"]["art"] == "aktiv"
     assert "kundenportal.example/login" in seite.text and fall in seite.text and not verstoesse(offen["html"], fall) and "a" not in seite.namen(), "Adressen aus dem Fall sind nie anklickbar"
+    # Wie lange die Ermittlung wartet, und bei einer aktiven Massnahme, ob der Fall die Freigabe dafür hat (Stand aus fall.json)
+    aktiv = ui_daten.Fall(fall).freigaben()[0]
+    assert f"Die Ermittlung wartet höchstens {ui_sitzung.WARTEZEIT // 60} Minuten auf die Antwort." in seite.text and ("Freigabe «Aktive Massnahmen» für diesen Fall: " + (
+        f"erteilt durch {aktiv['durch']}." if aktiv["erteilt"] else "nicht erteilt. Das Gateway führt den Aufruf dann nicht aus.")) in seite.text, seite.text[:900]
     frage = s["frage"]["id"]
     assert frage == next(a["value"] for t, a in seite.elemente if t == "input" and a.get("name") == "frage")
     # Beantworten kann nur, wer das Geheimnis hat. Die Karte der Sitzung taugt nur zum Fragen
@@ -12449,6 +12882,50 @@ def _():
     assert any("Verlauf aus dem Chat" in h for h in hinweise)
     for f, abdruck in vorher.items():
         assert akte_abdruck(PROJEKT / "faelle" / f) == abdruck, f"{f}: Das Archiv hat die Fallakte verändert"
+
+
+@test("Oberfläche, ein gefüllter Knopf: In jedem HTML des Servers steht die Klasse «haupt» höchstens einmal, bedienbar und im Modus «nur lesen». "
+      "Er ist der nächste Schritt: auf der Startseite «Neuer Fall», solange nichts wartet, auf «Ergebnisse» das Erzeugen, wenn Unterlagen fehlen")
+def _():
+    u = bedien_vorbereiten()
+    port, korbseite = u["port"], u["korbseite"]
+
+    def gefuellt(html_: str) -> list[str]:
+        return [f'<{t} class="{a.get("class", "")}">' for t, a in Seite(html_).elemente if "haupt" in a.get("class", "").split()]
+
+    def ansicht(weg: str) -> str:
+        status, _kopf, inhalt = ui_anfrage(port, weg)
+        assert status == 200, f"{weg}: {status}"
+        return json.loads(inhalt)["html"]
+    gesehen = 0
+    for fall_id in (MUSTER, OBERFL, "BEDIEN-0001", "BEDIEN-0003"):
+        fall = ui_daten.Fall(fall_id)
+        je_art = {}     # jede Ansicht aus ANSICHTEN einmal, mit ihrem ersten Argument
+        for name, arg in ui_ansichten(fall):
+            je_art.setdefault(name, arg)
+        wege = [f"/api/fall/{fall_id}/{name}" + (f"/{urllib_quote(arg, safe='')}" if arg else "") for name, arg in je_art.items()]
+        wege += [f"/api/fall/{fall_id}/{name}" for name in ("kopf", "uebersicht", "ermittlung", "akten", "ergebnisse", "bedienen", "freigaben", "zurueck")]
+        bedienbar_ = [(weg, ansicht(weg)) for weg in wege] + [(f"Akten-Eingang {fall_id}", korbseite(fall_id)[1])]
+        lesend = [(f"{name} nur lesen", ui_server.ANSICHTEN[name][1](fall, arg)) for name, arg in je_art.items()]
+        lesend += [("Kopf nur lesen", ui_seiten.kopf(fall)), ("Fallübersicht nur lesen", ui_seiten.uebersicht(fall)), ("Ergebnisse nur lesen", ui_seiten.ergebnisse_seite(fall, False))]
+        for wo, html_ in bedienbar_ + lesend:
+            assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+            gesehen += 1
+    for wo, html_ in (("Fälle", ansicht("/api/faelle")), ("Fälle nur lesen", ui_seiten.faelle_seite(False)), ("Neuer Fall", korbseite("")[1])):
+        assert len(gefuellt(html_)) <= 1, f"{wo}: mehr als ein gefüllter Knopf: {gefuellt(html_)}"
+        gesehen += 1
+    assert gesehen > 80, gesehen
+    # Startseite: «Neuer Fall» ist gefüllt, solange nichts auf den Sachbearbeiter wartet. Sonst ist es der Knopf der ersten Zeile von «Braucht dich»
+    wartet = {"regel": 3, "stufe": "achtung", "zeichen": "!", "wort": "Akten ungeprüft", "satz": "Im Eingang liegt 1 Dokument, das nicht durch die PII-Prüfung gegangen ist.",
+              "unterzeile": "", "knopf": "Ansehen und bereinigen", "ziel": "akten", "zweit": "", "zweit_ziel": "", "laut_akte": False, "hinweise": []}
+    for lagen, erwartet in (({}, "#/neu"), ({MUSTER: {"lage": wartet, "zuletzt": "", "verfallen": "", "status": "", "lesbar": True, "gerechnet": True}},
+                                            f"#/fall/{MUSTER}/akten")):
+        s = Seite(ui_seiten.faelle_seite(True, lagen))
+        assert [a.get("href") for t, a in s.elemente if "haupt" in a.get("class", "").split()] == [erwartet], (erwartet, s.text[:300])
+    # Ergebnisse: Fehlen die Unterlagen, ist «Alle Unterlagen neu erzeugen» der eine gefüllte Knopf. Kein Archiv ist gefüllt, im Musterfall gar nichts
+    ohne = Seite(ansicht("/api/fall/BEDIEN-0001/ergebnisse"))
+    assert "noch nicht erzeugt" in ohne.text and [t for t, a in ohne.elemente if "haupt" in a.get("class", "").split()] == ["button"], ohne.text[:300]
+    assert not gefuellt(ansicht(f"/api/fall/{MUSTER}/ergebnisse")) and not gefuellt(ui_seiten.ergebnisse_seite(ui_daten.Fall("BEDIEN-0001"), False)), "nur lesen: nichts zu erzeugen"
 
 
 @test("Formate: Aus Word, OpenDocument, Excel, PowerPoint, RTF und E-Mail entsteht eine Textfassung im Speicher. Was sich nicht lesen lässt, sagt warum")
