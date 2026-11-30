@@ -24,9 +24,9 @@ darüber, wann was wo und wozu abgefragt wurde.
 
 ![Abschlussrapport des Musterfalls](docs/bilder/abschlussrapport.png)
 
-**Muster ansehen:** [Abschlussrapport (PDF, 21 Seiten)](muster/Abschlussrapport.pdf) ·
+**Muster ansehen:** [Abschlussrapport (PDF, 20 Seiten)](muster/Abschlussrapport.pdf) ·
 [Ermittlungsprotokoll (PDF, 29 Seiten)](muster/Ermittlungsprotokoll.pdf) ·
-[Datenblätter (PDF, 94 Seiten)](muster/Datenblaetter.pdf) ·
+[Datenblätter (PDF, 95 Seiten)](muster/Datenblaetter.pdf) ·
 [was der Musterfall zeigt](muster/README.md). Der Fall ist frei erfunden.
 
 ## Inhalt
@@ -88,6 +88,26 @@ Die Ergebnisse einer Ermittlung:
 - Beide Dokumente als PDF im Format A4: `python3 tools/pdf.py <Fall-ID>`.
 
 ![Beziehungsgraf](docs/bilder/beziehungsgraf.png)
+
+**Der Beziehungsgraf** (Abschnitt 7 des Rapports) bleibt auch bei vielen Indikatoren auf A4 lesbar:
+
+- Jedes Kästchen ist ein Indikator: Farbe und Zeichen zeigen die Bewertung, die Form den Typ, darunter der Wert,
+  in der Mitte gekürzt. Der volle Wert steht im Tooltip und in den Tabellen. Pfeile zeigen die Richtung einer
+  Verbindung, gestrichelt ist eine unsichere.
+- Indikatoren, die zusammenhängen, bilden eine Gruppe, und jede Gruppe hat ein eigenes Bild mit Überschrift.
+  Indikatoren ohne Verbindung stehen als Liste darunter. Wird eine Gruppe höher als eine Seite, teilt sie sich in
+  Teile. Ein Kästchen mit gestricheltem Rahmen sagt dann, in welchem Teil es weitergeht. Das Bild wird nie
+  verkleinert: Es ist höchstens 680 Pixel breit (A4 zwischen den Rändern: 688), die kleinste Schrift hat 11 Pixel.
+- Angeordnet ist das Bild in Zeilen um den Indikator, der am meisten zusammenhält (der Mittelpunkt der Gruppe): darunter
+  seine Nachbarn, dann deren Nachbarn. Jede Linie führt so höchstens eine Zeile weit. Linien laufen nur zwischen den
+  Zeilen und in eigenen Durchlässen, nie über ein Kästchen.
+- Viele Indikatoren mit derselben Verbindung zum selben Indikator stehen auf einer Sammelkarte.
+- Passt die Art einer Verbindung nicht ins Bild, steht an der Linie ihre Nummer. Die Tabelle «Verbindungen» darunter
+  nennt zu jeder Nummer Von, Art, Nach, Sicherheit und Beleg. Sie enthält jede Beziehung aus `befunde.json`, auch
+  die, die kein Bild zeigen kann (etwa eine zu einem Indikator, den es nicht gibt).
+
+Gleiche Befunde ergeben immer dasselbe Bild. Wer am Graf arbeitet: `python3 tools/graf_proben.py <Ordner>` schreibt
+die erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren) als Seiten zum Ansehen.
 
 ## Einrichten
 
@@ -196,7 +216,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 167 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 172 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1385,7 +1405,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 167 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 172 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1406,6 +1426,31 @@ PowerShell 7:
   Messung an 45 Rapporten. Ein eigener Schritt der CI prüft, dass die Tabellen im README zum Stand des Codes
   passen (`python3 tools/pseudo_messen.py --pruefen`). Nicht geprüft: echte Rapporte, die Liste eurer
   Feldmarken, die Tabellen des BFS und der Dialog in einer Windows-Konsole.
+- Fünf gelten dem Beziehungsgraf (`tools/_html.py`, `tools/graf_proben.py`), Stand 30.11.2026. Anlass: Der
+  Eigentümer fand den Graf eines Falls «ineinander gequetscht und unübersichtlich». Nachgestellt mit zehn erfundenen
+  Lagen: 10 bis 80 Indikatoren, wenige und viele Verbindungen, ein grosser Zusammenhang, mehrere getrennte Gruppen,
+  viele Indikatoren ohne Verbindung, lange Werte und lange Beschriftungen, eine Nabe mit 24 Blättern. Gemessen am
+  erzeugten SVG: Keine Karte, kein Text und keine Beschriftung überlappt eine andere, keine Linie läuft durch eine
+  fremde Karte, jede Schrift hat mindestens 11 Pixel, jedes Bild ist höchstens 680 Pixel breit und passt auf eine Seite.
+  Ebenso für Sonderfälle (leere Art, Schleife, Beziehung zu einem unbekannten Indikator, zwei Beziehungen in beide
+  Richtungen, eine Nabe mit 130 Blättern) und den Musterfall. Gleiches Bild in zwei weiteren Prozessen mit anderem
+  Hash-Startwert. Je Gruppe ein Bild mit Überschrift, die Indikatoren ohne Verbindung als Liste, Teile erst über
+  einer Seite, kein Indikator und keine Verbindung geht dabei verloren, und keine zwei benachbarten Teile hätten
+  zusammen Platz gehabt. Die Nummer an einer Linie ist die Zeile der Tabelle «Verbindungen» und die Nummer der
+  Beziehung in den Prüfregeln. Die Textbreite ist geschätzt (je Zeichen die breiteste von DejaVu Sans, Inter und
+  FreeSans) und gegen zehn in Chromium gemessene Texte geprüft: nie schmaler, höchstens 12 % breiter.
+  **Gesehen** (30.11.2026, Linux, Chromium 1243 ohne Fenster, die HTML-Dateien direkt geöffnet, hell, dunkel und
+  Druck): vorher und nachher an allen zehn Lagen, gemessen an den Kästen, die der Browser zeichnet. Vorher im Fall mit
+  80 Indikatoren in einer Gruppe 71 überlappende Knotenpaare, 92 Linien durch fremde Knoten und eine Schrift von
+  8.8 Pixeln im Druck; mit 50 Indikatoren und 94 Verbindungen 22, 61 und ebenfalls 8.8 Pixel. Nachher in allen Lagen
+  0 Überlappungen, 0 Linien durch fremde Karten, kleinste Schrift 11 Pixel. Die Oberfläche richtet bei mehreren Bildern
+  jedes ein (verschieben, vergrössern, ausblenden, probiert an der Lage mit vier Gruppen: Mit einem Indikator
+  verschwanden genau seine 18 Linien und Beschriftungen). Der Musterfall: ein Bild in vier Zeilen, alle
+  Beschriftungen bis auf eine im Bild, die zwölf Verbindungen in der Tabelle.
+  **Nicht geprüft:** die Schriften von Windows (Segoe UI) und macOS (San Francisco) im Browser. Sie sind schmaler als
+  DejaVu Sans, die Schätzung sollte sie also abdecken; gesehen ist es nicht. Firefox und Safari. Der echte Fall des
+  Eigentümers (nur nachgestellt). Sehr dichte Gruppen bleiben schwer zu lesen: Mit 50 Indikatoren und 94 Verbindungen
+  teilt sich das Bild in sechs Teile mit 82 Anschlusskarten.
 - Zwei gelten den Pflichtquellen (`gateway/pflichtquellen.py`), Stand 17.11.2026: die Regeln an erfundenen
   Indikatoren und Protokolleinträgen (fällig ist nur, was aus den Eingangsdokumenten stammt und abgefragt werden darf;
   «kein Treffer» und ein Fehlschlag gelten als gefragt, eine vom Gateway abgelehnte Abfrage nicht; hinter einer

@@ -96,6 +96,12 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
 - Jeder Befund hat eine `erlaeuterung`.
 - Jeder Indikator hat `herkunft`. Wer als `boesartig` oder `verdaechtig` gilt, hat einen Beleg.
 - Beziehungen und Zeitpunkte stützen sich auf `belege` oder auf `quelle` (Fundstelle im Eingangsdokument).
+- Aus `beziehungen` zeichnet der Generator den Beziehungsgraf: je Gruppe zusammenhängender Indikatoren ein Bild, eine
+  grosse Gruppe in Teilen, die übrigen Indikatoren als Liste «Ohne Verbindung». Die Stelle einer Beziehung in der
+  Liste ist ihre Nummer (Beziehung 1, 2 …), im Bild, in der Tabelle «Verbindungen» und in den Meldungen des Werkzeugs.
+  Halte `art` kurz (wenige Wörter, etwa «zeigt auf», «liegt auf», «zahlt an»): Eine kurze Art steht an der Linie,
+  eine lange nur als Nummer, ihr Wortlaut dann in der Tabelle. Die Richtung ist `von` → `nach`, wie der Satz «I-02
+  liegt auf I-01». Zeichnen, Anordnen und Kürzen besorgt das Werkzeug, du beschreibst nur die Beziehungen.
 - Für den endgültigen Rapport ist jeder Befund gegengeprüft. `widerlegt` darf nicht stehen bleiben.
 - Bei einer Auswertung des Gateways (`krypto_…`) zählen für `hoch` die Quellen, aus denen ihre Tatsachen stammen
   (Feld `quellen` im Protokolleintrag). Ein Geldfluss aus einer Quelle ist also höchstens `mittel`.

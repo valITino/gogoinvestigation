@@ -116,6 +116,9 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
 - Jeder Beleg ist ein Verweis auf den Protokolleintrag und von dort auf die Rohdatei.
 - Die Befunde lassen sich filtern: nach Sicherheitsstufe, nach Indikator, nach Analyst.
 - Der Beziehungsgraf lässt sich verschieben und vergrössern. Ein Knoten führt zum Datenblatt, Knoten lassen sich nach Art ausblenden.
+  Hat der Graf mehrere Bilder (je Gruppe zusammenhängender Indikatoren eines, eine grosse Gruppe in Teilen), hat jedes
+  Bild seine eigene Leiste. Wer einen Indikator ausblendet, blendet auch seine Linien und deren Beschriftungen aus,
+  auf einer Sammelkarte nur seinen Eintrag.
 - Die Zeitachse lässt sich auf einen Zeitraum einengen.
 - Im Geldfluss führt jede Station zu ihren Einzelheiten.
 - Über dem Rapport steht, ob der gespeicherte Abschlussrapport der Akte noch zum Stand der Daten passt.

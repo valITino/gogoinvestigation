@@ -863,11 +863,11 @@ def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand:
     if beziehungen:
         # Der Graf zeigt jede Gruppe zusammenhängender Indikatoren für sich, die übrigen als Liste darunter. Die Nummer einer
         # Verbindung im Bild ist ihre Zeile in der Tabelle «Verbindungen» (und die Nummer der Beziehung in den Prüfregeln).
+        h.append(graf(indikatoren, beziehungen))
         h.append("<p class='klein'>So liest man das Bild: Jedes Kästchen ist ein Indikator. Farbe und Zeichen zeigen die Bewertung, "
                  "die Form den Typ. Ein Pfeil zeigt die Richtung einer Verbindung, eine gestrichelte Linie eine unsichere. "
                  "Wo die Art der Verbindung nicht ins Bild passt, steht ihre Nummer; Art, Sicherheit und Beleg stehen unter "
                  "derselben Nummer in der Tabelle «Verbindungen». Indikatoren, die nicht zusammenhängen, haben je ein eigenes Bild.</p>")
-        h.append(graf(indikatoren, beziehungen))
         h.append(graf_tabelle(indikatoren, beziehungen, lambda r: beleg_links(r.get("belege"), protokoll) if r.get("belege")
                               else esc(r.get("quelle") or "ohne Beleg (Hypothese)"), SICHERHEIT))
     elif not b.get("geldfluesse"):
