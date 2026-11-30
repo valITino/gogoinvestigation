@@ -563,6 +563,7 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
          "Eingangsdokumenten abzufragen, zu dem sie etwas sagen kann. Suchquellen und Quellen für Gruppen und Konten mindestens einmal. "
          "Die Tabelle zeigt, was das Protokoll dazu enthält.</p>",
          '<div class="tabelle-breit"><table><tr><th>Quelle</th><th>Fällig für</th><th>Stand</th><th>Belege</th></tr>']
+    ausgesetzt = False
     for z in s["zeilen"]:
         text, farbe = PFLICHT_MARKE.get(z["stand"], (z["stand"], None))
         if z["einmal"]:
@@ -570,11 +571,18 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
         else:
             faellig = " ".join(f'<a class="beleg" href="#{esc(i)}">{esc(i)}</a>' for i in z["faellig"]) or "–"
         belege = list(dict.fromkeys(b for i in z["faellig"] for b in z["belege"].get(i, [])[:1]))
+        # Wofür nicht gefragt wurde, weil die Quelle nach einer Abweisung ausgesetzt war, steht nicht unter «Fehlschlag für»: Dort ging
+        # keine Abfrage hinaus. Der Grund der Zeile nennt es mit dem Beleg der Abweisung (pflichtquellen.ausgesetzt_text). Bis zum
+        # 29.11.2026 stand beides zusammen da, mit der Legende «Die Quelle wurde gefragt und hat nicht verwertbar geantwortet»
+        gescheitert = [i for i in z["fehlgeschlagen"] if i not in (z.get("ausgesetzt") or {})]
+        ausgesetzt = ausgesetzt or bool(z.get("ausgesetzt"))
+        if z["stand"] == "fehlgeschlagen" and z.get("ausgesetzt") and not gescheitert:      # gescheitert ist hier keine einzige Abfrage
+            text = "✕ nicht gefragt (ausgesetzt)"
         zusatz = []
         if z["stand"] != "erfuellt" and z["erfuellt"] and not z["einmal"]:
             zusatz.append(f"abgefragt für {len(z['erfuellt'])} von {len(z['faellig'])}")
-        if z["fehlgeschlagen"] and not z["einmal"]:
-            zusatz.append("Fehlschlag für " + ", ".join(z["fehlgeschlagen"]))
+        if gescheitert and not z["einmal"]:
+            zusatz.append("Fehlschlag für " + ", ".join(gescheitert))
         if z["offen"] and not z["einmal"]:
             zusatz.append("nicht abgefragt für " + ", ".join(z["offen"]))
         if z["grund"]:
@@ -583,7 +591,12 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
                  + (f"<div class='klein'>{esc(' · '.join(zusatz))}</div>" if zusatz else "") + "</td>"
                  f"<td>{beleg_links(belege, protokoll) if belege else STRICH}</td></tr>")
     h.append("</table></div><p class='klein'>«Abgefragt» heisst: Zu jedem passenden Indikator steht eine Abfrage bei dieser Quelle im Protokoll, "
-             "mit oder ohne Treffer. «Fehlschlag»: Die Quelle wurde gefragt und hat nicht verwertbar geantwortet. «Entfällt»: Der Fall enthält "
+             "mit oder ohne Treffer. «Fehlschlag»: Die Quelle wurde gefragt und hat nicht verwertbar geantwortet. "
+             + ("«Nicht gefragt»: Hier ging keine Abfrage hinaus. Die Quelle hatte zuvor abgewiesen, und das Gateway hat sie deshalb "
+                "ausgesetzt, je nach Quelle für den Rest des Aufrufs oder bis zum Neustart des Gateways. Der genannte Beleg zeigt die "
+                "Abweisung, der Beleg in der Tabelle den Eintrag, der festhält, dass hier gefragt werden sollte. Für die Vorgabe ist das "
+                "eine Lücke wie ein Fehlschlag. " if ausgesetzt else "")
+             + "«Entfällt»: Der Fall enthält "
              "keinen Indikator, zu dem die Quelle etwas sagen könnte. Weitere Quellen hat das Team nach eigenem Ermessen gefragt.</p>")
     return "\n".join(h)
 
@@ -604,7 +617,9 @@ def kennzahlen(b: dict, eintraege: list[dict]) -> dict:
             "ohne_treffer": sum(1 for e in abfragen if e.get("ergebnis") == "kein_treffer"),
             "fehlgeschlagen": sum(1 for e in abfragen if e.get("ergebnis") == "fehler"),
             "abgelehnt": sum(1 for e in abfragen if e.get("ergebnis") == "abgelehnt"),
-            "nicht_ausgefuehrt": [e for e in eintraege if e.get("ergebnis") == "nicht_ausgefuehrt"],      # Robin: verlangt, es ging nichts hinaus
+            # verlangt, es ging nichts hinaus: Aufrufe von Robin (Tor nicht bereit) und Abfragen des Gateways an eine Quelle, die nach
+            # einer Abweisung ausgesetzt war. Diese tragen den Vermerk «ausgesetzt» (ohne_ausfuehrung_satz nennt beide getrennt)
+            "nicht_ausgefuehrt": [e for e in eintraege if e.get("ergebnis") == "nicht_ausgefuehrt"],
             "befunde": len(befunde),
             "gegengeprueft": sum(1 for f in befunde if f.get("gegenpruefung") in ("bestaetigt", "eingeschraenkt"))}
 
@@ -616,16 +631,34 @@ def abfragen_zusatz(k: dict) -> str:
 
 
 def ohne_ausfuehrung_satz(k: dict) -> str:
-    """Ein Satz zu den Aufrufen, die einen Beleg haben, aber nichts ausgeführt haben (Robin: Tor nicht bereit, Bereich nicht genannt).
-    Leer, wenn es keine gibt. Auch die Oberfläche nimmt ihn von hier."""
-    nie = k["nicht_ausgefuehrt"]
-    if not nie:
-        return ""
-    gruende = Counter((e.get("fehler") or "ohne Meldung").strip() for e in nie)
-    return (f"Verlangt, aber nicht ausgeführt: {len(nie)} {'Aufruf' if len(nie) == 1 else 'Aufrufe'} ({', '.join(e['id'] for e in nie[:12])}{' …' if len(nie) > 12 else ''}). "
-            + " ".join(f"{n}-mal: {g}" for g, n in gruende.most_common(3))
-            + " Sie zählen nicht als Abfrage und belegen keine Suche und keine gelesene Seite. Einzelheiten und weitere nicht ausgeführte "
-              "Aufrufe: Ermittlungsprotokoll, Abschnitte 3 und 4.")
+    """Was einen Beleg hat, aber nicht ausgeführt wurde, in einem Satz je Art. Leer, wenn es nichts davon gibt. Auch die Oberfläche
+    nimmt den Text von hier. Zwei Arten, die an verschiedenen Stellen des Ermittlungsprotokolls stehen:
+
+    - Aufrufe von Robin, die nichts ausführten (Tor nicht bereit, Bereich nicht genannt): Abschnitt 3.
+    - Abfragen des Gateways, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war (Vermerk ``ausgesetzt``):
+      Abschnitt 2. Bis zum 29.11.2026 standen sie im Satz zu Robin: «belegen keine Suche und keine gelesene Seite … Abschnitte 3 und 4»."""
+    nie = [e for e in k["nicht_ausgefuehrt"] if not e.get("ausgesetzt")]
+    ausgesetzt = [e for e in k["nicht_ausgefuehrt"] if e.get("ausgesetzt")]
+    saetze = []
+    if nie:
+        gruende = Counter((e.get("fehler") or "ohne Meldung").strip() for e in nie)
+        saetze.append(f"Verlangt, aber nicht ausgeführt: {len(nie)} {'Aufruf' if len(nie) == 1 else 'Aufrufe'} ({', '.join(e['id'] for e in nie[:12])}{' …' if len(nie) > 12 else ''}). "
+                      + " ".join(f"{n}-mal: {g}" for g, n in gruende.most_common(3))
+                      + " Sie zählen nicht als Abfrage und belegen keine Suche und keine gelesene Seite. Einzelheiten und weitere nicht ausgeführte "
+                        "Aufrufe: Ermittlungsprotokoll, Abschnitte 3 und 4.")
+    if ausgesetzt:
+        quellen = Counter(str(e.get("quelle") or "?") for e in ausgesetzt)
+        wegen = list(dict.fromkeys((e["ausgesetzt"].get("wegen") if isinstance(e["ausgesetzt"], dict) else None) for e in ausgesetzt))
+        belege = [w for w in wegen if w]
+        woher = ((f"Beleg der Abweisung: {', '.join(belege[:6])}{' …' if len(belege) > 6 else ''}" if belege else "")
+                 + ("; " if belege and None in wegen else "") + (pflichtquellen.ANDERE_FALLAKTE if None in wegen else ""))
+        einer = len(ausgesetzt) == 1
+        saetze.append(f"Nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war: {len(ausgesetzt)} {'Eintrag' if einer else 'Einträge'} "
+                      f"({', '.join(e['id'] for e in ausgesetzt[:12])}{' …' if len(ausgesetzt) > 12 else ''}) zu "
+                      f"{', '.join(f'{q} ({n})' if len(quellen) > 1 else q for q, n in quellen.most_common())}. {woher[0].upper() + woher[1:]}. "
+                      f"Es ging nichts hinaus: {'Er zählt' if einer else 'Sie zählen'} nicht als Abfrage. "
+                      f"{'Der Eintrag steht' if einer else 'Jeder dieser Einträge steht'} mit seinem Grund im Ermittlungsprotokoll, Abschnitt 2.")
+    return " ".join(saetze)
 
 
 def bauen(fall_id: str, fall: dict, b: dict, eintraege: list[dict], kettenstand: dict,
