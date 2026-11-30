@@ -3671,13 +3671,21 @@ def kwelt() -> kw.Welt:
         os.environ.pop(name, None)
     krypto_ketten._OHNE_PLAN.clear()
     krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
-    KFALL = f"KRYPTO-{len(list((PROJEKT / 'faelle').glob('KRYPTO-*'))) + 1:04d}"
-    for ordner in fallwerkzeug.UNTERORDNER:
-        (PROJEKT / "faelle" / KFALL / ordner).mkdir(parents=True)
-    fallwerkzeug.schreiben(PROJEKT / "faelle" / KFALL / "fall.json", {"fall_id": KFALL, "titel": "Selbsttest Blockchain", "freigaben": {}})
+    krypto_ketten._ETHERSCAN_OHNE_PLAN_FALL.clear()
+    KFALL = kfall_anlegen()
     welt = kw.Welt()
     kern.transport = httpx.MockTransport(welt.antwort)
     return welt
+
+
+def kfall_anlegen() -> str:
+    """Eine weitere leere Fallakte für die Blockchain-Tests. Der Zustand des Gateways bleibt, wie er ist: So lässt sich prüfen, was
+    ein Lauf des Gateways in einer zweiten Fallakte sagt."""
+    name = f"KRYPTO-{len(list((PROJEKT / 'faelle').glob('KRYPTO-*'))) + 1:04d}"
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (PROJEKT / "faelle" / name / ordner).mkdir(parents=True)
+    fallwerkzeug.schreiben(PROJEKT / "faelle" / name / "fall.json", {"fall_id": name, "titel": "Selbsttest Blockchain", "freigaben": {}})
+    return name
 
 
 def kruf(fn, *argumente, **angaben) -> dict:
@@ -6935,8 +6943,8 @@ def _():
         if lage["art"] == "plan":           # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
             return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
                                              "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
-        if lage["art"] == "drossel":        # Wortlaut laut Dokumentation des Anbieters
-            lage["art"] = "gut"
+        if lage["art"] in ("drossel", "drossel_bleibt"):        # Wortlaut laut Dokumentation des Anbieters
+            lage["art"] = "gut" if lage["art"] == "drossel" else lage["art"]
             return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Max rate limit reached, please use API Key for higher rate limit"})
         if lage["art"] == "besetzt":        # ebenfalls laut Dokumentation des Anbieters
             lage["art"] = "gut"
@@ -6967,10 +6975,32 @@ def _():
         e = kprotokoll()[r["protokoll_id"]]
         assert e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"] == {"wegen": erste} and e["quelle"] == "Etherscan" and e["antwort"] is None, e
         assert f"(Beleg {erste})" in r["fehler"] and r["fehler"].endswith("Nicht wiederholen: als Lücke melden."), r["fehler"]
-        # Nur der belegte Satz sperrt die Kette: Ein anderer Satz mit «not supported for this chain» ist ein gewöhnlicher Fehler
-        urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": "Error! This endpoint is not supported for this chain"}, None)
-        assert urteil[0] == "fehler" and urteil[1] != krypto_ketten._ETHERSCAN_PLAN, urteil
+        # ---- Eine zweite Fallakte im selben Lauf des Gateways: Die Sperre gilt weiter, der Beleg aber nur in seiner Fallakte. Weder
+        # die Meldung noch der Vermerk nennen die fremde Nummer (bis zum 29.11.2026: «Beleg P-0001», den es dort nicht gibt oder der
+        # dort eine ganz andere Abfrage ist)
+        zweite = kfall_anlegen()
+        gefragt = len(rufe)
+        r = asyncio.run(krypto.krypto_adresse(zweite, KZWECK, adresse, kette="bsc"))
+        e = jsonl_lesen(PROJEKT / "faelle" / zweite / "protokoll" / "abfragen.jsonl")[-1]
+        assert r["ergebnis"] == "nicht_ausgefuehrt" and len(rufe) == gefragt and e["ergebnis"] == "nicht_ausgefuehrt" and e["ausgesetzt"] == {"wegen": None}, (r, e)
+        assert "schon abgelehnt (die Abweisung steht im Protokoll einer anderen Fallakte dieses Laufs)" in r["fehler"] == e["fehler"] + " Nicht wiederholen: als Lücke melden." \
+            and "Beleg" not in r["fehler"] and f"Beleg {erste}" not in e["fehler"], r["fehler"]
+        # Nur eine Meldung, die mit dem belegten Satz beginnt, sperrt die Kette. Ein anderer Satz mit «not supported for this chain» und
+        # der belegte Satz mitten in einer anderen Meldung sind gewöhnliche Fehler
+        for satz in ("Error! This endpoint is not supported for this chain", "Query Timeout. Note: Free API access is not supported for this chain on archive nodes",
+                     "Maintenance: free api access is not supported for this chain until 02:00 UTC, please retry"):
+            urteil = krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": satz}, None)
+            assert urteil[0] == "fehler" and urteil[1] != krypto_ketten._ETHERSCAN_PLAN and satz in urteil[1], (satz, urteil)
+        assert krypto_ketten.etherscan_deutung(200, {"status": "0", "message": "NOTOK", "result": " free API access is not supported for this chain."}, None)[1] == krypto_ketten._ETHERSCAN_PLAN
         assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl"), "der Etherscan-Schlüssel steht im Protokoll"
+        # ---- Ein ausgesetzter Eintrag steht im Protokoll und unter den Fehlschlägen des Vorgangs, zählt aber nicht als ausgeführte
+        # Abfrage und macht die Quelle nicht zur Quelle mit Antwort: Sonst zehrte er am Abfragebudget eines Geldflusses
+        v = kern.Vorgang(KFALL, KZWECK, "krypto_adresse", abruf=krypto.ABRUF)
+        a = asyncio.run(v.hole("Etherscan", adresse, "wallet", "https://api.etherscan.io/v2/api", schritt="Stand der Adresse (Probe)", nochmal=False,
+                               params={"chainid": 56, "module": "account", "action": "txlist", "address": adresse}, cache_h=0,
+                               aussetzen=lambda: ("Probe: Etherscan ist für diese Kette ausgesetzt.", erste)))
+        assert a.ergebnis == "nicht_ausgefuehrt" and v.ausgefuehrt == 0 and v.aus_cache == 0 and not v.genutzt, (a.ergebnis, v.ausgefuehrt, v.genutzt)
+        assert v.fehlschlaege == [{"beleg": a.id, "quelle": "Etherscan", "ziel": adresse, "fehler": a.fehler}] and v.belege == [a.id], v.fehlschlaege
 
         # ---- Drossel im Antwortkörper (HTTP 200): einmal 1,5 Sekunden warten, dann derselbe Abruf noch einmal
         krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
@@ -6980,6 +7010,13 @@ def _():
         assert rufe[gefragt]["action"] == rufe[gefragt + 1]["action"], "nach der Drossel wird derselbe Abruf wiederholt"
         zweiter = [e for e in kprotokoll().values() if "zweiter Versuch nach Drossel" in e["zweck"]]
         assert len(zweiter) == 1 and zweiter[0]["ergebnis"] != "fehler", zweiter
+        # Hält die Drossel an, bleibt es bei genau einem zweiten Versuch: zwei Anfragen, eine Pause, dann die Meldung. Die Kette ist
+        # deshalb nicht gesperrt
+        pausen.clear()
+        lage["art"], gefragt = "drossel_bleibt", len(rufe)
+        r = kruf(krypto.krypto_adresse, "0x00000000219ab540356cBB839Cbe05303d7705Fa", kette="bsc")
+        assert r["ergebnis"] == "fehler" and r["fehler"] == krypto_ketten._ETHERSCAN_DROSSEL and len(rufe) == gefragt + 2 and pausen == [1.5], (r, len(rufe) - gefragt, pausen)
+        assert not krypto_ketten._ETHERSCAN_OHNE_PLAN, "eine Drossel sperrt die Kette nicht"
         # Der zweite Wortlaut des Anbieters für Überlast («server too busy») bekommt denselben einen zweiten Versuch
         pausen.clear()
         lage["art"], gefragt = "besetzt", len(rufe)
@@ -7024,13 +7061,20 @@ def _():
         welt.evm_konto(name, wei=10**18)
     rufe: list[dict] = []
     pausen: list[float] = []
-    lage = {"stolpern": 0}
+    lage = {"stolpern": 0, "etiketten": "aus", "rest_aus": "", "liste_stolpern": 0}
 
     def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
         if anfrage.url.host == "api.etherscan.io":      # Wortlaut gesehen am 28.11.2026 für Optimism, mit HTTP 200
             rufe.append(dict(anfrage.url.params))
             return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
                                              "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+        if anfrage.url.host == "metadata.services.blockscout.com" and lage["etiketten"] == "aus":      # nur der Etikettendienst fällt aus
+            return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.host == "optimism.blockscout.com" and lage["rest_aus"] and anfrage.url.path.endswith(lage["rest_aus"]):
+            return httpx.Response(500, json={"message": "Internal server error"})
+        if anfrage.url.host == "optimism.blockscout.com" and lage["liste_stolpern"] and anfrage.url.path == "/api":
+            lage["liste_stolpern"] -= 1
+            return httpx.Response(500, json={"message": "Internal server error"})
         if lage["stolpern"] and anfrage.url.host == "optimism.blockscout.com":
             lage["stolpern"] -= 1
             return httpx.Response(500, json={"message": "Internal server error"})
@@ -7041,13 +7085,18 @@ def _():
     alt = kern.schlaf
     kern.transport, kern.schlaf = httpx.MockTransport(gegenstelle), schlaf
     try:
-        # ---- Erste Gegenprüfung: Etherscan lehnt die Kette ab. Das ist «nicht möglich» mit Grund, kein Ausfall und keine Lücke
+        # ---- Erste Gegenprüfung: Etherscan lehnt die Kette ab. Das ist «nicht möglich» mit Grund, kein Ausfall und keine Lücke. Dass
+        # im selben Aufruf der Etikettendienst von Blockscout ausfällt, ändert daran nichts: Der Explorer hat die Transaktion geliefert
+        # (bis zum 29.11.2026 hiess es dann «Zuvor ist Blockscout in diesem Vorgang ausgefallen … Ein späterer Versuch ist möglich»)
         r = kruf(krypto.krypto_transaktion, tx1, kette="optimism", gegenpruefen=True)
         assert r["ergebnis"] == "ok", r
         gp = r["befund"]["gegenpruefung"]
+        assert any(e["quelle"] == "Blockscout" and e["ergebnis"] == "fehler" and "Etiketten" in e["zweck"] for e in kprotokoll().values()), "der Etikettendienst fiel aus"
         assert r["ergebnis"] == "ok" and gp["ergebnis"] == "nicht möglich" and gp["quelle"] == "Etherscan" and gp["beleg"], gp
-        assert "bietet diese Kette im Paket dieses Schlüssels nicht an" in gp["grund"] and gp["grund"].endswith("Über Blockscout bleibt die Kette abfragbar."), gp
+        assert gp["grund"] == krypto_ketten._ETHERSCAN_PLAN + " Über Blockscout bleibt die Kette abfragbar.", gp["grund"]
         assert "als Lücke melden" not in gp["grund"] and dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism": gp["beleg"]}, gp
+        lage["etiketten"] = "gut"
+        pausen.clear()          # der zweite Versuch beim Etikettendienst
         # ---- Zweite Gegenprüfung auf derselben Kette (bis zum 28.11.2026: «kein passender Anbieter», ohne Ergebnis): Die Transaktion
         # kommt weiter von Blockscout, an Etherscan geht nichts mehr, und der Eintrag dazu verweist auf die Ablehnung
         gefragt = len(rufe)
@@ -7071,16 +7120,31 @@ def _():
         lage["stolpern"], gefragt = 1, len(rufe)
         r = kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="optimism")
         assert r["ergebnis"] == "ok" and pausen == [2.0] and len(rufe) == gefragt, (r.get("fehler"), pausen, len(rufe) - gefragt)
-        # ---- Dasselbe Stolpern, bevor Etherscan die Kette abgelehnt hat: Die Meldung nennt den Ausfall von Blockscout und sagt, dass ein
-        # späterer Versuch möglich ist. «Als Lücke melden» stünde hier falsch: Der nächste Aufruf gelingt
+        # ---- Listenform nach der Ablehnung: Die Schnittstelle v2 fällt für die Zahlungen aus, die Listenform stolpert einmal. Etherscan
+        # steht dort nicht mehr in der Reihe: Blockscout bekommt seinen zweiten Versuch, und es entsteht kein Eintrag für Etherscan
+        pausen.clear()
+        lage["rest_aus"], lage["liste_stolpern"], gefragt, vorher = "/transactions", 1, len(rufe), len(kprotokoll())
+        r = kruf(krypto.krypto_transaktionen, kw.evm("opfer"), kette="optimism")       # ihre Zahlungen sind noch nicht im Fall-Cache
+        neu = list(kprotokoll().values())[vorher:]
+        assert r["ergebnis"] == "ok" and len(rufe) == gefragt and pausen == [2.0], (r.get("fehler"), pausen)
+        assert not any(e["quelle"] == "Etherscan" for e in neu) and sum(1 for e in neu if "(Listenform)" in e["zweck"]) == 2, [(e["quelle"], e["ergebnis"], e["zweck"][-40:]) for e in neu]
+        lage["rest_aus"] = ""
+        # ---- Dasselbe Stolpern, bevor Etherscan die Kette abgelehnt hat (erster Vorgang des Laufs): Blockscout fällt aus, das Gateway
+        # weicht auf Etherscan aus, Etherscan lehnt ab. Jetzt ist Etherscan kein Ersatz mehr, und Blockscout wird im selben Abruf noch
+        # einmal gefragt: Der Aufruf gelingt. Bis zum 29.11.2026 endete er hier mit einem Fehler
         krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
         pausen.clear()
-        lage["stolpern"] = 1
+        lage["stolpern"], gefragt = 1, len(rufe)
         r = kruf(krypto.krypto_adresse, kw.evm("opfer"), kette="optimism")
-        assert r["ergebnis"] == "fehler" and "Zuvor ist Blockscout in diesem Vorgang ausgefallen" in r["fehler"] and "HTTP 500" in r["fehler"], r
-        assert "Ein späterer Versuch ist möglich" in r["fehler"] and "als Lücke melden" not in r["fehler"] and set(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism"}, r["fehler"]
-        r = kruf(krypto.krypto_adresse, kw.evm("opfer"), kette="optimism")
-        assert r["ergebnis"] == "ok", r.get("fehler")
+        assert r["ergebnis"] == "ok" and len(rufe) == gefragt + 1 and set(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism"}, (r.get("fehler"), len(rufe) - gefragt)
+        assert "Zuvor ist Blockscout" not in json.dumps(r, ensure_ascii=False), r
+        # ---- Fällt Blockscout dabei auch im zweiten Anlauf aus, gilt seine Meldung, mit dem Hinweis, dass Etherscan nicht einspringt. Das
+        # ist keine Lücke der Kette: «als Lücke melden» steht nicht da
+        krypto_ketten._ETHERSCAN_OHNE_PLAN.clear()
+        lage["stolpern"], gefragt = 3, len(rufe)
+        r = kruf(krypto.krypto_adresse, kw.evm("x-neu"), kette="optimism")
+        assert r["ergebnis"] == "fehler" and "HTTP 500" in r["fehler"] and len(rufe) == gefragt + 1, (r, len(rufe) - gefragt)
+        assert "Etherscan springt für Optimism nicht ein" in r["fehler"] and "als Lücke melden" not in r["fehler"] and "Zuvor ist Blockscout" not in r["fehler"], r["fehler"]
         assert "ETHERSCAN-TESTSCHLUESSEL" not in lesen(PROJEKT / "faelle" / KFALL / "protokoll" / "abfragen.jsonl")
     finally:
         kern.schlaf = alt
@@ -7092,6 +7156,7 @@ def _():
       "Eine Antwort, die im Fall schon liegt, wird trotzdem bedient, und ihr Alter steht im Etikett und im Quellenstand. Die Zahl der "
       "geprüften Meldungen fällt auch bei langen Namen der Arten nicht weg")
 def _():
+    from html import unescape
     from gateway import pflichtquellen as pq
     welt = kwelt()
     os.environ["CHAINABUSE_API_KEY"] = "CA-TESTSCHLUESSEL-0002"
@@ -7099,12 +7164,16 @@ def _():
     lage = {"ca": "gut"}
     arten = ("OTHER_INVESTMENT_SCAM", "IMPERSONATION_OF_AUTHORITY", "PIGBUTCHERING", "FAKE_PROJECT_OR_TOKEN", "RANSOMWARE_PAYMENT", "SEXTORTION")
     meldungen = [{"scamCategory": arten[i % 6], "createdAt": f"2026-{1 + i % 9:02d}-{10 + i % 9}T08:00:00Z", "checked": i < 3} for i in range(50)]
+    ohne_meldung = {kw.btc("leer-a"), kw.btc("leer-c")}
+    text = lambda h: " ".join(unescape(re.sub(r"<[^>]+>", " ", h)).split())      # noqa: E731
 
     def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
         if anfrage.url.host == "api.chainabuse.com":
             rufe.append(anfrage.url.params["address"])
             if lage["ca"] == "leer":
                 return httpx.Response(429, json={"message": "You have exceeded your rate limit."})
+            if anfrage.url.params["address"] in ohne_meldung:
+                return httpx.Response(200, json={"count": 0, "reports": []})
             return httpx.Response(200, json={"count": 137, "reports": meldungen})
         return welt.antwort(anfrage)
 
@@ -7120,6 +7189,7 @@ def _():
         assert "3 davon von Chainabuse geprüft oder von anerkannten Meldern" in e["detail"] and "späteste 2026-09-18" in e["detail"] and len(e["detail"]) <= 420, e["detail"]
         assert e["detail"].startswith("ausgewertet sind 50 von 137 Meldungen (eine Seite, Reihenfolge von Chainabuse): 3 davon"), e["detail"]
         assert "stand" not in r["befund"]["quellenstand"]["Chainabuse"] and "Fall-Cache" not in e["detail"], r["befund"]["quellenstand"]
+        frage("leer-a", "leer-c")           # zwei Adressen ohne Meldung: kein Etikett
         erste = {x["ziel"]: x["id"] for x in kprotokoll().values() if x["quelle"] == "Chainabuse"}
         # ---- Sechs Tage später ist das Kontingent leer. Gefragt werden A (im Fall), B (neu, abgewiesen), C (im Fall), D (neu)
         kern.uhr = lambda: jetzt + timedelta(days=6)
@@ -7142,6 +7212,20 @@ def _():
         stand = r["befund"]["quellenstand"]["Chainabuse"]
         assert stand["ergebnis"] == "fehler" and stand["teilweise"] is True and "You have exceeded your rate limit." in stand["hinweis"], stand
         assert "keine weitere Adresse bei Chainabuse gefragt" in stand["hinweis"], stand
+        # Von wann die Antworten aus dem Fall-Cache stammen, bleibt über die Ausfälle hinweg im Quellenstand stehen und zählt beide
+        # (bis zum 29.11.2026 fiel die Angabe mit dem ersten Ausfall weg)
+        assert stand.get("stand", "").startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand
+        assert stand["nicht_geprueft"] == [kw.btc("neu-b"), kw.btc("neu-d")], stand
+        # ---- Auch ohne Meldung und damit ohne Etikett steht an der Adresse, von wann die Auskunft stammt: Sonst läse sich eine sechs
+        # Tage alte Antwort wie «heute geprüft, kein Eintrag»
+        r2 = frage("leer-a", "neu-e", "leer-c")
+        zeilen2 = {a["adresse"]: a for a in r2["befund"]["adressen"]}
+        for name in ("leer-a", "leer-c"):
+            z2 = zeilen2[kw.btc(name)]
+            assert z2["etiketten"] == [] and z2["aus_fall_cache"] == {"Chainabuse": f"Stand der Abfrage {erste[kw.btc(name)]} vom 2026-11-20"}, z2
+        assert "aus_fall_cache" not in zeilen2[kw.btc("neu-e")] and zeilen2[kw.btc("neu-e")]["nicht_geprueft"] == ["Chainabuse"], zeilen2
+        stand2 = r2["befund"]["quellenstand"]["Chainabuse"]
+        assert stand2["teilweise"] is True and stand2["stand"].startswith("2 Antwort(en) aus dem Fall-Cache, die älteste vom 2026-11-20"), stand2
         # ---- Im Protokoll: B abgewiesen, D ausgelassen mit Verweis auf B. Für die Pflichtquelle gelten beide als gefragt und gescheitert
         eintraege = list(kprotokoll().values())
         b = next(x for x in eintraege if x["quelle"] == "Chainabuse" and x["ziel"] == kw.btc("neu-b"))
@@ -7150,8 +7234,39 @@ def _():
         assert "CA-TESTSCHLUESSEL" not in json.dumps(eintraege)
         ind = [{"id": f"I-0{n}", "typ": "wallet", "wert": kw.btc(name), "herkunft": "Rapport Ziff. 4"} for n, name in enumerate(("alt-a", "neu-b", "alt-c", "neu-d"), 1)]
         fall = {"pflichtquellen": {"quellen": ["Chainabuse"], "am": "2026-11-28T08:00:00+01:00", "durch": "MUS"}}
-        z = pq.stand(fall, ind, eintraege)["zeilen"][0]
+        s = pq.stand(fall, ind, eintraege)
+        z = s["zeilen"][0]
         assert sorted(z["erfuellt"]) == ["I-01", "I-03"] and sorted(z["fehlgeschlagen"]) == ["I-02", "I-04"] and z["offen"] == [], z
+        # ---- Rapport und Prüfmeldung nennen D beim Namen: nicht gefragt, weil die Quelle nach der Abweisung ausgesetzt war, mit dem Beleg
+        # der Abweisung. Bis zum 29.11.2026 hiess es «Fehlschlag für I-02, I-04» mit der Legende «Die Quelle wurde gefragt und hat nicht
+        # verwertbar geantwortet», und die Prüfung meldete «die Abfrage für I-02, I-04 ist fehlgeschlagen»
+        satz_d = f"Nicht gefragt für I-04: Die Quelle war nach einer Abweisung ausgesetzt (Beleg der Abweisung: {b['id']})."
+        assert z["ausgesetzt"] == {"I-04": b["id"]} and z["grund"] == satz_d, z
+        je_id = {x["id"]: x for x in eintraege}
+        abschnitt = text(rapport.pflicht_abschnitt(s, je_id))
+        assert "✕ Fehlschlag" in abschnitt and f"Fehlschlag für I-02 · {satz_d}" in abschnitt and "I-02, I-04" not in abschnitt, abschnitt
+        assert "«Nicht gefragt»: Hier ging keine Abfrage hinaus." in abschnitt, abschnitt
+        assert pq.hinweise(s) == [f"Pflichtquelle Chainabuse: die Abfrage für I-02 ist fehlgeschlagen ({b['id']}). {satz_d} Im Protokoll steht dazu "
+                                  f"{d['id']}. Das gehört unter 'luecken'."], pq.hinweise(s)
+        nur_d = pq.stand(fall, [i for i in ind if i["id"] == "I-04"], eintraege)
+        assert nur_d["zeilen"][0]["stand"] == "fehlgeschlagen" and "✕ nicht gefragt (ausgesetzt)" in text(rapport.pflicht_abschnitt(nur_d, je_id)), nur_d["zeilen"][0]
+        # ---- Ermittlungsprotokoll: Der Eintrag steht in Abschnitt 2 und heisst dort «nicht gefragt (ausgesetzt)», mit Verweis auf die
+        # Abweisung. Der Kopf verweist auf Abschnitt 2, nicht auf Abschnitt 3 (dort stehen die Aufrufe von Robin)
+        html = protokollwerkzeug.bauen(KFALL, {"titel": "x"}, eintraege, [], kette_pruefen(KFALL), [], {}, [], PROJEKT / "faelle" / KFALL)
+        kopf_, zwei_, drei_ = html.split("<h2>2 ")[0], html.split("<h2>2 ")[1].split("<h2>3 ")[0], html.split("<h2>3 ")[1].split("<h2>4 ")[0]
+        assert "Es steht mit Beleg in Abschnitt 2 (nicht gefragt, weil die Quelle nach einer Abweisung ausgesetzt war)." in text(kopf_), text(kopf_)[-400:]
+        zeile_d = zwei_[zwei_.index(f"id='{d['id']}'"):][:3000] if f"id='{d['id']}'" in zwei_ else zwei_[zwei_.index(d["id"]):][:3000]
+        assert "nicht gefragt (ausgesetzt)" in zeile_d and f"Beleg der Abweisung: <a href='#{b['id']}'>{b['id']}</a>" in zeile_d, zeile_d[:1500]
+        assert d["id"] not in drei_ and "«Nicht gefragt (ausgesetzt)» heisst" in text(zwei_), text(zwei_)[:600]
+        # ---- Der Satz unter den Kacheln des Rapports: Robin und das Gateway getrennt, jedes mit seinem Abschnitt
+        robin_ = {"id": "X-0001", "quelle": "Robin (Tor)", "art": "tor", "werkzeug": "robin_search", "ergebnis": "nicht_ausgefuehrt", "fehler": "Tor war noch nicht bereit."}
+        satz = rapport.ohne_ausfuehrung_satz(rapport.kennzahlen({}, eintraege + [robin_]))
+        robin_satz, gateway_satz = satz.split(" Nicht gefragt, weil")
+        assert robin_satz.startswith("Verlangt, aber nicht ausgeführt: 1 Aufruf (X-0001).") and robin_satz.endswith("Abschnitte 3 und 4.") and d["id"] not in robin_satz, satz
+        assert gateway_satz == (f" die Quelle nach einer Abweisung ausgesetzt war: 1 Eintrag ({d['id']}) zu Chainabuse. Beleg der Abweisung: {b['id']}. "
+                                "Es ging nichts hinaus: Er zählt nicht als Abfrage. Der Eintrag steht mit seinem Grund im Ermittlungsprotokoll, Abschnitt 2."), satz
+        k_p = protokollwerkzeug.kennzahlen(eintraege, [robin_])
+        assert [e["id"] for e in k_p["ausgesetzt"]] == [d["id"]] and len(k_p["ohne_ausfuehrung"]) == 2, k_p["ausgesetzt"]
         # ---- Ohne Abweisung, alles aus dem Fall-Cache: Der Quellenstand sagt, dass die Antworten nicht von heute sind
         lage["ca"] = "gut"
         r = frage("alt-a", "alt-c")
@@ -7262,6 +7377,240 @@ def _():
     finally:
         os.environ.pop("CHAINABUSE_API_KEY", None)
         os.environ.pop("TRONSCAN_API_KEY", None)
+
+
+@test("Zuordnung, Teilausfall bei jeder Quelle: Fällt eine Quelle für einen Teil der Adressen aus, trägt jede dieser Adressen den Vermerk "
+      "«nicht geprüft», in jeder Reihenfolge heisst das «teilweise», und als Quelle der Auswertung zählt sie nur mit einem Etikett im Ergebnis")
+def _():
+    welt = kwelt()
+    lage = {"trm": 0, "tether_aus": 0, "etiketten": 0}
+
+    def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.trmlabs.com":           # die erste Anfrage einer Sammelabfrage antwortet, jede weitere fällt aus
+            lage["trm"] += 1
+            if lage["trm"] > 1:
+                return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.path == "/wallet/triggerconstantcontract" and lage["tether_aus"]:
+            lage["tether_aus"] -= 1
+            return httpx.Response(503, text="Service Unavailable")
+        if anfrage.url.host == "metadata.services.blockscout.com":
+            lage["etiketten"] += 1
+            if lage["etiketten"] > 1:
+                return httpx.Response(503, text="Service Unavailable")
+        return welt.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle)
+
+    def quellen_der_auswertung(r: dict) -> list[str]:
+        return kprotokoll()[r["protokoll_id"]]["quellen"]
+
+    # ---- Bitcoin, 25 Adressen: TRM Labs in zwei Anfragen, die zweite fällt aus. Adresse 22 wäre dort sanktioniert. Die Sanktionsliste
+    # von OFAC lässt sich nicht laden. Bis zum 29.11.2026 stand Adresse 22 ohne Etikett und ohne jeden Vermerk da
+    adressen = [kw.btc(f"teil{i}") for i in range(25)]
+    welt.trm.update({adressen[2], adressen[22]})
+    welt.aus.update({"sanctionslistservice.ofac.treas.gov", "www.treasury.gov"})
+    r = kruf(krypto.krypto_zuordnung, adressen, quellen=["trm", "ofac"])
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    stand = r["befund"]["quellenstand"]
+    ausgefallen = [a for a in adressen if "TRM Labs" in (zeilen[a].get("nicht_geprueft") or [])]
+    assert lage["trm"] == 3 and len(ausgefallen) == 8 and adressen[22] in ausgefallen and adressen[2] not in ausgefallen, (lage, ausgefallen)
+    assert stand["TRM Labs"]["ergebnis"] == "fehler" and stand["TRM Labs"]["teilweise"] is True and stand["TRM Labs"]["nicht_geprueft"] == ausgefallen, stand["TRM Labs"]
+    assert zeilen[adressen[22]]["etiketten"] == [] and zeilen[adressen[22]]["nicht_geprueft"] == ["OFAC", "TRM Labs"], zeilen[adressen[22]]
+    assert [e["quelle"] for e in zeilen[adressen[2]]["etiketten"]] == ["TRM Labs"] and zeilen[adressen[2]]["nicht_geprueft"] == ["OFAC"], zeilen[adressen[2]]
+    assert all(zeilen[a]["nicht_geprueft"][0] == "OFAC" for a in adressen) and stand["OFAC"]["ergebnis"] == "fehler" and "teilweise" not in stand["OFAC"], stand["OFAC"]
+    hinweise = r["befund"]["hinweise"]
+    assert any(h.startswith("Nicht geprüft werden konnte: OFAC.") for h in hinweise), hinweise
+    assert any(h.startswith("Nur für einen Teil der Adressen geprüft: TRM Labs.") and "an der Adresse unter nicht_geprueft" in h for h in hinweise), hinweise
+    assert quellen_der_auswertung(r) == ["TRM Labs"], "von TRM Labs steht ein Etikett im Ergebnis: Sie ist Quelle der Auswertung"
+    # Dieselbe Lage, aber sanktioniert wäre nur eine Adresse der ausgefallenen Anfrage: Von TRM Labs steht nichts im Ergebnis, sie ist keine
+    # Quelle der Auswertung, auch wenn sie für einen Teil geantwortet hat
+    andere = [kw.btc(f"ohne{i}") for i in range(25)]
+    welt.trm.add(andere[22])
+    lage["trm"] = 0
+    r = kruf(krypto.krypto_zuordnung, andere, quellen=["trm"])
+    assert r["befund"]["quellenstand"]["TRM Labs"]["teilweise"] is True and not any(z["etiketten"] for z in r["befund"]["adressen"]), r["befund"]["quellenstand"]
+    assert quellen_der_auswertung(r) == [], quellen_der_auswertung(r)
+
+    # ---- TRON, Sperrliste von Tether: zuerst der Ausfall (B), dann die Antwort (A, gesperrt). Auch so herum ist das «teilweise», und die
+    # Sperrliste zählt als Quelle, obwohl ihr Etikett «Tether» heisst und ihr Eintrag im Quellenstand «Tether (Sperrliste)»
+    welt.tron_gesperrt.add(kw.tron("t-gesperrt"))
+    lage["tether_aus"] = 2           # die Anfrage für B und ihr zweiter Versuch
+    r = kruf(krypto.krypto_zuordnung, [kw.tron("t-aus"), kw.tron("t-gesperrt")], quellen=["tether"])
+    assert r["ergebnis"] == "ok", r
+    stand = r["befund"]["quellenstand"]["Tether (Sperrliste)"]
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    assert stand["ergebnis"] == "fehler" and stand["teilweise"] is True and stand["nicht_geprueft"] == [kw.tron("t-aus")], stand
+    assert zeilen[kw.tron("t-aus")]["nicht_geprueft"] == ["Tether (Sperrliste)"] and "nicht_geprueft" not in zeilen[kw.tron("t-gesperrt")], zeilen
+    assert [e["art"] for e in zeilen[kw.tron("t-gesperrt")]["etiketten"]] == ["gesperrt"], zeilen[kw.tron("t-gesperrt")]
+    assert quellen_der_auswertung(r) == ["Tether (Sperrliste)"], quellen_der_auswertung(r)
+
+    # ---- Ethereum, Etiketten von Blockscout in Gruppen zu 20: Die zweite Gruppe fällt aus. Das Etikett der ersten zählt die Quelle
+    evm = [kw.evm(f"teil{i}") for i in range(25)]
+    welt.marken[evm[0].lower()] = [{"slug": "musterboerse-hot-wallet", "name": "Musterbörse: Hot Wallet", "tagType": "name", "ordinal": 10, "meta": "{}"}]
+    r = kruf(krypto.krypto_zuordnung, evm, kette="ethereum", quellen=["blockscout"])
+    stand = r["befund"]["quellenstand"]["Blockscout (Etiketten)"]
+    zeilen = {z["adresse"]: z for z in r["befund"]["adressen"]}
+    assert stand["teilweise"] is True and stand["nicht_geprueft"] == evm[20:] and all(zeilen[a]["nicht_geprueft"] == ["Blockscout (Etiketten)"] for a in evm[20:]), stand
+    assert [e["quelle"] for e in zeilen[evm[0]]["etiketten"]] == ["Blockscout"] and quellen_der_auswertung(r) == ["Blockscout (Etiketten)"], quellen_der_auswertung(r)
+
+
+@test("Geldfluss nach einer Abweisung: Auf Bitcoin und TRON fragt der Lauf die Quelle nach HTTP 403 oder 429 nicht weiter, auch nicht für die "
+      "Sperrliste von Tether, und das Ergebnis sagt, was deshalb offen ist")
+def _():
+    # ---- Bitcoin: Nach der Weiterleitung der Startzahlung weisen mempool.space und Blockstream jede Anfrage ab. Bis zum 29.11.2026 gingen
+    # danach noch 12 (HTTP 429) oder 6 (HTTP 403) Anfragen an Blockstream, eine oder zwei je Station
+    for status in (429, 403):
+        w = kwelt()
+        w.btc_zahlung("t0", [("extern", "opfer", 60_000_000)], [("erpresser", 50_000_000), ("opfer-wechsel", 9_990_000)], T0)
+        w.btc_zahlung("t1", [("t0", 0)], [(f"a{i}", 8_000_000) for i in range(1, 7)], T0 + 3600)
+        for i in range(1, 7):
+            w.btc_zahlung(f"u{i}", [("t1", i - 1)], [(f"b{i}", 7_990_000)], T0 + 7200 + i)
+        lage = {"zu": False}
+        nach: list[str] = []
+
+        def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+            if anfrage.url.host in ("mempool.space", "blockstream.info"):
+                if lage["zu"]:
+                    nach.append(anfrage.url.host)
+                    return (httpx.Response(429, text="Too Many Requests", headers={"Retry-After": "3"}) if status == 429
+                            else httpx.Response(403, text="Forbidden"))
+                if anfrage.url.path.endswith(f"/tx/{kw.txid('t1')}"):      # die Weiterleitung ist gelesen: ab jetzt weisen beide ab
+                    lage["zu"] = True
+            return w.antwort(anfrage)
+        kern.transport = httpx.MockTransport(gegenstelle)
+        r = kruf(krypto.krypto_geldfluss, kw.txid("t0"), adresse=kw.btc("erpresser"), tiefe=4)
+        b = r["befund"]
+        grund = "Blockstream drosselt die Abfragen (HTTP 429)" if status == 429 else "Blockstream weist die Abfragen ab (HTTP 403)"
+        assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"] if e["art"] == "grenze"] == [grund] * 6, (status, b["enden"])
+        assert all(e.get("fortsetzen") for e in b["enden"] if e["art"] == "grenze"), "jede offene Station nennt, wo es weitergeht"
+        # Je Quelle eine Abweisung, und nur die letzte bekommt bei HTTP 429 ihren einen zweiten Versuch
+        assert nach == (["mempool.space", "blockstream.info", "blockstream.info"] if status == 429 else ["mempool.space", "blockstream.info"]), (status, nach)
+        assert any("keine weitere Station abgefragt" in h and "Beleg P-" in h for h in b["hinweise"]), b["hinweise"]
+
+    # ---- TRON: Nach den Abgängen der ersten Station weist TronGrid den Anschluss ab. Danach geht keine Anfrage mehr an TronGrid, auch
+    # nicht für die Sperrliste von Tether bei den Enden (bis zum 29.11.2026: je Ende eine). Der Quellenstand sagt, welche Adressen deshalb
+    # bei Tether nicht geprüft sind, und nennt den Beleg der Abweisung
+    w = kwelt()
+    w.tron_zahlung("f0", "opfer", "taeter", 24_000 * USDT1, T0)
+    for i in range(1, 7):
+        w.tron_zahlung(f"f{i}", "taeter", f"m{i}", 4_000 * USDT1, T0 + 600 * i)
+    for name in ["opfer", "taeter"] + [f"m{i}" for i in range(1, 7)]:
+        w.tron_konto(name, usdt=0)
+    lage = {"zu": False}
+    nach = []
+
+    def gegenstelle_tron(anfrage: httpx.Request) -> httpx.Response:
+        if anfrage.url.host == "api.trongrid.io":
+            if lage["zu"]:
+                nach.append(anfrage.url.path)
+                return httpx.Response(403, json={"Error": "Request forbidden"})
+            if anfrage.url.path == f"/v1/accounts/{kw.tron('taeter')}/transactions/trc20":
+                lage["zu"] = True
+        return w.antwort(anfrage)
+    kern.transport = httpx.MockTransport(gegenstelle_tron)
+    r = kruf(krypto.krypto_geldfluss, kw.txid("f0"))
+    b = r["befund"]
+    assert r["ergebnis"] == "ok" and [e["grund"] for e in b["enden"]] == ["TronGrid weist die Abfragen ab (HTTP 403)"] * 6, b["enden"]
+    assert len(nach) == 1, f"nach der Abweisung ging noch an TronGrid: {nach}"
+    abweisung = next(e for e in kprotokoll().values() if e["quelle"] == "TronGrid" and (e.get("antwort") or {}).get("status") == 403)
+    stand = b["quellenstand"]["Tether (Sperrliste)"]
+    assert stand["ergebnis"] == "fehler" and stand["beleg"] == abweisung["id"], stand
+    assert stand["hinweis"].startswith(f"Nicht gefragt: TronGrid hat in diesem Vorgang schon abgewiesen (HTTP 403, Beleg {abweisung['id']})."), stand["hinweis"]
+    assert sorted(stand["nicht_geprueft"]) == sorted(kw.tron(f"m{i}") for i in range(1, 7)), stand
+
+
+@test("Geldfluss mit Etherscan-Ablehnung: Stolpert Blockscout und lehnt Etherscan als Ersatz zum ersten Mal ab, fragt das Gateway Blockscout im "
+      "selben Abruf noch einmal, auch eine eigene Instanz der Kette, und der Lauf folgt jeder Station")
+def _():
+    for eigen in (False, True):
+        welt = kwelt()
+        os.environ["ETHERSCAN_API_KEY"] = "ETHERSCAN-TESTSCHLUESSEL-03"
+        if eigen:
+            os.environ["KRYPTO_OPTIMISM_API"] = "https://optimism.blockscout.com"
+        welt.evm_zahlung("e0", "opfer", "taeter", 10 * ETH1, T0, 19_000_000)
+        welt.evm_zahlung("e1", "taeter", "m1", 6 * ETH1, T0 + 600, 19_000_050)
+        welt.evm_zahlung("e2", "taeter", "m2", 4 * ETH1, T0 + 900, 19_000_075)
+        welt.evm_zahlung("e3", "m1", "x1", 6 * ETH1, T0 + 1200, 19_000_100)
+        welt.evm_zahlung("e4", "m2", "x2", 4 * ETH1, T0 + 1500, 19_000_125)
+        for name in ("opfer", "taeter", "m1", "m2", "x1", "x2"):
+            welt.evm_konto(name, wei=0)
+        lage = {"stolpern": 1}
+        etherscan: list[str] = []
+
+        def gegenstelle(anfrage: httpx.Request) -> httpx.Response:
+            if anfrage.url.host == "api.etherscan.io":
+                etherscan.append(anfrage.url.params.get("action", ""))
+                return httpx.Response(200, json={"status": "0", "message": "NOTOK", "result": "Free API access is not supported for this chain. "
+                                                 "Please upgrade your api plan for full chain coverage. https://etherscan.io/apis"})
+            if anfrage.url.host == "optimism.blockscout.com" and lage["stolpern"] and anfrage.url.path == f"/api/v2/addresses/{kw.evm('m1')}":
+                lage["stolpern"] -= 1          # Blockscout stolpert genau einmal: beim Stand der Station m1 (60 % des Betrags)
+                return httpx.Response(500, json={"message": "Internal server error"})
+            return welt.antwort(anfrage)
+        kern.transport = httpx.MockTransport(gegenstelle)
+        try:
+            r = kruf(krypto.krypto_geldfluss, kw.evm("taeter"), kette="optimism", tiefe=3)
+        finally:
+            os.environ.pop("KRYPTO_OPTIMISM_API", None)
+            os.environ.pop("ETHERSCAN_API_KEY", None)
+        quelle = "Blockscout (eigene Instanz)" if eigen else "Blockscout"
+        assert r["ergebnis"] == "ok", (eigen, r.get("fehler"))
+        enden = r["befund"]["enden"]
+        assert {kw.evm("x1"), kw.evm("x2")} <= {e.get("adresse") for e in enden} and not any(e["art"] == "grenze" for e in enden), (eigen, enden)
+        eintraege = list(kprotokoll().values())
+        bei_m1 = [(e["quelle"], e["ergebnis"]) for e in eintraege if e["ziel"] == kw.evm("m1") and "Konto oder Programm" in e["zweck"]]
+        assert bei_m1 == [(quelle, "fehler"), ("Etherscan", "fehler"), (quelle, "ok")], (eigen, bei_m1)
+        abgelehnt = next(e["id"] for e in eintraege if e["quelle"] == "Etherscan")
+        assert etherscan == ["balance"] and dict(krypto_ketten._ETHERSCAN_OHNE_PLAN) == {"optimism": abgelehnt}, (eigen, etherscan)
+        assert not any(e["ergebnis"] == "nicht_ausgefuehrt" for e in eintraege), "nach der Ablehnung steht Etherscan nicht mehr in der Reihe"
+
+
+@test("Doku zu Blockscout, Etherscan, TronGrid und der Zuordnung sagt, was der Code tut: kein zweiter Versuch für Zahlungen über die "
+      "Schnittstelle v2, kein Eintrag für Etherscan als blossen Ersatz, «teilweise» und «nicht_geprueft» in der Anleitung")
+def _():
+    from gateway import quellen as verzeichnis
+    je = {q.name: q.grenzen for q in verzeichnis.QUELLEN if q.grenzen}
+    flach = lambda datei: " ".join(lesen(datei).split())      # noqa: E731
+    readme, quellen_md, anleitung = flach(REPO / "README.md"), flach(REPO / "docs" / "QUELLEN.md"), flach(REPO / ".claude" / "agents" / "blockchain-analyst.md")
+    # ---- Blockscout bei HTTP 429: Der Stand einer Adresse bekommt einen zweiten Versuch, die Zahlungen über die Schnittstelle v2 nicht.
+    # So sagen es Verzeichnis, docs/QUELLEN.md und README (bis zum 29.11.2026: «wartet einmal … und fragt nach» für jede Abfrage)
+    welt = kwelt()
+    welt.evm_zahlung("z0", "opfer", "taeter", ETH1, T0, 19_000_001)
+    welt.evm_konto("taeter", wei=ETH1)
+    pausen: list[float] = []
+
+    async def merken(sekunden: float) -> None:
+        pausen.append(sekunden)
+    kern.schlaf = merken
+    try:
+        welt.gedrosselt.add(f"/addresses/{kw.evm('taeter')}/transactions")
+        r = kruf(krypto.krypto_transaktionen, kw.evm("taeter"), kette="ethereum")
+        liste = [a for a in welt.aufrufe if a.endswith(f"/addresses/{kw.evm('taeter')}/transactions")]
+        assert r["ergebnis"] == "fehler" and len(liste) == 1 and pausen == [], (r.get("fehler"), liste, pausen)
+        welt.gedrosselt.add(f"/addresses/{kw.evm('taeter')}")
+        r = kruf(krypto.krypto_adresse, kw.evm("taeter"), kette="ethereum")
+        stand = [a for a in welt.aufrufe if a.endswith(f"/addresses/{kw.evm('taeter')}")]
+        assert r["ergebnis"] == "fehler" and len(stand) == 2 and pausen == [3.0], (r.get("fehler"), stand, pausen)
+    finally:
+        kern.schlaf = _ohne_warten
+    bs = je["Ethereum (Blockscout)"]
+    assert "beim Stand einer Adresse, bei einer Transaktion und in der Listenform" in bs.bei_429 and "Die Zahlungen über die Schnittstelle v2 fragt es nie nach" in bs.bei_429, bs.bei_429
+    assert "Beim Lesen der Zahlungen über die Schnittstelle v2" in quellen_md and "Zahlungen über die Schnittstelle v2 fragt es nie neu" in quellen_md
+    assert "die Zahlungslisten von Blockscout über die Schnittstelle v2 fragt es nie nach" in readme and "so lange sie es verlangt, und fragt dann nicht weiter" not in readme
+    # Mit Schlüssel gelten Tageskontingent und Rate, nicht «Tageskontingent statt Drossel». Eine Seite Token-Zahlungen kostet 30 Credits
+    assert "Tageskontingent statt Drossel" not in readme and "eine Seite Token-Zahlungen 30" in bs.kurz and "30 für eine Seite Token-Zahlungen" in readme
+    # ---- Etherscan: Ein Eintrag für die ausgelassene Abfrage entsteht nur, wo Etherscan der einzige Weg ist. Der zweite Versuch nach der
+    # Drossel gilt nicht für etherscan_kontingent
+    es = je["Etherscan"].bei_429
+    assert "jede ausgelassene Abfrage" not in es and "wo Etherscan der einzige Weg ist" in es and "ohne eigenen Eintrag" in es and "(nicht bei etherscan_kontingent)" in es, es
+    # ---- TronGrid: belegt ist das HTTP 429 nur am 23.11.2026. Tronscan und Iknaio fragt auch krypto_adresse
+    assert "am 13. und 23.11.2026 (HTTP 429" not in je["TRON (TronGrid)"].beleg and "ein 429 ist dafür nicht belegt" in je["TRON (TronGrid)"].beleg
+    assert "Sperrliste von Tether nicht mehr" in je["TRON (TronGrid)"].bei_429 and "krypto_zuordnung die Sperrliste im selben Aufruf" in je["TRON (TronGrid)"].bei_429
+    for name in ("Tronscan", "Iknaio GraphSense"):
+        assert je[name].kosten.startswith("krypto_zuordnung, krypto_geldfluss und krypto_adresse:") and "Erstfinanzierung" in je[name].kosten, je[name].kosten
+    # ---- Anleitung des Blockchain-Analysten: «fehler» im Quellenstand heisst nicht mehr pauschal «nicht geprüft», die Felder für den
+    # Teilausfall und das Alter einer Antwort aus dem Fall-Cache sind erklärt, und die Gründe einer Abweisung gelten auch auf Bitcoin
+    assert "sind die Adressen dort nicht geprüft" not in anleitung and "Steht dort «fehler», wurde die Quelle nicht geprüft" not in anleitung, anleitung[:300]
+    assert all(f"`{feld}`" in anleitung for feld in ("teilweise", "nicht_geprueft", "nicht_geprueft_weitere", "aus_fall_cache")), "die Anleitung erklärt die Felder nicht"
+    assert "auch auf Bitcoin" in anleitung and "Etherscan springt … nicht ein" in anleitung and "lohnt ein späterer Versuch" not in anleitung
 
 
 @test("Zuordnung: keine Person beim Namen, ein Name von Tronscan macht keinen Dienst, WalletExplorer mit Art aus der Liste, Einreichen nur privat")
