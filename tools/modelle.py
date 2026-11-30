@@ -30,6 +30,7 @@ Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anle
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -381,7 +382,17 @@ def zeigen(z: dict, liste: list) -> str:
     return "\n".join(zeilen)
 
 
+def _utf8() -> None:
+    """Ausgabe in UTF-8, nach derselben Regel wie gateway/plattform.utf8() (dieses Modul bleibt bei der Standardbibliothek).
+    Unter Windows schriebe Python in eine Pipe sonst mit der Kodierung des Systems (cp1252): Der Pfeil «→» im Plan liesse das
+    Werkzeug abbrechen, und die Ermittlung bekäme keinen Plan (gesehen in der CI unter Windows am 30.11.2026)."""
+    for strom in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError, OSError):
+            strom.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str]) -> int:
+    _utf8()
     p = argparse.ArgumentParser(prog="tools/modelle.py", description=__doc__.split("\n\n")[0])
     unter = p.add_subparsers(dest="befehl", required=True)
     pl = unter.add_parser("plan")

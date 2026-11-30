@@ -2361,6 +2361,12 @@ PowerShell 7:
   organization's settings. Using … instead.» (zehn Sekunden) im Programm von Claude Code 2.1.332; jede Korrektur mit
   Gegenprobe (zurückgenommen, Test rot); die Selbsttests bestanden. **Nicht geprüft:** diese Meldungen an einem
   echten Konto, und ob die Führung die Bildschirmmeldung zu sehen bekommt.
+  *Nach der CI unter Windows (30.11.2026):* `tools/modelle.py` brach dort ohne Ausgabe ab. In eine Pipe schreibt Python
+  unter Windows mit der Kodierung des Systems (cp1252), und die kennt den Pfeil «→» im Plan nicht: Die Ermittlung hätte
+  unter Windows keinen Plan bekommen. Jetzt stellt das Werkzeug seine Ausgabe selbst auf UTF-8, wie die übrigen
+  Werkzeuge. Der Test ruft `plan`, `naechstes` und `zeigen` zusätzlich mit dieser Kodierung auf, auch unter Linux.
+  **Gesehen** (Linux, Prüfumgebung, Kodierung cp1252 nachgestellt): ohne die Korrektur Abbruch und Test rot, mit ihr grün.
+  **Nicht geprüft:** Windows selbst (dort läuft die CI).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

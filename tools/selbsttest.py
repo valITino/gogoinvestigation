@@ -1914,6 +1914,17 @@ def _():
     assert r.returncode == 0 and json.loads(r.stdout)["agent_model"] == "opus", r.stdout[:300]
     r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "naechstes", "erfunden", "--nach", fable], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 2 and "unbekannt" in r.stderr
+    # Wie unter Windows: Python schreibt in eine Pipe mit der Kodierung des Systems (cp1252), die den Pfeil «→» des Plans nicht kennt.
+    # Das Werkzeug stellt seine Ausgabe selbst auf UTF-8 (am 30.11.2026 brach es in der CI unter Windows ohne Ausgabe ab)
+    for befehl in (["plan"], ["naechstes", "blockchain-analyst", "--nach", fable], ["zeigen"]):
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), *befehl], capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT), "PYTHONIOENCODING": "cp1252"})
+        assert r.returncode == 0 and r.stdout.strip(), f"{befehl}: {r.returncode} {r.stderr[-300:]}"
+        if befehl[0] != "zeigen":
+            json.loads(r.stdout)
+    assert "→" in subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan"], capture_output=True, text=True, encoding="utf-8",
+                                 env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT), "PYTHONIOENCODING": "cp1252"}).stdout, \
+        "der Plan enthält den Pfeil: Ohne ihn prüfte diese Probe nichts"
     settings = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))
     assert "Bash(python3 tools/modelle.py *)" in settings["permissions"]["allow"] and "Bash(python tools/modelle.py *)" in settings["permissions"]["allow"], \
         "die Führung braucht den Plan ohne Rückfrage"
