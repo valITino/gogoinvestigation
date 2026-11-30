@@ -14961,9 +14961,22 @@ def _():
         assert not verstoesse(text, OBERFL), verstoesse(text, OBERFL)
         felder = [a for t, a in Seite(text).elemente if t == "input" and a.get("name") in ("bestaetigung", "ordnername")]
         assert [(a["name"], a.get("value"), "required" in a) for a in felder] == [("bestaetigung", "", True), ("ordnername", "", True)], felder
+        # Der Befehl am Terminal bricht nie um (Baustein .zusammen der neuen Gestaltung): Bis zum 30.11.2026 stand im Plan «./setup.sh -» am Ende
+        # einer Zeile und «-deinstallieren» am Anfang der nächsten
+        befehl_ = f"{loeschen.SETUP} --deinstallieren"
+        ganz_ = f'<code class="zusammen">{befehl_}</code>'
+        bereich_ = text[text.index("<h2>Vollständig deinstallieren</h2>"):]
+        assert bereich_.count(befehl_) >= (1 if WINDOWS else 2) and bereich_.count(befehl_) == bereich_.count(ganz_), \
+            f"der Befehl steht im Bereich nur zusammengehalten da: {bereich_.count(befehl_)} Mal, davon {bereich_.count(ganz_)} als {ganz_}"
+        assert ".zusammen{white-space:nowrap}" in lesen(PROJEKT / "tools" / "ui" / "app.css")
+        # Der Bericht im Fenster danach nimmt die Farbrollen der Oberfläche, keine alten Farben (Paket W, BAUPLAN 5.1)
+        regel_ = re.search(r"main\.abgeschaltet pre\.bericht\{([^}]*)\}", lesen(PROJEKT / "tools" / "ui" / "bedienung.css"))
+        assert regel_ and "var(--flaeche-2)" in regel_[1] and "var(--achse)" in regel_[1] and "var(--rand)" not in regel_[1] \
+            and not re.search(r"#[0-9a-fA-F]{3,8}\b", regel_[1]), regel_ and regel_[1]
         nur_lesen = ui_formulare.arbeitsplatz_seite(None)
         assert "arbeitsplatz_deinstallieren" not in nur_lesen and "<h2>Vollständig deinstallieren</h2>" in nur_lesen and "--deinstallieren" in nur_lesen \
             and "tools/loeschen.py deinstallieren" in nur_lesen and "gefahrenbereich" not in nur_lesen, "im Modus «nur lesen» steht nur der Weg da"
+        assert ganz_ in nur_lesen, "auch im Modus «nur lesen» bricht der Befehl nicht um"
         assert [e["paket"] for e in vz.lesen(datei)["eintraege"]] == ["tor"], "die Seite ändert nichts"
 
         # ---- 2. Der Knopf, an einer eigenen Oberfläche. Was wirklich deinstalliert, ist hier gestellt

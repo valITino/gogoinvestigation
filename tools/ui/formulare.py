@@ -821,15 +821,23 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
     der Hinweis auf den Weg. `stand`: was läuft, wenn die Seite es schon erfragt hat."""
     from tools import loeschen
     kopf = "<h2>Vollständig deinstallieren</h2>"
+    # Der Befehl am Terminal steht als Befehl da und bricht nie um (Baustein .zusammen). Bis zum 30.11.2026 trennte der Browser ihn im
+    # Fliesstext mitten im Schalter: «./setup.sh -» am Ende der Zeile, «-deinstallieren» am Anfang der nächsten
+    befehl = esc(f"{loeschen.SETUP} --deinstallieren")
+    als_befehl = f'<code class="zusammen">{befehl}</code>'
+
+    def mit_befehl(text: str) -> str:
+        return esc(text).replace(befehl, als_befehl)
+
     if bedienung is None:
         return (kopf + "<p class='klein'>Den Arbeitsplatz samt dem, was die Einrichtung im System installiert hat, entfernen kann nur der Sachbearbeiter: "
-                f"in der bedienbaren Oberfläche oder am Terminal mit <code>{loeschen.SETUP} --deinstallieren</code>. Was dabei geschähe, zeigt "
-                f"<code>{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>")
+                f"in der bedienbaren Oberfläche oder am Terminal mit {als_befehl}. Was dabei geschähe, zeigt "
+                f'<code class="zusammen">{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>')
     p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage, deinstallieren=True, interaktiv=False)
     plan = ("<div data-ohne-leiste>"
-            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + esc(wie)]
+            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + mit_befehl(wie)]
                                                  for zeichen, was, wie in loeschen.plan_zeilen_deinstallieren(p)], "Was entfernt wird") + "</div>")
-    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {esc(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
+    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {mit_befehl(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
     if p["hindernis"]:
         knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {esc(p["hindernis"])}</p>'
     else:
@@ -844,9 +852,9 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
             "Sicherung, bleibt alles, wie es ist. Was es schon vor der Einrichtung gab, bleibt. Sicherung und Ablage bleiben ebenfalls: Sie entfernt nur "
             "ein Mensch, von Hand.</p>"
             "<p class='klein'>Nach einem Passwort (sudo) fragt die Oberfläche nie. Was im System eines bräuchte, bleibt hier stehen, und der Bericht nennt den "
-            f"Befehl dafür. Ganz ohne Rest geht es am Terminal: <code>{loeschen.SETUP} --deinstallieren</code>.</p>"
+            f"Befehl dafür. Ganz ohne Rest geht es am Terminal: {als_befehl}.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
-            + f"<p class='klein'>Was geschähe, am Terminal und ohne etwas zu ändern: <code>{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>"
+            + f"<p class='klein'>Was geschähe, am Terminal und ohne etwas zu ändern: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>"
               "</details>")
 
 

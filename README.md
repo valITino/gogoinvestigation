@@ -1809,6 +1809,19 @@ PowerShell 7:
   kein PowerShell). Ob Claude Code die Verbote mit `*` in der Mitte so anwendet wie `fnmatch` im Test. Wie andere
   Fassungen von Claude Code ihre Verläufe ablegen (`todos`, `file-history`, `debug`, `history.jsonl` sind aus früheren
   Fassungen bekannt, hier nicht gesehen). Der Abschnitt in der laufenden, bedienbaren Oberfläche im Browser.
+  **Nach dem Zusammenführen mit dem Umbau der Oberfläche** (30.11.2026): Der Abschnitt nimmt die Bausteine des Umbaus,
+  dieselben wie «Arbeitsplatz löschen»: eingeklappter Gefahrenbereich mit rotem Rand, wenn er offen ist, Feld für den
+  Namen des Ordners, Knopf im Rang 2 mit roter Schrift, Rückfrage im roten Fenster mit gefülltem Knopf und dem Fokus auf
+  «Abbrechen». Der Bericht im Fenster danach steht auf den Farbrollen des Umbaus statt auf den alten Farben. Dabei
+  behoben: Im Plan und unter «Was bleibt» trennte der Browser `./setup.sh --deinstallieren` mitten im Schalter, schon bei
+  1440 px («./setup.sh -» am Ende der Zeile, «-deinstallieren» in der nächsten). Der Befehl steht jetzt als Befehl da und
+  bricht nicht mehr um. Der vierte Selbsttest prüft beides, fünf Gegenproben dazu wurden rot, die Probe ohne Änderung
+  blieb grün. **Gesehen** (Linux, Prüfumgebung, Chromium ohne Fenster): die Seite «Arbeitsplatz» in der Schale der
+  lesenden Oberfläche, hell und dunkel, bei 1440 und 700 px. Den bedienbaren Teil hat der Browser dafür als Antwort des
+  Servers eingesetzt, gerendert aus der Ansicht mit Attrappen, abgeschickt wurde nichts. Dazu die Rückfrage beider
+  Bereiche und der Bericht im Fenster (ein Bericht aus dem Lauf an Attrappen). Kein Querüberlauf, kein Fehler in der
+  Konsole. **Nicht geprüft:** dasselbe in der bedienbaren Oberfläche selbst. Die Bilder unter `docs/bilder` zeigen den
+  Abschnitt nicht.
 - Die Selbsttests laufen seit dem 19.11.2026 ohne Eingabe. Anlass: Mehrere Tests prüfen, dass ein Werkzeug ohne
   Terminal ablehnt, und erbten bis dahin die Eingabe dessen, der die Tests startet. **Gesehen** am 19.11.2026 in der
   Prüfumgebung, an einem nachgestellten Terminal und ohne die Variablen von Claude Code: Auf dem Stand vor dieser
