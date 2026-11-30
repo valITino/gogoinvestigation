@@ -1437,8 +1437,11 @@ PowerShell 7:
   Hash-Startwert. Je Gruppe ein Bild mit Überschrift, die Indikatoren ohne Verbindung als Liste, Teile erst über
   einer Seite, kein Indikator und keine Verbindung geht dabei verloren, und keine zwei benachbarten Teile hätten
   zusammen Platz gehabt. Die Nummer an einer Linie ist die Zeile der Tabelle «Verbindungen» und die Nummer der
-  Beziehung in den Prüfregeln. Die Textbreite ist geschätzt (je Zeichen die breiteste von DejaVu Sans, Inter und
-  FreeSans) und gegen zehn in Chromium gemessene Texte geprüft: nie schmaler, höchstens 12 % breiter.
+  Beziehung in den Prüfregeln, die Pfeilspitze sitzt an «nach». Die Textbreite ist geschätzt (je Zeichen die breiteste
+  von DejaVu Sans, Inter und FreeSans) und gegen zehn in Chromium gemessene Texte geprüft: nie schmaler, höchstens 12 %
+  breiter. Gegenproben: 20 Änderungen am Code (Karten zu eng, Durchlässe übersprungen, Schrift 10 Pixel, Bild 900
+  Pixel breit, keine Teilung, Reihenfolge nach Hash, Nummer verschoben, Pfeil an «von» und andere), jede macht
+  mindestens einen der fünf Tests rot.
   **Gesehen** (30.11.2026, Linux, Chromium 1243 ohne Fenster, die HTML-Dateien direkt geöffnet, hell, dunkel und
   Druck): vorher und nachher an allen zehn Lagen, gemessen an den Kästen, die der Browser zeichnet. Vorher im Fall mit
   80 Indikatoren in einer Gruppe 71 überlappende Knotenpaare, 92 Linien durch fremde Knoten und eine Schrift von

@@ -14236,6 +14236,43 @@ def graf_messen(html_text: str) -> dict:
     return befund
 
 
+def graf_pfeile(html_text: str, kanten: list[dict]) -> list[str]:
+    """Richtung und Nummern im Bild: Eine Linie, die genau eine Beziehung trägt, hat genau eine Pfeilspitze, und die sitzt
+    am Rand der Karte von «nach» (oder ihrer Anschlusskarte). An jeder Nummer steht im Bild dieselbe Nummer wie im Tooltip."""
+    import xml.etree.ElementTree as ET
+    fehler = []
+    for svg_text in re.findall(r'<svg [^>]*aria-label="Beziehungsgraf der Indikatoren">.*?</svg>', html_text, re.S):
+        svg = ET.fromstring(svg_text)
+        karten = []
+        for g in svg.findall("g"):
+            if g.get("class") in ("knoten", "anschluss"):
+                r = g.find("rect[@class='karte']")
+                kennung = re.match(r"(?:→ )?(I-\d+) · ", g.findtext("title") or "")
+                karten.append((kennung.group(1) if kennung else "", [float(r.get(n)) for n in ("x", "y", "width", "height")]))
+        spitzen: dict[str, list[tuple[float, float]]] = {}
+        for g in svg.findall("g[@class='kante']"):
+            spitzen.setdefault(g.findtext("title") or "", []).extend(
+                (float(m.group(1)), float(m.group(2))) for p in g.findall("path[@class='spitze']") for m in [re.match(r"M(-?[\d.]+),(-?[\d.]+)", p.get("d"))])
+        for g in svg.findall("g"):
+            if not g.get("class", "").startswith("marke"):
+                continue
+            kopf, satz = (g.findtext("title") or "").split(": ", 1)
+            if "nummer" in g.get("class") and g.findtext("text") != kopf[4:]:
+                fehler.append(f"Im Bild steht «{g.findtext('text')}», im Tooltip «{kopf}»")
+            nummern = nummern_lesen(kopf[4:])
+            if len(nummern) != 1:
+                continue
+            ziel = str(kanten[nummern[0] - 1]["nach"])
+            tips = spitzen.get(satz, [])
+            if len(tips) != 1:
+                fehler.append(f"{kopf}: {len(tips)} Pfeilspitzen statt einer")
+                continue
+            x, y = tips[0]
+            if not any(kid == ziel and k[0] - 1 <= x <= k[0] + k[2] + 1 and min(abs(y - k[1]), abs(y - k[1] - k[3])) <= 1.5 for kid, k in karten):
+                fehler.append(f"{kopf}: Die Pfeilspitze sitzt nicht an {ziel}")
+    return fehler
+
+
 def nummern_lesen(text: str) -> list[int]:
     """«3, 4, 14–17» als [3, 4, 14, 15, 16, 17]."""
     aus = []
@@ -14379,7 +14416,7 @@ def _():
 
 
 @test("Beziehungsgraf: Die Nummer an einer Linie ist die Zeile der Tabelle «Verbindungen» (Nr., Von, Art, Nach, Sicherheit, Beleg); "
-      "jede Beziehung steht in der Tabelle, auch die, die das Bild nicht zeigen kann")
+      "jede Beziehung steht in der Tabelle, auch die, die das Bild nicht zeigen kann, und der Pfeil zeigt auf «nach»")
 def _():
     from html import unescape
 
@@ -14394,6 +14431,8 @@ def _():
                 assert k["von"] in satz and k["nach"] in satz and (k.get("art") or "") in satz, (name, nr, satz)
         for nr, text in re.findall(r'<g class="marke"[^>]*><title>Nr\. (\d+):.*?<text[^>]*>(.*?)</text>', html_text):
             assert unescape(text) == kanten[int(nr) - 1]["art"], (name, nr, text)
+        fehler = graf_pfeile(html_text, kanten)
+        assert not fehler, f"{name}: " + " | ".join(fehler[:4])
     knoten = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.5"}, {"id": "I-02", "typ": "domain", "wert": "a.example"}]
     kanten = [{"von": "I-01", "nach": "I-02", "art": "zeigt auf", "sicherheit": "hoch", "belege": ["P-0003"]},
               {"von": "I-02", "nach": "I-02", "art": "Schleife", "sicherheit": "tief"},
