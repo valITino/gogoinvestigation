@@ -1170,7 +1170,10 @@ beide Angaben da. Ein neuer Stand der Liste ist ein bewusster Schritt (`tools/li
   und die Zahlungslisten von Blockscout über die Schnittstelle v2 fragt es nie nach. Bleibt es bei der Abweisung,
   oder sperrt die Quelle (HTTP 403), fragt es sie in diesem Lauf nicht weiter, auch nicht für die Sperrliste von Tether, die über TronGrid
   läuft: Die offenen Stationen stehen unter «Nicht weiterverfolgt», jede mit der Stelle, an der es weitergeht, die
-  Adressen ohne Auskunft im `quellenstand`.
+  Adressen ohne Auskunft im `quellenstand`. Ausgenommen ist der Etikettendienst von Blockscout
+  (metadata.services.blockscout.com): Er läuft auf einem eigenen Rechner ohne Schlüssel und wird für die Etiketten der
+  Stationen auch nach einer Abweisung des Explorers gefragt. Im Protokoll steht er ebenfalls unter «Blockscout», mit dem
+  Schritt «Etiketten der Adressen».
   Mit dem kostenlosen `BLOCKSCOUT_API_KEY` gelten laut Anbieter ein Tageskontingent und 5 Anfragen je Sekunde statt
   der engen Drossel ohne Schlüssel: 100'000 Credits, je Abfrage 20 und für eine Seite Token-Zahlungen 30, also
   mehrere tausend Abfragen. Gesehen am 28.11.2026: fünf Abfragen zu je 20 Credits.

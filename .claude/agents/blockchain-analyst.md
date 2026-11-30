@@ -47,7 +47,9 @@ solchen Dienst ankommt. Du arbeitest nur mit passiven Abfragen und hältst dich 
   Startzahlung. Was danach offen ist, kommt unter Lücken. Kleinbeträgen jagst du nicht nach.
 - Steht als Grund «drosselt die Abfragen (HTTP 429)» oder «weist die Abfragen ab (HTTP 403)», hat die Quelle abgewinkt, auf
   jeder Kette, auch auf Bitcoin. Der Lauf hat danach keine weitere Station abgefragt, und die Sperrliste von Tether (sie läuft
-  über TronGrid) auch nicht: Im `quellenstand` steht dann «Nicht gefragt». Wiederhole den Lauf nicht sofort.
+  über TronGrid) auch nicht: Im `quellenstand` steht dann «Nicht gefragt». Die Etiketten von Blockscout kommen von einem
+  eigenen Dienst ohne Schlüssel (metadata.services.blockscout.com). Ihn fragt der Lauf auch nach einer Abweisung des
+  Explorers. Im Protokoll steht er ebenfalls unter «Blockscout», mit dem Schritt «Etiketten der Adressen». Wiederhole den Lauf nicht sofort.
   Arbeite an anderem weiter und setze später einmal fort. Bleibt es dabei, ist das eine Lücke: Nenne die
   Fortsetzungsstellen und den Schlüssel, der das Kontingent anhebt (`BLOCKSCOUT_API_KEY`, `TRONGRID_API_KEY`). Auch mit Schlüssel
   gelten Grenzen: `fall_status` nennt sie unter `haushalt`.
@@ -56,8 +58,9 @@ solchen Dienst ankommt. Du arbeitest nur mit passiven Abfragen und hältst dich 
   es ist keine Lücke. So steht es als Grund einer Gegenprüfung, die dann «nicht möglich» ist: Die Transaktion selbst stammt von
   Blockscout. Nur «Nicht wiederholen: als Lücke melden» heisst Lücke: Die Kette gibt es dann nur über Etherscan. Stolpert
   Blockscout auf einer solchen Kette, fragt das Gateway es selbst noch einmal. Scheitert auch das, steht die Meldung von
-  Blockscout da, mit dem Zusatz «Etherscan springt … nicht ein»: Dann später einmal neu versuchen. Weist Etherscan
-  aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
+  Blockscout da. Den Zusatz «Etherscan springt … nicht ein» trägt sie nur, wenn Etherscan die Kette erst in diesem Abruf
+  abgelehnt hat. Lag die Ablehnung schon vor, steht die Meldung von Blockscout allein da. In beiden Fällen: später einmal
+  neu versuchen. Weist Etherscan aus anderem Grund ab, zeigt `etherscan_kontingent`, ob das Tageskontingent leer ist.
 - `krypto_zuordnung` mit `meldungen: true` fragt Chainabuse: 10 Aufrufe im Monat, einer je Adresse. Frag nur die Adressen,
   auf die es im Rapport ankommt, nie eine ganze Liste. Nennt das Etikett «ausgewertet sind 50 von … Meldungen», gelten
   Arten und Daten nur für diese 50. Steht Chainabuse im `quellenstand` auf «fehler», sind die Adressen nicht geprüft, die

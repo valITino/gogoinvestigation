@@ -252,6 +252,17 @@ def _abweisung(gefragt: list[dict]) -> str | None:
     return next((e["ausgesetzt"]["wegen"] for e in gefragt if isinstance(e.get("ausgesetzt"), dict) and e["ausgesetzt"].get("wegen")), None)
 
 
+def _belege_fehlschlag(gefragt: list[dict]) -> tuple[list[str], list[str]]:
+    """Die Belege eines Fehlschlags (die letzten drei Einträge, die hinausgingen) und getrennt davon die Einträge zum selben
+    Indikator, die nicht hinausgingen, weil die Quelle nach einer Abweisung ausgesetzt war (die letzten drei). Ging gar nichts
+    hinaus, belegen die ausgesetzten Einträge, dass hier gefragt werden sollte, und der zweite Teil bleibt leer. Bis zum 30.11.2026
+    standen ausgesetzte Einträge auch dann unter den Belegen des Fehlschlags, wenn eine echte Abfrage gescheitert war: Die
+    Prüfmeldung nannte sie unter «ist fehlgeschlagen», und nach drei ausgesetzten Einträgen fiel die echte Abweisung ganz weg."""
+    gesendet = [e["id"] for e in gefragt if not e.get("ausgesetzt")]
+    ausgesetzt = [e["id"] for e in gefragt if e.get("ausgesetzt")]
+    return (gesendet[-3:], ausgesetzt[-3:]) if gesendet else (ausgesetzt[-3:], [])
+
+
 def ausgesetzt_text(z: dict) -> str:
     """In Worten, wofür eine Pflichtquelle nicht gefragt wurde, weil sie nach einer Abweisung ausgesetzt war, je mit dem Beleg der
     Abweisung. Leer, wenn es das in dieser Zeile nicht gibt. Rapport, Prüfmeldung, fall_status und Terminal nehmen den Satz von hier."""
@@ -304,7 +315,9 @@ def stand(fall: dict, indikatoren: list[dict], eintraege: list[dict], pfad: Path
     Je Quelle eine Zeile mit `stand`: erfuellt, offen, fehlgeschlagen (gefragt, die Quelle hat nicht geantwortet), entfaellt (kein
     passender Indikator im Fall), wartet (die Indikatoren stehen noch nicht fest) oder unbekannt (Name nicht im Verzeichnis).
     Unter `fehlgeschlagen` steht auch, wofür nicht gefragt wurde, weil die Quelle nach einer Abweisung ausgesetzt war. Welche
-    das sind, sagt `ausgesetzt`: Indikator (oder «Fall») -> Beleg der Abweisung, None wenn er in einer anderen Fallakte steht."""
+    das sind, sagt `ausgesetzt`: Indikator (oder «Fall») -> Beleg der Abweisung, None wenn er in einer anderen Fallakte steht.
+    Ist für einen Indikator eine Abfrage gescheitert und ging eine weitere nicht hinaus, nennt `belege` nur, was hinausging, und
+    `auch_ausgesetzt` die Einträge, die nicht hinausgingen."""
     quellen = vorgabe(fall)
     if not quellen:
         return None
@@ -343,14 +356,14 @@ def stand(fall: dict, indikatoren: list[dict], eintraege: list[dict], pfad: Path
         v = VORGABEN.get(name)
         if v is None:
             zeilen.append({"quelle": name, "stand": "unbekannt", "einmal": False, "faellig": [], "erfuellt": [], "fehlgeschlagen": [], "offen": [], "belege": {},
-                           "ausgesetzt": {}, "grund": "Diese Quelle steht nicht im Verzeichnis. Der Sachbearbeiter nimmt sie aus der Vorgabe."})
+                           "ausgesetzt": {}, "auch_ausgesetzt": {}, "grund": "Diese Quelle steht nicht im Verzeichnis. Der Sachbearbeiter nimmt sie aus der Vorgabe."})
             continue
         namen = {name, *v.im_protokoll}
         gilt = lambda e: (e.get("quelle") in namen and e.get("art") != "auswertung" and not _nie_gesendet(e)  # noqa: E731
                           and (not v.werkzeuge or e.get("werkzeug") in v.werkzeuge))
         passend = [i for i in eingang if passt(v, i)]
         zeile = {"quelle": name, "einmal": v.einmal, "faellig": [], "erfuellt": [], "fehlgeschlagen": [], "offen": [], "belege": {}, "ausgesetzt": {},
-                 "grund": ""}
+                 "auch_ausgesetzt": {}, "grund": ""}
         w = bereit.get(name) or {}
         hindernis = (f"Die Freigabe {v.freigabe} fehlt." if v.freigabe and not freigabe_erteilt(fall, v.freigabe)
                      else f"Die Quelle ist nicht bereit: {w.get('grund')}." if w and not w.get("bereit") else "")
@@ -373,7 +386,10 @@ def stand(fall: dict, indikatoren: list[dict], eintraege: list[dict], pfad: Path
             elif gefragt:
                 if _nur_ausgesetzt(gefragt):
                     zeile["ausgesetzt"] = {"Fall": _abweisung(gefragt)}
-                zeile.update(stand="fehlgeschlagen", fehlgeschlagen=["Fall"], belege={"Fall": [e["id"] for e in gefragt][-3:]},
+                belege, dazu = _belege_fehlschlag(gefragt)
+                if dazu:
+                    zeile["auch_ausgesetzt"] = {"Fall": dazu}
+                zeile.update(stand="fehlgeschlagen", fehlgeschlagen=["Fall"], belege={"Fall": belege},
                              grund=(TOR_BLIEB_AUS if name == ROBIN and all(_tor_nicht_bereit(e) for e in gefragt) else
                                     ausgesetzt_text(zeile) or OHNE_ANTWORT))
                 zahlen["fehlgeschlagen"] += 1
@@ -398,7 +414,9 @@ def stand(fall: dict, indikatoren: list[dict], eintraege: list[dict], pfad: Path
                 zeile["belege"][i["id"]] = gut[:3]
             elif gefragt:
                 zeile["fehlgeschlagen"].append(i["id"])
-                zeile["belege"][i["id"]] = [e["id"] for e in gefragt][-3:]
+                zeile["belege"][i["id"]], dazu = _belege_fehlschlag(gefragt)
+                if dazu:
+                    zeile["auch_ausgesetzt"][i["id"]] = dazu
                 if _nur_ausgesetzt(gefragt):
                     zeile["ausgesetzt"][i["id"]] = _abweisung(gefragt)
             else:
@@ -452,6 +470,14 @@ def hinweise(s: dict | None) -> list[str]:
             if gefragt:
                 wo = "die Abfrage" if z["einmal"] else f"die Abfrage für {_ids(gefragt)}"
                 saetze.append(f"{wo} ist fehlgeschlagen ({nennen(gefragt)}).")
+                # Was zu diesen Indikatoren nicht hinausging, steht getrennt: Es belegt keine fehlgeschlagene Abfrage
+                dazu = [i for i in gefragt if (z.get("auch_ausgesetzt") or {}).get(i)]
+                belege = list(dict.fromkeys(b for i in dazu for b in z["auch_ausgesetzt"][i]))
+                if belege:
+                    einer = len(belege) == 1
+                    saetze.append(f"{'Dazu' if z['einmal'] else 'Zu ' + _ids(dazu)} {'steht' if einer else 'stehen'} im Protokoll auch "
+                                  f"{'ein Eintrag, der nicht hinausging' if einer else 'Einträge, die nicht hinausgingen'}, weil die Quelle nach "
+                                  f"einer Abweisung ausgesetzt war: {', '.join(belege)}.")
             if ausgesetzt:
                 saetze.append(f"{ausgesetzt_text(z)} Im Protokoll steht dazu {nennen(ausgesetzt)}.")
             grund = z["grund"].replace(ausgesetzt_text(z), "").strip() if ausgesetzt else z["grund"]
