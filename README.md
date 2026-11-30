@@ -608,7 +608,6 @@ darunter das Fallband: wie der Fall steht, ein Satz zur Lage und ein Knopf zum n
 Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet: die Arbeitsspur (das Abfrageprotokoll,
 laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
 Oberfläche bedienbar ist, der Chat zur Ermittlung. In schmalen Fenstern liegen Leiste und Fach als Lade über der Mitte.
-Das Bild zeigt den Stand vor diesem Umbau.
 
 **Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte und die Abdeckung
 Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind so sichtbar wie ein Treffer:
@@ -661,6 +660,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Neuer Fall: Akten hineinziehen, jede Datei geprüft, mit Auswahl](docs/bilder/oberflaeche-neu.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Akten hineinziehen.** Unter «Neuer Fall»: einzelne Dateien, ein ganzer Ordner oder ein ZIP. Gelesen werden Text,
   Word, PDF, OpenDocument, Excel, PowerPoint, RTF, E-Mail (.eml, die Anhänge werden eigene Dokumente), CSV und JSON.
   Jede Datei geht sofort durch die PII-Prüfung: bereit, Personendaten oder nicht lesbar. Gesperrt ist, was nach der
@@ -674,6 +675,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
   ohne Sprachmodell. Platzhalter, die schon im Dokument stehen, bleiben. Neue zählen dahinter weiter.
 
 ![Der lokale Bildschirm der Pseudonymisierung, mit erfundenen Angaben](docs/bilder/oberflaeche-klartext.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Fall anlegen.** Fall-ID und Titel. In den Fall kommt von jedem Dokument die Textfassung, nie das Original, unter
   einem neutralen Namen (`rapport-01.txt`, `beilage-01.txt`). Welche Datei wie heisst, hält die Ablage ausserhalb des
@@ -692,6 +695,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Ermittlung: Lage, Schritte in Worten mit Zweck, formatierte Antwort](docs/bilder/oberflaeche-ermittlung.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Pflichtquellen.** Unter «Vor dem Start», eingeklappt: anwählen, welche Quellen die Ermittlung abfragen muss. Leer lassen,
   einzeln anwählen oder «Alle auswählen». Was nicht eingerichtet ist, ist gesperrt und nennt den Grund. Der Start der
   Ermittlung übernimmt die Auswahl. Die Kopfzeile zeigt den Stand («8 von 11 erfüllt, 3 offen»). Aufgeklappt steht je
@@ -699,6 +704,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
   Fallübersicht und im Abschlussrapport.
 
 ![Pflichtquellen: Auswahl in drei Gruppen und der Stand laut Protokoll, am Musterfall](docs/bilder/oberflaeche-pflichtquellen.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Rückfragen.** Braucht die Ermittlung etwas von euch, erscheint ein Fenster, in jeder Ansicht. Stellt sie eine
   Frage (Werkzeug `AskUserQuestion`), lässt sie sich dort beantworten: mit einer Auswahl oder einer eigenen Antwort.
@@ -715,7 +722,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Rückfrage: Das Fenster sagt in Worten, was geschehen soll und warum gefragt wird](docs/bilder/oberflaeche-rueckfrage.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Frage der Ermittlung: eine Antwort wählen, mehrere, oder eine eigene schreiben](docs/bilder/oberflaeche-frage.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Ergebnisse.** Rapport, Protokoll und Datenblätter ansehen, als HTML und PDF einzeln herunterladen oder alles als
   ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes Archiv
@@ -728,6 +739,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Akten eines Falls: Dokumente im Eingang auswählen, entfernen, verschieben](docs/bilder/oberflaeche-akten.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Freigaben und Bedienen.** Die Ansicht «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen»:
   erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar lassen sie sich dort erteilen und entziehen
   (mit Rückfrage). «Bedienen» sammelt alles: Freigaben, Abklärung von Hand, Dokumente einzeln erzeugen, Zurückführen,
@@ -736,7 +749,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Bedienen: Freigaben, hier das Dark Web mit dem gewählten Untersuchungsbereich](docs/bilder/oberflaeche-bedienen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Zurückführen: der Rapport mit echten Angaben, nur auf diesem Bildschirm (erfundene Angaben)](docs/bilder/oberflaeche-zurueck.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Quellen verwalten.** Die Seite «Quellen» zeigt je Quelle, ob sie bereit ist, wofür sie taugt und welche Werkzeuge
   sie trägt, mit Suche und Filter. Dort lässt sich ein Schlüssel eintragen, ersetzen oder entfernen und eine Quelle
@@ -747,10 +764,14 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Quellen: Stand je Quelle, Filter, Schlüssel eintragen, Quelle ausschalten](docs/bilder/oberflaeche-quellen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Rückfragen vor heiklen Schritten.** Entfernen, Löschen und Abschalten fragen in einem eigenen Fenster nach. Der Knopf
   zum Bestätigen heisst wie der Schritt, der Fokus steht auf «Abbrechen», und die Taste Esc bricht ab.
 
 ![Rückfrage vor dem Entfernen eines Schlüssels: eigenes Fenster, der Fokus steht auf «Abbrechen»](docs/bilder/oberflaeche-dialog.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 - **Fehlerprotokoll.** Was bei der Oberfläche schiefgeht, steht an einem Ort: eine Ansicht, die sich nicht aufbauen
   liess, eine Ermittlung, die mit einem Fehler endet, eine Abfrage mit Fehlschlag, ein Werkzeug, das abstürzt. Die
@@ -760,6 +781,8 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Fehlerprotokoll: Zahlen, kopieren und speichern, Einträge mit Einzelheiten](docs/bilder/oberflaeche-fehlerprotokoll.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 - **Arbeitsplatz löschen.** Auf der Seite «Arbeitsplatz», eingeklappt: entfernt den Arbeitsplatz von diesem Rechner. Der
   Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten und Sitzungsprotokolle werden vorher in ein Archiv
   ausserhalb des Projekts gesichert, und das Archiv wird geprüft. Zur Bestätigung tippt ihr den Namen des Projektordners
@@ -768,7 +791,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 ![Arbeitsplatz löschen: der Plan, was bleibt, und die Bestätigung von Hand](docs/bilder/oberflaeche-loeschen.png)
 
+*Das Bild zeigt den Stand vor dem Umbau.*
+
 ![Nach dem Löschen: was gelöscht wurde, wo die Sicherung liegt, was bleibt](docs/bilder/oberflaeche-geloescht.png)
+
+*Das Bild zeigt den Stand vor dem Umbau.*
 
 Die Sitzung von Claude Code läuft im Projektordner und ohne Schalter, die Einstellungen, Hooks oder MCP-Server
 abschalten. Berechtigungen und Protokoll-Hooks gelten wie am Terminal, die Modelle bleiben, wie das Projekt sie
@@ -1398,7 +1425,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 167 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 173 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung der Modelle, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -1913,6 +1940,34 @@ PowerShell 7:
   Nicht geprüft: Firefox und Safari, ein Bildschirmleser, Fälle mit mehr als rund tausend Protokolleinträgen
   (gemessen an einem Fall mit 1058 Einträgen: jede Ansicht unter einer Sekunde), und die Darsteller der Werkzeuge,
   zu denen keine echte Antwort vorlag (siehe [docs/OBERFLAECHE.md](docs/OBERFLAECHE.md)).
+- Der Umbau der Oberfläche (Lieferung A des Bauplans vom 23.11.2026, gebaut vom 28. bis 30.11.2026): Leiste in drei festen
+  Gruppen, Kopfzeile mit Pfad und Suche, Fallband mit Lage und nächstem Schritt, Fach für Arbeitsspur und Chat, Startseite,
+  Fallübersicht, die Ansichten «Freigaben» und «Belege», «Vor dem Start» der Ermittlung. Die Selbsttests prüfen das HTML des
+  Servers und Bruchstücke des Skripts. Wie sich das Skript im Browser verhält, zeigt nur ein Durchgang.
+  **Gesehen** (30.11.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; für das Bild von Robin
+  an einem erfundenen Fall mit gestellten Antworten): 173 Selbsttests bestanden. Bei 1440, 1280, 1200, 900 und 700 px Breite
+  je 225 Ansichten geöffnet, mit 11'140 sichtbaren Tabellenzellen: kein Querüberlauf der Mitte oder der Seite, keine Kennung
+  und kein Befehl über mehr als eine Zeile. Breite Tabellen rollen für sich seitlich, die erste Spalte bleibt stehen: bei
+  1440 px in 8 Ansichten (Abdeckung, Scans von urlscan.io, Stationen des Geldflusses), bei 1280 px in 15 (dazu die Rohdaten),
+  bei 700 px in 69. «Belege» rollt ab 1280 px nicht mehr. Tastatur und Fokus, 21
+  Prüfpunkte: Sprungverweis, die Reihenfolge Leiste, Kopfzeile, Fallband, Mitte, ein sichtbarer Rahmen an jedem Ziel,
+  Markierung, Pfad und Ansage in 23 Adressen, Rückweg, Fach, Menü und Fallband mit Eingabe und Esc, Hilfezeichen, Sortieren,
+  Darstellung. Hell und dunkel. Druck: zwölf Ansichten als PDF auf A4, Leiste, Kopfzeile, Fach, Reiter und Formulare fallen
+  weg, «Belege» und «Rohdaten» passen in die Breite. 200 % Vergrösserung (nachgestellt mit 720 × 450 Pixeln in doppelter
+  Dichte): 21 Ansichten ohne Querüberlauf, die Leiste liegt hinter «Menü». Reduzierte Bewegung: keine Animation und kein
+  Übergang, auch nicht an den Punkten «läuft» und am Ladebalken. Kein Fehler in der Konsole, keine Anfrage nach aussen.
+  Dabei behoben: «Belege» war bei 1280 px 3 px zu breit und rollte seitlich. In «Rohdaten» lief die Grösse über bis zu
+  vier Zeilen, im Druck brach der Name des Werkzeugs mitten im Wort um. Im Kopf von Beleg und Rohdatei brach eine Prüfsumme
+  als Ziel bei 1280, 1200 und 900 px um, bei 700 px auch SHA-256 und Kettenwert. Mit offenem Fach brachen in der
+  Fallübersicht «Gegenprüfung» und «Abschlussrapport» mitten im Wort um. Bei reduzierter Bewegung pulsierten die Punkte
+  «läuft» weiter.
+  **Nicht geprüft:** die bedienbare Oberfläche nach dem Umbau, also Akten-Eingang, Pseudonymisieren, Ermittlung mit Chat,
+  Rückfrage-Fenster, die Formulare unter «Freigaben» und «Bedienen» und die Meldungen nach einer Handlung: Ein Agent startet
+  die Oberfläche nur mit `--nur-lesen`. Die 14 Bilder der bedienbaren Oberfläche zeigen deshalb den Stand vor dem Umbau.
+  Firefox und Safari, ein Bildschirmleser, die Vergrösserung des Browsers selbst (nur nachgestellt), Windows und macOS (dort
+  laufen die Selbsttests in der CI). In der Druckansicht, die Playwright mit 688 px Breite nachstellt, waren die Tabellen
+  «Indikatoren» und die eines Datenblatts breiter als die Seite (834 und 767 px). Im PDF stehen sie innerhalb der Seite.
+  Woher der Unterschied kommt, ist nicht geklärt.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen»: Jede der 33 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

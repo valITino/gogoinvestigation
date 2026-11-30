@@ -10282,7 +10282,7 @@ def _():
     from tools.ui import bedienung as grenzen, sitzung as fristen
     assert f"{grenzen.DATEI_GROESSE // (1024 * 1024)} MB je Datei, {grenzen.KORB_GROESSE // (1024 * 1024)} MB und {grenzen.KORB_EINTRAEGE} Dateien je Eingang" in doku
     assert all(endung in doku for endung in gewandelt if endung != ".pdf") and "PDF" in doku and f"innert {fristen.WARTEZEIT // 60} Minuten" in doku
-    assert "Stand: 19.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
+    assert "Stand: 30.11.2026." in doku and "So geht es weiter" in readme and "So geht es weiter" in lesen(REPO / "tools" / "einrichten.py")
     assert "«So geht es»" in doku and "fragt der Start einmal danach" in doku, "die Doku nennt den Einstieg auf der ersten Seite und die Frage beim Start"
     assert "\nABRECHNUNG\n" not in doku + readme, "Platzhalter in der Dokumentation"
     # Das README nennt die Zahl der ändernden Aktionen so, wie der Code sie hat

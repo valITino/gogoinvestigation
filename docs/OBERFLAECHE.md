@@ -9,7 +9,7 @@ ohne Terminal arbeiten: Akten hochladen, Fall anlegen, im Chat Vorgaben geben un
 Ergebnisse herunterladen. Sie ändert die Fallakte nicht selbst, sondern ruft die bestehenden Werkzeuge auf, und nur für
 den, der die Oberfläche am Terminal gestartet hat.
 
-Stand: 19.11.2026.
+Stand: 30.11.2026.
 
 ## Start
 

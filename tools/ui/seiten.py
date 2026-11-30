@@ -963,16 +963,23 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
     return "\n".join(h)
 
 
+# So viele Zeichen in Festbreite (13 px) fasst das Ziel im Kopf eines Eintrags über zwei Spalten des Rasters bei jeder Breite: zwei Spalten zu
+# mindestens 180 px und 24 px Abstand, 384 px. Ein längeres Ziel (Prüfsumme, Transaktion: 64 Zeichen) bekommt drei Spalten (Stilregel zu .kopf-breit.lang)
+ZIEL_ZWEI_SPALTEN = 48
+
+
 def eintrag_kopf(fall: daten.Fall, e: dict, wer: str = "", ergebnis: bool = True) -> str:
     """Der Kopf eines Protokolleintrags: Quelle, Werkzeug, Ziel, Zeit, Ergebnis, Art, wer gefragt hat, der Zweck, Hinweise, eingeklappt der Eintrag im
     Wortlaut. `ergebnis=False` lässt das Ergebnis weg, wo es schon darüber steht (Kennzeile des Belegs). Das Ziel bekommt mehr als eine Spalte des
-    Rasters (Stilregel zu .kopf-breit): Eine Domain oder Adresse bricht sonst schon nach gut 20 Zeichen um."""
+    Rasters (Stilregel zu .kopf-breit): Eine Domain oder Adresse bricht sonst schon nach gut 20 Zeichen um. Ein langes Ziel (eine Prüfsumme, eine
+    Transaktion) bekommt drei, sobald das Raster drei hat: In zwei passen knapp 50 Zeichen."""
     antwort, anfrage = e.get("antwort") or {}, e.get("anfrage") or {}
+    breit = ' class="kopf-breit lang"' if len(str(e.get("ziel") or "")) > ZIEL_ZWEI_SPALTEN else ' class="kopf-breit"'
     art = {"aktiv": "aktiv: Das Ziel wurde aufgerufen", "auswertung": "Auswertung: vom Gateway aus mehreren Abfragen errechnet", "lokal": "lokale Liste: keine Anfrage nach aussen",
            "tor": "über Tor (Robin)", "robin_lokal": "Robin, im Container: keine Abfrage nach aussen", "von_hand": "von Hand erfasst",
            "extern": "weiteres Werkzeug"}.get(e.get("art"), "passiv: Das Ziel wurde nicht kontaktiert")
     felder = [("Quelle", esc(e.get("quelle") or ""), ""), ("Werkzeug", f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>', ""),
-              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>', ' class="kopf-breit"'), ("Abfragezeit", zeit(e.get("zeit_utc")), "")]
+              ("Ziel", f'<span class="mono">{esc(e.get("ziel") or "")}</span>', breit), ("Abfragezeit", zeit(e.get("zeit_utc")), "")]
     felder += [("Ergebnis", ergebnis_marke(e, fall.pfad), "")] if ergebnis else []
     felder += [("Art", esc(art), ""), ("Durch", esc(wer or e.get("agent") or "–"), "")]
     h = ['<div class="kopf">' + "".join(f"<div{k}><b>{n}</b>{w}</div>" for n, w, k in felder) + "</div>", f"<p><b>Zweck:</b> {esc(e.get('zweck') or '–')}</p>"]
@@ -1119,6 +1126,13 @@ def belege_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
     return "\n".join(h)
 
 
+def groesse_zeilen(n: object) -> str:
+    """Eine Grösse für eine schmale Spalte: Sie bricht nur vor der Klammer um, «1272 Bytes» / «(1.2 kB)», nie zwischen Zahl und Einheit
+    (Stilregel zu .zusammen). Der Text bleibt derselbe wie der von darsteller.groesse."""
+    zahl, _, klammer = ds.groesse(n).partition(" (")
+    return f'<span class="zusammen">{esc(zahl)}</span>' + (f' <span class="zusammen">({esc(klammer)}</span>' if klammer else "")
+
+
 def rohdaten_seite(fall: daten.Fall) -> str:
     zeilen = []
     for e in fall.eintraege():
@@ -1127,7 +1141,7 @@ def rohdaten_seite(fall: daten.Fall) -> str:
             continue
         zeilen.append([f'<a href="{pfad(fall.id, "roh", e["id"])}">{esc(e["id"])}</a>', esc(e.get("quelle") or ""), f'<span class="mono">{esc(e.get("werkzeug") or "")}</span>',
                        f'<span class="mono">{esc(rapport.kuerzen(e.get("ziel") or "", 60))}</span>', f'<span class="mono">{esc(antwort["rohdaten"].split("/")[-1])}</span>',
-                       f'<span data-roh="{esc(antwort.get("bytes") or 0)}">{esc(ds.groesse(antwort.get("bytes") or 0))}</span>', zeit(e.get("zeit_utc"))])
+                       f'<span data-roh="{esc(antwort.get("bytes") or 0)}">{groesse_zeilen(antwort.get("bytes") or 0)}</span>', zeit(e.get("zeit_utc"))])
     kette = fall.kette()
     return (f"<h1>Rohdaten</h1><p class='unter'>Die unveränderten Antworten der Quellen, je Abfrage eine Datei. "
             f"{'✓ Alle Prüfsummen stimmen mit dem Protokoll überein.' if kette['ok'] else '✕ Die Prüfung hat Abweichungen ergeben, siehe Arbeitsspur.'}</p>"

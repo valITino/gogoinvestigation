@@ -197,9 +197,11 @@ a.kachel:hover{border-color:var(--tinte-2)}
 /* Im Kopf eines Protokolleintrags (Beleg, Rohdatei) läuft das Ziel über zwei Spalten des Rasters, ab fünf Spalten über drei: Eine Domain bräche sonst
    nach gut 20 Zeichen um, eine Prüfsumme (64 Zeichen) passt so auf eine Zeile. Gemessen wird die Breite des Kastens selbst, nicht die des Fensters:
    Ab 384 px fasst er zwei Spalten, ab 996 px fünf (180 px je Spalte, 24 px Abstand). Passt das Ziel in einer Zeile nicht mehr hinein, füllt das
-   nächste Feld die Lücke (dense) */
+   nächste Feld die Lücke (dense). Ein langes Ziel (.lang: über 48 Zeichen, seiten.ZIEL_ZWEI_SPALTEN) läuft über drei Spalten, sobald es drei gibt
+   (ab 588 px): Bis zum 30.11.2026 brach eine Prüfsumme bei vier Spalten (1280, 1200 und 900 px Fensterbreite) auf zwei Zeilen um */
 .kopf:has(>.kopf-breit){grid-auto-flow:row dense;container-type:inline-size}
 @container (min-width:384px){.kopf>.kopf-breit{grid-column:span 2}}
+@container (min-width:588px){.kopf>.kopf-breit.lang{grid-column:span 3}}
 @container (min-width:996px){.kopf>.kopf-breit{grid-column:span 3}}
 .kopf b{display:block;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
 /* Banner in drei Stufen: Achtung (Vorgabe, auch die Banner des Rapports), Auskunft, Fehler. Zeichen und Farbe, nie Farbe allein */
@@ -264,6 +266,10 @@ details.punkte-mehr>summary,details.mehr>summary{font-size:var(--g-2);line-heigh
 details.mehr{margin:var(--a-1) 0 var(--a-2)}
 p.weitere-schritte{margin-top:var(--a-6);padding-top:var(--a-3);border-top:1px solid var(--raster)}
 @media (max-width:1100px){ol.fortschritt{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Ist das Fach offen, wird die Mitte schmal, ohne dass sich das Fenster ändert: Gemessen wird der Block selbst. Unter 800 px stehen die sechs Felder
+   in zwei Reihen. Bis zum 30.11.2026 brachen dort «Gegenprüfung» und «Abschlussrapport» mitten im Wort um */
+section.lage{container-type:inline-size}
+@container (max-width:800px){ol.fortschritt{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:520px){ol.fortschritt{grid-template-columns:repeat(2,minmax(0,1fr))}}
 nav.reiter{display:flex;flex-wrap:wrap;gap:var(--a-4);margin:var(--a-3) 0;border-bottom:1px solid var(--raster)}
 nav.reiter>a{padding:6px 0;border-bottom:2px solid transparent;color:var(--tinte-2);text-decoration:none}
@@ -295,6 +301,12 @@ table[data-name="Suche"] td:nth-child(2){min-width:28ch}
    Fokus, vom Server gesetzt), im Beleg und im Druck. Gekürzt wird auf eine Zeile in der Breite, die die Spalte ohnehin hat: Sie verlangt keine
    Mindestbreite, und die Tabelle wird nicht breiter. Bis zum 30.11.2026 wurde eine Zeile der Liste so hoch wie ihre Meldung, bis 156 px */
 @media screen{table[data-name="Belege"] .meldung{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}}
+/* Belege: sieben Spalten, die Kennungen brechen nicht um. Mit 8 px statt 12 px Abstand zwischen den Spalten passt die Liste ab 1280 px in die Mitte:
+   Bis zum 30.11.2026 war sie dort 3 px zu breit und rollte für sich seitlich */
+table[data-name="Belege"] td,table[data-name="Belege"] th{padding-right:var(--a-2)}
+/* Rohdaten: Eine Grösse bricht nur vor der Klammer um («1272 Bytes» / «(1.2 kB)»), nie zwischen Zahl und Einheit. Bis zum 30.11.2026 lief sie
+   in der schmalen Spalte über drei und vier Zeilen */
+.zusammen{white-space:nowrap}
 /* Breite Tabellen rollen seitlich: die Abdeckung immer, unter 1100 px alle. Sonst rollt nur die Mitte, und der Tabellenkopf klebt oben */
 .tabelle-breit{overflow-x:visible}
 .tabelle-breit:has(table.abdeckung){overflow-x:auto;--kleb-oben:0px}
@@ -333,6 +345,12 @@ td>a:has(.zelle){text-decoration:none}
 dl.felder{display:grid;grid-template-columns:minmax(170px,28%) 1fr;gap:0;margin:var(--a-2) 0 var(--a-4);font-size:var(--g-2);line-height:var(--z-2)}
 dl.felder dt{padding:6px var(--a-3) 5px 0;border-bottom:1px solid var(--raster);color:var(--tinte-2)}
 dl.felder dd{margin:0;padding:6px 0 5px;border-bottom:1px solid var(--raster);min-width:0;overflow-wrap:anywhere}
+/* Unter 760 px: Die Spalte der Namen wird schmaler, damit eine Prüfsumme (64 Zeichen) auf einer Zeile Platz hat, auch im Titel eines Datenblatts.
+   Bis zum 30.11.2026 brach sie bei 700 px in Beleg, Rohdatei und Datenblatt auf zwei Zeilen um */
+@media screen and (max-width:759px){
+  dl.felder{grid-template-columns:minmax(120px,22%) 1fr}
+  h1 .mono{font-size:15px}
+}
 details.lang>summary{overflow-wrap:anywhere}
 details.lang[open]>summary{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 ul.baum{margin:2px 0;padding-left:var(--a-4);border-left:1px solid var(--raster);list-style:none;font-size:var(--g-2);line-height:var(--z-2)}
@@ -379,7 +397,8 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
 .suchform input{flex:1;min-width:220px}
 
 /* ---------- Bewegung und Kontrastmodus ---------- */
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Auch die Punkte, die «läuft» anzeigen, und der Ladebalken stehen still: Sie sind ::before, und * allein erreicht sie nicht (bis zum 30.11.2026 pulsierten sie weiter) */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (forced-colors:active){.marke,.zelle,.punkt,button,.knopf,.kachel,.karte{border:1px solid CanvasText}}
 
 /* ---------- Druck: immer hell, auch wenn der Schalter auf Dunkel steht. Dieser Block ist der einzige für den Druck und steht zuletzt ---------- */
@@ -439,6 +458,8 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
   table[data-name="Rohdaten"] td:nth-child(4){min-width:14ch}
   table[data-name="Rohdaten"] td:nth-child(5){min-width:16ch}
   table[data-name="Rohdaten"] td:nth-child(5) .mono{line-break:anywhere}
+  /* Der Name des Werkzeugs ist kurz und steht auf einer Zeile. Bis zum 30.11.2026 brach er mitten im Wort um («abuseipdb_pr» / «uefen») */
+  table[data-name="Rohdaten"] td:nth-child(3) .mono{white-space:nowrap}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
   .hilfe{display:none}
