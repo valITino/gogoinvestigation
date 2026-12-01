@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 220 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 221 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1208,7 +1208,9 @@ erste Zeile ihres Auftrags nennt den Grund «gleiches Grundmodell wie die Analys
 
 Trifft das Limit die Führung selbst, endet ihr Zug mit der Meldung von Claude Code. Dann schreibt ihr «weiter» (nicht
 noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter und übernimmt den
-Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model` das nächste Modell der Reihe.
+Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model` das nächste Modell der Reihe. Das Ermittlungsprotokoll
+sagt in Abschnitt 6, welcher Fall vorliegt, soweit die Meldung es zeigt: In der Probe vom 01.12.2026 lief die Sitzung
+auf Fable 5.2 und die Meldung lautete «You've hit your Fable limit», das Modell der Sitzung war also selbst am Limit.
 
 **Welche Modelle laufen dürfen,** entscheidet die Liste `availableModels`. Das Projekt lässt in `.claude/settings.json`
 die Reihe ohne Mythos zu: Fable 5.2, Opus 5.5, Sonnet 5.5. Verlangt ein Skill oder Agent ein Modell ausserhalb der
@@ -1254,12 +1256,17 @@ unter «durch» (etwa «infrastruktur-analyst · Mythos 5.2, Effort high»), die
 ist, heisst «verlangt». Hat Claude Code zu einem Schritt der Hauptsitzung kein Modell gemeldet (etwa zu einem Aufruf,
 der abgelehnt wurde), steht das Modell, auf dem die Sitzung damals stand, als «abgeleitet» da: das zuletzt belegte,
 nach einem Wechsel mit `/model` das neue. Die Oberfläche nennt es in einem Satz unter «Protokoll der Sitzung».
-Zwei schwächere Angaben ergänzen das, seit einer Probe mit dem echten Claude Code am 01.12.2026: Nennt Claude Code beim
-Start kein Modell (so im Skriptbetrieb mit `claude -p`) oder ein anderes als die Einstellung des Projekts, steht das
-Modell aus `.claude/settings.json` als «verlangt (Einstellung des Projekts)» da. Nennt die Meldung eines Abbruchs eine
-Modellfamilie («You've hit your Fable limit»), steht sie als «laut Meldung» da. Beide sind nie «verwendet» und nie
-Grundlage von «abgeleitet»: Die Einstellung lässt sich mit `--model` oder `/model` übersteuern, und die Meldung nennt
-keine genaue Kennung. Belegt Claude Code ein anderes Modell, gilt der Beleg. Endet ein Subagent an einem Fehler der
+Zwei schwächere Angaben ergänzen das, seit einer Probe mit dem echten Claude Code am 01.12.2026: Nennt Claude Code dem
+Sitzungs-Hook beim Start kein Modell (so im Skriptbetrieb mit `claude -p`; die Ausgabe von Claude Code nennt es dort im
+Eintrag `init`, der Hook bekommt sie nicht) oder ein anderes als die Einstellung des Projekts, steht das Modell aus
+`.claude/settings.json` als «verlangt (Einstellung des Projekts)» da. Nennt die Meldung eines Abbruchs eine
+Modellfamilie («You've hit your Fable limit»), steht sie als «laut Meldung» da, beim Abbruch. Beide sind nie
+«verwendet» und nie Grundlage von «abgeleitet»: Die Einstellung lässt sich mit `--model` oder `/model` übersteuern, und
+die Meldung nennt keine genaue Kennung. Belegt Claude Code ein anderes Modell, gilt der Beleg. Ein abgebrochener Zug
+der Hauptsitzung hat nicht geantwortet: Bei ihm steht nie ein Modell als «verwendet», auch nicht das der letzten
+Antwort davor (das stand dort bis zur Nachbesserung des Nachtrags zu Paket AA, nach einem Wechsel mit `/model` das
+alte). Nennt seine Meldung die Familie des Modells der Sitzung, sagt Abschnitt 6, dass dieses selbst am Limit ist und
+es erst nach `/model` mit einem anderen Modell der Reihe weitergeht. Endet ein Subagent an einem Fehler der
 Schnittstelle, nennt der Fehler des Agent-Werkzeugs das Modell, das an die API ging («model sent to the API»):
 Abschnitt 6 zeigt es als «verwendet», mit diesem Beleg.
 
@@ -1282,11 +1289,11 @@ Rechners):
   und gehört es zu einer anderen Abrechnungsfamilie als das Modell der Sitzung, ist das Konto ein claude.ai-Konto und
   gibt es kein Fenster für die Rückfrage, weist Claude Code den Start ab: Fehlerart
   `subagent_model_bills_credits_unasked`, Meldung «This model bills usage credits, and claude.ai asks about them only for
-  this chat's own model. …». Das sind nicht alle Bedingungen: Im Programm 2.1.332 (Funktion `YOl`, aufgerufen beim Start
-  eines Subagenten) gilt die Abweisung zudem nur, wenn eine Schaltung des Anbieters (`tengu_humming_mountain`) ein ist,
-  dem Namen nach serverseitig gesetzt und hier nicht geprüft, und nicht für eine Abspaltung (Fork) der Sitzung, die ihr
-  Modell erbt. Der Sitzungs-Hook hält die Abweisung als Abbruch der Art «Start abgewiesen wegen Nutzungsguthaben» fest,
-  mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6. Zitiert ein Subagent, der gearbeitet hat,
+  this chat's own model. …». Das sind nicht alle Bedingungen: Im Programm 2.1.333 (gelesen am 01.12.2026; Funktion
+  `YOl`, aufgerufen beim Start eines Subagenten) gilt die Abweisung zudem nur, wenn eine Schaltung des Anbieters
+  (`tengu_humming_mountain`) ein ist, dem Namen nach serverseitig gesetzt und hier nicht geprüft, und nicht für eine
+  Abspaltung (Fork) der Sitzung, die ihr Modell erbt. Der Sitzungs-Hook hält die Abweisung als Abbruch der Art «Start
+  abgewiesen wegen Nutzungsguthaben» fest, mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6. Zitiert ein Subagent, der gearbeitet hat,
   die Meldung (etwa aus einem Forum), ist das keine Abweisung: Sie kommt laut Programm nur als Fehler beim Start.
 - Hooks bekommen den Effort des laufenden Zugs (`effort.level`), `SessionStart` das Modell der Sitzung, `SubagentStop`
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
@@ -1686,7 +1693,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 220 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 221 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2430,7 +2437,7 @@ PowerShell 7:
   und Effort mitgibt und einen Rückfall nach einem Nutzungslimit ausführt (folgt), Mythos 5.2, Windows und macOS.
 - Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 01.12.2026. Sechs Selbsttests gelten dem: die
   Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
-  Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.332 wörtlich, in Hüllen,
+  Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.333 wörtlich, in Hüllen,
   wie sie ein Fehler des Agent-Werkzeugs haben kann, und die Fehlerart allein; kein Treffer für einen Bericht mit dem Wort
   «credits», für den Satzanfang allein und für eine lange Antwort), `tools/modelle.py naechstes … --sitzung` (Kürzel
   vorhanden, Kopf nennt das Modell der Sitzung schon, kein Kürzel, nicht freigeschaltet, schon versucht, Effort nach den
@@ -2452,7 +2459,7 @@ PowerShell 7:
   Sitzung, Neustart nach Umstellung der Sitzung), die Ausgabe von `naechstes --sitzung` für die Gegenprüfung (Fable 5.2,
   «nicht unabhängig», auch mit `--analysten fable`), für `--nach "Fable 5.2" --sitzung fable` (kein Ersatz, die Angabe
   zum Modell der Sitzung kann nicht stimmen) und für den `rapportfuehrer` bei einer Sitzung auf Mythos 5.2 (kein Ersatz,
-  Ausweg für den Sachbearbeiter), im Programm von Claude Code 2.1.332 die Bedingung der Abweisung (Funktion `YOl`, mit
+  Ausweg für den Sachbearbeiter), im Programm von Claude Code 2.1.333 die Bedingung der Abweisung (Funktion `YOl`, mit
   der Schaltung `tengu_humming_mountain` und ohne Fork) und den Befehl `/model` für den Betrieb ohne Fenster.
   **Nicht geprüft:** die Abweisung an einem echten Konto und in einer echten Hook-Eingabe (Wortlaut, Fehlerart und
   Bedingung nur im Programm gelesen; in welcher Hülle der Hook den Fehler sieht, ist nicht belegt, deshalb erkennt er
@@ -2488,6 +2495,28 @@ PowerShell 7:
   obwohl die Sitzung auf Opus 5.5 lief; ob die Schaltung `tengu_humming_mountain` aus war oder eine andere Bedingung
   fehlte, zeigt der Lauf nicht), ein Rückfall über mehrere Stufen in einer ganzen Ermittlung (folgt in einem zweiten
   Lauf mit der Hauptsitzung auf Opus 5.5), Mythos 5.2, Windows und macOS.
+  *Nachgebessert nach einer unabhängigen Prüfung des Nachtrags (01.12.2026):* Fünf Mängel waren gemeldet, jeder ist am
+  Code und an den Belegen der Probe nachgeprüft, alle stimmten. Der Sitzungs-Hook hielt seit Paket Z beim abgebrochenen
+  Zug der Hauptsitzung das Modell der letzten echten Antwort im Verlauf fest (die Meldung selbst trägt `<synthetic>`),
+  nach einem Wechsel mit `/model` also das alte: Abschnitt 6 schrieb dann «Zug abgebrochen, Nutzungslimit erreicht auf
+  Opus 5.5: You've hit your Fable limit …» und leitete danach wieder Opus 5.5 ab, obwohl der Wechsel Fable 5.2 belegt.
+  Jetzt steht beim Abbruch kein Modell, und ältere Einträge dieser Art zählen nicht. Nach einem solchen Abbruch hiess es
+  in Abschnitt 6 stets, die Sitzung arbeite mit der nächsten Eingabe auf ihrem eigenen Modell weiter, auch für Lauf 1,
+  wo genau dieses am Limit war. Jetzt sagt der Abschnitt, wenn die Meldung die Familie des Modells der Sitzung nennt
+  (eingestellt beim Start oder mit `/model`, sonst die Einstellung des Projekts, wenn nichts anderes belegt ist), dass es
+  selbst am Limit ist und es erst nach `/model` weitergeht; lässt sich das nicht entscheiden, sagt er auch das. «Laut
+  Meldung» steht nur noch beim Abbruch, nicht mehr in der Spalte «Modell verwendet». README und `docs/OBERFLAECHE.md`
+  sagen genau, dass nur der Sitzungs-Hook beim Start kein Modell bekommt; die Ausgabe von Claude Code nennt es (`init`).
+  Wortlaut und Bedingung der Abweisung stammen aus dem Programm 2.1.333: Auf dem Prüfrechner gab es am 01.12.2026 nur
+  dieses, und die Probe meldet dieselbe Version; bis dahin stand 2.1.332 da. Ein neuer Selbsttest gilt dem, zwei sind
+  erweitert, und einer von Paket Z prüft jetzt das berichtigte Verhalten (er verlangte beim Abbruch der Hauptsitzung das
+  Modell der letzten Antwort). In 18 Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen
+  dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 221 von 221 Selbsttests bestanden, der Musterfall nach dem Neubau
+  bytegleich (`git status` leer); im Programm von Claude Code 2.1.333 (dem einzigen auf dem Prüfrechner) der Wortlaut
+  der Abweisung, die Fehlerart, die Funktion `YOl` mit der Schaltung `tengu_humming_mountain` und `/model` mit
+  `supportsNonInteractive`. **Nicht gesehen:** wie Claude Code nach einem Wechsel mit `/model` und einem zweiten
+  Abbruch weiterarbeitet (nachgespielt an Hook-Eingaben, nicht an einem echten Lauf).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

@@ -71,7 +71,7 @@ LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage 
 # to it.» und, bei Bedrock, Vertex oder Foundry, «The model … is not available on your … deployment.»
 NICHT_VERFUEGBAR_TEXT = re.compile(r"There['’]s an issue with the selected model|The model [^\n]{1,120}? is not available on your [^.\n]{0,40}deployment")
 # Claude Code weist den Start eines Subagenten ab, dessen Modell Nutzungsguthaben abrechnet und nicht das Modell der Sitzung ist,
-# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.332 gelesen am 01.12.2026 (Fehlerart subagent_model_bills_credits_unasked,
+# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.333 gelesen am 01.12.2026 (Fehlerart subagent_model_bills_credits_unasked,
 # Ort subagent_launch): «This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent
 # on the chat's model instead, or ask the person to switch this chat to that model first.» Gezählt wird der erste Satz oder die
 # Fehlerart, nicht das Wort «credits»: Ein Bericht, der Guthaben erwähnt, ist keine Abweisung.

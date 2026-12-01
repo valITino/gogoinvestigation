@@ -2035,7 +2035,9 @@ def _():
     a4 = je[("PreToolUse", "mz4")]["auftrag"]
     assert a4["modell"] == opus and a4["rueckfall"] == {"von": fable, "auf": opus, "grund": "Die Führung nannte keinen Grund."}, a4
     fehler = je[("StopFailure", None)]
-    assert fehler["abbruch"] == {"art": "nutzungslimit", "fehler": "rate_limit", "meldung": LIMIT_MELDUNG} and fehler["modell"] == mythos, fehler
+    # Der abgebrochene Zug hat nicht geantwortet: Bis zur Nachbesserung des Nachtrags zu Paket AA stand hier das Modell der letzten echten
+    # Antwort im Verlauf (Mythos 5.2) als «modell», nach einem Wechsel mit /model das alte. Jetzt steht keines da
+    assert fehler["abbruch"] == {"art": "nutzungslimit", "fehler": "rate_limit", "meldung": LIMIT_MELDUNG} and "modell" not in fehler, fehler
     # Die Kette bleibt geschlossen
     vorher = hashlib.sha256(b"sitzung|modelle-rueckfall").hexdigest()
     for z in zeilen:
@@ -2166,7 +2168,7 @@ def _():
     assert "Sprachmodelle: " in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
 
 
-# Der Wortlaut aus dem Programm von Claude Code 2.1.332 (gelesen am 01.12.2026, Fehlerart subagent_model_bills_credits_unasked)
+# Der Wortlaut aus dem Programm von Claude Code 2.1.333 (gelesen am 01.12.2026, Fehlerart subagent_model_bills_credits_unasked)
 GUTHABEN_MELDUNG = ("This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent on the "
                     "chat's model instead, or ask the person to switch this chat to that model first.")
 
@@ -2404,13 +2406,16 @@ def _():
         assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
     assert "Wird auch der Neustart abgewiesen oder bricht er ab, gilt für ihn Ziff. 3" not in skill, "eine zweite Abweisung ist kein Fall für Ziff. 3"
     readme = " ".join(lesen(REPO / "README.md").split())
-    for stueck in ("Das sind nicht alle Bedingungen: Im Programm 2.1.332 (Funktion `YOl`", "(`tengu_humming_mountain`)",
+    # Gelesen ist der Wortlaut im Programm 2.1.333: Auf dem Prüfrechner gab es am 01.12.2026 nur dieses (VERSION "2.1.333", kein "2.1.332"),
+    # und die Probe vom selben Tag meldet claude_code_version 2.1.333. Bis zur Nachbesserung des Nachtrags zu Paket AA stand 2.1.332 da
+    for stueck in ("Das sind nicht alle Bedingungen: Im Programm 2.1.333 (gelesen am 01.12.2026; Funktion `YOl`", "(`tengu_humming_mountain`)",
                    "nicht für eine Abspaltung (Fork) der Sitzung", "Jede Angabe zu einem Modell (`--nach`, `--versucht`, `--analysten`, `--sitzung`"):
         assert stueck in readme, f"README nennt «{stueck}» nicht"
     doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
     for stueck in ("Ob eine Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft",
-                   "setzt die Ermittlung deshalb an einem Terminal fort"):
+                   "setzt die Ermittlung deshalb an einem Terminal fort", "Das Programm von Claude Code 2.1.333 (gelesen am 01.12.2026) führt einen Befehl `/model`"):
         assert stueck in doku, f"docs/OBERFLAECHE.md nennt «{stueck}» nicht"
+    assert "Programm 2.1.332 gelesen am 01.12.2026" not in lesen(PROJEKT / "tools" / "modelle.py"), "am 01.12.2026 gab es nur das Programm 2.1.333"
 
 
 @test("Sitzungs-Hook und Ermittlungsprotokoll nach einer Abweisung wegen Nutzungsguthaben: Ein Subagent, der gearbeitet hat, ist nie "
@@ -2703,12 +2708,39 @@ def _():
     assert (h_["start"], h_["modelle"], h_["einstellung"], h_["laut_meldung"]) == ([], [], [fable], ["Fable"]), h_
     assert not [k for k in list(mz["haupt_bei"]) + list(mz["eingestellt_bei"]) if k[0] == sid], "weder Einstellung noch Meldung sind Grundlage von «abgeleitet»"
     assert protokollwerkzeug.modell_angabe(stop, mz)["modell"] == ""
-    for stueck in ("probe-lauf1 – verlangt: Fable 5.2 (Einstellung des Projekts) nicht belegt laut Meldung: Fable high ",
+    # «Laut Meldung» steht nur in der Spalte «Wechsel und Abbrüche», nicht unter «Modell verwendet»: Dort las man bis zur Nachbesserung
+    # des Nachtrags zu Paket AA «nicht belegt» und darunter «laut Meldung: Fable», also scheinbar ein verwendetes Modell
+    zelle = re.search(r"<tr><td class='mono'>probe-lauf1</td><td>.*?</td><td>(.*?)</td>", protokollwerkzeug.modelle_abschnitt(mz, zt, zeilen))
+    assert zelle and zelle.group(1) == "nicht belegt", zelle and zelle.group(1)
+    for stueck in ("probe-lauf1 – verlangt: Fable 5.2 (Einstellung des Projekts) nicht belegt high ",
                    f"Zug abgebrochen, Nutzungslimit erreicht, laut Meldung auf Fable: {PROBE_LIMIT}",
                    "«Verlangt (Einstellung des Projekts)» heisst: So stand das Modell beim Start der Sitzung in der Einstellung des Projekts",
                    "Belegt Claude Code ein anderes Modell, gilt der Beleg.", "«Laut Meldung» heisst: Claude Code nennt in der Meldung eines Abbruchs"):
         assert stueck in text, f"Abschnitt 6 nennt «{stueck[:90]}» nicht:\n{text[:2500]}"
     assert "(abgeleitet)" not in text and "Claude Code belegt ein anderes Modell" not in text, text[:2500]
+    # Wie es weitergeht: Die Meldung nennt die Familie des Modells der Sitzung (laut Einstellung des Projekts Fable 5.2), also ist dieses
+    # selbst am Limit. Bis zur Nachbesserung des Nachtrags zu Paket AA stand hier, die Sitzung arbeite mit der nächsten Eingabe auf ihrem
+    # eigenen Modell weiter: In Lauf 1 war genau dieses am Limit
+    assert "Hauptsitzung: Zug abgebrochen, Nutzungslimit erreicht. Die Meldung nennt die Familie des Modells der Sitzung (Fable 5.2, " \
+           "Einstellung des Projekts): Es ist selbst am Limit. Weiter geht es erst, wenn der Sachbearbeiter mit /model ein anderes Modell " \
+           "der Reihe wählt, oder nach Ablauf des Limits" in text and "auf ihrem eigenen Modell weiter" not in text, text[-1500:]
+    # Das Sitzungsprotokoll von Lauf 1, wie der Hook von main (dfb11f7) es schrieb (wörtlich bis auf Kette): ohne Einstellung und ohne
+    # Familie aus der Meldung. Ob das Modell der Sitzung selbst am Limit ist, lässt sich dann nicht entscheiden, und der Satz sagt das
+    s1 = "0b59f3ec-3057-4e12-8ac3-732e54cef97e"
+    lauf1 = [{"zeit_utc": "2026-12-01T05:05:37Z", "zeit_lokal": "2026-12-01T06:05:37+01:00", "ereignis": "SessionStart", "sitzung": s1, "fall": None,
+              "agent": "hauptsitzung", "agent_id": None, "anlass": "startup", "nr": 1},
+             {"zeit_utc": "2026-12-01T05:05:39Z", "zeit_lokal": "2026-12-01T06:05:39+01:00", "ereignis": "UserPromptSubmit", "sitzung": s1,
+              "fall": "PROBE-AA-01", "agent": "hauptsitzung", "agent_id": None,
+              "eingabe": "/ermittlung PROBE-AA-01\n\nVorgaben des Sachbearbeiters für diese Ermittlung (über die Oberfläche eingegeben):\nDies ist "
+                         "eine Probe des Arbeitsplatzes mit einem erfundenen Fall. Kontingente schonen: je Werkzeug höchstens eine Abfrage, keine "
+                         "Shodan-Suche (shodan_suche), keine aktiven Massnahmen, kein Dark Web.", "nr": 2},
+             {"zeit_utc": "2026-12-01T05:05:40Z", "zeit_lokal": "2026-12-01T06:05:40+01:00", "ereignis": "StopFailure", "sitzung": s1,
+              "fall": "PROBE-AA-01", "agent": "hauptsitzung", "agent_id": None, "effort": "high",
+              "abbruch": {"art": "nutzungslimit", "fehler": "rate_limit", "meldung": PROBE_LIMIT}, "nr": 3}]
+    alt = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(protokollwerkzeug.modelle_auswerten(lauf1), zt, lauf1))).split())
+    assert "Hauptsitzung: Zug abgebrochen, Nutzungslimit erreicht. Ob das Modell der Sitzung selbst am Limit ist, belegt das Protokoll nicht. " \
+           "Ist es das nicht, arbeitet die Sitzung mit der nächsten Eingabe darauf weiter, sonst erst, wenn der Sachbearbeiter mit /model ein " \
+           "anderes Modell der Reihe wählt" in alt and "auf ihrem eigenen Modell weiter" not in alt, alt[-1500:]
     # Minimaltest: SessionStart ohne model, die Hauptsitzung lief mit --model opus auf Opus 5.5 (belegt im Verlauf). Die Einstellung bleibt
     # «verlangt», der Beleg gilt, und vor dem ersten Beleg leitet sich aus ihr nichts ab
     lesen_ = {"tool_name": "Read", "tool_use_id": "pm1", "tool_input": {"file_path": "README.md"}, "transcript_path": probe_verlauf("haupt-opus-b", opus)}
@@ -2726,16 +2758,106 @@ def _():
     _, _, text = spielen("probe-start-gleich", ({"hook_event_name": "SessionStart", "source": "startup", "model": fable},
                                                 {"hook_event_name": "StopFailure", "error": "rate_limit", "last_assistant_message": LIMIT_MELDUNG}))
     assert "Einstellung des Projekts" not in text and "laut Meldung" not in text, text[:2500]
+    # «your session limit» nennt keine Familie: Ob das Modell der Sitzung selbst am Limit ist, sagt die Meldung nicht
+    assert "Ob das Modell der Sitzung selbst am Limit ist, belegt das Protokoll nicht." in text and "auf ihrem eigenen Modell weiter" not in text, text[-1200:]
     _, _, text = spielen("probe-start-anders", ({"hook_event_name": "SessionStart", "source": "startup", "model": opus},
                                                 {"hook_event_name": "StopFailure", "error": "rate_limit", "last_assistant_message": PROBE_LIMIT}))
     assert "Opus 5.5 verlangt: Fable 5.2 (Einstellung des Projekts). Claude Code belegt ein anderes Modell, es gilt der Beleg" in text, text[:2500]
+    # Die Meldung nennt eine andere Familie als das Modell der Sitzung (Opus 5.5): Mit der nächsten Eingabe geht es auf diesem weiter
+    assert "Die Sitzung arbeitet mit der nächsten Eingabe auf ihrem eigenen Modell weiter" in text and "selbst am Limit" not in text, text[-1200:]
     # README und Doku der Oberfläche sagen es
     readme = " ".join(lesen(REPO / "README.md").split())
     for stueck in ("als «verlangt (Einstellung des Projekts)» da", "steht sie als «laut Meldung» da", "Beide sind nie «verwendet» und nie Grundlage von «abgeleitet»",
                    "`SessionStart` und `StopFailure` kommen im Betrieb an, `SessionStart` ohne `model`"):
         assert stueck in readme, f"README nennt «{stueck[:80]}…» nicht"
     doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
-    assert "Claude Code nennt beim Start der Sitzung kein Modell" in doku and "Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen" in doku
+    # Genau: Nur das Hook-Ereignis SessionStart kam ohne model. Die Ausgabe von Claude Code nennt es beim Start (init, in Lauf 1
+    # «claude-fable-5-2»), und die Oberfläche liest es dort. Bis zur Nachbesserung des Nachtrags zu Paket AA hiess es, Claude Code nenne
+    # beim Start kein Modell
+    assert "Der Sitzungs-Hook bekommt beim Start der Sitzung (`SessionStart`) kein Modell. In der Ausgabe von Claude Code, die die " \
+           "Oberfläche liest, steht es (Eintrag `init`, in der Probe `claude-fable-5-2`)" in doku and \
+           "Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen" in doku, doku[doku.find("Eine Probe mit dem echten"):][:900]
+    assert "Claude Code nennt beim Start der Sitzung kein Modell" not in doku
+    assert "Nennt Claude Code dem Sitzungs-Hook beim Start kein Modell (so im Skriptbetrieb mit `claude -p`; die Ausgabe von Claude Code " \
+           "nennt es dort im Eintrag `init`, der Hook bekommt sie nicht)" in readme
+    assert 'self.modell = str(e.get("model") or "")' in lesen(PROJEKT / "tools" / "ui" / "sitzung.py"), "die Oberfläche liest das Modell aus init"
+
+
+@test("Sitzungs-Hook und Ermittlungsprotokoll: Ein abgebrochener Zug der Hauptsitzung trägt nie das Modell einer früheren Antwort. Nach einem "
+      "Wechsel mit /model gilt das neue Modell, und nennt die Meldung dessen Familie, sagt Abschnitt 6, dass es selbst am Limit ist")
+def _():
+    from html import unescape as html_unescape
+    fable, opus = (einrichten.MODELLE[n] for n in ("fable", "opus"))
+    zt = protokollwerkzeug.zuteilung_laden()
+
+    def abschnitt(zeilen_: list[dict]) -> tuple[dict, str]:
+        mz_ = protokollwerkzeug.modelle_auswerten(zeilen_)
+        return mz_, " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(mz_, zt, zeilen_))).split())
+    # Der Verlauf der Hauptsitzung aus den Zeilen der Probe vom 01.12.2026: die Antwort von Opus 5.5 mit dem Aufruf des Agent-Werkzeugs
+    # (Minimaltest), danach die Meldung des abgebrochenen Zugs mit dem Modell «<synthetic>» (Lauf 1)
+    ordner = PROJEKT / "verlaeufe" / "probe-aa"
+    ordner.mkdir(parents=True, exist_ok=True)
+    verlauf = ordner / "wechsel-limit.jsonl"
+    verlauf.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in (
+        {"type": "assistant", "message": {"role": "assistant", "model": opus,
+                                          "content": [{"type": "tool_use", "id": PROBE_TOOL, "name": "Agent", "input": PROBE_AUFTRAG}]}},
+        {"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit",
+         "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": PROBE_LIMIT}]}})) + "\n", encoding="utf-8")
+    haupt = {"transcript_path": str(verlauf)}
+    lesen_ = {"tool_name": "Read", "tool_use_id": "wl1", "tool_input": {"file_path": "README.md"}, **haupt}
+    # Die Sitzung läuft auf Opus 5.5, der Sachbearbeiter stellt sie mit /model auf Fable 5.2 um (Skill ermittlung, «Modelle und Effort»,
+    # Ziff. 5), und auch Fable 5.2 ist am Limit (so in diesem Konto bis zum 5.12.2026)
+    sid = "probe-wechsel-limit"
+    for e in ({"hook_event_name": "SessionStart", "source": "startup", "model": opus},
+              {"hook_event_name": "PreToolUse", **lesen_}, {"hook_event_name": "PostToolUse", **lesen_, "tool_response": {}},
+              {"hook_event_name": "PostModelSwitch", "from_model": opus, "to_model": fable, "source": "command"},
+              {"hook_event_name": "UserPromptSubmit", "prompt": "weiter", **haupt},
+              {"hook_event_name": "StopFailure", "error": "rate_limit", "last_assistant_message": PROBE_LIMIT, "effort": {"level": "high"}, **haupt},
+              {"hook_event_name": "PreToolUse", **lesen_, "tool_use_id": "wl2"}):
+        assert hook("protokoll_hook.py", {"session_id": sid, **e})[0] == 0, e
+    zeilen = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl")
+    je = {(x["ereignis"], x.get("tool_use_id")): x for x in zeilen}
+    stop = je[("StopFailure", None)]
+    # Bis zur Nachbesserung des Nachtrags zu Paket AA stand hier «claude-opus-5-5»: modell_aus übersprang die Meldung und nahm die Antwort davor
+    assert "modell" not in stop and stop["abbruch"] == {"art": "nutzungslimit", "fehler": "rate_limit", "meldung": PROBE_LIMIT,
+                                                        "modell_laut_meldung": "Fable"}, stop
+    assert je[("PostToolUse", "wl1")]["modell"] == opus, "die Antwort vor dem Wechsel belegt Opus 5.5"
+    mz, text = abschnitt(zeilen)
+    assert mz["haupt"][sid]["modelle"] == [opus] and mz["haupt_bei"][(sid, stop["nr"])] == fable == mz["eingestellt_bei"][(sid, stop["nr"])], mz["haupt_bei"]
+    assert protokollwerkzeug.durch_text(stop, mz, zt) == "hauptsitzung · Fable 5.2 (abgeleitet), Effort high", "der Abbruch belegt kein Modell"
+    assert protokollwerkzeug.durch_text(je[("PreToolUse", "wl2")], mz, zt) == "hauptsitzung · Fable 5.2 (abgeleitet)", "nach dem Abbruch gilt das eingestellte Modell"
+    for stueck in (f"Zug abgebrochen, Nutzungslimit erreicht, laut Meldung auf Fable: {PROBE_LIMIT}",
+                   "Hauptsitzung: Zug abgebrochen, Nutzungslimit erreicht. Die Meldung nennt die Familie des Modells der Sitzung (Fable 5.2, eingestellt): "
+                   "Es ist selbst am Limit. Weiter geht es erst, wenn der Sachbearbeiter mit /model ein anderes Modell der Reihe wählt, oder nach Ablauf "
+                   "des Limits (siehe Tabelle «Hauptsitzung»).", "Eingesetzte Sprachmodelle: hauptsitzung: claude-opus-5-5 "):
+        assert stueck in text, f"Abschnitt 6 nennt «{stueck[:90]}» nicht:\n{text[-2000:]}"
+    assert "auf Opus 5.5" not in text and "auf ihrem eigenen Modell weiter" not in text, text[-2000:]
+    # Einträge, wie der Hook sie bis zur Nachbesserung schrieb (mit «modell» beim StopFailure): Das Modell zählt nicht, setzt nichts und steht
+    # nirgends als «verwendet» oder als Modell des Abbruchs
+    alt = [{**x, "modell": opus} if x["ereignis"] == "StopFailure" else x for x in zeilen]
+    stop_alt = next(x for x in alt if x["ereignis"] == "StopFailure")
+    ma, text_alt = abschnitt(alt)
+    assert ma["haupt_bei"][(sid, stop_alt["nr"])] == fable and protokollwerkzeug.durch_text(stop_alt, ma, zt) == "hauptsitzung · Fable 5.2 (abgeleitet), Effort high"
+    assert "auf Opus 5.5" not in text_alt and "(Fable 5.2, eingestellt): Es ist selbst am Limit." in text_alt, text_alt[-2000:]
+    nur = [x for x in alt if x["ereignis"] in ("SessionStart", "StopFailure")]
+    mn, text_nur = abschnitt(nur)
+    assert mn["haupt"][sid]["modelle"] == [] and "Eingesetzte Sprachmodelle" not in text_nur and "nicht belegt" in text_nur, text_nur[:1500]
+    # Ohne eingestelltes Modell zählt die Einstellung des Projekts nur, wenn Claude Code kein anderes belegt: Hier antwortete Opus 5.5 (wie im
+    # Minimaltest mit --model opus), also lässt sich nicht sagen, ob das Modell der Sitzung selbst am Limit ist
+    ohne = [x for x in zeilen if x["ereignis"] not in ("SessionStart", "PostModelSwitch")] + \
+        [{"sitzung": sid, "nr": 0, "ereignis": "SessionStart", "agent": "hauptsitzung", "anlass": "startup", "modell_einstellung": fable}]
+    _, text_ohne = abschnitt(ohne)
+    assert "Ob das Modell der Sitzung selbst am Limit ist, belegt das Protokoll nicht." in text_ohne and "selbst am Limit. Weiter" not in text_ohne, \
+        text_ohne[-1500:]
+    # Ein Abbruch ohne Nutzungslimit (Fehler der Schnittstelle): Mit der nächsten Eingabe geht es auf dem Modell der Sitzung weiter, wie bisher
+    _, text_f = abschnitt([{**x, "abbruch": {"art": "fehler", "fehler": "server_error", "meldung": ""}} if x["ereignis"] == "StopFailure" else x for x in zeilen])
+    assert "Hauptsitzung: Zug abgebrochen, Fehler der Schnittstelle. Die Sitzung arbeitet mit der nächsten Eingabe auf ihrem eigenen Modell weiter" in text_f
+    # README sagt es
+    readme = " ".join(lesen(REPO / "README.md").split())
+    for stueck in ("Ein abgebrochener Zug der Hauptsitzung hat nicht geantwortet: Bei ihm steht nie ein Modell als «verwendet», auch nicht das der "
+                   "letzten Antwort davor", "Nennt seine Meldung die Familie des Modells der Sitzung, sagt Abschnitt 6, dass dieses selbst am Limit ist",
+                   "Das Ermittlungsprotokoll sagt in Abschnitt 6, welcher Fall vorliegt, soweit die Meldung es zeigt"):
+        assert stueck in readme, f"README nennt «{stueck[:80]}…» nicht"
 
 
 @test("Prüfung der Einrichtung: zeigt Modell und Effort je Aufgabe, die freigeschaltete Rückfallreihe, und prüft im Testaufruf jedes ihrer Modelle")

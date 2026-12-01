@@ -1171,16 +1171,19 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Auftrag einmal auf dem Modell der Sitzung neu, oder sie fragt den Sachbearbeiter, wenn das nicht geht. Das
   Ermittlungsprotokoll nennt jede solche Abweisung in Abschnitt 6 (README, «Modelle und Effort»).
   Der Ausweg, den die Führung dann nennt («Sitzung mit `/model` auf … umstellen»), hat hier keinen Knopf. Ob eine
-  Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft: Das Programm von Claude Code 2.1.332
-  führt einen Befehl `/model` für den Betrieb ohne Fenster (`supportsNonInteractive`), ob er über `--resume` für die
-  folgenden Aufträge gilt, ist nicht belegt. Wer den Auftrag nachholen will, setzt die Ermittlung deshalb an einem
-  Terminal fort: im Projektordner `claude`, dann `/ermittlung <Fall-ID>`. Die Führung nimmt auf, was schon vorliegt
-  (Skill `ermittlung`, Phase 0, Ziff. 6). Am Terminal hat Claude Code ein Fenster und fragt laut Programm nach, statt
-  abzuweisen (an einem echten Konto nicht geprüft). Sonst kommt der Auftrag als Lücke in den Rapport.
+  Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft: Das Programm von Claude Code
+  2.1.333 (gelesen am 01.12.2026) führt einen Befehl `/model` für den Betrieb ohne Fenster (`supportsNonInteractive`),
+  ob er über `--resume` für die folgenden Aufträge gilt, ist nicht belegt. Wer den Auftrag nachholen will, setzt die
+  Ermittlung deshalb an einem Terminal fort: im Projektordner `claude`, dann `/ermittlung <Fall-ID>`. Die Führung
+  nimmt auf, was schon vorliegt (Skill `ermittlung`, Phase 0, Ziff. 6). Am Terminal hat Claude Code ein Fenster und
+  fragt laut Programm nach, statt abzuweisen (an einem echten Konto nicht geprüft). Sonst kommt der Auftrag als Lücke
+  in den Rapport.
   Eine Probe mit dem echten Claude Code 2.1.333 im selben Betrieb (`claude -p`, am Terminal, nicht über die
-  Oberfläche, 01.12.2026) zeigte zweierlei. Claude Code nennt beim Start der Sitzung kein Modell: Abschnitt 6 des
-  Ermittlungsprotokolls nennt dann das Modell aus der Einstellung des Projekts als «verlangt (Einstellung des
-  Projekts)» und nach einem Abbruch die Modellfamilie aus der Meldung als «laut Meldung», beides nie als «verwendet».
+  Oberfläche, 01.12.2026) zeigte zweierlei. Der Sitzungs-Hook bekommt beim Start der Sitzung (`SessionStart`) kein
+  Modell. In der Ausgabe von Claude Code, die die Oberfläche liest, steht es (Eintrag `init`, in der Probe
+  `claude-fable-5-2`), ins Sitzungsprotokoll kommt es so aber nicht: Abschnitt 6 des Ermittlungsprotokolls nennt
+  dann das Modell aus der Einstellung des Projekts als «verlangt (Einstellung des Projekts)» und nach einem Abbruch
+  die Modellfamilie aus der Meldung als «laut Meldung», beides nie als «verwendet».
   Und ein Subagent mit `model: "fable"` startete auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief: Die Abweisung
   kam in diesem Konto nicht, stattdessen beendete ihn das Nutzungslimit, und der Fehler des Agent-Werkzeugs nannte
   das Modell, das an die API ging. Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen.

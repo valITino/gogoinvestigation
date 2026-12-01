@@ -108,7 +108,7 @@ def modell_aus(transkript: object) -> str | None:
 # Abbruch das Modell, das an die API ging («model sent to the API: …»).
 # Was der Hook nicht belegen kann, schreibt er nicht als «verwendet»: Verlangtes steht unter «auftrag» und «modell_einstellung»,
 # Belegtes unter «verlauf», «auftrag_ergebnis» und «effort», die Modellfamilie aus der Meldung eines Abbruchs unter
-# «abbruch.modell_laut_meldung».
+# «abbruch.modell_laut_meldung». Ein abgebrochener Zug der Hauptsitzung (StopFailure ohne agent_id) trägt kein «modell».
 
 def effort_aus(ereignis: dict) -> str | None:
     wert = ereignis.get("effort")
@@ -496,7 +496,11 @@ def main() -> int:
             if modell:
                 eintrag["modell_quelle"] = "Verlauf des Subagenten"
         else:
-            modell = modell_aus(ereignis.get("transcript_path"))
+            # Der abgebrochene Zug der Hauptsitzung hat nicht geantwortet: Seine Meldung trägt das Modell «<synthetic>», und modell_aus
+            # nennt die letzte echte Antwort davor, nach einem Wechsel mit /model die des alten Modells. Seit Paket Z bis zur Nachbesserung
+            # des Nachtrags zu Paket AA (01.12.2026) stand dieses Modell hier als «verwendet». Was beim Abbruch lief, sagen der Wechsel
+            # (PostModelSwitch) und die Meldung («laut Meldung», unten)
+            modell = None
         fehler = str(ereignis.get("error") or "unknown")[:60]
         text = " ".join(str(ereignis.get("error_details") or ereignis.get("last_assistant_message") or "").split())[:300]
         eintrag["abbruch"] = {"art": modelle.STOP_ARTEN.get(fehler, "fehler"), "fehler": fehler, "meldung": text}

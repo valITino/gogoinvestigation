@@ -327,7 +327,8 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
         haupt      je Sitzung die Hauptsitzung: Modell beim Start, Modelle, die geantwortet haben, Effort, Wechsel, Abbrüche
         agenten    je Subagent (agent_id) Modell und Effort, mit der Angabe, ob sie belegt («verwendet») oder nur «verlangt» sind
         haupt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf dem die Sitzung zu dieser Zeit stand: das zuletzt
-                   belegte, oder nach einem Wechsel (PostModelSwitch) das neue, oder vor der ersten Antwort das Modell beim Start
+                   belegte, oder nach einem Wechsel (PostModelSwitch) das neue, oder vor der ersten Antwort das Modell beim Start. Ein
+                   abgebrochener Zug (StopFailure) belegt keines
         eingestellt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf das die Sitzung eingestellt war: beim Start
                    (SessionStart) oder zuletzt mit einem Wechsel (PostModelSwitch). Leer, wenn das Protokoll keines nennt
 
@@ -374,7 +375,9 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
                     _dazu(h["einstellung"], z.get("modell_einstellung"))       # nur «verlangt»: nie Grundlage von aktuell oder eingestellt
                     aktuell = z.get("modell_start") or aktuell
                     eingestellt = z.get("modell_start") or eingestellt
-                elif z.get("modell") and z.get("ereignis") not in ("PostModelSwitch", "SubagentStop"):
+                elif z.get("modell") and z.get("ereignis") not in ("PostModelSwitch", "SubagentStop", "StopFailure"):
+                    # StopFailure: Der abgebrochene Zug hat nicht geantwortet. Ein Hook vor der Nachbesserung des Nachtrags zu Paket AA schrieb
+                    # dort das Modell der letzten echten Antwort hin, nach einem Wechsel mit /model das alte. Es belegt nichts und setzt nichts
                     _dazu(h["modelle"], z["modell"])
                     aktuell = z["modell"]
                 _dazu(h["effort"], z.get("effort"))
@@ -484,7 +487,9 @@ def modell_angabe(z: dict, mz: dict) -> dict:
         effort, effort_art = (z["effort"], "verwendet") if z.get("effort") else (ag.get("effort"), ag.get("effort_art") or "")
     else:
         eigen = z.get("ereignis") not in ("PostModelSwitch", "SubagentStop", "SessionStart")
-        modell, modell_art = (z.get("modell"), "verwendet") if eigen and z.get("modell") else (None, "")
+        # Ein abgebrochener Zug (StopFailure) hat nicht geantwortet: Ein Modell dort (von einem älteren Hook) belegt ihn nicht
+        belegt = z.get("modell") if eigen and z.get("ereignis") != "StopFailure" else None
+        modell, modell_art = (belegt, "verwendet") if belegt else (None, "")
         if not modell and eigen:
             # Zu diesem Schritt hat der Hook kein Modell gelesen (etwa vor einem Aufruf): genannt wird das Modell, auf dem die Sitzung
             # stand, als «abgeleitet». Ein Wechsel oder der Start der Sitzung ist kein Schritt eines Modells: Dort steht keines
@@ -530,9 +535,10 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
     eingesetzt: dict[str, list[str]] = {}
     for z in sitzung:
         if z.get("modell") and z.get("ereignis") != "PostModelSwitch":
-            if z.get("ereignis") == "StopFailure" and z.get("agent_id") and not z.get("modell_quelle"):
+            if z.get("ereignis") == "StopFailure" and not (z.get("agent_id") and z.get("modell_quelle")):
                 # Beim Abbruch eines Subagenten schrieb der Hook vor dem Nachtrag zu Paket AA das Modell der Hauptsitzung hin (gesehen am
-                # 01.12.2026). Gezählt wird dort nur ein Modell aus dem Verlauf des Subagenten
+                # 01.12.2026), beim Abbruch der Hauptsitzung bis zu dessen Nachbesserung das Modell der letzten echten Antwort. Gezählt
+                # wird nur ein Modell aus dem Verlauf des Subagenten
                 continue
             _dazu(eingesetzt.setdefault(z.get("agent") or "hauptsitzung", []), z["modell"])
     for a in mz["auftraege"]:
@@ -554,23 +560,23 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
         for sid, x in sorted(mz["haupt"].items()):
             ereignisse = [f"{lokal(w.get('zeit_utc'))}: Modell gewechselt von {name(w.get('modell_vorher'))} auf {name(w.get('modell'))}"
                           + (f" ({w.get('anlass')})" if w.get("anlass") else "") for w in x["wechsel"]]
+            # Ein abgebrochener Zug hat nicht geantwortet: Neben dem Abbruch steht nie ein Modell als belegt, nur die Familie laut Meldung.
+            # Bis zur Nachbesserung des Nachtrags zu Paket AA stand hier «auf <Modell>», das Modell der letzten echten Antwort davor
             ereignisse += [f"{lokal(s.get('zeit_utc'))}: Zug abgebrochen, {modellwerkzeug.ARTEN.get((s.get('abbruch') or {}).get('art'), 'Fehler')}"
-                           + (f" auf {name(s.get('modell'))}" if s.get("modell") else
-                              f", laut Meldung auf {(s.get('abbruch') or {}).get('modell_laut_meldung')}"
+                           + (f", laut Meldung auf {(s.get('abbruch') or {}).get('modell_laut_meldung')}"
                               if (s.get("abbruch") or {}).get("modell_laut_meldung") else "")
                            + (f": {(s.get('abbruch') or {}).get('meldung')}" if (s.get("abbruch") or {}).get("meldung") else "") for s in x["abbrueche"]]
             # Schwächere Angaben, nur wo sie etwas sagen: die Einstellung des Projekts, wenn Claude Code beim Start nicht dasselbe Modell
-            # nannte, und die Modellfamilie aus der Meldung eines Abbruchs. Belegt Claude Code ein anderes Modell, gilt der Beleg
+            # nannte, und die Modellfamilie aus der Meldung eines Abbruchs. Belegt Claude Code ein anderes Modell, gilt der Beleg. «Laut
+            # Meldung» steht nur bei den Abbrüchen, nicht unter «Modell verwendet»: Dort läse man sonst zwei verwendete Modelle
             belegt = x["start"] + x["modelle"] + [w.get("modell") for w in x["wechsel"] if w.get("modell")]
             beim_start = [f"verlangt: {name(m)} (Einstellung des Projekts)"
                           + (". Claude Code belegt ein anderes Modell, es gilt der Beleg" if belegt and not any(gleich(m, b) for b in belegt) else "")
                           for m in x.get("einstellung") or [] if not any(gleich(m, s) for s in x["start"])]
-            gemeldet = [f"laut Meldung: {f}" for f in x.get("laut_meldung") or []]
-            erklaeren |= ({"einstellung"} if beim_start else set()) | ({"meldung"} if gemeldet else set())
+            erklaeren |= ({"einstellung"} if beim_start else set()) | ({"meldung"} if x.get("laut_meldung") else set())
             h.append(f"<tr><td class='mono'>{esc(kuerzen(sid, 14))}</td><td>{esc(', '.join(name(m) for m in x['start']) or '–')}"
                      + "".join(f"<div class='klein'>{esc(t)}</div>" for t in beim_start) + "</td>"
-                     f"<td>{esc(', '.join(name(m) for m in x['modelle']) or 'nicht belegt')}"
-                     + "".join(f"<div class='klein'>{esc(t)}</div>" for t in gemeldet) + "</td>"
+                     f"<td>{esc(', '.join(name(m) for m in x['modelle']) or 'nicht belegt')}</td>"
                      f"<td>{esc(', '.join(x['effort']) or 'nicht belegt')}</td><td class='klein'>{'<br>'.join(esc(t) for t in ereignisse) or 'keine'}</td></tr>")
         h.append("</table></div>")
         if erklaeren:
@@ -674,6 +680,33 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
             return (f"Danach wurde die Sitzung auf {name(umgestellt[-1].get('modell'))} umgestellt ({lokal(umgestellt[-1].get('zeit_utc'))}), "
                     f"und derselbe Auftrag wurde {neu}.")
         return f"Danach wurde derselbe Auftrag {neu}. Eine Umstellung der Sitzung auf {name(b.get('modell'))} steht nicht im Protokoll."
+
+    def nach_abbruch(x: dict, s: dict) -> str:
+        """Wie es nach einem abgebrochenen Zug der Hauptsitzung weitergeht. Nennt die Meldung eines Nutzungslimits die Familie des Modells
+        der Sitzung, ist dieses selbst am Limit, und die nächste Eingabe hilft nicht (so in Lauf 1 der Probe vom 01.12.2026: Sitzung auf
+        Fable 5.2, «You've hit your Fable limit»). Das Modell der Sitzung ist das eingestellte (beim Start oder mit /model), sonst das
+        der Einstellung des Projekts, wenn Claude Code kein anderes belegt. Lässt sich das nicht entscheiden, sagt der Satz das. Bis zur
+        Nachbesserung des Nachtrags zu Paket AA stand immer, die Sitzung arbeite mit der nächsten Eingabe auf ihrem eigenen Modell weiter."""
+        weiter = "Die Sitzung arbeitet mit der nächsten Eingabe auf ihrem eigenen Modell weiter (siehe Tabelle «Hauptsitzung»)."
+        ab = s.get("abbruch") or {}
+        if ab.get("art") != "nutzungslimit":
+            return weiter
+        familie = ab.get("modell_laut_meldung")
+        eigen, quelle = (mz.get("eingestellt_bei") or {}).get((x["sitzung"], s.get("nr"))), "eingestellt"
+        if not eigen:
+            belegt = x["start"] + x["modelle"] + [w.get("modell") for w in x["wechsel"] if w.get("modell")]
+            passend = [m for m in x.get("einstellung") or [] if not belegt or any(gleich(m, b) for b in belegt)]
+            eigen, quelle = (passend[-1] if passend else None), "Einstellung des Projekts"
+        if not (familie and eigen):
+            return ("Ob das Modell der Sitzung selbst am Limit ist, belegt das Protokoll nicht. Ist es das nicht, arbeitet die Sitzung mit "
+                    "der nächsten Eingabe darauf weiter, sonst erst, wenn der Sachbearbeiter mit /model ein anderes Modell der Reihe wählt "
+                    "(siehe Tabelle «Hauptsitzung»).")
+        eigen_name = name(modellwerkzeug.kennung(zuteilung, eigen))
+        if eigen_name.split(" ")[0] != familie:
+            return weiter
+        return (f"Die Meldung nennt die Familie des Modells der Sitzung ({eigen_name}, {quelle}): Es ist selbst am Limit. Weiter geht es "
+                "erst, wenn der Sachbearbeiter mit /model ein anderes Modell der Reihe wählt, oder nach Ablauf des Limits (siehe Tabelle "
+                "«Hauptsitzung»).")
     h.append("<h3>Wechsel des Modells</h3>")
     if wechsel or abweichungen or abgewiesen or any(x["wechsel"] or x["abbrueche"] for x in mz["haupt"].values()):
         h.append("<ul>" + "".join(
@@ -686,8 +719,7 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
                       f"gearbeitet hat {esc(', '.join(name(m) for m in a['verwendet']))} ({esc(a.get('modell_beleg') or '')}). Claude Code ist "
                       "ausgewichen, etwa weil das verlangte Modell an diesem Arbeitsplatz nicht freigeschaltet ist.</li>" for a in abweichungen)
             + "".join(f"<li>{esc(lokal(s.get('zeit_utc')))}, Hauptsitzung: Zug abgebrochen, "
-                      f"{esc(modellwerkzeug.ARTEN.get((s.get('abbruch') or {}).get('art'), 'Fehler'))}. Die Sitzung arbeitet mit der nächsten "
-                      "Eingabe auf ihrem eigenen Modell weiter (siehe Tabelle «Hauptsitzung»).</li>"
+                      f"{esc(modellwerkzeug.ARTEN.get((s.get('abbruch') or {}).get('art'), 'Fehler'))}. {esc(nach_abbruch(x, s))}</li>"
                       for x in mz["haupt"].values() for s in x["abbrueche"]) + "</ul>")
     elif mz["auftraege"]:
         h.append("<p class='klein'>Keine. Jeder Auftrag lief auf dem Modell, das er verlangte, soweit das Protokoll es belegt.</p>")
