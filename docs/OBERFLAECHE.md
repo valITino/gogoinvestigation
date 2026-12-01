@@ -346,8 +346,10 @@ für die Datenblätter des Musterfalls (Bauplan 5.5): Ihr Stil hebt `body{overfl
 
 ### 7. Akten
 
-Was im Eingang des Falls liegt: jedes Dokument mit dem Stand der PII-Prüfung (geprüft, übersteuert, nicht geprüft) und
-der Grösse. Im Modus «nur lesen» ist das alles. Bedienbar steht darüber der Akten-Eingang, siehe «Bedienung».
+Was im Eingang des Falls liegt: jedes Dokument mit dem Stand der PII-Prüfung (geprüft, übersteuert, nicht geprüft), der
+Zeit der Prüfung («12.11.2026 08:56», Sekunden und Original im Schild) und der Grösse. Im Modus «nur lesen» ist das alles.
+Bedienbar steht darüber die Leiste mit den Schritten für die Auswahl und darunter «Weitere Akten aufnehmen» mit dem
+Akten-Eingang, siehe «Bedienung».
 
 ## Darsteller: Wie aus einer Rohantwort eine Ansicht wird
 
@@ -566,6 +568,13 @@ Ordner mit Unterordnern oder ein ZIP. Die Knöpfe «Dateien wählen» und «Ordn
 Was hochgeladen ist, liegt im Speicher der Oberfläche und nirgends sonst, bis es in einen Fall aufgenommen oder entfernt
 wird. Wird die Oberfläche beendet, ist der Akten-Eingang leer.
 
+**«Neuer Fall»** nennt unter dem Titel die drei Schritte: «1 Akten hineinziehen · 2 Prüfen und nachbessern · 3 Fall
+anlegen». Der erreichte steht dunkel und fett: 1, solange der Akten-Eingang leer ist, 2 mit Dateien, von denen keine
+bereit ist, 3, sobald eine bereit ist. Das Formular «Fall anlegen» (Fall-ID, Titel, Kürzel, Auftrag) steht von Anfang an
+da. Solange keine Datei hochgeladen ist, sind Felder und Knopf gesperrt, und daneben steht der Grund: «Zuerst Akten
+hineinziehen». Gefüllt (blau) ist der Knopf erst, wenn eine Datei bereit ist: Vorher legte er keinen Fall an. Wo
+Klartext und Zuordnungstabellen liegen, steht zugeklappt unter **«Wo die Dateien liegen»**.
+
 | Format | Wie es gelesen wird |
 |---|---|
 | Text: `.txt`, `.md`, `.csv`, `.json`, `.xml`, `.html`, `.log` und ähnliche | als Text (UTF-8, UTF-16 mit Kennung) |
@@ -626,11 +635,24 @@ danach die Marke «Risiko übernommen» mit Kürzel und Begründung, und «In de
 - Am Terminal gibt es dasselbe weiterhin mit `--trotzdem "Begründung" --durch "Kürzel"` und einer Eingabe von Hand. Ein
   Agent kann es auf keinem der beiden Wege: Die Oberfläche verlangt das Geheimnis, das Terminal einen Menschen.
 
-**Was im Fall liegt.** Unter «Akten» steht auch der Eingang des Falls. Gewählte Dokumente lassen sich entfernen (mit
-«Durch» und «Grund», das Register hält es fest) oder in einen anderen Fall verschieben (dort mit PII-Prüfung
-aufgenommen, hier entfernt). Liegt dort schon ein Dokument gleichen Namens, kommt das verschobene unter der nächsten
-freien Nummer an. Ein Dokument, das jemand von Hand in den Eingang kopiert hat, erscheint als «nicht geprüft»: Es lässt
-sich nachträglich prüfen oder entfernen. Von seinem Namen bleibt nach dem Entfernen nichts im Register, nur die Prüfsumme.
+**Was im Fall liegt.** «Akten» zeigt zuerst den Eingang des Falls («Im Fall»), danach «Weitere Akten aufnehmen» mit
+dem Akten-Eingang. Über der Tabelle «Im Fall» steht eine Leiste wie im Akten-Eingang: «Nachträglich prüfen» (nur, wenn
+etwas ungeprüft ist), «Nachbessern», «Entfernen», «Verschieben». Ohne Auswahl sind die Knöpfe aus. Braucht ein Schritt
+Angaben, klappt sein Knopf darunter ein Feld auf, mit demselben Formular wie bisher; Esc klappt es wieder zu. Gewählte
+Dokumente lassen sich entfernen (mit «Durch» und «Grund», das Register hält es fest, die Rückfrage ist rot) oder in einen
+anderen Fall verschieben (dort mit PII-Prüfung aufgenommen, hier entfernt, die Rückfrage ist rot). Liegt dort schon ein Dokument
+gleichen Namens, kommt das verschobene unter der nächsten freien Nummer an. Ein Dokument, das jemand von Hand in den
+Eingang kopiert hat, erscheint als «nicht geprüft»: Es lässt sich nachträglich prüfen oder entfernen. Von seinem Namen
+bleibt nach dem Entfernen nichts im Register, nur die Prüfsumme. Wann ein Dokument geprüft wurde, steht als
+«12.11.2026 08:56» in der Zeit des Arbeitsplatzes; Sekunden und den Wert aus dem Register nennt das Schild beim Zeiger
+und beim Fokus.
+
+**Getipptes bleibt.** Lädt dieselbe Ansicht neu, etwa nach dem Hochladen einer weiteren Datei, nach einem Schritt im
+Akten-Eingang oder einem Entscheid auf dem Bildschirm «Pseudonymisieren», stehen getippte Angaben, Auswahlfelder und
+Haken der Formulare danach wieder da, ebenso, was aufgeklappt war. Nicht wieder da ist, was eben abgeschickt wurde.
+Gemerkt wird nur im Skript des Fensters, für die Dauer des Neuladens: nie im Speicher des Browsers (`sessionStorage`,
+`localStorage`) und nie in einem Cookie, denn auf diesen Bildschirmen stehen Personendaten. Passwortfelder (Schlüssel)
+und verborgene Felder liest das Skript dafür nie.
 
 Grenzen des Akten-Eingangs: 60 MB je Datei, 600 MB und 2000 Dateien je Eingang.
 
@@ -659,7 +681,14 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
   über dessen Zuordnungstabelle.
 - **«Übernehmen»** schickt das Ergebnis durch die PII-Prüfung. Besteht es, ersetzt es die Datei im Akten-Eingang, und der
   Klartext verlässt den Speicher. Besteht es nicht, bleibt alles, wie es war, und die Seite zeigt die Stellen maskiert.
-- **«Abbrechen»** lässt die Datei, wie sie war.
+  «Übernehmen» ist der gefüllte Knopf und klebt mit «Abbrechen» am Fuss der rechten Spalte: Er ist zu sehen, wie weit die
+  Spalte auch gerollt ist, auch in einem niedrigen Fenster oder bei 200 % gleich nach dem Öffnen. Dort ist die Spalte
+  zuerst niedrig, im äussersten Fall nur so hoch wie ihr Fuss, und wächst, sobald die Seite rollt. Die rechte Spalte
+  rollt für sich und behält ihre Stelle, wenn der Bildschirm nach einem Entscheid neu lädt. Sind noch Kandidaten offen,
+  fragt «Übernehmen» vorher nach («Übernehmen, obwohl 30 Kandidaten noch offen sind?»).
+- **«Abbrechen»** lässt die Datei, wie sie war, und verwirft alle Entscheide dieses Bildschirms. Deshalb fragt es vorher
+  nach, rot: «Alle Entscheide verwerfen?». Der Knopf zum Bestätigen heisst «Entscheide verwerfen», der Fokus steht auf
+  «Abbrechen».
 - Die Zuordnungstabelle entsteht in der Ablage ausserhalb des Projekts, sobald die Akten in den Fall aufgenommen sind
   (`<Ablage>/<Fall-ID>/zuordnung.csv`). Sie enthält, was hier ersetzt wurde. Platzhalter von anderer Hand kennt sie
   nicht: Für sie gilt die Zuordnung, die im Haus geführt wird.
@@ -864,7 +893,8 @@ Für ein Dokument, das schon im Fall liegt und in dem noch eine geschützte Anga
 eine Meldung der Ermittlung: Sie verwendet die Angabe nicht, nennt die Stelle (Dokument und Zeile) und trägt sie in
 `arbeitsstand/klartext.json` ein. Die Ansicht «Ermittlung» zeigt die Meldung.
 
-1. Unter «Akten» das Dokument auswählen und **«Gewählte nachbessern»** öffnen, Kürzel eintragen, «Zum Nachbessern holen»
+1. Unter «Akten», «Im Fall», das Dokument auswählen und in der Leiste «Nachbessern» drücken: Das Feld
+   **«Gewählte nachbessern»** klappt auf. Kürzel eintragen, «Zum Nachbessern holen»
    (`eingang_nachbessern`). Das Dokument kommt in den Akten-Eingang dieses Falls. Im Fall bleibt es vorerst liegen.
 2. Im Akten-Eingang «pseudonymisieren»: Das Dokument öffnet sich auf dem lokalen Bildschirm, die Fundstellen sind
    markiert. Ersetzen, was ersetzt sein muss, und übernehmen.
@@ -881,7 +911,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 |---|---|---|
 | **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». Eigene Ansicht «Freigaben» (`…/freigaben`), dieselben Karten unter «Bedienen». «Freigabe entziehen» fragt vorher nach: In der Fallakte steht danach nicht mehr, wer sie erteilt hat und auf welcher Grundlage. Im Modus «nur lesen» zeigt die Ansicht die Karten ohne Formular. | `tools/fall.py` (Funktion `freigabe_setzen`) |
 | **Pflichtquellen** | In der Ansicht «Ermittlung»: Quellen, die die Ermittlung abfragen muss. Siehe oben. | `tools/fall.py` (Funktion `pflichtquellen_setzen`) |
-| **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. | `tools/beleg.py` |
+| **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. «Beleg erfassen» fragt vorher nach: Ein Eintrag in der Kette lässt sich nicht mehr entfernen. | `tools/beleg.py` |
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |
 | **Zurückführen** | Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. | `tools/reidentifizieren.py` |
 | **Fall löschen** | Nur, solange nichts abgefragt wurde: keine Protokolleinträge, keine Rohdaten, keine Befunde. Nie der Musterfall. Für eine falsche Fall-ID. | `tools/fall.py` (Funktion `loeschen`) |
@@ -952,10 +982,15 @@ und bei Quellen, die nur mit Schlüssel laufen. Acht Quellen haben keinen. Die S
 | Krypto-Kurse | Die Blockchain-Werkzeuge rechnen mit ihr den Gegenwert einer Zahlung am Stichtag. |
 | GraphSense TagPacks | Das ist eine Liste im Projekt, keine Abfrage. |
 
-**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen oder beenden, fragen in einem Fenster der
-Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen heisst wie
-der Schritt und ist rot. Der Fokus steht auf «Abbrechen», die Tabulatortaste bleibt im Fenster, Esc und ein Klick
-daneben brechen ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster.
+**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen, verwerfen oder beenden, fragen in einem
+Fenster der Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen
+heisst wie der Schritt und ist rot. Rechts stehen «Abbrechen», dann der Schritt (bis zum 01.12.2026 umgekehrt). Der Fokus
+steht auf «Abbrechen», die Tabulatortaste bleibt im Fenster und geht in derselben Reihenfolge, Esc und ein Klick daneben
+brechen ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster. Seit dem 01.12.2026
+fragen auch «Verschieben» im Eingang eines Falls (rot: Es nimmt die Dokumente aus diesem Fall), «Abbrechen» beim
+Pseudonymisieren (rot: Es verwirft alle Entscheide) und «Beleg erfassen» nach. Was sich nicht zurücknehmen lässt, aber
+nichts entfernt, wie «Beleg erfassen» (der Eintrag lässt sich danach nicht mehr entfernen), fragt in Blau, und der Fokus
+steht auf dem Schritt. Ebenso blau fragen «Freigabe erteilen» und «Übernehmen», solange Kandidaten offen sind.
 
 ### Arbeitsplatz: alles abschalten
 

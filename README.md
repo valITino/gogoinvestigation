@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 216 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 218 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1638,7 +1638,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 216 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 218 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2630,6 +2630,86 @@ PowerShell 7:
   **Nicht geprüft:** die Zwischenablage selbst (in der Seite des Tests gibt es `navigator.clipboard` nicht; gemessen ist
   der Text der Auswahl), das Einfügen in eine Tabellenkalkulation und ein Bildschirmleser. Eine Mindestbreite zwischen
   10.5em und 11em fällt mit Inter nicht auf, erst mit DejaVu Sans, also in der CI unter Linux.
+- Lieferung B, Schritt B3 des Bauplans (gebaut am 01.12.2026): «Neuer Fall», «Akten», der Bildschirm «Pseudonymisieren»,
+  «Getipptes bleibt» und drei neue Rückfragen. «Neuer Fall» nennt unter dem Titel die drei Schritte («1 Akten hineinziehen ·
+  2 Prüfen und nachbessern · 3 Fall anlegen», der erreichte dunkel und fett). «Fall anlegen» steht von Anfang an da, gesperrt
+  mit dem Grund «Zuerst Akten hineinziehen», und ist erst gefüllt, wenn eine Datei bereit ist. Die Zeile zur Ablage steht
+  zugeklappt unter «Wo die Dateien liegen». «Akten» zeigt zuerst «Im Fall» mit einer Leiste über der Tabelle wie im
+  Akten-Eingang (dieselben Formulare, je in einem Feld, das ihr Knopf aufklappt), danach «Weitere Akten aufnehmen». Die
+  Zeit der Prüfung steht als «12.11.2026 08:56», Sekunden und Original im Schild. «Übernehmen» ist der gefüllte Knopf und
+  klebt mit «Abbrechen» am Fuss der rechten Spalte, die ihren Rollstand über das Neuladen behält. Lädt dieselbe Ansicht neu,
+  stehen Getipptes, Auswahlfelder, Haken und Aufgeklapptes wieder da, gemerkt nur im Skript, nie im Speicher des Browsers,
+  nie aus Passwortfeldern oder verborgenen Feldern. Neu fragen «Beleg erfassen», «Verschieben» im Eingang des Falls und
+  «Abbrechen» beim Pseudonymisieren nach («Freigabe entziehen» fragte schon seit Lieferung A). Im Fenster stehen rechts
+  «Abbrechen», dann der Schritt. Zwei Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Antworten aus `tools/ui/formulare.py` mit Attrappen und erfundenen Angaben, vom Browser an die Stelle der
+  lesenden gesetzt, «Pseudonymisieren» dabei unter `#/neu`, jede Anfrage ausser GET und HEAD abgebrochen): 218
+  Selbsttests bestanden. 27 Gegenproben, in jeder eine Korrektur zurückgenommen: jede macht mindestens einen der zwei Tests
+  rot, ohne Rücknahme sind beide grün. Bilder vorher und nachher von «Neuer Fall» (leer, mit Dateien, nur mit gesperrten),
+  «Akten» (mit und ohne Akten-Eingang), «Pseudonymisieren», «Bedienen» und den Rückfragen, hell und dunkel, bei 1440 und
+  700 px, dazu der Druck. Vorher: Auf «Akten» waren zwei Knöpfe gefüllt («Rapport lesen» im Fallband und «In den Fall …
+  aufnehmen»), nachher einer. «Übernehmen» lag bei 1440 × 900 in der rechten Spalte bei y 2846 (700 px: y 3727), nachher
+  bei y 844 bis 876 (700 px: 784 bis 816), auch mit gerollter Spalte. Das Fenster zu «Entfernen» im Eingang hiess «Bitte
+  bestätigen» und hatte «Entfernen» links von «Abbrechen»; nachher ist die Frage der Titel, «Abbrechen» steht links und hat
+  bei Gefahr den Fokus. «Getipptes bleibt» und der Rollstand (rechte Spalte 333 px, Mitte 120 px) nach `laden()` derselben
+  Adresse nachgesehen, Speicher des Browsers und Cookies blieben leer. Messung bei 1440 und 700 px in je 231 Ansichten:
+  kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch alle Ziele, hell und dunkel:
+  lesend «Neuer Fall», «Akten», «Bedienen», «Freigaben» (77 Ziele bei 1440 px, 32 bei 700 px), bedienbar «Neuer Fall» leer
+  und voll, «Akten» mit offenem Feld «Entfernen» und «Pseudonymisieren» (195 bei 1440 px, 164 bei 700 px): Jedes hat
+  einen sichtbaren Rahmen, steht im Fenster und liegt unter nichts. Druck: «Neuer Fall», «Akten» und «Pseudonymisieren»
+  in der Breite einer A4-Seite (688 px), ohne Formulare. Dabei behoben: Im Druck von «Pseudonymisieren» endete die rechte
+  Spalte bei ihrer Höhe am Bildschirm (7 von 12 Kandidaten, «Angaben und Platzhalter» fehlte); jetzt steht sie ganz da,
+  unter dem Dokument. Im Banner «nur lesen» brach der Befehl bei 1440 px nach «python3» um. In der Tabelle «Angaben und
+  Platzhalter» war ein leerer Knopf zum Sortieren (0 px breit) ein Ziel der Tabulatortaste, schon vor diesem Schritt.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: Hochladen, Absenden und das Neuladen nach einer echten Handlung
+  (nachgestellt mit `laden()` und Attrappen, abgeschickt wurde nichts), «Pseudonymisieren» unter seiner eigenen Adresse
+  (sie holt ihren Inhalt per POST). Die 14 Bilder der bedienbaren Oberfläche (Bauplan 10.2 Nr. 1) zeigen weiter den Stand
+  vor dem Umbau. Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der Test
+  in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da sind).
+- Nachbesserung zu Schritt B3 nach einer unabhängigen Prüfung (01.12.2026). Vier Mängel, alle bestätigt und behoben, dazu
+  zwei Stellen derselben Art. (1) Bei 200 % und in niedrigen Fenstern lag «Übernehmen» zuerst unter dem Fensterrand: Die
+  rechte Spalte von «Pseudonymisieren» war mindestens 240 px hoch. Bei 720 × 450 CSS-Pixeln (ein Fenster von 1440 × 900
+  bei 200 %) stand der Knopf bei y 457 bis 489, bei 700 × 500 bei y 479 bis 511, im Bild erst, wenn die Seite rollte.
+  Jetzt reicht die Spalte bis 16 px über den Rand und ist nie niedriger als ihr Fuss samt seinem Abstand oben: bei
+  720 × 450 129 px hoch, «Übernehmen» bei y 346 bis 378, bei 700 × 500 bei y 384 bis 416. Ein Fuss ohne seinen Abstand
+  hätte «Abbrechen» unten abgeschnitten. (2) «Verschieben» im Eingang eines Falls fragte blau, mit dem Fokus auf
+  «Verschieben», obwohl es die Dokumente aus diesem Fall nimmt und die Doku Schritte, die etwas entfernen, rot fragen
+  lässt. Jetzt fragt es rot, der Fokus steht auf «Abbrechen». Doku und Beschreibung von `formular` sagen dasselbe. (3) Die
+  Rückfrage vor «Übernehmen» bei offenen Kandidaten hiess im Fenster «Bitte bestätigen», weil die Frage am Ende stand,
+  und bei einem Kandidaten stand «1 Kandidaten sind». Jetzt: «Übernehmen, obwohl 30 Kandidaten noch offen sind?», bei
+  einem «… 1 Kandidat noch offen ist?». Dasselbe Fenster hatte «Fall löschen» (eine Frage ohne Erklärung): Jetzt ist die
+  Frage der Titel, darunter steht, was geschieht. (4) Auf «Bedienen» trugen die Felder «Durch» und «Grundlage» der
+  Freigaben, «Durch» von «Beleg erfassen» und von «Fall löschen» dieselben ids (`f-durch` viermal, `f-vermerk` dreimal),
+  und jede Beschriftung gehörte zum ersten Feld. Jetzt hat jedes Feld seine eigene id, auch auf «Freigaben». Der Eintrag
+  davor nannte 200 % und reduzierte Bewegung nicht unter «Nicht geprüft», obwohl beides beim Bau nicht gemessen war. Die
+  zwei Selbsttests zu Schritt B3 prüfen das jetzt mit: der in Chromium auch bei 720 × 450 und mit einer Spalte, die so
+  tief beginnt, dass nur der Fuss Platz hat (mit Gegenprobe im Test), der andere «Verschieben» rot, die Frage als Titel
+  bei den Rückfragen des Schritts und vor «Fall löschen», die Einzahl und eindeutige ids samt Beschriftungen auf
+  «Bedienen» und «Freigaben».
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Attrappen wie im Eintrag davor, dazu «Bedienen» eines erfundenen Falls ohne Abfragen mit erteilter
+  Freigabe «Dark Web»): 218 Selbsttests bestanden. 10 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne
+  Rücknahme beide Tests grün. Bilder vorher und nachher der Fenster zu «Verschieben», «Übernehmen» (30 und 1 Kandidat) und
+  «Fall löschen», hell und dunkel, bei 1440 und 700 px, und von «Pseudonymisieren» bei 720 × 450 und 720 × 380 (doppelte
+  Dichte), 700 × 500, 1440 × 600, 1280 × 720, 1440 × 900 und 700 × 900, je oben und mit gerollter Seite. Nachher alle
+  bedienbaren Ansichten des Schritts, hell und dunkel, bei 1440 und 700 px, und der Druck. Bei 1440 × 900 und 700 × 900
+  steht «Übernehmen» wie vorher (y 844 bis 876 und 784 bis 816). Reduzierte Bewegung: In «Neuer Fall», «Akten» mit offenem
+  Feld der Leiste, «Pseudonymisieren», «Bedienen» und im Fenster «Verschieben» bewegt sich mit der Einstellung nichts
+  (keine Animation, kein Übergang, kein weiches Rollen), ohne sie haben 23 bis 105 Elemente einen Übergang und das
+  Fenster blendet ein. «Pseudonymisieren» hat in keiner der sieben Grössen einen Querüberlauf. Messung bei 1440 und 700 px
+  in je 231 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch alle
+  Ziele, hell und dunkel: lesend «Neuer
+  Fall», «Akten», «Bedienen», «Freigaben» (77 Ziele bei 1440 px, 32 bei 700 px), bedienbar «Neuer Fall» leer und voll,
+  «Akten» mit offenem Feld «Verschieben» und «Pseudonymisieren» (220 bei 1440 px, 189 bei 700 px): Jedes hat einen
+  sichtbaren Rahmen, steht im Fenster und liegt unter nichts.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst (wie im Eintrag davor) und die Vergrösserung des Browsers selbst:
+  200 % ist mit doppelter Dichte bei halber Fenstergrösse nachgestellt. Bei 720 × 380 (200 % in einem 760 px hohen
+  Fenster) steht «Übernehmen» gleich im Bild (y 346 bis 378), «Abbrechen» darunter erst, wenn die Seite rollt. Reduzierte
+  Bewegung ist mit der Einstellung des Browsers nachgestellt, nicht mit der des Betriebssystems. Die Rückfrage vor einer
+  knappen Testabfrage auf «Quellen» («… Trotzdem ausführen?») heisst weiter «Bitte bestätigen»: «Quellen» gehört zu Schritt
+  B4, und ein Selbsttest erwartet ihren Wortlaut. Die Zeile über dem Dokument sagt bei einem Kandidaten weiter «1
+  Kandidaten offen» (gesehen, vor B3, nicht behoben). Firefox, Safari, ein Bildschirmleser, Windows und macOS.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

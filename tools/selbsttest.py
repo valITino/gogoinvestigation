@@ -10928,6 +10928,183 @@ def _():
     assert 'const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\\u00ad/g, ""));' in skript, "das weiche Trennzeichen in der CSV-Datei"
 
 
+@test("Oberfläche, Neuer Fall, Akten und Pseudonymisieren (Bauplan 8.2, Schritt B3): die drei Schritte als Kennzeile, «Fall anlegen» von Anfang an da und "
+      "gesperrt mit dem Grund, gefüllt erst mit einer bereiten Datei, die Ablage zugeklappt, «Im Fall» zuerst mit der Leiste über der Tabelle und denselben "
+      "Formularen, ein Datumsformat, «Übernehmen» gefüllt am Fuss der rechten Spalte, die neuen Rückfragen (Beleg erfassen, Verschieben rot, Abbrechen), jede "
+      "mit der Frage als Titel, Fenster mit «Abbrechen» vor dem Schritt, Kennungen auf «Bedienen» je einmal, Getipptes bleibt ohne Speicher des Browsers "
+      "und ohne Passwortfelder")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+
+    def gefuellt(html_: str) -> list[str]:       # die Wörter der gefüllten Knöpfe (Klasse «haupt»)
+        return [re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<(?:button|a)\b[^>]*\bclass="(?:[^"]* )?haupt(?: [^"]*)?"[^>]*>(.*?)</(?:button|a)>', html_)]
+
+    def eintrag(nr: int, stand: str, **mehr) -> types.SimpleNamespace:
+        e = dict(id=f"e{nr}", name=f"datei-{nr}.txt", ordner="", groesse=1000 + nr, endung=".txt", stand=stand, grund="", sperren=0, hinweise=0, platzhalter=1,
+                 rolle="beilage", ersetzt=None, vorgang=None, risiko=None, statt=None, bericht="", text="Text")
+        e.update(mehr)
+        return types.SimpleNamespace(**e)
+
+    def stellvertreter(*eintraege) -> types.SimpleNamespace:     # ein Akten-Eingang mit erfundenen Dateien, ohne Bedienschicht
+        korb = types.SimpleNamespace(eintraege={e.id: e for e in eintraege})
+        return types.SimpleNamespace(ablage=Path("/ablage/OSINT-Ablage"), korb=lambda ziel: korb)
+
+    def formular_von(html_: str, aktion: str) -> str:
+        treffer = re.findall(r'<form [^>]*data-aktion="' + aktion + r'"[^>]*>.*?</form>', html_)
+        assert len(treffer) == 1, (aktion, len(treffer))
+        return treffer[0]
+    schritte = "1 Akten hineinziehen · 2 Prüfen und nachbessern · 3 Fall anlegen"
+    # 1. «Neuer Fall», leerer Akten-Eingang: Schritt 1 erreicht. «Fall anlegen» steht da, Felder und Knopf gesperrt, daneben der Grund. Nichts ist gefüllt
+    leer = ui_formulare.akten_seite(stellvertreter(), "")
+    assert leer.startswith('<h1>Neuer Fall</h1><p class="kennzeile neu-schritte"><span class="neu-schritt" aria-current="step">1 Akten hineinziehen</span> · ') \
+        and schritte in Seite(leer).text and leer.count('aria-current="step"') == 1 and "class='unter'" not in leer[:200], leer[:300]
+    form = formular_von(leer, "korb_aufnehmen")
+    assert " data-gesperrt" in form and '<fieldset class="gesperrt-felder" disabled>' in form and form.index("<fieldset") < form.index('name="fall"'), form[:400]
+    assert '<button type="submit" disabled aria-describedby="grund-korb_aufnehmen">Fall anlegen und Akten aufnehmen</button>' \
+           '<span class="klein gesperrt-grund" id="grund-korb_aufnehmen">Zuerst Akten hineinziehen</span>' in form, form[-400:]
+    assert all(f'name="{n}"' in form for n in ("fall", "titel", "kuerzel", "auftrag", "neutral", "ziel", "ids")), "dieselben Felder wie bisher"
+    assert not gefuellt(leer) and "data-aufnehmen-hinweis" not in leer, gefuellt(leer)
+    # Die Zeile zur Ablage steht zugeklappt unter «Wo die Dateien liegen», und nur dort
+    assert leer.count("Ablage für Klartext") == 1 and '<details class="mehr ablage-mehr"><summary>Wo die Dateien liegen</summary><p class="klein">Ablage für Klartext' in leer
+    # 2. Nur gesperrte und unlesbare Dateien: Schritt 2, das Formular lässt sich benutzen, gefüllt ist nichts (es legte keinen Fall an)
+    zwei = ui_formulare.akten_seite(stellvertreter(eintrag(1, "personendaten", sperren=1), eintrag(2, "nicht_lesbar", text=None, grund="Bild")), "")
+    assert '<span class="neu-schritt" aria-current="step">2 Prüfen und nachbessern</span>' in zwei and "data-gesperrt" not in zwei and "disabled" not in formular_von(zwei, "korb_aufnehmen")
+    assert not gefuellt(zwei), gefuellt(zwei)
+    # 3. Eine Datei bereit (oder mit übernommenem Risiko): Schritt 3, «Fall anlegen und Akten aufnehmen» ist der eine gefüllte Knopf
+    for e in (eintrag(1, "sauber"), eintrag(1, "risiko", sperren=1, risiko={"durch": "MUS", "grund": "gebraucht"})):
+        drei = ui_formulare.akten_seite(stellvertreter(e, eintrag(2, "personendaten", sperren=1)), "")
+        assert '<span class="neu-schritt" aria-current="step">3 Fall anlegen</span>' in drei and gefuellt(drei) == ["Fall anlegen und Akten aufnehmen"], gefuellt(drei)
+        assert '<button type="submit" class="haupt">Fall anlegen und Akten aufnehmen</button>' in formular_von(drei, "korb_aufnehmen") and "data-aufnehmen-hinweis" in drei
+    # Im Modus «nur lesen» dieselbe Kennzeile, ohne erreichten Schritt
+    assert ui_formulare.neu_seite(None).startswith('<h1>Neuer Fall</h1><p class="kennzeile neu-schritte">') and "aria-current" not in ui_formulare.neu_seite(None)
+    assert '<code class="zusammen">python3 tools/oberflaeche.py</code>' in ui_formulare.NUR_LESEN, "der Befehl im Banner «nur lesen» bricht um"
+    # 4. «Akten» zu einem Fall: «Im Fall» zuerst, die Leiste über der Tabelle, danach «Weitere Akten aufnehmen» mit Ablegen, Akten-Eingang und Aufnehmen
+    assert ui_formulare.andere_faelle(MUSTER), "zum Verschieben braucht es einen anderen Fall"
+    akten = ui_formulare.akten_seite(stellvertreter(eintrag(1, "sauber")), MUSTER)
+    reihe = [akten.index(x) for x in ('class="klartext-band"', "<h2>Im Fall (1)</h2>", "<h2>Weitere Akten aufnehmen</h2>", "data-hochladen", "<h3>Im Akten-Eingang (1)</h3>",
+                                      "<h3>In den Fall aufnehmen</h3>", "Wo die Dateien liegen")]
+    assert reihe == sorted(reihe), reihe
+    im_fall = akten[akten.index("<h2>Im Fall (1)</h2>"):akten.index("<h2>Weitere Akten aufnehmen</h2>")]
+    leiste = im_fall[im_fall.index('<div class="auswahlleiste"'):im_fall.index("</div>", im_fall.index('<div class="auswahlleiste"'))]
+    assert im_fall.index('<div class="auswahlleiste"') < im_fall.index("<table") and "data-gewaehlt" in leiste, im_fall[:600]
+    knoepfe = re.findall(r'<button type="button" data-handlung="(\w+)" aria-expanded="false" aria-controls="([\w-]+)">([^<]+)</button>', leiste)
+    assert [(n, w) for n, _k, w in knoepfe] == [("nachbessern", "Nachbessern"), ("entfernen", "Entfernen"), ("verschieben", "Verschieben")], knoepfe
+    for name, kennung, _wort in knoepfe:       # jedes Feld zu, mit Titel, und darin dasselbe Formular wie bisher (Handlung, Felder, verborgene Angaben)
+        feld_ = re.search(r'<div class="handlung-feld" id="' + kennung + r'" data-handlung-feld="' + name + r'" role="group" aria-labelledby="' + kennung + r'-titel" hidden>.*?</form></div>', im_fall)
+        assert feld_ and im_fall.index(feld_.group(0)) < im_fall.index("<table"), name
+        f_ = formular_von(feld_.group(0), f"eingang_{name}")
+        assert 'class="aktion mit-auswahl"' in f_ and 'data-danach="neu-laden"' in f_ and f'name="fall" value="{MUSTER}"' in f_ and 'name="namen" value=""' in f_ and 'name="durch"' in f_, f_
+    assert 'name="grund"' in formular_von(im_fall, "eingang_entfernen") and '<select id="eingang-nach" name="nach">' in formular_von(im_fall, "eingang_verschieben")
+    assert "Gewählte nachbessern (nochmals pseudonymisieren)" in Seite(im_fall).text and "Gewählte entfernen" in Seite(im_fall).text
+    kennungen = [a["id"] for t, a in Seite(akten).elemente if a.get("id")]
+    assert len(kennungen) == len(set(kennungen)), f"eine id steht zweimal auf der Seite (die Beschriftung gehörte zum ersten Feld): {sorted(k for k in kennungen if kennungen.count(k) > 1)}"
+    assert gefuellt(akten) == [f"In den Fall {MUSTER} aufnehmen"] and not verstoesse(akten, MUSTER), gefuellt(akten)
+    # Ein Datumsformat: «12.11.2026 08:56», Sekunden und Original im Schild, mit der Tastatur erreichbar. Auch im Modus «nur lesen»
+    original = json.loads(lesen(PROJEKT / "faelle" / MUSTER / "eingang" / ".freigabe.json"))["dateien"]["rapport_pseudonymisiert.md"]["geprueft"]
+    lokal = ui_daten.ds.zeit(original)[0]
+    assert re.fullmatch(r"\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d", lokal), lokal
+    zeit_html = f'<time class="klein" tabindex="0" data-schild="{lokal} · Original: {html_escape(original)}">{lokal[:16]}</time>'
+    for wo, html_ in (("bedienbar", akten), ("nur lesen", ui_formulare.akten_lesen(MUSTER, False))):
+        assert zeit_html in html_ and original[:10] not in Seite(html_).text, (wo, re.findall(r"<time[^>]*>[^<]*</time>", html_))
+    # 5. Pseudonymisieren: «Übernehmen» ist der eine gefüllte Knopf und steht mit «Abbrechen» am Fuss der rechten Spalte, die ihren Rollstand behält.
+    # «Abbrechen» fragt nach, rot, und der Knopf zum Bestätigen heisst «Entscheide verwerfen»
+    v = ps.Vorgang("Rapport\n\n1. Geschädigte/-r\nName: Muster\nVorname: Hans\nTelefon: 079 555 01 97\n\nSachverhalt\nHans Muster meldet einen Zugriff von 203.0.113.7.\n")
+    pseudo = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=v, ziel="", name="rapport.txt"), "kennung")
+    rand = pseudo[pseudo.index('<div class="klartext-rand" data-rollstand="rand">'):]
+    fuss = rand[rand.index('<div class="klartext-fuss">'):]
+    assert rand.index("<h2>Übernehmen</h2>") < rand.index('<div class="klartext-fuss">') and fuss.endswith('<div class="ergebnis" id="ergebnis-abschluss" aria-live="polite"></div></div></div></div>'), fuss[-300:]
+    assert gefuellt(pseudo) == ["Übernehmen"] and '<button type="submit" class="haupt">Übernehmen</button>' in formular_von(fuss, "pseudo_uebernehmen")
+    abbrechen = formular_von(fuss, "pseudo_verwerfen")
+    assert f'data-frage="{html_escape(ui_formulare.ABBRECHEN_FRAGE)}" data-gefahr data-ja="Entscheide verwerfen"' in abbrechen and \
+        ">Abbrechen: Die Datei bleibt, wie sie war</button>" in abbrechen and 'data-ergebnis="ergebnis-abschluss"' in abbrechen, abbrechen[:400]
+    assert ui_formulare.ABBRECHEN_FRAGE.startswith("Alle Entscheide verwerfen? ") and "geht verloren" in ui_formulare.ABBRECHEN_FRAGE
+    # 6. Die neuen Rückfragen (Bauplan 10.2 Nr. 3): «Beleg erfassen» (nicht mehr zu entfernen), «Verschieben» im Eingang des Falls. «Freigabe entziehen»
+    # brachte Lieferung A: rot, wie «Entfernen»
+    beleg = formular_von(ui_formulare.bedienen_seite(u["muster"], stellvertreter()), "beleg")
+    assert f'data-frage="{html_escape(ui_formulare.beleg_frage(MUSTER))}"' in beleg and "data-gefahr" not in beleg and "nicht mehr entfernen" in ui_formulare.beleg_frage(MUSTER)
+    # «Verschieben» nimmt die Dokumente aus diesem Fall: rot wie «Entfernen», der Fokus auf «Abbrechen» (Nachbesserung vom 01.12.2026, vorher blau)
+    assert f'data-frage="{html_escape(ui_formulare.VERSCHIEBEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_verschieben")
+    assert f'data-frage="{html_escape(ui_formulare.ENTFERNEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_entfernen")
+    erteilt = types.SimpleNamespace(id="FREI-0001", freigaben=lambda: [{"name": "aktiv", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung"}])
+    entziehen = [x for x in re.findall(r'<form [^>]*data-aktion="freigabe"[^>]*>.*?</form>', ui_formulare.freigaben_karten(erteilt, True)) if 'name="entziehen"' in x]
+    assert len(entziehen) == 1 and "data-frage=" in entziehen[0] and " data-gefahr" in entziehen[0], entziehen
+    # Die Überschrift des Fensters ist die Frage (app.js, fragen): Jede Rückfrage beginnt mit ihr, und eine Erklärung folgt. Bis zur Nachbesserung vom
+    # 01.12.2026 hiessen «Übernehmen» mit offenen Kandidaten und «Fall löschen» «Bitte bestätigen», und bei einem Kandidaten stand «1 Kandidaten sind»
+    for frage in (ui_formulare.beleg_frage(MUSTER), ui_formulare.VERSCHIEBEN_FRAGE, ui_formulare.ENTFERNEN_FRAGE, ui_formulare.ABBRECHEN_FRAGE,
+                  ui_formulare.uebernehmen_frage(1), ui_formulare.uebernehmen_frage(30), ui_formulare.loeschen_frage("2026-0501")):
+        assert re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", frage), f"das Fenster macht aus dem ersten Satz keinen Titel: {frage}"
+    assert ui_formulare.uebernehmen_frage(1).startswith("Übernehmen, obwohl 1 Kandidat noch offen ist? ") \
+        and ui_formulare.uebernehmen_frage(30).startswith("Übernehmen, obwohl 30 Kandidaten noch offen sind? ")
+    v_offen = ps.Vorgang("Rapport\n\nAbschnitt 1\nEin Herr Kunz meldete sich am Schalter.\n\nAbschnitt 2\nFrau Beispiel meldete sich ebenso.\n")
+    mit_offenen = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=v_offen, ziel="", name="r.txt"), "k")
+    offen = v_offen.ergebnis().offen
+    assert offen and f'data-frage="{html_escape(ui_formulare.uebernehmen_frage(offen))}"' in formular_von(mit_offenen, "pseudo_uebernehmen"), offen
+    # Kennungen kommen auf «Bedienen» und «Freigaben» nur einmal vor (Nachbesserung vom 01.12.2026: vorher f-durch viermal, f-vermerk dreimal, und jede
+    # Beschriftung gehörte zum ersten Feld). Dazu ein erfundener Fall ohne Abfragen («Fall löschen» steht da) mit erteilter Freigabe Dark Web
+    probe = types.SimpleNamespace(id="2026-0501", freigaben=lambda: [
+        {"name": "aktiv", "erteilt": False, "durch": "", "am": "", "vermerk": ""},
+        {"name": "darkweb", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung", "bereich": "threat_intel"},
+        {"name": "personenbezug", "erteilt": False, "durch": "", "am": "", "vermerk": ""}])
+    seiten_ = {"Bedienen, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter()),
+               "Freigaben, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter(), teil="freigaben")}
+    loeschbar_vorher = fallwerkzeug.loeschbar
+    fallwerkzeug.loeschbar = lambda fall_id: ""          # nur die Seite: kein Fall wird angelegt oder gelöscht
+    try:
+        seiten_["Bedienen, löschbar"] = ui_formulare.bedienen_seite(probe, stellvertreter())
+    finally:
+        fallwerkzeug.loeschbar = loeschbar_vorher
+    assert f'data-frage="{html_escape(ui_formulare.loeschen_frage("2026-0501"))}" data-gefahr' in formular_von(seiten_["Bedienen, löschbar"], "fall_loeschen")
+    zahlen = [seiten_["Bedienen, Musterfall"].count('name="durch"'), seiten_["Bedienen, löschbar"].count('name="durch"'), seiten_["Freigaben, Musterfall"].count('name="vermerk"')]
+    assert zahlen == [4, 4, 3], ("zu wenig Felder: Die Prüfung der Kennungen sähe nichts", zahlen)
+    for wo, html_ in seiten_.items():
+        kennungen = [a["id"] for t, a in Seite(html_).elemente if a.get("id")]
+        assert len(kennungen) == len(set(kennungen)), (wo, sorted({k for k in kennungen if kennungen.count(k) > 1}))
+        for form in re.findall(r"<form .*?</form>", html_, re.S):      # jede Beschriftung gehört zu einem Feld im eigenen Formular
+            for ziel_ in re.findall(r'<label for="([^"]+)"', form):
+                assert f' id="{ziel_}"' in form, (wo, ziel_)
+    # 7. Das Skript: Fenster mit «Abbrechen» vor dem Schritt, die Tabulatortaste in derselben Reihenfolge; data-ja; ein gesperrtes Formular sendet nichts;
+    # was abgeschickt ist, kommt nach dem Neuladen nicht wieder
+    skript, bed = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "bedienung.css")
+    for stueck in ('el("div", { klasse: "knopfzeile" }, knopfNein, knopfJa));', "const ziele = [feld, knopfNein, knopfJa].filter(Boolean);",
+                   "(feld || (gefahr ? knopfNein : knopfJa)).focus();", 'role: gefahr ? "alertdialog" : "dialog"', "function dialogZeigen(",
+                   'if (form.hasAttribute("data-gesperrt")) return;', "fragen(form.dataset.frage, form.dataset.ja || knopf.textContent, form.hasAttribute(\"data-gefahr\"))",
+                   'else if (danach === "neu-laden") { form.reset(); await laden(); }', "handlungenEinrichten(wurzel);",
+                   'if (!gemerkt.size) for (const knopf of $$("[data-handlung]", bereich)) handlungSetzen(knopf, false);',
+                   'if (getComputedStyle(kleber).bottom !== "auto" && huelleOben.scrollHeight > huelleOben.clientHeight) { if (r.bottom > k.top) huelleOben.scrollTop += r.bottom + 8 - k.top; return; }',
+                   'rand.style.scrollPaddingBottom = (fuss ? fuss.offsetHeight + 8 : 0) + "px";', 'if (e.key !== "Escape" || !knopf) return;',
+                   'if (!th.textContent.trim()) return;'):     # eine Spalte ohne Überschrift bekommt keinen leeren Knopf zum Sortieren (ein Fokus ohne Ort)
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    assert ".dialog .knopfzeile{justify-content:flex-end;" in bed
+    # Getipptes bleibt: gelesen vor dem Einsetzen, nur bei derselben Adresse, gesetzt nach dem Einrichten, der Rollstand nach dem der Mitte. Nur in einer
+    # Variablen des Skripts: Der Teil ruft keinen Speicher des Browsers und kein Cookie, und das ganze Skript legt keinen neuen Schlüssel dort ab. Nie gelesen
+    # werden Passwortfelder und verborgene Felder
+    teil = skript[skript.index("const fuellbar = (x) =>"):skript.index("async function laden() {")]
+    for verboten in ("sessionStorage", "localStorage", "cookie", "indexedDB", "caches", "postMessage", "fetch(", "input[type=hidden]", ".defaultValue = "):
+        assert verboten not in teil, f"Getipptes bleibt nutzt {verboten}"
+    assert 'const fuellbar = (x) => Boolean(x.name) && x.type !== "password" && x.type !== "hidden" && x.type !== "file";' in teil \
+        and teil.count("if (!fuellbar(x)) continue;") == 1 and ".filter(fuellbar)" in teil and teil.count("getipptFelder(wurzel, (") == 2, \
+        "Lesen, Setzen und das Wiedererkennen eines Formulars gehen nicht alle über dieselbe Auswahl der Felder"
+    assert sorted(set(re.findall(r'(?:session|local)Storage\.setItem\("([^"]+)"', skript))) == ["chat-schritte", "fach", "farbe", "fehler-gesehen", "geheimnis"]
+    assert "document.cookie" not in skript
+    lad = skript[skript.index("async function laden() {"):skript.index("async function kopfLaden(fall) {")]
+    for stueck in ("const getippt = gleiche ? getipptLesen(mitte) : null;", "einsetzen(mitte, daten.html);", "bedienungEinrichten(mitte);", "getipptSetzen(mitte, getippt);",
+                   "else mitte.scrollTop = gleiche ? hoehe :", "rollstandSetzen(mitte, getippt);"):
+        assert stueck in lad, f"in laden fehlt: {stueck}"
+    assert lad.index("const getippt") < lad.index("einsetzen(mitte, daten.html);") < lad.index("bedienungEinrichten(mitte);") < lad.index("getipptSetzen(mitte, getippt);") \
+        < lad.index("else mitte.scrollTop = gleiche ? hoehe :") < lad.index("rollstandSetzen(mitte, getippt);")
+    # «Übernehmen» klebt am Fuss, die Höhe der rechten Spalte folgt beim Rollen. Gefüllt sind Aufnehmen und Übernehmen nur über die Klasse «haupt»
+    assert ".klartext-fuss{position:sticky;bottom:0;" in bed and "randHoehe(); });" in skript and 'randBild = requestAnimationFrame(() => { randBild = 0; randHoehe(); });' in skript
+    assert "form.aufnehmen .knoepfe button" not in bed and "form.uebernehmen .knoepfe button" not in bed and "fieldset.gesperrt-felder:disabled{opacity:.5}" in bed
+    assert "p.neu-schritte .neu-schritt[aria-current]{color:var(--tinte);font-weight:600}" in bed
+    druck = bed.split("@media print{", 1)[1]
+    assert ".klartext-fuss,.handlung-feld{display:none}" in druck and "max-height:none!important;overflow:visible}" in druck, "Druck von «Pseudonymisieren»"
+    doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
+    for stueck in ("Zuerst Akten hineinziehen", "Wo die Dateien liegen", "Getipptes bleibt", "Entscheide verwerfen", "nicht mehr entfernen"):
+        assert stueck in doku, f"docs/OBERFLAECHE.md nennt «{stueck}» nicht"
+
+
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")
 def _():
     u = ui_vorbereiten()
@@ -17563,6 +17740,182 @@ def _():
             assert m["woerter"] == [] and not [k for k in m["kopf"] if k[1]], \
                 ("auf kleinster Breite bricht ein Wort des Musterfalls oder ein Kopf um", m["rechts"], stand, m["woerter"], m["kopf"])
             assert ohne["woerter"], ("Gegenprobe: Mit Rolle und Herkunft auf 6em müssten Wörter des Musterfalls umbrechen", ohne["rechts"])
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, Akten und Pseudonymisieren (Schritt B3): Getipptes bleibt über das Neuladen (Textfelder, Auswahlfelder, Haken, offene "
+      "Aufklapper und Felder der Leiste), nie ein Passwortfeld, nichts im Speicher des Browsers; «Übernehmen» steht am Fuss der rechten Spalte im Bild, oben, "
+      "gerollt und nach dem Rollen der Mitte (1440 und 700 px, dazu 720 × 450 wie bei 200 %), auch wenn bis zum Rand nur noch Platz für den Fuss bleibt, die "
+      "Spalte behält ihren Rollstand, und ein Ziel mit Fokus liegt nie unter dem Fuss; Esc klappt "
+      "das Feld der Leiste zu; im Fenster «Abbrechen» links vom Schritt, bei Gefahr mit dem Fokus. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "Setzen nach dem Neuladen, mit der festen Höhe bis zum 01.12.2026, ohne Freilegen unter dem Fuss und mit einer Spalte, die nur so hoch ist wie der Fuss "
+      "ohne seinen Abstand")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), stueck(r"^const fuellbar = .*?$")] + [stueck(r"^function " + name + r"\(.*?\n}\n") for name in (
+        "handlungSetzen", "handlungenEinrichten", "getipptOrt", "getipptFelder", "aufklapperOrt", "getipptLesen", "getipptSetzen", "rollstandSetzen", "randHoehe",
+        "dialogZeigen", "fokusFrei")]
+        + [stueck(r"^let randBild = 0;$")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    u = ui_vorbereiten()
+    eintrag = types.SimpleNamespace(id="e1", name="datei-1.txt", ordner="", groesse=1200, endung=".txt", stand="sauber", grund="", sperren=0, hinweise=0, platzhalter=1,
+                                    rolle="rapport", ersetzt=None, vorgang=None, risiko=None, statt=None, bericht="", text="Text")
+    korb = types.SimpleNamespace(eintraege={"e1": eintrag})
+    akten_html = ui_formulare.akten_seite(types.SimpleNamespace(ablage=Path("/ablage/OSINT-Ablage"), korb=lambda ziel: korb), MUSTER)
+    akten_html += ui_formulare.formular("quelle_schluessel", '<div class="feld"><label for="probe-wert">Schlüssel</label><input id="probe-wert" name="wert" type="password"></div>',
+                                        "Schlüssel eintragen", verborgen={"quelle": "Probe"})
+    assert 'data-handlung="verschieben"' in akten_html, "zum Verschieben braucht es einen anderen Fall"
+    text = ("Rapport\n\n1. Geschädigte/-r\nName: Muster\nVorname: Hans\nTelefon: 079 555 01 97\n\nSachverhalt\nHans Muster meldet einen Zugriff von 203.0.113.7.\n\n"
+            + "".join(f"Abschnitt {n}\nEin Herr Kunz meldete sich am Schalter.\n\n" for n in range(1, 25)))
+    pseudo_html = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=ps.Vorgang(text), ziel="", name="rapport.txt"), "kennung")
+    assert pseudo_html.count('data-aktion="pseudo_entscheid"') > 30, "zu wenig Kandidaten: Die rechte Spalte rollt nicht"
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")), ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    geheim = "geheim-Probe-123"
+    with tempfile.TemporaryDirectory(prefix="b3-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster: Es bleiben die Prüfungen im Test zu Schritt B3
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str, hoehe: int = 900) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": hoehe, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("window.HTML = " + json.dumps(inhalt) + "; document.getElementById('mitte').innerHTML = HTML; true")
+                werten("window.B3 = (() => {\n" + teile + "\nreturn { handlungSetzen, handlungenEinrichten, getipptLesen, getipptSetzen, rollstandSetzen, randHoehe, dialogZeigen, fokusFrei };\n})(); true")
+                # Fallen: Jeder Griff zum Speicher des Browsers oder zu einem Cookie wird notiert (danach muss die Liste leer sein)
+                werten("window.SPEICHER = []; for (const n of ['sessionStorage', 'localStorage', 'indexedDB', 'caches']) Object.defineProperty(window, n, "
+                       "{ configurable: true, get() { SPEICHER.push(n); return undefined; } }); Object.defineProperty(document, 'cookie', { configurable: true, "
+                       "get() { SPEICHER.push('cookie'); return ''; }, set() { SPEICHER.push('cookie'); } }); true")
+
+            # 1. Getipptes bleibt: Felder füllen, ein Feld der Leiste und die Ablage aufklappen, dieselbe Seite neu einsetzen wie laden() es tut
+            fuellen = ("(() => { const q = (a) => document.querySelector(`form[data-aktion=\"${a}\"]`), v = q('eingang_verschieben'), e = q('eingang_entfernen');"
+                       "q('korb_aufnehmen').neutral.checked = false; v.durch.value = 'MUS'; v.nach.selectedIndex = v.nach.options.length - 1; e.grund.value = 'falsches Dokument';"
+                       f"q('quelle_schluessel').wert.value = {json.dumps(geheim)}; B3.handlungSetzen(document.querySelector('[data-handlung=\"verschieben\"]'), true);"
+                       "document.querySelector('details.ablage-mehr').open = true; return v.nach.value; })()")
+            stand_js = ("(() => { const q = (a) => document.querySelector(`form[data-aktion=\"${a}\"]`), v = q('eingang_verschieben');"
+                        "return { neutral: q('korb_aufnehmen').neutral.checked, durch: v.durch.value, nach: v.nach.value, grund: q('eingang_entfernen').grund.value,"
+                        "durch_entfernen: q('eingang_entfernen').durch.value, wert: q('quelle_schluessel').wert.value, fall: q('eingang_verschieben').fall.value,"
+                        "feld: !document.getElementById('eingang-verschieben').hidden, knopf: document.querySelector('[data-handlung=\"verschieben\"]').getAttribute('aria-expanded'),"
+                        "ablage: document.querySelector('details.ablage-mehr').open, speicher: window.SPEICHER }; })()")
+
+            def neu_laden(setzen: bool) -> dict:
+                gemerkt = werten("(() => { window.G = B3.getipptLesen(document.getElementById('mitte')); "
+                                 "return JSON.stringify([...G.felder].concat([...G.offen], [...G.handlungen])); })()")
+                werten("document.getElementById('mitte').innerHTML = HTML; " + ("B3.getipptSetzen(document.getElementById('mitte'), G); " if setzen else "") + "true")
+                return {"gemerkt": gemerkt, **werten(stand_js)}
+            laden(1440, akten_html)
+            nach = werten(fuellen)
+            danach = neu_laden(True)
+            assert geheim not in danach["gemerkt"] and MUSTER not in danach["gemerkt"], ("ein Passwortfeld oder ein verborgenes Feld wurde gelesen", danach["gemerkt"])
+            assert (danach["neutral"], danach["durch"], danach["nach"], danach["grund"], danach["feld"], danach["knopf"], danach["ablage"]) == \
+                (False, "MUS", nach, "falsches Dokument", True, "true", True), danach
+            assert danach["wert"] == "" and danach["durch_entfernen"] == "" and danach["fall"] == MUSTER and danach["speicher"] == [], danach
+            # Gegenprobe: Ohne Setzen nach dem Neuladen ist alles wieder leer und zu, wie bis zum 01.12.2026
+            laden(1440, akten_html)
+            werten(fuellen)
+            ohne = neu_laden(False)
+            assert (ohne["neutral"], ohne["durch"], ohne["grund"], ohne["feld"], ohne["ablage"]) == (True, "", "", False, False), ("Gegenprobe", ohne)
+            # Die Leiste über «Im Fall»: Der Knopf klappt das Feld auf, der Fokus geht ins erste Feld. Esc klappt es zu, der Fokus kehrt zum Knopf zurück
+            laden(1440, akten_html)
+            esc = werten("(() => { B3.handlungenEinrichten(document.getElementById('mitte')); const k = document.querySelector('[data-handlung=\"entfernen\"]'), "
+                         "f = document.getElementById('eingang-entfernen'); k.click(); const offen = [!f.hidden, k.getAttribute('aria-expanded'), document.activeElement.name]; "
+                         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); "
+                         "return offen.concat([f.hidden, k.getAttribute('aria-expanded'), document.activeElement === k]); })()")
+            assert esc == [True, "true", "durch", True, "false", True], esc
+
+            # 2. «Übernehmen» am Fuss der rechten Spalte, im Bild, und der Rollstand der Spalte über das Neuladen
+            lage_js = ("(() => { const r = document.querySelector('.klartext-rand'), k = [...r.querySelectorAll('button')].find(x => x.textContent === 'Übernehmen'),"
+                       "f = r.querySelector('.klartext-fuss').getBoundingClientRect(), a = r.getBoundingClientRect(), b2 = k.getBoundingClientRect();"
+                       "return { im_bild: b2.top >= a.top - 1 && b2.bottom <= a.bottom + 1 && f.bottom <= a.bottom + 1 && f.bottom <= innerHeight,"
+                       "unten: Math.round(b2.bottom), spalte: [Math.round(a.top), Math.round(a.bottom)], rollt: r.scrollHeight > r.clientHeight, gefuellt: k.classList.contains('haupt') }; })()")
+            vorbereiten = ("(() => { const m = document.getElementById('mitte'); m.setAttribute('data-klartext', ''); "
+                           "m.style.setProperty('--band-h', m.querySelector('.klartext-band').offsetHeight + 'px'); return true; })()")
+            # 720 × 450 ist ein Fenster von 1440 × 900 bei 200 %: Bis zur Nachbesserung vom 01.12.2026 war die Spalte mindestens 240 px hoch, und «Übernehmen»
+            # lag oben unter dem Fensterrand, bis die Mitte rollte
+            for breite, hoehe in ((1440, 900), (700, 900), (720, 450)):
+                laden(breite, pseudo_html, hoehe)
+                werten(vorbereiten)
+                werten("B3.randHoehe(); true")
+                oben = werten(lage_js)
+                werten("document.querySelector('.klartext-rand').scrollTop = 400; true")
+                gerollt = werten(lage_js)
+                werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
+                mitte_gerollt = werten(lage_js)
+                for wo, l in (("oben", oben), ("Spalte gerollt", gerollt), ("Mitte gerollt", mitte_gerollt)):
+                    assert l["im_bild"] and l["rollt"] and l["gefuellt"], (breite, hoehe, wo, l)
+                # Untergrenze: Beginnt die Spalte so weit unten, dass bis zum Rand weniger Platz bleibt als für den Fuss samt seinem Abstand oben, ist sie
+                # genau so hoch. Der Fuss steht dann ganz in ihr und im Fenster. Gegenprobe im Test: nur so hoch wie der Fuss ohne den Abstand, schneidet die
+                # Spalte ihn unten ab (der Abstand hält ihn unten)
+                tief = werten("(() => { const m = document.getElementById('mitte'), r = m.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
+                              "m.scrollTop = 0; r.scrollTop = 0; const unten = Math.ceil(fuss.offsetHeight + parseFloat(getComputedStyle(fuss).marginTop)); "
+                              "const abstand = document.createElement('div'); m.querySelector('.klartext').before(abstand); "
+                              "abstand.style.height = Math.max(0, innerHeight - 16 - (unten - 10) - r.getBoundingClientRect().top) + 'px'; B3.randHoehe(); "
+                              "const lage = () => { const a = r.getBoundingClientRect(), f = fuss.getBoundingClientRect(), k = [...r.querySelectorAll('button')].find(x => x.textContent === 'Übernehmen').getBoundingClientRect(); "
+                              "return { hoch: Math.round(a.height), ganz: f.top >= a.top - 1 && f.bottom <= a.bottom + 1, im_fenster: f.bottom <= innerHeight + 1 && k.bottom <= innerHeight + 1 }; }; "
+                              "const mit = lage(); r.style.maxHeight = fuss.offsetHeight + 'px'; const ohne = lage(); abstand.remove(); return { unten, mit, ohne }; })()")
+                assert tief["mit"] == {"hoch": tief["unten"], "ganz": True, "im_fenster": True}, (breite, hoehe, tief)
+                assert not tief["ohne"]["ganz"], ("Gegenprobe: Spalte nur so hoch wie der Fuss ohne seinen Abstand", breite, hoehe, tief)
+                werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
+                # Rollstand: dieselbe Seite neu einsetzen, die Mitte an ihre Stelle, dann die Spalte
+                werten("document.querySelector('.klartext-rand').scrollTop = 350; window.G = B3.getipptLesen(document.getElementById('mitte')); "
+                       "document.getElementById('mitte').innerHTML = HTML; document.getElementById('mitte').scrollTop = 260; true")
+                assert werten("document.querySelector('.klartext-rand').scrollTop") == 0, "das Neueinsetzen stellt die Spalte nicht zurück"
+                werten("B3.rollstandSetzen(document.getElementById('mitte'), G); true")
+                assert werten("Math.round(document.querySelector('.klartext-rand').scrollTop)") == 350, (breite, hoehe)
+                assert werten(lage_js)["im_bild"], (breite, hoehe)
+                # Ein Ziel mit Fokus liegt nie unter dem Fuss: das erste Ziel der Spalte, dessen linke obere Ecke unter dem Fuss liegt, bekommt den Fokus
+                unter_js = ("(async (mitFrei) => { const r = document.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
+                            "if (!mitFrei) { document.removeEventListener('focusin', B3.fokusFrei); r.style.scrollPaddingBottom = '0px'; } "
+                            "else document.addEventListener('focusin', B3.fokusFrei); r.scrollTop = 0; const f = fuss.getBoundingClientRect(); "
+                            "const z = [...r.querySelectorAll('button')].find(x => { const b = x.getBoundingClientRect(); return !fuss.contains(x) && b.top + 8 >= f.top && b.top + 8 <= f.bottom; }); "
+                            "if (!z) return null; z.focus(); await new Promise(a => requestAnimationFrame(() => requestAnimationFrame(a))); const b2 = z.getBoundingClientRect(); "
+                            "const oben = document.elementFromPoint(b2.left + Math.min(b2.width / 2, 8), b2.top + Math.min(b2.height / 2, 8)); "
+                            "return { frei: Boolean(oben && (oben === z || z.contains(oben))), gerollt: Math.round(r.scrollTop) }; })")
+                frei = werten(unter_js + "(true)")
+                assert frei and frei["frei"] and frei["gerollt"] > 0, (breite, hoehe, frei)
+                werten("document.removeEventListener('focusin', B3.fokusFrei); document.activeElement.blur(); B3.randHoehe(); true")
+                gegen = werten(unter_js + "(false)")
+                assert gegen and not gegen["frei"], ("Gegenprobe: ohne fokusFrei und Abstand unten", breite, hoehe, gegen)
+                # Gegenprobe: mit der festen Höhe aus der Stilregel allein (bis zum 01.12.2026) liegt «Übernehmen» oben unter dem Fenster
+                laden(breite, pseudo_html, hoehe)
+                werten(vorbereiten)
+                fest = werten(lage_js)
+                assert not fest["im_bild"] and fest["spalte"][1] > hoehe, ("Gegenprobe: ohne randHoehe", breite, hoehe, fest)
+
+            # 3. Fenster: «Abbrechen», dann der Schritt beim Namen, rechts. Bei Gefahr steht der Fokus auf «Abbrechen», sonst auf dem Schritt. Tab in derselben Reihenfolge
+            laden(1440, "<h1>Probe</h1>")
+            for gefahr, fokus in ((True, "Abbrechen"), (False, "Entfernen")):
+                werten("window.ANTWORT = 'offen'; B3.dialogZeigen({ titel: 'Probe entfernen?', text: 'Erklärung.', ja: 'Entfernen', gefahr: " + json.dumps(gefahr)
+                       + " }).then(a => { window.ANTWORT = a; }); true")
+                d = werten("(() => { const d = document.querySelector('.dialog'), k = [...d.querySelectorAll('.knopfzeile button')]; return { knoepfe: k.map(x => x.textContent), "
+                           "links: k.map(x => Math.round(x.getBoundingClientRect().left)), rechts: Math.round(d.getBoundingClientRect().right - k[k.length - 1].getBoundingClientRect().right), "
+                           "fokus: document.activeElement.textContent }; })()")
+                assert d["knoepfe"] == ["Abbrechen", "Entfernen"] and d["links"][0] < d["links"][1] and d["rechts"] <= 25 and d["fokus"] == fokus, (gefahr, d)
+                werten("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })); true")
+                assert werten("document.activeElement.textContent") == ("Entfernen" if gefahr else "Abbrechen"), gefahr
+                werten("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")
+                assert werten("[window.ANTWORT, document.querySelectorAll('.dialog').length]") == [False, 0], gefahr
         finally:
             b.schliessen()
 
