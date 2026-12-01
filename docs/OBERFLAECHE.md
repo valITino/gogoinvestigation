@@ -1241,22 +1241,28 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   der Arbeit, mit der Meldung «Background tasks still running 10m after the last turn (…); stopping them. Set
   CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Eine Ermittlung aus der Oberfläche hätte so jeden
   Subagenten verloren, der länger als 10 Minuten nach dem letzten Zug der Führung arbeitet. Deshalb setzt die Oberfläche
-  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung der Sitzung: Sie wartet, bis ihre Aufträge fertig sind, wie
-  eine Sitzung am Terminal, die offen bleibt, bis der Sachbearbeiter sie beendet. Hier beendet er sie mit «Anhalten».
-  Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern besteht
-  (Millisekunden): Er kommt von dort wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze. Ein leerer oder
-  anderer Wert gilt als nicht gesetzt: Claude Code liest die Variable als ganze Zahl ab 0, verwirft etwa «-1» oder
-  «unendlich» und nähme dann wieder seine 10 Minuten. Dass die Sitzung mit 0 wartet, ist im Programm gelesen (`era()`,
-  die Frist greift nur bei einem Wert über 0), an einem echten Lauf nicht gesehen. Stoppt Claude Code trotzdem einen
-  Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000` in der Umgebung der Sitzung, also 6 Stunden (in Millisekunden): Claude
+  Code stoppt einen Subagenten im Hintergrund dann erst 6 Stunden nach dem letzten Zug der Führung. Vorher beenden kann
+  der Sachbearbeiter die Sitzung jederzeit mit «Anhalten». Nach Lauf 2 setzte die Oberfläche zuerst 0 (ohne Frist); seit Entscheid 14
+  von Paket AA (01.12.2026) gelten 6 Stunden, weil Claude Code nur mit einer Frist über 0 merkt, dass niemand mehr
+  liest (unten). Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern
+  besteht (Millisekunden), auch 0: Er kommt von dort wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze.
+  Mit 0 wartet die Sitzung ohne Frist, bis ihre Aufträge fertig sind, und die Erkennung des fehlenden Lesers ist aus.
+  Ein leerer oder anderer Wert gilt als nicht gesetzt, dann gelten die 6 Stunden: Claude Code liest die Variable als
+  ganze Zahl ab 0, verwirft etwa «-1» oder «unendlich» und nähme dann wieder seine 10 Minuten. Wie die Frist wirkt, ist
+  im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an einem echten Lauf nur mit den 10
+  Minuten gesehen. Stoppt Claude Code einen Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
   Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest: Danach fragt Claude Code nur bei einem Wert über
   0 (im Programm `IGs()`), und daran hängt auch der Stopp mit der Meldung «Nothing reads the output any more; stopping
   background tasks». Endet der Server der Oberfläche geordnet (Strg+C, `tools/dienste.py aus`, Beenden über die
-  Oberfläche), hält er die Sitzung an. Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet
-  unbeobachtet weiter, bis sie von selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil
-  `rueckfrage.py` die Oberfläche nicht erreicht. Mit einem Wert über 0 hörte Claude Code dann auf, sobald kein Subagent
-  mehr arbeitet. Das ist im Programm gelesen, nicht gesehen. Ob 0 bleibt oder ein hoher endlicher Wert gilt (etwa
-  einige Stunden), entscheidet der Eigentümer; bis dahin gilt 0.
+  Oberfläche), hält er die Sitzung an. Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser; ein
+  Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht erreicht. Mit den 6
+  Stunden merkt Claude Code das, und die Erkennung wartet nicht auf die Frist: Im Programm (2.1.333) liest `park()`, wo
+  die Sitzung auf ihre Aufträge wartet, bei jedem Durchgang `re=this.hostGoneAt()` mit `_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`, getrennt von der Frist
+  `z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`. Ist der Leser weg und arbeitet kein
+  Subagent mehr, weckt Claude Code die Führung nicht mehr und endet; ein Subagent, der noch arbeitet, läuft höchstens
+  bis 6 Stunden nach dem letzten Zug der Führung. Mit 0 arbeitete die Sitzung unbeobachtet weiter, bis sie von selbst
+  endet. Das ist im Programm gelesen, nicht gesehen.
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 

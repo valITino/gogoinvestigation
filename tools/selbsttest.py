@@ -12556,9 +12556,11 @@ def _():
     # Das Geheimnis steht nicht in der Umgebung der Sitzung, nicht in ihren Argumenten und nicht in der Konfiguration ihres MCP-Servers
     alles = json.dumps(merk, ensure_ascii=False)
     assert b.geheimnis not in alles and u["startcode"] not in alles and "CLAUDECODE" not in merk["umgebung"] and merk["umgebung"]["CLAUDE_PROJECT_DIR"] == str(PROJEKT)
-    # Aufträge im Hintergrund stoppt Claude Code nicht nach einer Frist (Lauf 2 der echten Probe vom 01.12.2026: nach 10 Minuten), es sei denn,
-    # der Sachbearbeiter hat die Frist selbst gesetzt. Lange Rückfragen dürfen warten
-    frist = os.environ.get(ui_sitzung.HINTERGRUND_FRIST, "").strip() or "0"
+    # Aufträge im Hintergrund stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung (Lauf 2 der echten Probe vom 01.12.2026:
+    # ohne Angabe nach 10 Minuten; 6 Stunden statt 0 nach Entscheid 14), es sei denn, der Sachbearbeiter hat die Frist selbst mit Ziffern
+    # gesetzt. Lange Rückfragen dürfen warten
+    eigen = os.environ.get(ui_sitzung.HINTERGRUND_FRIST, "")
+    frist = eigen if re.fullmatch(r"[0-9]+", eigen.strip()) else "21600000"
     assert (merk["umgebung"].get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"), merk["umgebung"].get("MCP_TOOL_TIMEOUT")) == (frist, str((30 * 60 + 120) * 1000)), \
         {k: merk["umgebung"].get(k) for k in ("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "MCP_TOOL_TIMEOUT")}
     assert set(merk["konfiguration"]["mcpServers"]) == {"oberflaeche"} and not ui_bedienung.innerhalb(Path(argv[argv.index("--mcp-config") + 1]))
@@ -12871,32 +12873,40 @@ PROBE2_ASYNC = ("Async agent launched successfully. (This tool result is interna
 
 
 @test("Oberfläche, Aufträge im Hintergrund (Lauf 2 der echten Probe vom 01.12.2026, Claude Code 2.1.333): Die Sitzung bekommt "
-      "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0, sonst stoppt Claude Code einen Subagenten 10 Minuten nach dem letzten Zug der Führung. "
-      "Einen eigenen Wert des Sachbearbeiters aus Ziffern lässt sie stehen, einen, den Claude Code verwirft, nicht")
+      "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000 (6 Stunden), sonst stoppt Claude Code einen Subagenten 10 Minuten nach dem letzten Zug "
+      "der Führung, und mit 0 erkennt es nicht mehr, dass niemand mehr liest. Einen eigenen Wert des Sachbearbeiters aus Ziffern lässt sie "
+      "stehen, auch 0, einen, den Claude Code verwirft, nicht")
 def _():
     f = ui_sitzung.HINTERGRUND_FRIST
-    # Die Variable, die Claude Code in seiner Meldung am Fehlerkanal nennt, und der Wert, mit dem es ohne Frist wartet (wörtlich aus Lauf 2)
+    # Die Variable, die Claude Code in seiner Meldung am Fehlerkanal nennt (wörtlich aus Lauf 2). Die Oberfläche setzt 6 Stunden in
+    # Millisekunden, nicht den Wert 0 aus der Meldung (Entscheid 14 von Paket AA, 01.12.2026)
     assert f == "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" and f"Set {f}=0 to wait indefinitely." in PROBE2_FEHLERKANAL
+    sechs_stunden = str(6 * 60 * 60 * 1000)
+    assert ui_sitzung.HINTERGRUND_STANDARD == sechs_stunden == "21600000", ui_sitzung.HINTERGRUND_STANDARD
     basis = {"PATH": "/usr/bin", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "ANTHROPIC_API_KEY": "sk-test-0001"}
     umg = ui_sitzung.sitzungs_umgebung(basis)
-    assert (umg[f], umg["MCP_TOOL_TIMEOUT"], umg["CLAUDE_PROJECT_DIR"]) == ("0", str((ui_sitzung.WARTEZEIT + 120) * 1000), str(PROJEKT)), umg
+    assert (umg[f], umg["MCP_TOOL_TIMEOUT"], umg["CLAUDE_PROJECT_DIR"]) == ("21600000", str((ui_sitzung.WARTEZEIT + 120) * 1000), str(PROJEKT)), umg
     assert "CLAUDECODE" not in umg and "CLAUDE_CODE_ENTRYPOINT" not in umg and (umg["PATH"], umg["ANTHROPIC_API_KEY"]) == ("/usr/bin", "sk-test-0001")
     assert f not in basis, "die Umgebung der Oberfläche selbst bleibt unverändert"
-    # Ein eigener Wert des Sachbearbeiters bleibt, auch eine Frist. Leer gilt als nicht gesetzt: Claude Code nähme sonst seine 10 Minuten
-    for eigen, erwartet in (("3600000", "3600000"), ("600000", "600000"), ("0", "0"), (" 3600000 ", " 3600000 "), ("", "0"), ("  ", "0")):
+    # Ein eigener Wert des Sachbearbeiters bleibt, auch eine kürzere Frist und auch 0 (seine Wahl, ohne Frist und ohne Erkennung des
+    # fehlenden Lesers). Leer gilt als nicht gesetzt: Claude Code nähme sonst seine 10 Minuten
+    for eigen, erwartet in (("3600000", "3600000"), ("600000", "600000"), ("0", "0"), (" 3600000 ", " 3600000 "), ("", "21600000"),
+                            ("  ", "21600000")):
         assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == erwartet, (eigen, erwartet)
     # Ein Wert, den Claude Code nicht als Zahl ab 0 liest, gilt ebenso als nicht gesetzt. Im Programm 2.1.333 (gelesen am 01.12.2026):
     # CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM, NM=N.int({min:0}), und im Leser «if(!Number.isFinite(i))return;if(e?.min!==void 0&&i<e.min)
     # return;». Aus «-1» und «unendlich» wird so undefined, und era() nimmt wieder n9n=600000. «6h» läse parseInt als 6 Millisekunden
     for eigen in ("-1", "unendlich", "6h", "1e7", "+600000", "٣٦٠٠٠٠٠"):
-        assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == "0", eigen
+        assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == "21600000", eigen
     # Ohne Angabe gilt die Umgebung des Prozesses, wie beim Start der Sitzung
     alt = os.environ.pop(f, None)
     try:
-        assert ui_sitzung.sitzungs_umgebung()[f] == "0"
+        assert ui_sitzung.sitzungs_umgebung()[f] == "21600000"
         os.environ[f] = "1200000"
         assert ui_sitzung.sitzungs_umgebung()[f] == "1200000"
         os.environ[f] = "-1"
+        assert ui_sitzung.sitzungs_umgebung()[f] == "21600000"
+        os.environ[f] = "0"
         assert ui_sitzung.sitzungs_umgebung()[f] == "0"
     finally:
         os.environ.pop(f, None)
@@ -12908,17 +12918,29 @@ def _():
     # Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest. Im Programm 2.1.333 (gelesen am 01.12.2026) wörtlich:
     leser = 'function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}'
     assert leser in quelltext, "der Kommentar beim Setzen der Frist nennt, was 0 sonst noch abschaltet"
+    # Und mit einem Wert über 0 greift die Erkennung, ohne die Frist abzuwarten: Im selben Programm liest park() den fehlenden Leser
+    # (hostGoneAt) getrennt von der Frist (z). Beide Stellen wörtlich
+    nach_leser = "_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null"
+    nach_frist = "z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V"
+    assert nach_leser in quelltext and nach_frist in quelltext and "re=this.hostGoneAt()" in quelltext, \
+        "der Kommentar nennt die Stelle, an der die Erkennung des Lesers nicht auf die Frist wartet"
     readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
-    for text_, stueck in ((readme, "Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
+    for text_, stueck in ((readme, "Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`"),
                           (readme, "Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht"),
                           (readme, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest"), (readme, leser),
-                          (readme, "verwaiste Sitzung"),
-                          (doku, "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
+                          (readme, "verwaiste Sitzung"), (readme, "Die Oberfläche setzt diese Frist auf 6 Stunden"),
+                          (doku, "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`"),
                           (doku, "Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern besteht"),
-                          (doku, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest")):
+                          (doku, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest"),
+                          (doku, "wartet nicht auf die Frist")):
         assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
     # Bis zur Prüfung von Nachtrag 2 stand im README das Gegenteil: Die Meldung «Nothing reads the output any more» hänge nicht an dieser Frist
     assert "hängt nicht an dieser Frist" not in readme and "sie hängt nicht an dieser Frist" not in doku
+    # Bis zu Entscheid 14 setzte die Oberfläche 0. Kein Satz nennt das mehr als heutigen Wert
+    for alt_ in ("setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`", "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`",
+                 "hebt diese Frist auf (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`)", "bis dahin gilt 0", "sonst setzt die Oberfläche 0"):
+        assert alt_ not in readme and alt_ not in doku, alt_
+    assert "hebt die Frist auf" not in quelltext and 'umgebung[HINTERGRUND_FRIST] = "0"' not in quelltext
 
 
 @test("Oberfläche und Ermittlungsprotokoll an Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Ein Auftrag, den Claude Code "

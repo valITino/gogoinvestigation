@@ -1337,27 +1337,34 @@ Rechners):
   s.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??n9n}` mit `n9n=600000`; die Frist greift nur bei `era()>0` und zählt erst,
   wenn keine Eingabe mehr kommen kann (Skriptbetrieb). Kein Hook erfuhr vom Stopp (kein `SubagentStop`, kein
   `StopFailure`): Abschnitt 6 nannte den Auftrag «ohne Ende im Protokoll», und die Oberfläche las diese Ereignisse
-  nicht. Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung: Sie wartet
-  dann, bis ihre Aufträge fertig sind, wie eine Sitzung am Terminal, die offen bleibt, bis ihr sie beendet. In der
-  Oberfläche beendet ihr sie mit «Anhalten». Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn
-  er aus Ziffern besteht (Millisekunden): Er kommt aus seiner Umgebung wie Schlüssel und Anmeldung, und wer ihn setzt,
-  will diese Grenze. Einen anderen Wert behandelt die Oberfläche wie einen fehlenden und setzt 0. Claude Code liest die
-  Variable als ganze Zahl ab 0 (`NM=N.int({min:0})`): «-1» oder «unendlich» verwirft es und nimmt wieder seine 10 Minuten,
-  «6h» liest es als 6 Millisekunden. Stoppt oder bricht Claude Code einen Auftrag trotzdem ab, steht das im Chat und bei
-  «Wer arbeitet woran», ein Stopp auch im Sitzungsprotokoll und in Abschnitt 6 als «■ gestoppt» (siehe
+  nicht. Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000` in der Umgebung jeder Sitzung,
+  also 6 Stunden (in Millisekunden): Claude Code stoppt einen Subagenten im Hintergrund dann erst 6 Stunden nach dem
+  letzten Zug der Führung statt nach 10 Minuten. Vorher beenden lässt sie sich jederzeit mit «Anhalten». Nach
+  Lauf 2 setzte die Oberfläche zuerst 0 (ohne Frist); seit Entscheid 14 (01.12.2026) gelten 6 Stunden, warum, steht im
+  nächsten Punkt. Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern
+  besteht (Millisekunden), auch 0: Er kommt aus seiner Umgebung wie Schlüssel und Anmeldung, und wer ihn setzt, will
+  diese Grenze. Mit 0 wählt er eine Sitzung ohne Frist und schaltet damit auch die Erkennung des fehlenden Lesers ab
+  (nächster Punkt). Einen anderen Wert behandelt die Oberfläche wie einen fehlenden und setzt 6 Stunden. Claude Code
+  liest die Variable als ganze Zahl ab 0 (`NM=N.int({min:0})`): «-1» oder «unendlich» verwirft es und nimmt wieder
+  seine 10 Minuten, «6h» liest es als 6 Millisekunden. Stoppt oder bricht Claude Code einen Auftrag ab, steht das im
+  Chat und bei «Wer arbeitet woran», ein Stopp auch im Sitzungsprotokoll und in Abschnitt 6 als «■ gestoppt» (siehe
   `docs/OBERFLAECHE.md`, «Ermittlung und Chat»).
 - Im Programm gelesen (2.1.333, 01.12.2026), nicht gesehen: Mit 0 ist auch die Erkennung aus, dass niemand mehr die
   Ausgabe liest. Nach dem Leser fragt Claude Code nur über `function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}`,
   und daran hängt auch der Stopp mit der Meldung «Nothing reads the output any more; stopping background tasks … Set
-  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Er greift ohnehin nur, solange kein Subagent im
-  Hintergrund arbeitet. Folge: Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, `kill -9`), hält er die
-  Sitzung nicht mehr an, und Claude Code stoppt sie auch nicht. Es bleibt eine verwaiste Sitzung, die unbeobachtet
-  weiterarbeitet, bis sie von selbst endet: Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen
-  neuen Zug (gesehen in Lauf 2), und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Was
-  sie tut, steht im Protokoll des Falls. Mit einem Wert über 0 hörte Claude Code dort auf, die Führung zu wecken,
-  sobald kein Subagent mehr arbeitet, und stoppte Subagenten nach der Frist. Ob 0 bleibt oder ein hoher endlicher Wert
-  gilt (etwa einige Stunden), ist ein Entscheid des Eigentümers; bis dahin gilt 0. Ein geordnetes Ende (Strg+C,
-  `tools/dienste.py aus`, Beenden über die Oberfläche) hält die Sitzung an wie bisher.
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Endet der Server der Oberfläche ohne geordnetes Ende
+  (Absturz, `kill -9`), hält er die Sitzung nicht mehr an. Mit 0 stoppte Claude Code sie auch nicht: Es bliebe eine
+  verwaiste Sitzung, die unbeobachtet weiterarbeitet, bis sie von selbst endet. Ein Auftrag, der im Hintergrund fertig
+  wird, weckt die Führung für einen neuen Zug (gesehen in Lauf 2), und Rückfragen lehnt der MCP-Server der Oberfläche
+  ab, weil er sie nicht erreicht. Mit einem Wert über 0, also mit den 6 Stunden der Oberfläche, bleibt die Erkennung an,
+  und sie wartet nicht auf die Frist: In `park()`, wo die Sitzung auf ihre Aufträge wartet, liest Claude Code bei
+  jedem Durchgang `re=this.hostGoneAt()` mit
+  `_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null` (`kKa()` ist der Zeitpunkt, ab dem das Schreiben an die Ausgabe
+  scheiterte), getrennt von der Frist `z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`.
+  Ist der Leser weg und arbeitet kein Subagent mehr, weckt Claude Code die Führung nicht mehr und stoppt, was noch im
+  Hintergrund läuft. Ein Subagent, der noch arbeitet, läuft weiter, bis er fertig ist, höchstens bis 6 Stunden nach dem
+  letzten Zug der Führung. Was die Sitzung bis dahin tut, steht im Protokoll des Falls. Ein geordnetes Ende (Strg+C,
+  `tools/dienste.py aus`, Beenden über die Oberfläche) hält die Sitzung sofort an, wie bisher.
 
 **Das Ermittlungsprotokoll hat sieben Abschnitte:** Aufträge des Sachbearbeiters, Abfragen bei externen Quellen
 (Gateway, Belege `P-…`), Abfragen über weitere Werkzeuge (Robin und von Hand Erfasstes, Belege `X-…`), Aufrufe, die
@@ -1684,8 +1691,8 @@ Was ihr wissen müsst:
 | In der Oberfläche fragt Claude Code bei jedem Werkzeug nach, auch bei `fall_status` | Claude Code wendet die Erlaubt-Liste des Projekts nicht an: Es vertraut dem Projektordner noch nicht | Ermittlung anhalten, im Terminal im Projektordner einmal `claude` starten, die Frage nach dem Ordner mit Ja bestätigen, `/exit`, in der Oberfläche fortsetzen. Für die laufende Ermittlung: im Fenster «Erlauben und nicht mehr fragen» |
 | Der Chat nimmt eine Nachricht nicht an: «sieht nach Personendaten aus» | Die PII-Prüfung sperrt jede Rufnummer und jedes Konto, sie sieht nicht, wem die Angabe gehört | Gehört sie zur Täterseite: «Trotzdem senden». Gehört sie zu Geschädigten: den Platzhalter verwenden |
 | Die Ermittlung meldet eine Angabe im Klartext | Im Dokument steht noch eine geschützte Angabe | Unter «Akten»: Dokument wählen, «Gewählte nachbessern», auf dem lokalen Bildschirm ersetzen, wieder aufnehmen |
-| Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das sonst 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche hebt diese Frist auf (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`), ausser die Variable ist in eurer Umgebung selbst mit einer Zahl gesetzt (nur Ziffern, Millisekunden). Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen (Millisekunden, nur Ziffern), die Oberfläche neu starten |
-| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Eine verwaiste Sitzung: Die Oberfläche konnte sie nicht mehr anhalten, und mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` merkt Claude Code nicht, dass niemand mehr liest (im Programm gelesen, nicht gesehen). Sie arbeitet weiter, bis sie von selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls |
+| Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das ohne Angabe 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche setzt diese Frist auf 6 Stunden (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`), ausser die Variable ist in eurer Umgebung selbst mit einer Zahl gesetzt (nur Ziffern, Millisekunden). Ein Subagent, der länger als 6 Stunden nach dem letzten Zug der Führung arbeitet, wird also auch in der Oberfläche gestoppt. Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen (Millisekunden, nur Ziffern), die Oberfläche neu starten. Reichen 6 Stunden nicht: die Variable in eurer Umgebung höher setzen (0 hiesse ohne Frist, schaltet aber auch die Erkennung des fehlenden Lesers ab, siehe nächste Zeile) |
+| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Eine verwaiste Sitzung: Die Oberfläche konnte sie nicht mehr anhalten. Mit der Frist der Oberfläche (6 Stunden) merkt Claude Code, dass niemand mehr liest, weckt die Führung nicht mehr und endet, sobald kein Subagent mehr arbeitet; ein Subagent, der noch arbeitet, läuft höchstens bis 6 Stunden nach dem letzten Zug der Führung. Habt ihr `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` selbst gesetzt, merkt Claude Code das nicht, und die Sitzung arbeitet weiter, bis sie von selbst endet. Beides im Programm gelesen, nicht gesehen. Ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls |
 | In der Oberfläche steht «abgebrochen», «Das hat nicht geklappt» oder eine Zahl neben «Fehlerprotokoll» | Eine Ermittlung, eine Ansicht oder ein Werkzeug ist gescheitert | Seite «Fehlerprotokoll» öffnen: Der Eintrag nennt Zeit, Bereich und Wortlaut. Für eine Rückfrage: «Alles kopieren» oder «Als Datei speichern», vor dem Weitergeben durchsehen |
 | Ein Werkzeug meldet «… ist an diesem Arbeitsplatz ausgeschaltet», oder `pruefen.py` führt eine Quelle als «ausgeschaltet» | Die Quelle steht in `OSINT_QUELLEN_AUS` | Oberfläche, Seite «Quellen»: «Einschalten». Es gilt für Ermittlungen, die danach starten oder fortgesetzt werden |
 | Auf der Seite «Quellen» fehlt bei einer Quelle das Feld für den Schlüssel, es steht «aus der Umgebung des Terminals» | Der Schlüssel ist im Terminal als Umgebungsvariable gesetzt und gilt vor `.env` | Die Variable im Terminal entfernen und die Oberfläche neu starten, oder den Schlüssel dort ändern, wo er gesetzt wird |
@@ -2577,8 +2584,8 @@ PowerShell 7:
   Verschieben des `rapportfuehrer` in den Hintergrund nach etwa zwei Minuten; sein
   Stopp zehn Minuten nach dem letzten Zug der Führung, mitten in der Arbeit, ohne Spur im Sitzungsprotokoll (Abschnitt
   6: «ohne Ende im Protokoll»). Einzelheiten unter «Modelle und Effort», «Was Claude Code dazu kann». Daraus drei
-  Korrekturen. Die Oberfläche setzt `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung; ein eigener
-  Wert des Sachbearbeiters bleibt, wenn er aus Ziffern besteht. Sie liest die Meldungen von Claude Code zu Aufträgen (`task_started`, `task_updated`,
+  Korrekturen. Die Oberfläche setzte `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung (seit
+  Entscheid 14 sind es 6 Stunden, siehe unten); ein eigener Wert des Sachbearbeiters bleibt, wenn er aus Ziffern besteht. Sie liest die Meldungen von Claude Code zu Aufträgen (`task_started`, `task_updated`,
   `task_notification`): Ein gestoppter oder abgebrochener Auftrag steht im Chat in Worten und bei «Wer arbeitet woran»,
   ein Auftrag im Hintergrund heisst «arbeitet im Hintergrund weiter» statt «hat seinen Auftrag abgeschlossen» (so stand
   es bis dahin, auch beim `rapportfuehrer` zehn Minuten vor seinem Stopp), und ein Fehler des Aufrufs heisst nicht mehr
@@ -2603,11 +2610,11 @@ PowerShell 7:
   2.1.333 und an den Belegen von Lauf 2 nachgeprüft, alle stimmten. Hier stand, die Meldung «Nothing reads the output any
   more» hänge nicht an der Frist. Laut Programm hängt sie daran (`function IGs(){return era()>0&&…}`), und mit 0
   erkennt Claude Code einen verschwundenen Leser nicht mehr: Endet der Server der Oberfläche ohne geordnetes Ende, bleibt
-  eine verwaiste Sitzung (Folge und offener Entscheid unter «Was Claude Code dazu kann», Störungstabelle). Hier und in
+  eine verwaiste Sitzung (Folge unter «Was Claude Code dazu kann», Störungstabelle; deshalb Entscheid 14, siehe unten). Hier und in
   `docs/OBERFLAECHE.md` stand der Rückfall über zwei Stufen auch für den `rapportfuehrer`; er hatte eine (Abschnitt 6
   von Lauf 2, sein erster Aufruf ohne Modell und ohne Zeile «Modellwechsel:»). Ein eigener Wert der Frist, den Claude Code
   nicht lesen kann (etwa «-1» oder «unendlich»), blieb stehen, und Claude Code nahm wieder seine 10 Minuten; jetzt gilt
-  ein eigener Wert nur aus Ziffern, sonst setzt die Oberfläche 0. Und der Skill `ermittlung` begründete den Verzicht auf
+  ein eigener Wert nur aus Ziffern, sonst setzte die Oberfläche 0 (seit Entscheid 14 6 Stunden). Und der Skill `ermittlung` begründete den Verzicht auf
   die Pipe zu weit: Abgewiesen wurde in Lauf 2 nur der Teil mit `python3 -c` (`subcommandResults`), die Pipe in `grep`
   lief ohne Rückfrage. Kein neuer Selbsttest: drei bestehende sind erweitert (die Umgebung der Sitzung mit Werten, die
   Claude Code verwirft, und die Doku dazu; die Doku des Rückfalls in Lauf 2; der Skill). In 11 Gegenproben war je eine
@@ -2617,6 +2624,21 @@ PowerShell 7:
   der Leser der Zahl (`NM=N.int({min:0})`, `parseInt`); in den Belegen von Lauf 2 Abschnitt 6 mit einer Stufe beim
   `rapportfuehrer`, die Abweisung nur von `python3 -c` und nach dem Ende eines Auftrags im Hintergrund einen neuen Zug
   der Führung. **Nicht gesehen:** eine verwaiste Sitzung nach einem Absturz der Oberfläche (nur im Programm gelesen).
+  *Entscheid 14 umgesetzt (01.12.2026):* Die Oberfläche setzt die Frist nicht mehr auf 0, sondern auf 6 Stunden
+  (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`, im Code `HINTERGRUND_STANDARD`). Grund: Mit 0 schaltet Claude Code
+  auch die Erkennung eines verschwundenen Lesers ab (`IGs()` verlangt `era()>0`); stürzte der Server der Oberfläche ab,
+  liefe die Ermittlung unbeobachtet weiter, und jede Rückfrage würde abgelehnt. Mit 6 Stunden bleibt die Erkennung an,
+  und sie wartet nicht auf die Frist (`park()` liest `hostGoneAt` getrennt von der Frist, Stellen unter «Was Claude Code
+  dazu kann»); einen Subagenten stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung statt nach 10
+  Minuten. Ein eigener Wert des Sachbearbeiters aus Ziffern bleibt, auch 0; die Doku sagt, was er damit abschaltet. Kein
+  neuer Selbsttest: zwei bestehende sind erweitert (die Umgebung der Sitzung mit dem neuen Wert, eigenem 0 und der Stelle
+  im Programm, dazu die Doku; die Umgebung, die beim Programm ankommt, das Claude Code spielt). In 11 Gegenproben war je
+  eine Korrektur zurückgenommen (darunter 0 statt 6 Stunden): Jede machte mindestens einen dieser Tests rot, der
+  unveränderte Stand blieb grün. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der
+  Musterfall nach dem Neubau bytegleich; im Programm von Claude Code 2.1.333 (`grep -a`) `IGs()`, `hostGoneAt:_n` mit
+  `_n=…IGs()?kKa():null`, `kKa()` als `getReaderGoneAt()`, in `park()` `re=this.hostGoneAt()` neben der Frist `z=…` und
+  die Abfrage des Lesers (`probeHost()`) nur über `IGs()`, ohne Bezug auf die Frist. **Nicht gesehen:** eine Sitzung
+  mit der Frist von 6 Stunden am echten Claude Code und eine verwaiste Sitzung (beides nur im Programm gelesen).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

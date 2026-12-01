@@ -29,8 +29,9 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
   - Anhalten beendet den Prozess (SIGTERM: Claude Code bricht den laufenden Schritt ab und beendet laufende Befehle).
     Fortsetzen nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
   - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
-    am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche hebt die Frist auf, wie am Terminal. Stoppt Claude Code trotzdem einen
-    Auftrag oder bricht er ab, steht das im Chat, bei «Wer arbeitet woran» und, für einen Stopp, im Sitzungsprotokoll (_aufgabe).
+    am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0:
+    So erkennt Claude Code weiter, wenn niemand mehr die Ausgabe liest. Stoppt Claude Code einen Auftrag oder bricht er ab, steht
+    das im Chat, bei «Wer arbeitet woran» und, für einen Stopp, im Sitzungsprotokoll (_aufgabe).
   - Meldet Claude Code beim Start, dass das Gateway des Projekts nicht geladen ist, beendet die Oberfläche die Sitzung:
     Dann sind die Einstellungen des Projekts nicht geladen, und Berechtigungen und Protokoll gälten nicht. Die Dokumentation
     kündigt an, dass der Skriptbetrieb sie künftig von sich aus weglässt («--bare» als Vorgabe für «-p»).
@@ -93,16 +94,25 @@ OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (e
 # (task_updated mit status killed, task_notification mit status stopped). Am Fehlerkanal stand: «Background tasks still running 10m
 # after the last turn (subagent "…"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Im Programm
 # (2.1.333): function era(){return s.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??n9n} mit n9n=600000, und die Frist greift nur bei era()>0.
-# Mit 0 wartet die Sitzung, bis ihre Aufträge fertig sind, wie am Terminal. Beenden kann der Sachbearbeiter sie mit «Anhalten».
-# Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest: function IGs(){return era()>0&&S("tengu_lonely_heron",!0)},
-# und nur über IGs() fragt Claude Code nach dem Leser (Meldung «Nothing reads the output any more; stopping background tasks …»).
-# Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, SIGKILL), läuft alles_anhalten nicht, und die Sitzung arbeitet
-# unbeobachtet weiter, bis sie von selbst endet. Ob statt 0 ein hoher endlicher Wert gelten soll, entscheidet der Eigentümer.
+# Die Oberfläche setzt 6 Stunden (HINTERGRUND_STANDARD), nicht 0 (Entscheid 14 von Paket AA, 01.12.2026; bis dahin galt 0). Mit 0
+# wartete die Sitzung zwar ohne Frist, aber mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest:
+# function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}, und nur über IGs() fragt Claude Code nach dem Leser (Meldung «Nothing
+# reads the output any more; stopping background tasks …»). Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, SIGKILL),
+# läuft alles_anhalten nicht; mit 0 arbeitete die Sitzung dann unbeobachtet weiter, bis sie von selbst endet, und jede Rückfrage
+# würde abgelehnt. Mit einem Wert über 0 bleibt die Erkennung an, und sie wartet nicht auf die Frist. Im Programm (2.1.333, gelesen am
+# 01.12.2026) liest park() der Klasse Ek in jedem Durchgang re=this.hostGoneAt(), mit hostGoneAt:_n und
+# _n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null (kKa() gibt den Zeitpunkt zurück, ab dem ein Schreiben an die Ausgabe scheiterte),
+# getrennt von der Frist z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V. Ist der Leser weg und
+# arbeitet kein Subagent mehr («The host is gone: no longer waiting to wake the model»), weckt Claude Code die Führung nicht mehr
+# und stoppt, was noch im Hintergrund läuft. Einen Subagenten, der noch arbeitet, stoppt es erst mit der Frist: 6 Stunden nach dem
+# letzten Zug der Führung statt 10 Minuten. Vorher beenden kann der Sachbearbeiter die Sitzung jederzeit mit «Anhalten».
 HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
+HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
 # Claude Code liest die Frist als ganze Zahl ab 0 (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM mit NM=N.int({min:0}); der Leser nimmt
 # parseInt, wenn der Wert keine Exponent- oder Tausenderschreibweise ist). Was es nicht lesen kann, etwa «-1» oder «unendlich», wird zu
 # undefined, und era() nimmt über ?? wieder n9n=600000, also 10 Minuten; «6h» liest parseInt als 6 Millisekunden. Ein eigener Wert
-# gilt deshalb nur, wenn er aus Ziffern besteht (Millisekunden).
+# gilt deshalb nur, wenn er aus Ziffern besteht (Millisekunden), sonst gilt HINTERGRUND_STANDARD. Auch 0 ist ein eigener Wert: Wer
+# ihn setzt, wählt die Sitzung ohne Frist und schaltet damit die Erkennung des fehlenden Lesers ab (siehe oben).
 HINTERGRUND_WERT = re.compile(r"[0-9]+")
 # Ereignisse, mit denen Claude Code im Strom über Aufträge an Subagenten berichtet (gesehen in derselben Probe), und ihr Ausgang
 AUFGABE_EREIGNISSE = ("task_started", "task_updated", "task_notification")
@@ -176,16 +186,18 @@ def abrechnung(umgebung: dict | None = None) -> dict:
 def sitzungs_umgebung(basis: dict | None = None) -> dict:
     """Die Umgebung einer gesteuerten Sitzung: wie am Terminal, damit Schlüssel und Anmeldung gelten. Das Geheimnis der Oberfläche
     steht nie in der Umgebung, also auch hier nicht. Die Kennzeichen einer umgebenden Sitzung fallen weg, lange Rückfragen dürfen
-    warten, und Aufträge im Hintergrund stoppt Claude Code nicht nach einer Frist (HINTERGRUND_FRIST auf 0, bis zum 01.12.2026 galten
-    die 10 Minuten von Claude Code). Hat der Sachbearbeiter die Frist in seiner Umgebung selbst gesetzt, bleibt sein Wert, wenn er
-    aus Ziffern besteht (Millisekunden): Er kommt von dort wie Schlüssel und Anmeldung, Claude Code nennt die Variable in seiner
-    Meldung, und wer sie setzt, will diese Grenze. Stoppt Claude Code deshalb einen Auftrag, steht das im Chat. Ein leerer oder
-    anderer Wert gilt als nicht gesetzt: Claude Code nähme sonst wieder seine 10 Minuten (siehe HINTERGRUND_WERT)."""
+    warten, und Aufträge im Hintergrund stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung (HINTERGRUND_FRIST auf
+    HINTERGRUND_STANDARD; bis zum 01.12.2026 galten die 10 Minuten von Claude Code, danach kurz 0). 6 Stunden statt 0, weil Claude Code
+    nur mit einer Frist über 0 erkennt, dass niemand mehr die Ausgabe liest (Kommentar bei HINTERGRUND_FRIST). Hat der Sachbearbeiter
+    die Frist in seiner Umgebung selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht (Millisekunden), auch 0: Er kommt von
+    dort wie Schlüssel und Anmeldung, Claude Code nennt die Variable in seiner Meldung, und wer sie setzt, will diese Grenze. Stoppt
+    Claude Code deshalb einen Auftrag, steht das im Chat. Ein leerer oder anderer Wert gilt als nicht gesetzt: Claude Code nähme sonst
+    wieder seine 10 Minuten (siehe HINTERGRUND_WERT)."""
     u = os.environ if basis is None else basis
     umgebung = {**{k: v for k, v in u.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")},
                 "CLAUDE_PROJECT_DIR": str(PROJEKT), "MCP_TOOL_TIMEOUT": str((WARTEZEIT + 120) * 1000)}
     if not HINTERGRUND_WERT.fullmatch(str(umgebung.get(HINTERGRUND_FRIST) or "").strip()):
-        umgebung[HINTERGRUND_FRIST] = "0"
+        umgebung[HINTERGRUND_FRIST] = HINTERGRUND_STANDARD
     return umgebung
 
 
@@ -439,7 +451,7 @@ class Sitzung:
                       "--permission-prompt-tool", RUECKFRAGE_WERKZEUG, "--mcp-config", str(konfiguration)]
             if fortsetzen and self.kennung:
                 befehl += ["--resume", self.kennung]
-            # Die Umgebung der Sitzung: wie am Terminal, ohne das Geheimnis, und ohne Frist für Aufträge im Hintergrund (sitzungs_umgebung)
+            # Die Umgebung der Sitzung: wie am Terminal, ohne das Geheimnis, mit 6 Stunden Frist für Aufträge im Hintergrund (sitzungs_umgebung)
             umgebung = sitzungs_umgebung()
             self.gewollt_beendet = False
             self.meldung, self.abbruch, self.unterlagen = "", "", ""
