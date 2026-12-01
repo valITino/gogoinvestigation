@@ -20,8 +20,8 @@ from tools import _pseudo as ps
 from tools._html import TYPEN as INDIKATOR_TYPEN
 from tools.pii_pruefung import pruefen as pii_pruefen
 from tools.ui import daten, fehlerbuch
-from tools.ui.seiten import (FREIGABE_NAME, esc, freigabe_was, pfad, pflichtquellen_html, pflichtquellen_kurz, quellen_seite as quellen_ansicht,
-                             quellen_zahlen, tabelle)
+from tools.ui.seiten import (FREIGABE_NAME, esc, freigabe_was, pfad, pfade_fest, pflichtquellen_html, pflichtquellen_kurz, quelle_kennung,
+                             quellen_seite as quellen_ansicht, quellen_zahlen, tabelle)
 from tools.ui.worte import AB_WANN
 
 # Das Band steht auf jedem Bildschirm mit echten Angaben und bleibt beim Rollen oben stehen. Das Schloss füllt das Skript ein (Symbol, kein Schriftzeichen).
@@ -873,9 +873,22 @@ ABSCHALTEN_FRAGE = ("Alles abschalten? Laufende Ermittlungen werden angehalten, 
                     "Gelöscht wird nichts.")
 
 
+def am_terminal(inhalt: str) -> str:
+    """Befehle für das Terminal, eine Stufe tiefer: zugeklappt unter «Am Terminal» (Bauplan 6.5 und 8.2, details.mehr). Jeder Befehl in `inhalt`
+    steht als <code class="zusammen"> und bricht nicht um: Bis zum 01.12.2026 stand bei 700 px «python3» am Ende einer Zeile und
+    «tools/loeschen.py» am Anfang der nächsten."""
+    return f'<details class="mehr am-terminal"><summary>Am Terminal</summary>{inhalt}</details>'
+
+
+# Bedienbar sagt der Server, die Oberfläche lasse sich bedienen. Ob dieses Fenster es darf (das Geheimnis des Starts hat), weiss nur das Skript:
+# In einem Fenster ohne Geheimnis setzt es an die Stelle von data-modus «Dieses Fenster liest nur» (app.js, fensterModus)
+MODUS_BEDIENBAR = ('<span data-modus="bedienbar"><b>bedienbar</b>: Dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern.</span>')
+
+
 def arbeitsplatz_seite(bedienung) -> str:
-    """Was zum Arbeitsplatz gehört und gerade läuft, und der Knopf «Alles abschalten». Im Modus «nur lesen» nur die Anzeige.
-    Dasselbe am Terminal: python3 tools/dienste.py"""
+    """Die Seite «Arbeitsplatz» in vier Blöcken (Bauplan 8.2): «Dieses Fenster» (Modus, Fassung, Schutz dieser Oberfläche), «Was läuft»,
+    «Alles abschalten» und der Gefahrenbereich mit «Arbeitsplatz löschen» und «Vollständig deinstallieren». Befehle für das Terminal stehen
+    zugeklappt unter «Am Terminal». Im Modus «nur lesen» ohne Knöpfe. Dasselbe am Terminal: python3 tools/dienste.py"""
     from tools import dienste
     farbe = {dienste.GUT: "gut", dienste.FEHLT: "kritisch"}
     stand = dienste.stand(False)
@@ -884,22 +897,34 @@ def arbeitsplatz_seite(bedienung) -> str:
     # «läuft» trägt wie überall den gezeichneten Punkt (Klasse z-laeuft), nicht die grüne Pille von «erfüllt»
     zeilen.insert(0, ["Oberfläche", '<span class="marke z-laeuft">läuft</span>' + ("" if bedienung is not None else " <span class='klein'>im Modus «nur lesen»</span>")])
     zeilen.insert(1, ["Ermittlung", f'<span class="marke z-laeuft">läuft</span> {esc(", ".join(laufend))}' if laufend else '<span class="marke z-leer">läuft keine</span>'])
+    # Dieses Fenster: ob es ändern darf, welche Fassung auf dem Rechner liegt (wie am Fuss der Leiste, mit dem Hinweis auf eine neuere)
+    fassung = dienste.fassung_stand()
+    modus = (MODUS_BEDIENBAR if bedienung is not None else
+             '<span data-modus="lesen"><span class="sym" data-sym="schloss" aria-hidden="true"></span><b>nur lesen</b></span>' + NUR_LESEN)
+    fenster = ("<h2>Dieses Fenster</h2><dl class='felder fenster-felder'>"
+               f"<dt>Modus</dt><dd>{modus}</dd>"
+               "<dt>Fassung</dt><dd>" + (esc(fassung["text"]) if fassung.get("text") else '<span class="marke z-unbekannt">? nicht feststellbar</span>')
+               + (f'<p class="banner">{esc(fassung["hinweis"])}</p>' if fassung.get("neuer") and fassung.get("hinweis") else "") + "</dd></dl>"
+               # Der Satz zu den Adressen stand bis zum 30.11.2026 dauernd unter der Navigation
+               "<h3>Schutz dieser Oberfläche</h3><p class='klein'>Die Oberfläche antwortet nur auf diesem Rechner und lädt nichts von aussen. "
+               "Adressen aus dem Fall sind nie anklickbar: URLs, Domains und Onion-Adressen stehen als Text da. Was aus einer Quelle stammt, wird nie ausgeführt. "
+               "Ändern lässt sich etwas nur aus dem Browserfenster, das die Oberfläche beim Start geöffnet hat.</p>")
     knopf = (formular("abschalten", "<p>Hält laufende Ermittlungen an, stoppt Robin und Web-Check und beendet die Oberfläche. Gelöscht wird nichts: Fallakten, Schlüssel "
                       "und Einstellungen bleiben. Eine angehaltene Ermittlung lässt sich später fortsetzen.</p>", "Alles abschalten",
                       danach="abgeschaltet", klasse="abschalten", frage=ABSCHALTEN_FRAGE, gefahr=True)
-             if bedienung is not None else NUR_LESEN)
+             if bedienung is not None else "<p class='klein'>Abschalten lässt sich aus der bedienbaren Oberfläche oder am Terminal.</p>")
     return ("<h1>Arbeitsplatz</h1><p class='unter'>Was zu diesem Arbeitsplatz gehört und gerade läuft.</p>"
-            + "<div data-ohne-leiste>" + tabelle(["Was", "Stand"], zeilen, "Was läuft") + "</div>"      # eine Handvoll Zeilen: ohne Filter und CSV
-            # Der Satz zu den Adressen stand bis zum 30.11.2026 dauernd unter der Navigation
-            + "<h2>Schutz dieser Oberfläche</h2><p class='klein'>Die Oberfläche antwortet nur auf diesem Rechner und lädt nichts von aussen. "
-              "Adressen aus dem Fall sind nie anklickbar: URLs, Domains und Onion-Adressen stehen als Text da. Was aus einer Quelle stammt, wird nie ausgeführt. "
-              "Ändern lässt sich etwas nur aus dem Browserfenster, das die Oberfläche beim Start geöffnet hat.</p>"
+            + fenster
+            + "<h2>Was läuft</h2><div data-ohne-leiste>" + tabelle(["Was", "Stand"], zeilen, "Was läuft") + "</div>"      # eine Handvoll Zeilen: ohne Filter und CSV
             + "<h2>Alles abschalten</h2>" + knopf
-            + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. "
-              f"Am Terminal schaltet <code>{dienste.PY} tools/dienste.py aus</code> auch Tor ab, <code>{dienste.PY} tools/dienste.py ein</code> schaltet "
-              f"Web-Check und Tor wieder ein. Die Oberfläche startet wieder mit <code>{dienste.PY} tools/oberflaeche.py</code>. Docker selbst bleibt an.</p>"
+            + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. Docker selbst bleibt an.</p>"
+            + am_terminal(f"<p class='klein'>Am Terminal schaltet <code class=\"zusammen\">{dienste.PY} tools/dienste.py aus</code> auch Tor ab, "
+                          f"<code class=\"zusammen\">{dienste.PY} tools/dienste.py ein</code> schaltet Web-Check und Tor wieder ein. Die Oberfläche startet "
+                          f"wieder mit <code class=\"zusammen\">{dienste.PY} tools/oberflaeche.py</code>.</p>")
+            # Der Gefahrenbereich: was den Arbeitsplatz von diesem Rechner entfernt, zuunterst und je eingeklappt (Bauplan 8, Regel 5)
+            + '<section class="gefahrzone" aria-label="Gefahrenbereich">'
             + arbeitsplatz_loeschen(bedienung, stand)
-            + arbeitsplatz_deinstallieren(bedienung, stand))
+            + arbeitsplatz_deinstallieren(bedienung, stand) + "</section>")
 
 
 # Was vor dem Löschen gesichert wird, nennt jeder Text vollständig, so wie tools/loeschen.py es sichert (SICHERN_AUCH): Bis zum
@@ -916,15 +941,16 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
     kopf = "<h2>Arbeitsplatz löschen</h2>"
     if bedienung is None:
         return (kopf + "<p class='klein'>Den Arbeitsplatz von diesem Rechner entfernen kann nur der Sachbearbeiter: in der bedienbaren Oberfläche "
-                f"oder am Terminal mit <code>{loeschen.PY} tools/loeschen.py alles</code>. Was dabei geschähe, zeigt <code>{loeschen.PY} tools/loeschen.py</code>, "
-                "ohne etwas zu ändern.</p>")
+                "oder am Terminal.</p>"
+                + am_terminal(f"<p class='klein'>Löschen: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py alles</code>. Was dabei geschähe, zeigt "
+                              f"<code class=\"zusammen\">{loeschen.PY} tools/loeschen.py</code>, ohne etwas zu ändern.</p>"))
     p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage)      # die Seite nennt die Ablage dieser Oberfläche, nicht die Vorgabe
     plan = ("<div data-ohne-leiste>"
-            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + esc(wie)]
+            + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + pfade_fest(wie)]
                                                  for zeichen, was, wie in loeschen.plan_zeilen(p)], "Was gelöscht wird") + "</div>")
-    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {esc(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
-    if p["hindernis"]:
-        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht löschen: {esc(p["hindernis"])}</p>'
+    bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {pfade_fest(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
+    if p["hindernis"]:       # Pfade darin in Festbreite (Bauplan 5.3). Bis zum 01.12.2026 standen Projektordner und Ablage hier in der Schrift des Textes
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht löschen: {pfade_fest(p["hindernis"])}</p>'
     else:
         knopf = formular("arbeitsplatz_loeschen", '<div class="felder-raster">'
                          + feld("bestaetigung", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
@@ -935,8 +961,9 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
             "in ein Archiv ausserhalb des Projekts gesichert, mit der Prüfsumme jeder Datei, und das Archiv wird geprüft. Erst dann wird gelöscht. Scheitert die Sicherung, "
             "bleibt alles, wie es ist. Fallakten und Protokolle sind Beweismittel: Einen Weg, sie ohne Sicherung zu löschen, gibt es nicht.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
-            + f"<p class='klein'>Dasselbe am Terminal: <code>{loeschen.PY} tools/loeschen.py alles</code>. Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
-              "</details>")
+            + "<p class='klein'>Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
+            + am_terminal(f"<p class='klein'>Dasselbe am Terminal: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py alles</code>.</p>")
+            + "</details>")
 
 
 DEINSTALLIEREN_FRAGE = ("Den Arbeitsplatz vollständig deinstallieren? Fallakten, Sitzungsprotokolle, die Fall-DB und die Gesprächsverläufe von Claude Code "
@@ -951,7 +978,8 @@ def befehle_zusammen(text: str, ganze: tuple[str, ...] = ()) -> str:
     «--now», «--ablage») oder hinter «von Hand» steht und einen Bindestrich hat («apt-get», «poppler-utils», «Remove-Item»). Ein Wort
     mit / oder \\ ist ein Pfad: Es darf weiter umbrechen, sonst liefe ein langer Pfad quer über die Seite. Bis zum 30.11.2026 trennte
     der Browser die Befehle hinter «Von Hand» am Bindestrich: «rm -» am Zeilenende, «f ~/.local/bin/claude» in der nächsten Zeile.
-    Dieselbe Regel gilt im Fenster nach der Deinstallation (befehleZusammen in app.js)."""
+    Dieselbe Regel gilt im Fenster nach der Deinstallation (befehleZusammen in app.js). Ein Pfad vor «von Hand» steht in Festbreite (pfade_fest).
+    Hinter «von Hand» gehört er zu einem Befehl und bleibt in dessen Schrift."""
     hand = _VON_HAND.search(text)
     ab = hand.end() if hand else len(text) + 1
     teile = re.split("(" + "|".join(re.escape(g) for g in ganze) + ")", text) if ganze else [text]
@@ -965,7 +993,7 @@ def befehle_zusammen(text: str, ganze: tuple[str, ...] = ()) -> str:
                 wort = m.group()
                 halten = (not wort.isspace() and "/" not in wort and "\\" not in wort
                           and ((len(wort) > 1 and wort.startswith("-")) or ("-" in wort and stelle + m.start() >= ab)))
-                aus.append(f'<span class="zusammen">{esc(wort)}</span>' if halten else esc(wort))
+                aus.append(f'<span class="zusammen">{esc(wort)}</span>' if halten else pfade_fest(wort) if stelle + m.start() < ab else esc(wort))
         stelle += len(teil)
     return "".join(aus)
 
@@ -987,15 +1015,16 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
 
     if bedienung is None:
         return (kopf + "<p class='klein'>Den Arbeitsplatz samt dem, was die Einrichtung im System installiert hat, entfernen kann nur der Sachbearbeiter: "
-                f"in der bedienbaren Oberfläche oder am Terminal mit {als_befehl}. Was dabei geschähe, zeigt "
-                f'<code class="zusammen">{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>')
+                "in der bedienbaren Oberfläche oder am Terminal.</p>"
+                + am_terminal(f"<p class='klein'>Deinstallieren: {als_befehl}. Was dabei geschähe, zeigt "
+                              f'<code class="zusammen">{loeschen.PY} tools/loeschen.py deinstallieren</code>, ohne etwas zu ändern.</p>'))
     p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage, deinstallieren=True, interaktiv=False)
     plan = ("<div data-ohne-leiste>"
             + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + mit_befehl(wie)]
                                                  for zeichen, was, wie in loeschen.plan_zeilen_deinstallieren(p)], "Was entfernt wird") + "</div>")
     bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {mit_befehl(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
-    if p["hindernis"]:
-        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {esc(p["hindernis"])}</p>'
+    if p["hindernis"]:       # Pfade in Festbreite wie bei «Arbeitsplatz löschen»
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {pfade_fest(p["hindernis"])}</p>'
     else:
         knopf = formular("arbeitsplatz_deinstallieren", '<div class="felder-raster">'
                          + feld("ordnername", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
@@ -1008,10 +1037,11 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
             "Sicherung, bleibt alles, wie es ist. Was es schon vor der Einrichtung gab, bleibt. Sicherung und Ablage bleiben ebenfalls: Sie entfernt nur "
             "ein Mensch, von Hand.</p>"
             "<p class='klein'>Nach einem Passwort (sudo) fragt die Oberfläche nie. Was im System eines bräuchte, bleibt hier stehen, und der Bericht nennt den "
-            f"Befehl dafür. Ganz ohne Rest geht es am Terminal: {als_befehl}.</p>"
+            "Befehl dafür. Ganz ohne Rest geht es am Terminal (unter «Am Terminal» ganz unten).</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
-            + f"<p class='klein'>Was geschähe, am Terminal und ohne etwas zu ändern: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>"
-              "</details>")
+            + am_terminal(f"<p class='klein'>Ganz ohne Rest: {als_befehl}. Was geschähe, am Terminal und ohne etwas zu ändern: "
+                          f"<code class=\"zusammen\">{loeschen.PY} tools/loeschen.py deinstallieren</code>.</p>")
+            + "</details>")
 
 
 # --------------------------------------------------------------------------- Fehlerprotokoll
@@ -1088,11 +1118,14 @@ def fehler_seite(bedienung) -> str:
     buch = bedienung.fehlerbuch
     eintraege, zahl = buch.liste(), buch.zahl()
     frueher = sum(1 for e in eintraege if e["lauf"] != buch.lauf)
+    # Die drei Zahlen in einer Zeile (Bauplan 8.2), bis zum 01.12.2026 drei Kacheln. Gibt es Fehler in diesem Lauf, tragen sie Zeichen und Farbe.
+    # Im Satz richtet sich das Wort nach der Zahl («1 Hinweis», «2 Hinweise»): Beim Bau stand «1 Hinweise», «1 Einträge», wie unter einer Kachel
     h = [FEHLER_UNTER, '<div data-fehlerprotokoll>',
-         '<div class="kacheln fehler-zahlen">' + "".join(
-             f'<div class="kachel{" " + klasse if n and klasse else ""}"><div class="wert">{daten.ds.zahl(n)}</div><div class="name">{esc(name)}</div></div>'
-             for n, name, klasse in ((zahl["fehler"], "Fehler in diesem Lauf", "k-kritisch"), (zahl["hinweise"], "Hinweise in diesem Lauf", ""),
-                                     (frueher, "Einträge aus früheren Läufen", ""))) + "</div>"]
+         '<p class="fehler-zahlen">' + '<span class="trenner" aria-hidden="true"> · </span>'.join(
+             f'<span class="fehler-zahl{" z-kritisch" if n and rot else ""}"><b>{"✕ " if n and rot else ""}{daten.ds.zahl(n)}</b> {esc(eins if n == 1 else mehr)}</span>'
+             for n, eins, mehr, rot in ((zahl["fehler"], "Fehler in diesem Lauf", "Fehler in diesem Lauf", True),
+                                        (zahl["hinweise"], "Hinweis in diesem Lauf", "Hinweise in diesem Lauf", False),
+                                        (frueher, "Eintrag aus früheren Läufen", "Einträge aus früheren Läufen", False))) + "</p>"]
     if not eintraege:
         h.append('<p class="fehler-leer"><b>Keine Einträge.</b> Seit dem Start der Oberfläche ist nichts schiefgegangen, und aus früheren Läufen liegt nichts vor.</p>')
     else:
@@ -1144,25 +1177,31 @@ QUELLEN_VERWALTEN = ("<details class='hinweis-vertrauen quellen-hinweis'><summar
                      "<li><b>Ausschalten</b> nimmt eine Quelle aus dem Spiel, ohne ihren Schlüssel zu entfernen: Das Gateway fragt sie dann nicht, "
                      "und die Ermittlung erfährt, dass sie ausgeschaltet ist.</li>"
                      f"<li>{AB_WANN}</li></ul></details>")
+LAUFEND_NEUER_SCHLUESSEL = ('<p class="banner auskunft" data-laufend>Eine laufende Ermittlung nutzt einen neuen Schlüssel erst nach ihrem nächsten Start.</p>')
 
 
 def quellen_knoepfe(q: dict) -> str:
-    """Was sich mit einer Quelle gleich tun lässt: testen, aus- oder einschalten."""
+    """Was sich mit einer Quelle gleich tun lässt: testen, aus- oder einschalten. Was ein Knopf zurückmeldet («Läuft … seit 0:42», das Ergebnis
+    der Testabfrage, ein Fehler), steht im Feld unter der Zeile (data-ergebnis, seiten.quellen_seite), nicht im Formular: Bis zum 01.12.2026 schob
+    es «Testabfrage» nach links und bei 700 px alle Knöpfe eine Zeile tiefer, wie «PDF erzeugen» bis zu Schritt B1"""
     quelle = next((x for x in daten.QUELLEN if x.name == q["name"]), None)
     test = quelle.test if quelle else None
+    feld = "ergebnis-quelle-" + quelle_kennung(q["name"])
     knoepfe = ""
     if q["eingerichtet"] and test:
-        # Kostet die Testabfrage ein knappes Kontingent, fragt die Oberfläche vorher nach: Sie geht jedes Mal hinaus, nie aus dem Fall-Cache
-        knoepfe += formular("quelle_testen", "", "Testabfrage", verborgen={"quelle": q["name"]}, klasse="klein-form",
-                            frage=(f"Die Testabfrage bei {q['name']} {quelle.test_knapp}. Trotzdem ausführen?" if quelle.test_knapp else ""))
+        # Kostet die Testabfrage ein knappes Kontingent, fragt die Oberfläche vorher nach: Sie geht jedes Mal hinaus, nie aus dem Fall-Cache. Die Frage
+        # steht vorn, sie wird der Titel des Fensters (Bauplan 6.6). Bis zum 01.12.2026 stand sie am Ende, und das Fenster hiess «Bitte bestätigen»
+        knoepfe += formular("quelle_testen", "", "Testabfrage", verborgen={"quelle": q["name"]}, klasse="klein-form", ergebnis=feld,
+                            frage=(f"Die Testabfrage bei {q['name']} ausführen? Sie {quelle.test_knapp}." if quelle.test_knapp else ""))
         # Wo der Anbieter den Stand des Kontingents zeigt, gibt es dafür einen eigenen Knopf, ausser die Testabfrage liest ihn schon
         if any(w.endswith("_kontingent") for w in quelle.werkzeuge) and not test[0].endswith("_kontingent") or q["name"] == "urlscan.io":
-            knoepfe += formular("quelle_testen", "", "Kontingent", verborgen={"quelle": q["name"], "kontingent": "1"}, klasse="klein-form")
+            knoepfe += formular("quelle_testen", "", "Kontingent", verborgen={"quelle": q["name"], "kontingent": "1"}, klasse="klein-form", ergebnis=feld)
     if q["schluessel"] and not q["gesetzt"] and not q["aus_umgebung"]:        # der Weg zum Feld für den Schlüssel, ohne erst aufklappen zu müssen
         knoepfe += '<button type="button" data-schluessel-oeffnen>Schlüssel eintragen</button>'
     if q["schaltbar"] and (q["aus"] or q["eingerichtet"]):      # ausschalten lässt sich, was bereit ist. Was ausgeschaltet ist, lässt sich einschalten
-        knoepfe += (formular("quelle_schalten", "", "Einschalten", verborgen={"quelle": q["name"]}, danach="neu-laden", klasse="klein-form") if q["aus"] else
-                    formular("quelle_schalten", "", "Ausschalten", verborgen={"quelle": q["name"], "aus": "1"}, danach="neu-laden", klasse="klein-form still"))
+        knoepfe += (formular("quelle_schalten", "", "Einschalten", verborgen={"quelle": q["name"]}, danach="neu-laden", klasse="klein-form", ergebnis=feld) if q["aus"] else
+                    formular("quelle_schalten", "", "Ausschalten", verborgen={"quelle": q["name"], "aus": "1"}, danach="neu-laden", klasse="klein-form still",
+                             ergebnis=feld))
     return knoepfe
 
 
@@ -1194,13 +1233,21 @@ def quellen_seite(bedienung) -> str:
     from gateway import krypto_listen as kl
     try:
         liste = kl.laden()
-        stand = (f"Stand {esc(liste.stand['stand'])} vom {esc(liste.stand['datum'])}, {daten.ds.zahl(liste.stand['eintraege'])} Einträge ({esc(liste.stand['umfang'])}), "
-                 f"Prüfsumme <span class='mono'>{esc(liste.stand['sha256'])}</span>." + (f" {esc(liste.hinweis)}" if liste.hinweis else ""))
+        # Ein Datumsformat und Zahlen mit Tausenderzeichen (Bauplan 5.3), nur in der Darstellung: Bis zum 01.12.2026 stand hier «vom 2026-11-05» und
+        # im Hinweis «481322 Adressen». Der Hinweis selbst kommt Wort für Wort aus gateway/krypto_listen.py
+        datum = str(liste.stand["datum"])
+        datum = f'<time datetime="{esc(datum)}">{esc(daten.ds.zeit(datum)[0])}</time>' if re.fullmatch(r"\d{4}-\d\d-\d\d", datum) else esc(datum)
+        hinweis = re.sub(r"\b\d{5,}(?= Adressen\b)", lambda m: daten.ds.zahl(int(m.group())), liste.hinweis or "")
+        stand = (f"Stand {esc(liste.stand['stand'])} vom {datum}, {daten.ds.zahl(liste.stand['eintraege'])} Einträge ({esc(liste.stand['umfang'])}), "
+                 f"Prüfsumme <span class='mono'>{esc(liste.stand['sha256'])}</span>." + (f" {pfade_fest(hinweis)}" if hinweis else ""))
     except kl.Listenfehler as e:
         stand = f'<span class="marke z-kritisch">nicht verwendbar</span> {esc(e)}'
     if bedienung is None:
         seite = quellen_ansicht(hinweis="<p class='klein'>Schlüssel eintragen, Quellen ein- und ausschalten und Testabfragen gibt es, wenn die Oberfläche bedienbar "
                                         "gestartet ist. Am Terminal: <code>./setup.sh</code> und «Einstellungen ändern».</p>")
     else:
-        seite = quellen_ansicht(quellen_knoepfe, quellen_verwalten, QUELLEN_VERWALTEN)
+        # Läuft eine Ermittlung, die diese Oberfläche gestartet hat, sagt eine Auskunft, dass sie einen neuen Schlüssel noch nicht nutzt (Bauplan 8.2):
+        # Das Gateway liest Schlüssel und Schalter bei seinem Start
+        laufend = any(s.laeuft() for s in bedienung.ermittlungen.values())
+        seite = quellen_ansicht(quellen_knoepfe, quellen_verwalten, QUELLEN_VERWALTEN + (LAUFEND_NEUER_SCHLUESSEL if laufend else ""))
     return seite + f"<h2>Lokale Listen</h2><p>Etikettenliste für Krypto-Adressen: {stand}</p>"

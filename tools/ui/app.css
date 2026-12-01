@@ -518,6 +518,13 @@ p.ka-zeile{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a
 .ka-verweise .beleg+.beleg{margin-left:var(--a-1)}
 section.kernaussagen>p.leer{text-align:left}
 
+/* ---------- Begriffe und Zeichen (Lieferung B, Schritt B4) ---------- */
+/* Die Tabelle der Zeichen: das Zeichen gross, daneben, wie es in der Oberfläche aussieht. Die Beispiele brechen nicht um */
+.zeichen-gross{display:inline-block;min-width:1.4em;font:600 var(--g-6)/var(--z-6) var(--schrift);text-align:center}
+table[data-name="Zeichen"] td:nth-child(4){white-space:nowrap}
+table[data-name="Zeichen"] td:nth-child(4) .marke+.marke{margin-left:6px}
+table[data-name="Zeichen"] td{vertical-align:middle}
+
 /* ---------- Bewegung und Kontrastmodus ---------- */
 /* Auch die Punkte, die «läuft» anzeigen, und der Ladebalken stehen still: Sie sind ::before, und * allein erreicht sie nicht (bis zum 30.11.2026 pulsierten sie weiter) */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

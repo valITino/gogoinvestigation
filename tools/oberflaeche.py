@@ -145,7 +145,8 @@ def selbstpruefung(port: int) -> int:
     oeffner = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # nie über einen Proxy: Es geht nur um den eigenen Rechner
     try:
         fehler = []
-        wege = ["/", "/app.js", "/app.css", "/bedienung.css", "/basis.css", "/api/faelle", "/api/quellen", "/api/neu", "/api/arbeitsplatz", "/api/fehler"]
+        wege = ["/", "/app.js", "/app.css", "/bedienung.css", "/basis.css", "/favicon.svg", "/api/faelle", "/api/quellen", "/api/neu", "/api/arbeitsplatz",
+                "/api/fehler", "/api/begriffe"]
         for fall in daten.faelle():
             if fall["muster"]:
                 wege += [f"/api/fall/{fall['id']}/{a}" for a in ("kopf", "uebersicht", "akten", "freigaben", "rapport", "indikatoren", "belege", "rohdaten", "dokumente",
