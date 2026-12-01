@@ -239,6 +239,8 @@ Protokolleinträge, die zu ihm gehören. Darüber steht je Bewertung ein Filter 
 Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite, mit jeder geprüften Schrift: Ein sehr langes Wort in
 Rolle oder Herkunft bricht notfalls im Wort um, statt die Liste über den Rand zu schieben, und der Kopf «Protokolleinträge»
 trennt mit Trennstrich («Protokoll-» / «einträge»). Am Bildschirm steht er auf einer Zeile, und die CSV-Datei nennt ihn wie bisher.
+Die Trennstelle ist ein unsichtbares Zeichen (weiches Trennzeichen, U+00AD). Wer den Kopf am Bildschirm markiert und von Hand
+kopiert, etwa in eine Tabellenkalkulation, bekommt es mit. Für eine Tabellenkalkulation ist darum «CSV» der richtige Weg.
 
 Das Datenblatt beginnt mit dem Wert gross in Festbreite, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Dann,
 ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «5 Quellen ·

@@ -927,7 +927,8 @@ def indikatoren_seite(fall: daten.Fall) -> str:
     gehören. Die Bewertung steht vorn (Bauplan 8.2): Danach filtert die Liste, mit der Zahl je Bewertung.
     Im Kopf «Protokolleinträge» steht ein weiches Trennzeichen (&shy;): Auf Papier darf er dort mit Trennstrich umbrechen («Protokoll-» / «einträge»),
     seine Zellen sind Zahlen, und allein der Kopf machte die Spalte bis 126 px breit (DejaVu Sans). Am Bildschirm gilt es nicht (app.css,
-    hyphens:none), und die CSV-Datei nennt den Kopf ohne das Zeichen (app.js, tabelleEinrichten)."""
+    hyphens:none), und die CSV-Datei nennt den Kopf ohne das Zeichen (app.js, tabelleEinrichten). Wer den Kopf markiert und kopiert, bekommt es
+    mit, ebenso steht es im Namen für die Bedienungshilfen (docs/OBERFLAECHE.md, README «Stand der Prüfung»)."""
     zeilen = []
     for i in fall.indikatoren():
         name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])

@@ -2600,8 +2600,36 @@ PowerShell 7:
   **Nicht geprüft:** Google Chrome selbst und Ubuntu 26.04: nachgestellt mit Chromium aus Playwright und den Schriften.
   Windows (Segoe UI) und macOS (SF Pro): Bemessen sind die Spalten für DejaVu Sans, die breiteste der geprüften Schriften,
   eine noch breitere ist nicht geprüft. Firefox und Safari, auch nicht, ob sie das weiche Trennzeichen am Bildschirm
-  ebenso ausschalten. Ein Bildschirmleser und das Kopieren des Kopfs: Im Text der Seite (innerText) steht das weiche
-  Trennzeichen mit.
+  ebenso ausschalten. Ein Bildschirmleser. Zum Kopieren des Kopfs der nächste Punkt.
+- Nachgeprüft nach einer Durchsicht von Schritt B2 (01.12.2026). Zwei Hinweise, beide nachgestellt und zutreffend.
+  Erstens hing die Prüfung, dass kein Wort des Musterfalls in Rolle und Herkunft im Wort umbricht, von der Schrift ab:
+  Bei 688 und 673 px verteilt Chromium die freie Breite auf die Spalten, Rolle und Herkunft stehen dort nie auf ihrer
+  Mindestbreite. Mit 9em statt 11.5em war der Test mit Inter grün, nur mit DejaVu Sans rot. Jetzt prüft er den Druck auch
+  auf der kleinsten Breite der Liste (Tabelle auf `min-content`): Rolle und Herkunft stehen dann genau auf ihrer
+  Mindestbreite (das prüft er mit), kein Wort des Musterfalls bricht im Wort um und kein Kopf ohne Trennstrich. Eine
+  Gegenprobe im Test setzt beide Spalten auf 6em: Dann brechen Wörter um, und die Messung sieht es. Zweitens kommt das
+  weiche Trennzeichen beim Kopieren mit. Wer am Bildschirm den Kopf «Protokolleinträge» markiert, hat im Text der Auswahl
+  zwischen «Protokoll» und «einträge» das unsichtbare Zeichen U+00AD, auch wenn er die ganze Kopfzeile oder Tabelle
+  markiert. Ebenso heisst die Spalte samt Knopf zum Sortieren für die Bedienungshilfen. Wer die Liste von Hand in eine
+  Tabellenkalkulation kopiert, hat dieses Zeichen im Kopf, die CSV-Datei hat es nicht. Das bleibt so und steht in
+  `docs/OBERFLAECHE.md`: Beim Kopieren abfangen liesse es sich nur, wenn die Oberfläche auch die HTML-Fassung der
+  Zwischenablage selbst schriebe, die Tabellenkalkulationen beim Einfügen nehmen, und ein zweiter Kopf nur für den Druck
+  hätte den Text des Kopfs doppelt im Dokument. Beides geht über die Trennstelle hinaus, die der Auftrag zuliess.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, am Musterfall; der Test zu Schritt B2 je im vollen Chromium und in der
+  Shell ohne Fenster, mit Inter und mit den Schriften der CI): der Test grün in allen vier Läufen. Auf kleinster Breite
+  ist die Liste mit Inter 635 px breit, mit DejaVu Sans 651 px, Rolle und Herkunft je 126.5 px. Gegenproben in
+  Wegwerfkopien: Mit 9em rot in allen vier Läufen, mit Inter jetzt an der neuen Prüfung (580 px, «Erpresserschreibens»,
+  «Namensauflösungen», «Einzahlungsadresse» im Wort umbrochen); ohne `min-content` rot in allen vier (Rolle 140 statt
+  126.5 px mit Inter); mit 10.5em rot mit DejaVu Sans an der neuen Prüfung, mit Inter grün; mit 11em grün. Von den
+  gemessenen Stufen (je 0.25em) reicht mit Inter 10.5em, mit DejaVu Sans erst 11em. Auswahl und Namen der
+  Bedienungshilfen im vollen Chromium und in der Shell gemessen, mit beiden Schriften gleich. Bilder des Drucks der Liste
+  in der Oberfläche (Modus «nur lesen») vor dem 01.12.2026 und jetzt, mit Inter bei 688 px und mit DejaVu Sans bei 688
+  und 673 px: vorher mit DejaVu Sans 691 px breit (3 und 18 px über dem Rand, der Kopf «Protokolleinträg» bei 673 px
+  abgeschnitten), jetzt mit beiden Schriften innerhalb der Seite, «Protokoll-» / «einträge» mit Trennstrich, kein Wort
+  in Rolle oder Herkunft im Wort umbrochen.
+  **Nicht geprüft:** die Zwischenablage selbst (in der Seite des Tests gibt es `navigator.clipboard` nicht; gemessen ist
+  der Text der Auswahl), das Einfügen in eine Tabellenkalkulation und ein Bildschirmleser. Eine Mindestbreite zwischen
+  10.5em und 11em fällt mit Inter nicht auf, erst mit DejaVu Sans, also in der CI unter Linux.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

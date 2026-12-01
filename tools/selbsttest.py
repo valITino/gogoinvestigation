@@ -17313,9 +17313,9 @@ def _():
       "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), die CSV-Datei der Indikatoren nennt die Köpfe ohne weiches Trennzeichen, "
       "am Bildschirm steht jeder ihrer Köpfe auf einer Zeile (1440 und 700 px), gedruckt passt die Liste der Indikatoren auf die Seite, auch neben einer "
       "Bildlaufleiste (673 px) und mit einem langen Wort in Rolle und Herkunft, ohne dass ein Wort des Musterfalls im Wort oder ein Kopf ohne Trennstrich "
-      "umbricht. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "umbricht, auch nicht auf der kleinsten Breite der Liste. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
       "das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, ohne <span class=\"kennung\">, "
-      "ohne «breit» an der Hülle des Filters und mit dem langen Wort ohne Umbruch")
+      "ohne «breit» an der Hülle des Filters, mit dem langen Wort ohne Umbruch und mit Rolle und Herkunft auf 6em")
 def _():
     app = lesen(REPO / "tools" / "ui" / "app.js")
 
@@ -17542,6 +17542,27 @@ def _():
                         assert ohne["rechts"] > breite, ("Gegenprobe: Ohne Umbruch müsste das lange Wort die Tabelle verbreitern", lage, ohne["rechts"])
                     else:
                         assert m["woerter"] == [], ("ein Wort des Musterfalls bricht in Rolle oder Herkunft im Wort um", lage, m["woerter"])
+            # Dazu die Liste so schmal, wie sie werden kann (Tabelle auf min-content): Erst dann stehen Rolle und Herkunft auf ihrer Mindestbreite. Bei 688
+            # und 673 px verteilt Chromium die freie Breite auf die Spalten, auch mit dem langen Wort. Eine zu kleine Mindestbreite fiel dort nur mit einer
+            # breiten Schrift auf: Mit 9em statt 11.5em war der Test bis zum 01.12.2026 mit Inter grün und nur mit DejaVu Sans rot. Auch hier bricht kein
+            # Wort des Musterfalls im Wort um und kein Kopf ohne Trennstrich. Gegenprobe: Mit Rolle und Herkunft auf 6em brechen Wörter um (die Messung sieht es)
+            tab_js = "document.querySelector('#mitte table[data-name=\"Indikatoren\"]')"
+            laden(688, liste_html)
+            b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+            try:
+                werten(tab_js + ".style.width = 'min-content'; true")
+                m = werten(druck_messen)
+                # Breite der Spalten Rolle und Herkunft und ihre Mindestbreite aus der Stilregel, je in px
+                stand = werten("(() => { const t = " + tab_js + ", z = t.tBodies[0].rows[0]; return [4, 5].map(i => [t.tHead.rows[0].cells[i]"
+                               ".getBoundingClientRect().width, parseFloat(getComputedStyle(z.cells[i]).minWidth)]); })()")
+                werten("for (const z of " + tab_js + ".tBodies[0].rows) for (const i of [4, 5]) z.cells[i].style.minWidth = '6em'; true")
+                ohne = werten(druck_messen)
+            finally:
+                b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+            assert all(mindest > 0 and abs(breit_ - mindest) <= 1 for breit_, mindest in stand), ("Rolle und Herkunft stehen nicht auf ihrer Mindestbreite", stand)
+            assert m["woerter"] == [] and not [k for k in m["kopf"] if k[1]], \
+                ("auf kleinster Breite bricht ein Wort des Musterfalls oder ein Kopf um", m["rechts"], stand, m["woerter"], m["kopf"])
+            assert ohne["woerter"], ("Gegenprobe: Mit Rolle und Herkunft auf 6em müssten Wörter des Musterfalls umbrechen", ohne["rechts"])
         finally:
             b.schliessen()
 
