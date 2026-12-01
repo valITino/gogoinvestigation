@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 212 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 214 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -719,6 +719,7 @@ Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind s
 **Rapport.** Derselbe Inhalt, dieselbe Reihenfolge und derselbe Wortlaut wie der Abschlussrapport, weil er aus
 demselben Generator kommt. Dazu: Befunde filtern (Sicherheit, Art, Indikator, Analyst), jeden Beleg bis zur
 Rohdatei aufklappen, den Graf verschieben und vergrössern, die Zeitachse einengen, die Stationen im Geldfluss anklicken.
+«Auf dieser Seite» führt zu jedem Abschnitt, im Seitenkopf stehen der Stand des gespeicherten Abschlussrapports und «PDF holen».
 
 ![Rapport: Befunde mit Filter](docs/bilder/oberflaeche-rapport.png)
 
@@ -830,9 +831,10 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 *Das Bild zeigt den Stand vor dem Umbau.*
 
-- **Ergebnisse.** Rapport, Protokoll und Datenblätter ansehen, als HTML und PDF einzeln herunterladen oder alles als
-  ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes Archiv
-  nennt in `INHALT.txt` die Prüfsumme jeder Datei.
+- **Ergebnisse.** Zuerst ein Satz, ob alle Unterlagen dem Stand der Daten entsprechen. Rapport, Protokoll und
+  Datenblätter ansehen, als HTML und PDF einzeln herunterladen (fehlt das PDF, lässt es sich in der Zeile erzeugen) oder
+  alles als ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes
+  Archiv nennt in `INHALT.txt` die Prüfsumme jeder Datei.
 
 ![Ergebnisse: Unterlagen mit Stand, einzeln oder als Archiv](docs/bilder/oberflaeche-ergebnisse.png)
 
@@ -1630,7 +1632,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 212 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 214 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2439,6 +2441,60 @@ PowerShell 7:
   laufen die Selbsttests in der CI). In der Druckansicht, die Playwright mit 688 px Breite nachstellt, waren die Tabellen
   «Indikatoren» und die eines Datenblatts breiter als die Seite (834 und 767 px). Im PDF stehen sie innerhalb der Seite.
   Woher der Unterschied kommt, ist nicht geklärt.
+- Lieferung B, Schritt B1 des Bauplans (gebaut am 01.12.2026): «Ergebnisse», lange Läufe, «Rapport» und «Dokument».
+  «Ergebnisse» beginnt mit einem Satz zum Stand der Unterlagen samt Zustandsmarke. Je Unterlage folgt eine Zeile mit Stand
+  und den Knöpfen «Ansehen», «PDF holen», «HTML holen». Fehlt ein PDF, steht bedienbar «PDF erzeugen» in der Zeile, im
+  Modus «nur lesen» «○ noch kein PDF» mit einem Schild. «Protokoll der Sitzung» ist eine Feldliste. Ein laufender Schritt
+  zeigt die Zeit seit dem Start, ein langer dazu «Das kann einige Minuten dauern.». Der Rapport hat einen Seitenkopf mit
+  «PDF holen», sein Kennfeld steht als eine Zeile, «Auf dieser Seite» führt zu jedem Abschnitt, und die Filterleiste der
+  Befunde klebt oben, solange Befunde im Bild sind. Das Dokument trägt seinen Titel, sein Rahmen füllt die Bühne. Ein
+  Selbsttest gilt dem. Ein bestehender ist an die Feldliste angepasst und prüft weiter, dass die Zeile «Sprachmodelle»
+  aus `modelle_kurz` kommt.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbare
+  Seite «Ergebnisse» als Antwort aus `tools/ui/seiten.py` mit Attrappen, vom Browser an die Stelle der lesenden gesetzt,
+  jede Anfrage ausser GET und HEAD abgebrochen): 213 Selbsttests bestanden. 18 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Ergebnisse» (lesend und bedienbar, ohne PDF, mit Attrappen der
+  PDF, älter als die Daten), «Rapport» und «Dokument», hell und dunkel, bei 1440 und 700 px, dazu der Druck. Messung bei
+  1440 und 700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile. Mit Tab durch alle Ziele
+  von «Ergebnisse», «Rapport» und «Dokument», hell und dunkel (376 Ziele bei 1440 px, 324 bei 700 px): Jedes hat einen
+  sichtbaren Rahmen, steht im Fenster und liegt unter nichts. Drei Stellen sind wie bisher im Bild angesehen (zwei Bänder
+  im Geldfluss, der Rahmen des Dokuments). «Auf dieser Seite» lässt die Adresse, wie sie ist, und setzt den Fokus auf die
+  Überschrift. Die Filterleiste steht bei B-05 am oberen Rand der Mitte und ist mit den Befunden weg, sobald «7
+  Zusammenhänge» oben steht. Befund zu Bauplan 5.5: Die Datenblätter des Musterfalls rollen im Rahmen (65'352 px Inhalt,
+  700 px sichtbar, nach dem Mausrad um 1200 px gerollt), ebenso Abschlussrapport und Ermittlungsprotokoll. Deshalb füllt
+  der Rahmen jetzt die Bühne: Bei 1440 × 900 endet er 24 px über dem Fensterrand, und die Bühne rollt nicht mehr mit
+  (vorher 85 px). «1 Das Wichtigste in Kürze» beginnt bei 1440 × 900 bei y 393 statt 452. Die Bilder
+  `oberflaeche-rapport.png`, `oberflaeche-graf.png` und `oberflaeche-ergebnisse.png` sind neu, das letzte mit Attrappen
+  der PDF im Wegwerf-Projekt. Dabei behoben: Unter 760 px stand, was oben in der Mitte klebt, 8 px über ihrem Rand und
+  war oben abgeschnitten. Die Knöpfe der drei Archive waren verschieden breit.
+  **Nicht geprüft:** «PDF erzeugen» und «Alle Unterlagen neu erzeugen» in der bedienbaren Oberfläche, abgeschickt wurde
+  nichts. Die Zeit eines Laufs ist im Browser nachgestellt: Die Funktion des Skripts lief ohne Anfrage. Die Lage y 260
+  aus dem Bauplan ist nicht erreicht: Davor stehen Musterstreifen, Titel und der Satz zu den Platzhaltern, und kein Wort
+  des Rapports wird verborgen. Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in
+  der CI). Der Druck der Ansicht «Dokument» zeigt vom Rahmen nur den Anfang, wie schon vor diesem Schritt.
+- Nachbesserung zu Schritt B1 nach einer unabhängigen Prüfung (01.12.2026). Was «PDF erzeugen» in der Zeile einer
+  Unterlage zurückmeldet («Läuft … seit 0:42», ein Fehler), stand im Formular zwischen «Ansehen» und «HTML holen».
+  «PDF erzeugen» rutschte dadurch über die Zeile, bei einem Fehler und 700 px stand jeder Knopf auf einer eigenen Zeile.
+  Jetzt nennt das Formular sein Feld mit `data-ergebnis`. Das Feld steht zuletzt in der Zeile und bekommt, sobald es etwas
+  zeigt, eine eigene Zeile darunter: «Läuft …» rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze
+  Breite. Name, Stand und Knöpfe bleiben, wo sie sind. Im Druck steht die Rückmeldung nicht. Der Test zu Schritt B1 prüft
+  dazu den Satz «○ unvollständig» und «? nicht feststellbar» samt Marke (grau, nicht gelb, auch im Seitenkopf des
+  Rapports) und dass «Auf dieser Seite» beim Rollen nachgeführt wird. Ein neuer Selbsttest prüft in Chromium die Lage der
+  Rückmeldung bei 1440 und 700 px und das Nachführen beim Rollen, mit je einer Gegenprobe im Test.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbare
+  Seite «Ergebnisse» als Attrappe wie im Schritt B1): 214 Selbsttests bestanden. 11 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Ergebnisse» mit einem Lauf in der ersten und einem Fehler in der
+  zweiten Zeile, hell und dunkel, bei 1440 und 700 px. Vorher wuchs die erste Zeile bei 1440 px von 45 auf 111 px, und
+  «PDF erzeugen» stand 33 px über «Ansehen». Nachher bleiben alle Knöpfe auf ihrer Höhe, die Zeile wächst um die
+  Rückmeldung auf 95 px. In Ruhe ist nichts verschoben (45 px bei 1440, 75 px bei 700). Druck mit Lauf und Fehler: nur
+  Name und Stand. Messung bei 1440 und 700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine
+  Zeile. Mit Tab durch «Ergebnisse», «Rapport» und «Dokument», hell und dunkel (376 Ziele bei 1440 px, 324 bei 700 px),
+  dazu durch «Ergebnisse» bedienbar mit Lauf und Fehler (je 19 Ziele): Jedes hat einen sichtbaren Rahmen, steht im
+  Fenster und liegt unter nichts.
+  **Nicht geprüft:** «PDF erzeugen» abgeschickt. Lauf und Fehler sind nachgestellt: Der Knopf wurde geklickt, das Skript
+  lief durch `formularSenden`, nur `senden` war ersetzt, es ging nichts an den Server. Firefox, Safari, ein
+  Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der neue Test braucht Chromium und prüft
+  ohne ihn nur das Skript).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

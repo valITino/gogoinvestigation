@@ -1179,13 +1179,16 @@ def dokumente_seite(fall: daten.Fall) -> str:
 
 
 def dokument_seite(fall: daten.Fall, name: str) -> str:
+    """Ein gespeichertes Dokument der Akte im Rahmen. Der Titel ist der des Dokuments («Datenblätter (Anhang)»), nicht der Dateiname: Bis zum
+    01.12.2026 stand hier «Datenblaetter». Rechts im Seitenkopf, was sich mit dem Dokument tun lässt"""
     fall.dokument(f"{name}.html")
     fid = quote(fall.id)
-    pdf = f' · <a href="/fall/{fid}/dokument/{esc(name)}.pdf" download>PDF holen</a>' if (fall.pfad / "rapport" / f"{name}.pdf").is_file() else ""
+    titel = next((d["titel"] for d in fall.dokumente() if d["name"] == name), name)
+    pdf = _holen(f"/fall/{fid}/dokument/{name}.pdf", "PDF holen") if (fall.pfad / "rapport" / f"{name}.pdf").is_file() else ""
     # Den Weg zurück nennt die Zeile «← zurück zu …» über dem Titel (app.js, rueckwegZeigen): Hier steht nur, was sich mit dem Dokument tun lässt
-    return (f'<h1>{esc(name)}</h1><p class="unter nicht-drucken">Das gespeicherte Dokument der Akte, unverändert. '
-            f'<a href="/fall/{fid}/dokument/{esc(name)}.html?holen=1" download>HTML holen</a>{pdf}</p>'
-            f'<iframe class="dokument" title="{esc(name)}" src="/fall/{fid}/dokument/{esc(name)}.html" sandbox="allow-same-origin"></iframe>')
+    return (f'<div class="seitenkopf"><div><h1>{esc(titel)}</h1><p class="kennzeile nicht-drucken">Das gespeicherte Dokument der Akte, unverändert.</p></div>'
+            f'<div class="knopfzeile nicht-drucken">{pdf}{_holen(f"/fall/{fid}/dokument/{name}.html?holen=1", "HTML holen")}</div></div>'
+            f'<iframe class="dokument" title="{esc(titel)}" src="/fall/{fid}/dokument/{esc(name)}.html" sandbox="allow-same-origin"></iframe>')
 
 
 ARCHIVE = (("unterlagen,sitzung", "Unterlagen und Sitzungsprotokoll", "Rapport, Ermittlungsprotokoll und Datenblätter (HTML und PDF), Indikatorliste, Befunde. "
@@ -1193,48 +1196,120 @@ ARCHIVE = (("unterlagen,sitzung", "Unterlagen und Sitzungsprotokoll", "Rapport, 
            ("unterlagen", "Nur die Unterlagen", "Rapport, Ermittlungsprotokoll und Datenblätter (HTML und PDF), Indikatorliste, Befunde."),
            ("unterlagen,sitzung,akte", "Die ganze Fallakte", "Alles oben, dazu fall.json, die Dokumente des Eingangs, die Protokollkette, der Arbeitsstand und "
             "alle Rohdaten: die unveränderten Antworten der Quellen."))
+# Ein Knopf, der eine Datei holt: das Symbol «holen» vor dem Wort (Bauplan 5.7, 6.1). Das Skript zeichnet es (symboleEinrichten)
+HOLEN = '<span class="sym" data-sym="holen" aria-hidden="true"></span>'
+# Was im Modus «nur lesen» statt «PDF erzeugen» steht: Das Schild sagt, wo es sich erzeugen lässt
+KEIN_PDF = "Erzeugen lässt es sich in der bedienbaren Oberfläche."
+
+
+def _holen(ziel: str, text: str) -> str:
+    """Ein Knopf zweiten Rangs, der eine Datei holt. Das Ziel ist immer eine Adresse des eigenen Servers (/fall/…)."""
+    return f'<a class="knopf" href="{esc(ziel)}" download>{HOLEN}{esc(text)}</a>'
+
+
+def kein_pdf(schild: str) -> str:
+    """Wo das PDF fehlt und sich hier nicht erzeugen lässt: «○ noch kein PDF» als Zustand «noch nicht», das Schild sagt wo. Mit der Tastatur erreichbar,
+    damit das Schild auch ohne Zeiger erscheint"""
+    return f'<span class="marke z-leer kein-pdf" tabindex="0" data-schild="{esc(schild)}">○ noch kein PDF</span>'
+
+
+def unterlage_marke(d: dict) -> str:
+    """Der Stand einer Unterlage als Zustandsmarke mit Zeichen und Wort. Der Grund (welche Daten neuer sind) steht klein daneben, nicht in der
+    Marke: Eine Marke bricht nicht um, und ein langer Grund liefe in schmalen Fenstern über den Rand."""
+    if not d["html"]:
+        return '<span class="marke z-leer">○ noch nicht erzeugt</span>'
+    wort, _, grund = d["vermerk"].partition(": ")
+    zeichen, farbe = ("✓", "gut") if d["aktuell"] else ("?", "neutral") if d["aktuell"] is None else ("!", "warnung")
+    return f'<span class="marke z-{farbe}">{zeichen} {esc(wort)}</span>' + (f' <span class="klein unterlage-grund">{esc(grund)}</span>' if grund else "")
+
+
+def unterlagen_stand(dokumente: list[dict], bedienbar: bool = False) -> str:
+    """Der eine Satz zum Stand der Unterlagen, mit Zustandsmarke: «Alle Unterlagen entsprechen dem Stand der Daten.», «Älter als die Daten: …»,
+    «Noch keine Unterlagen erzeugt.» Fehlt nur ein Teil oder lässt sich der Stand nicht feststellen, sagt der Satz auch das."""
+    fehlen = [d["titel"] for d in dokumente if not d["html"]]
+    veraltet = [d["titel"] for d in dokumente if d["html"] and d["aktuell"] is False]
+    unklar = [d["titel"] for d in dokumente if d["html"] and d["aktuell"] is None]
+    if len(fehlen) == len(dokumente):
+        marke, satz = ("z-leer", "○ keine"), "Noch keine Unterlagen erzeugt. Sie entstehen am Ende der Ermittlung" + (
+            ", oder hier mit «Alle Unterlagen neu erzeugen»." if bedienbar else ".")
+    elif not (fehlen or veraltet or unklar):
+        marke, satz = ("z-gut", "✓ aktuell"), "Alle Unterlagen entsprechen dem Stand der Daten."
+    else:
+        marke = ("z-warnung", "! veraltet") if veraltet else ("z-leer", "○ unvollständig") if fehlen else ("z-neutral", "? nicht feststellbar")
+        satz = " ".join([f"Älter als die Daten: {', '.join(veraltet)}."] * bool(veraltet) + [f"Stand nicht feststellbar: {', '.join(unklar)}."] * bool(unklar)
+                        + [f"Noch nicht erzeugt: {', '.join(fehlen)}."] * bool(fehlen))
+        if bedienbar:
+            satz += " Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand."
+    return f'<p class="kennzeile stand-satz"><span class="marke {marke[0]}">{esc(marke[1])}</span> {esc(satz)}</p>'
+
+
+def _unterlage(name: str, stand: str, knoepfe: list[str], ergebnis: str = "") -> str:
+    """Eine Zeile der Unterlagen: links Name und Stand, rechts die Knöpfe. `ergebnis`: das Feld für die Rückmeldung eines Knopfs der Zeile
+    («PDF erzeugen»). Es steht nach den Knöpfen und bekommt, sobald es etwas zeigt, eine eigene Zeile darunter (app.css)"""
+    return (f'<li><div class="unterlage-name"><b>{esc(name)}</b> {stand}</div>'
+            f'<div class="unterlage-knoepfe">{"".join(knoepfe)}</div>{ergebnis}</li>')
+
+
+def _feld(name: str, wert: str, hilfe: str = "") -> str:
+    """Eine Zeile einer Feldliste: der Name, der Wert, darunter leise der Satz, der ihn erklärt (wie die Hilfe unter einem Formularfeld).
+    Doppelpunkt und Punkt stehen für Vorleseprogramme und beim Kopieren da (.nur-text): Linear gelesen bleibt jede Zeile der Satz von bisher,
+    «Name: Wert. Erklärung». `wert` und `hilfe` sind schon maskiertes HTML."""
+    return (f'<dt>{esc(name)}<span class="nur-text">: </span></dt><dd><span class="feld-wert">{wert}</span>'
+            + (f'<span class="nur-text">. </span><span class="feld-hilfe">{hilfe}</span>' if hilfe else "") + "</dd>")
+
+
 def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
-    """Alles, was die Ermittlung hinterlassen hat, an einem Ort: ansehen, einzeln holen, als ein Archiv mitnehmen. Gefüllt ist höchstens ein Knopf:
-    «Alle Unterlagen neu erzeugen», wenn Unterlagen fehlen oder älter sind als die Daten (bedienbar). Die Wege zu den Ansichten stehen in der Leiste."""
+    """Alles, was die Ermittlung hinterlassen hat, an einem Ort (Bauplan 8.2): zuerst ein Satz zum Stand, dann je Unterlage ihr Stand und die Knöpfe
+    «Ansehen», «PDF holen», «HTML holen», dann die Archive und das Protokoll der Sitzung. Gefüllt ist höchstens ein Knopf: «Alle Unterlagen neu
+    erzeugen», wenn Unterlagen fehlen oder älter sind als die Daten (bedienbar). Fehlt nur das PDF, lässt es sich bedienbar in der Zeile erzeugen."""
     from tools.ui import formulare
     fid = quote(fall.id)
     dokumente = fall.dokumente()
-    h = ["<h1>Ergebnisse</h1><p class='unter'>Was die Ermittlung hinterlassen hat: ansehen, einzeln holen oder alles zusammen mitnehmen.</p>"]
-    keine = not any(d["html"] for d in dokumente)
-    if keine:
-        h.append('<p class="banner">Zu diesem Fall sind noch keine Unterlagen erzeugt. Sie entstehen am Ende der Ermittlung'
-                 + (", oder hier mit «Alle Unterlagen neu erzeugen»." if bedienbar else ".") + "</p>")
     veraltet = [d["titel"] for d in dokumente if d["html"] and d["aktuell"] is False]
-    if veraltet:
-        h.append(f'<p class="banner">Älter als die Daten: {esc(", ".join(veraltet))}. ' + ("Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." if bedienbar else "") + "</p>")
-    zeilen = []
-    for d in dokumente:
-        stand = '<span class="marke z-leer">noch nicht erzeugt</span>' if not d["html"] else \
-            f'<span class="marke z-{"gut" if d["aktuell"] else "warnung"}">{"✓" if d["aktuell"] else "?" if d["aktuell"] is None else "!"} {esc(d["vermerk"])}</span>'
-        ansehen = f'<a href="{pfad(fall.id, "dokument", d["name"])}">ansehen</a>' if d["html"] else "–"
-        holen = " · ".join(([f'<a href="/fall/{fid}/dokument/{d["name"]}.html?holen=1" download>HTML</a>'] if d["html"] else [])
-                           + ([f'<a href="/fall/{fid}/dokument/{d["name"]}.pdf" download>PDF</a>'] if d["pdf"] else [])) or "–"
-        zeilen.append([esc(d["titel"]), stand, ansehen, holen + ('' if d["pdf"] or not d["html"] else ' <span class="klein">(noch kein PDF)</span>')])
-    for name, titel, ansicht in (("indikatoren.csv", "Indikatorliste", "indikatoren"), ("Ermittlungsprotokoll.csv", "Ermittlungsprotokoll als Tabelle", "")):
-        da = (fall.pfad / "rapport" / name).is_file()
-        zeilen.append([esc(titel), '<span class="marke z-gut">✓ vorhanden</span>' if da else '<span class="marke z-leer">noch nicht erzeugt</span>',
-                       f'<a href="{pfad(fall.id, ansicht)}">Indikatoren</a>' if da and ansicht else "–",       # die Liste lässt sich in der Oberfläche ansehen
-                       f'<a href="/fall/{fid}/dokument/{name}" download>CSV</a>' if da else "–"])
-    befunde = (fall.pfad / "befunde.json").is_file()
-    zeilen.append(["Befunde, strukturiert", '<span class="marke z-gut">✓ vorhanden</span>' if befunde else '<span class="marke z-leer">noch nicht geschrieben</span>',
-                   f'<a href="{pfad(fall.id, "rapport")}">im Rapport</a>' if befunde else "–", f'<a href="/fall/{fid}/befunde.json" download>JSON</a>' if befunde else "–"])
-    h.append("<h2>Unterlagen</h2>" + tabelle(["Dokument", "Stand", "Ansehen", "Herunterladen"], zeilen, "Unterlagen", klasse="schlicht"))
+    erzeugen = ""
     if bedienbar:
         erzeugen = formulare.formular("dokumente", "", "Alle Unterlagen neu erzeugen", verborgen={"fall": fall.id, "was": "alles"}, danach="neu-laden", klasse="klein-form")
         if any(not d["html"] for d in dokumente) or veraltet:       # eine Unterlage fehlt oder ist veraltet: Erzeugen ist der nächste Schritt, der eine gefüllte Knopf
             erzeugen = erzeugen.replace('<button type="submit">', '<button type="submit" class="haupt">', 1)
-        h.append('<div class="knopfzeile">' + erzeugen
-                 + "</div><p class='klein'>Erzeugt Abschlussrapport, Ermittlungsprotokoll, PDF und Datenblätter aus dem Stand der Daten. Einzeln: unter «Bedienen».</p>")
+    h = [f'<div class="seitenkopf"><div><h1>Ergebnisse</h1>{unterlagen_stand(dokumente, bedienbar)}</div>{erzeugen}</div>']
+    zeilen = []
+    for d in dokumente:
+        knoepfe, rueckmeldung = [], ""
+        if d["html"]:
+            knoepfe.append(f'<a class="knopf" href="{pfad(fall.id, "dokument", d["name"])}">Ansehen</a>')
+            if d["pdf"]:
+                knoepfe.append(_holen(f"/fall/{fid}/dokument/{d['name']}.pdf", "PDF holen"))
+            elif bedienbar:     # das bestehende Formular «Dokumente» mit was=pdf: Es erzeugt die PDF aus den gespeicherten Dokumenten
+                # Seine Rückmeldung («Läuft … seit 0:42», ein Fehler) steht unter der Zeile, nicht im Formular: Bis zum 01.12.2026 stand sie dort,
+                # zwischen «Ansehen» und «HTML holen», und schob «PDF erzeugen» über die Zeile
+                kennung = f"ergebnis-pdf-{d['name']}"
+                knoepfe.append(formulare.formular("dokumente", "", "PDF erzeugen", verborgen={"fall": fall.id, "was": "pdf"}, danach="neu-laden",
+                                                  klasse="klein-form", ergebnis=kennung))
+                rueckmeldung = formulare.ergebnis_feld(kennung)
+            else:
+                knoepfe.append(kein_pdf(KEIN_PDF))
+            knoepfe.append(_holen(f"/fall/{fid}/dokument/{d['name']}.html?holen=1", "HTML holen"))
+        zeilen.append(_unterlage(d["titel"], unterlage_marke(d), knoepfe, rueckmeldung))
+    for name, titel, ansicht in (("indikatoren.csv", "Indikatorliste", "indikatoren"), ("Ermittlungsprotokoll.csv", "Ermittlungsprotokoll als Tabelle", "")):
+        da = (fall.pfad / "rapport" / name).is_file()
+        zeilen.append(_unterlage(titel, '<span class="marke z-gut">✓ vorhanden</span>' if da else '<span class="marke z-leer">○ noch nicht erzeugt</span>',
+                                 ([f'<a class="knopf" href="{pfad(fall.id, ansicht)}">Ansehen</a>'] if da and ansicht else [])       # die Liste lässt sich ansehen
+                                 + ([_holen(f"/fall/{fid}/dokument/{name}", "CSV holen")] if da else [])))
+    befunde = (fall.pfad / "befunde.json").is_file()
+    zeilen.append(_unterlage("Befunde, strukturiert", '<span class="marke z-gut">✓ vorhanden</span>' if befunde else '<span class="marke z-leer">○ noch nicht geschrieben</span>',
+                             [f'<a class="knopf" href="{pfad(fall.id, "rapport")}">Im Rapport</a>', _holen(f"/fall/{fid}/befunde.json", "JSON holen")] if befunde else []))
+    h.append('<h2>Unterlagen</h2><ul class="unterlagen">' + "".join(zeilen) + "</ul>")
+    if bedienbar:
+        h.append("<p class='klein'>«Alle Unterlagen neu erzeugen» erzeugt Abschlussrapport, Ermittlungsprotokoll, PDF und Datenblätter aus dem Stand der Daten. "
+                 "«PDF erzeugen» erzeugt die PDF zu Abschlussrapport und Ermittlungsprotokoll und die Datenblätter neu, mit PDF.</p>")
     h.append("<h2>Alles mitnehmen</h2><ul class='archive'>" + "".join(
-        f'<li><a class="knopf" href="/fall/{fid}/paket.zip?teile={teile}" download>{esc(titel)} (ZIP)</a><span class="klein">{esc(text)}</span></li>'
+        f'<li><a class="knopf" href="/fall/{fid}/paket.zip?teile={teile}" download>{HOLEN}{esc(titel)} (ZIP)</a><span class="klein">{esc(text)}</span></li>'
         for teile, titel, text in ARCHIVE) + "</ul>"
         "<p class='klein'>Jedes Archiv enthält die Datei INHALT.txt: jede Datei mit Grösse und Prüfsumme, dazu der Stand der Protokollkette. "
         "Die Unterlagen sind pseudonymisiert. Den Rapport mit echten Angaben gibt es unter «Bedienen», «Zurückführen»: Er bleibt ausserhalb des Projektordners.</p>")
+    if bedienbar:       # die zwei Wege weiter: einzeln erzeugen, und der Rapport mit echten Angaben
+        h.append(f'<p class="klein weitere-schritte"><a href="{pfad(fall.id, "bedienen")}">Einzeln erzeugen und Kette prüfen</a> · '
+                 f'<a href="{pfad(fall.id, "zurueck")}">Rapport zurückführen (lokal, Klartext)</a></p>')
     zeilen_s, meldungen = protokollwerkzeug.sitzungen_laden(fall.id)
     eigene = [z for z in zeilen_s if z.get("fall") == fall.id]
     sitzungen = sorted({str(z.get("sitzung") or "") for z in eigene})
@@ -1257,22 +1332,24 @@ def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
               "Abschnitt 2)"] if ausgesetzt else []) + \
             ([f"{robin} mit Beleg von Robin (geantwortet, aber nichts gesucht und nichts gelesen: Abschnitt 3)"] if robin else []) + \
             [f"{versuche} ohne Nummer (vom Gateway zurückgewiesen, von einer Berechtigung verboten oder in der Rückfrage abgelehnt: Abschnitt 4)"]
-    h.append("<h2>Protokoll der Sitzung</h2><ul>"
-             f"<li>Sitzungsprotokoll: {len(eigene)} Einträge aus {len(sitzungen)} Sitzung{'en' if len(sitzungen) != 1 else ''}. "
-             "Der Protokoll-Hook schreibt es mit: Aufträge, Werkzeugaufrufe (auch was verlangt, aber nicht ausgeführt wurde), Analysten, "
-             "Schritte über die Oberfläche, Rückfragen mit Antwort.</li>"
-             f"<li>Verlangt, aber nicht ausgeführt: {nie} {'Aufruf' if nie == 1 else 'Aufrufe'}. Davon {', '.join(davon[:-1]) + ' und ' if len(davon) > 1 else ''}"
-             f"{davon[-1]}. Sie zählen nicht als Abfrage.</li>"
-             + (f"<li>Ohne Abschluss: {offene} {'Aufruf' if offene == 1 else 'Aufrufe'}. Verlangt, aber weder beendet noch sicher abgelehnt: "
-                "Ein solcher Aufruf läuft noch, wartet auf eine Antwort oder wurde abgelehnt. Er zählt nicht als «nicht ausgeführt» "
-                "(Ermittlungsprotokoll, Abschnitt 4, Marke «ohne Abschluss»).</li>" if offene else "") +
-             # Welche Sprachmodelle mit welchem Effort gearbeitet haben und jeder Wechsel (Ermittlungsprotokoll, Abschnitt 6)
-             (f"<li>Sprachmodelle: {esc(protokollwerkzeug.modelle_kurz(protokollwerkzeug.modelle_auswerten(eigene), protokollwerkzeug.zuteilung_laden()))}</li>"
-              if eigene else "") +
-             f"<li>Verlauf aus dem Chat: {verlaeufe} Datei{'en' if verlaeufe != 1 else ''} im Arbeitsstand des Falls. Eine Lesehilfe, kein Beleg.</li>"
-             f"<li>Protokollkette der Abfragen: <span class='z-{'gut' if kette['ok'] else 'kritisch'}'>{'✓ unversehrt' if kette['ok'] else '✕ gebrochen'}</span>, "
-             f"{len(fall.eintraege())} Einträge. Lesbar aufbereitet im Ermittlungsprotokoll.</li>"
-             + "".join(f"<li class='z-kritisch'>{esc(m)}</li>" for m in meldungen) + "</ul>")
+    # Vier Zahlen als Feldliste, die Sätze als Hilfe darunter (Bauplan 8.2). Linear gelesen steht jede Zeile wie bis zum 01.12.2026 da
+    felder = [_feld("Sitzungsprotokoll", f"<b>{len(eigene)}</b> Einträge aus {len(sitzungen)} Sitzung{'en' if len(sitzungen) != 1 else ''}",
+                    "Der Protokoll-Hook schreibt es mit: Aufträge, Werkzeugaufrufe (auch was verlangt, aber nicht ausgeführt wurde), Analysten, "
+                    "Schritte über die Oberfläche, Rückfragen mit Antwort."),
+              _feld("Verlangt, aber nicht ausgeführt", f"<b>{nie}</b> {'Aufruf' if nie == 1 else 'Aufrufe'}",
+                    f"Davon {esc(', '.join(davon[:-1]) + ' und ' if len(davon) > 1 else '')}{esc(davon[-1])}. Sie zählen nicht als Abfrage.")]
+    if offene:
+        felder.append(_feld("Ohne Abschluss", f"<b>{offene}</b> {'Aufruf' if offene == 1 else 'Aufrufe'}",
+                            "Verlangt, aber weder beendet noch sicher abgelehnt: Ein solcher Aufruf läuft noch, wartet auf eine Antwort oder wurde abgelehnt. "
+                            "Er zählt nicht als «nicht ausgeführt» (Ermittlungsprotokoll, Abschnitt 4, Marke «ohne Abschluss»)."))
+    if eigene:      # welche Sprachmodelle mit welchem Effort gearbeitet haben und jeder Wechsel (Ermittlungsprotokoll, Abschnitt 6)
+        modelle, _, einzelheiten = protokollwerkzeug.modelle_kurz(protokollwerkzeug.modelle_auswerten(eigene), protokollwerkzeug.zuteilung_laden()).partition(". Einzelheiten")
+        felder.append(_feld("Sprachmodelle", esc(modelle), esc("Einzelheiten" + einzelheiten) if einzelheiten else ""))
+    felder.append(_feld("Verlauf aus dem Chat", f"<b>{verlaeufe}</b> Datei{'en' if verlaeufe != 1 else ''} im Arbeitsstand des Falls", "Eine Lesehilfe, kein Beleg."))
+    felder.append(_feld("Protokollkette der Abfragen", f"<span class='z-{'gut' if kette['ok'] else 'kritisch'}'>{'✓ unversehrt' if kette['ok'] else '✕ gebrochen'}</span>, "
+                        f"<b>{len(fall.eintraege())}</b> Einträge", "Lesbar aufbereitet im Ermittlungsprotokoll."))
+    h.append('<h2>Protokoll der Sitzung</h2><dl class="felder sitzung-felder">' + "".join(felder) + "</dl>"
+             + "".join(f'<p class="banner fehler">{esc(m)}</p>' for m in meldungen))
     return "\n".join(h)
 
 
@@ -1294,13 +1371,28 @@ def rapport_seite(fall: daten.Fall) -> str:
         merkmale = (f' data-sicherheit="{esc(f.get("sicherheit") or "")}" data-art="{esc(f.get("art") or "")}" data-indikatoren="{esc(" ".join(f.get("indikatoren") or []))}"'
                     f' data-analysten="{esc(" ".join(analysten))}" data-belege="{esc(" ".join(f.get("belege") or []))}"')
         text = text.replace(f" id='{esc(f.get('id', ''))}'>", f" id='{esc(f.get('id', ''))}'{merkmale}>", 1)
-    stand = next((d for d in fall.dokumente() if d["name"] == "Abschlussrapport"), {})
-    vermerk = ('<span class="marke z-leer">Der Abschlussrapport für die Akte ist noch nicht erzeugt.</span>' if not stand.get("html") else
-               f'<span class="marke z-{"gut" if stand["aktuell"] else "warnung"}">Abschlussrapport der Akte: {esc(stand["vermerk"])}</span>')
     fluss = json.dumps([g.get("beleg") for g in b.get("geldfluesse") or []])
     zeitachse = json.dumps([{"zeit": z.get("zeit"), "text": z.get("ereignis"), "belege": z.get("belege") or []} for z in b.get("zeitachse") or []], ensure_ascii=False)
-    return (f'<div class="rapport-leiste nicht-drucken">{vermerk} <a href="{pfad(fall.id, "dokument", "Abschlussrapport")}">gespeichertes Dokument ansehen</a></div>'
-            f'<div class="rapport" data-fall="{esc(fall.id)}" data-fluesse="{esc(fluss)}" data-zeitachse="{esc(zeitachse)}">{text}</div>')
+    return (rapport_kopf(fall) + '<div class="rapport-rahmen">'
+            f'<div class="rapport" data-fall="{esc(fall.id)}" data-fluesse="{esc(fluss)}" data-zeitachse="{esc(zeitachse)}">{text}</div></div>')
+
+
+def rapport_kopf(fall: daten.Fall) -> str:
+    """Der Seitenkopf über dem Rapport (Bauplan 8.2): links, ob der gespeicherte Abschlussrapport der Akte zum Stand der Daten passt, als Zustandsmarke
+    mit Zeichen und Wort, rechts «Gespeichertes Dokument ansehen» und «PDF holen». Der Rapport selbst folgt Wort für Wort, mit seinem eigenen Titel.
+    In der Hülle (.rapport-rahmen) setzt das Skript «Auf dieser Seite» neben den Text"""
+    stand = next((d for d in fall.dokumente() if d["name"] == "Abschlussrapport"), {})
+    if not stand.get("html"):
+        return ('<div class="seitenkopf rapport-leiste nicht-drucken"><p class="rapport-stand">'
+                '<span class="marke z-leer">○ Der Abschlussrapport für die Akte ist noch nicht erzeugt.</span></p></div>')
+    fid = quote(fall.id)
+    wort, _, grund = stand["vermerk"].partition(": ")
+    zeichen, farbe = ("✓", "gut") if stand["aktuell"] else ("?", "neutral") if stand["aktuell"] is None else ("!", "warnung")
+    pdf = (_holen(f"/fall/{fid}/dokument/Abschlussrapport.pdf", "PDF holen") if stand["pdf"] else
+           kein_pdf("Erzeugen lässt es sich unter «Ergebnisse», in der bedienbaren Oberfläche."))
+    return (f'<div class="seitenkopf rapport-leiste nicht-drucken"><p class="rapport-stand"><span class="marke z-{farbe}">{zeichen} Abschlussrapport der Akte: {esc(wort)}</span>'
+            + (f' <span class="klein">{esc(grund)}</span>' if grund else "") + "</p>"
+            f'<div class="knopfzeile"><a class="knopf" href="{pfad(fall.id, "dokument", "Abschlussrapport")}">Gespeichertes Dokument ansehen</a>{pdf}</div></div>')
 
 
 def spur_daten(fall: daten.Fall, ab: int) -> dict:

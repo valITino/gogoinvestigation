@@ -215,7 +215,17 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
   Indikator am anderen Ende ausgeblendet sind (sie trägt ihn in `data-nabe`).
 - Die Zeitachse lässt sich auf einen Zeitraum einengen.
 - Im Geldfluss führt jede Station zu ihren Einzelheiten.
-- Über dem Rapport steht, ob der gespeicherte Abschlussrapport der Akte noch zum Stand der Daten passt.
+- Im Seitenkopf über dem Rapport steht als Zustandsmarke, ob der gespeicherte Abschlussrapport der Akte noch zum Stand der
+  Daten passt («✓ Abschlussrapport der Akte: entspricht dem Stand der Daten», sonst «! … älter als die Daten» mit dem
+  Grund daneben). Rechts davon «Gespeichertes Dokument ansehen» und «PDF holen». Fehlt das PDF, steht dort «○ noch kein
+  PDF», und das Schild sagt, wo es sich erzeugen lässt.
+- Das Kennfeld am Anfang (Fall, Stand, Sachbearbeitung, Klassifizierung, Fassung) steht als eine Zeile, der Name klein vor
+  dem Wert. So beginnt «1 Das Wichtigste in Kürze» weiter oben. Wortlaut und Reihenfolge bleiben.
+- **Auf dieser Seite:** die Abschnitte des Rapports (seine `h2`) als Liste, vom Skript gebaut. Ein Eintrag rollt an den
+  Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt dabei, wie sie ist. Ab 1280 px Fensterbreite
+  (mit geschlossenem Fach) steht die Liste rechts neben dem Text und läuft beim Rollen mit. Der Abschnitt, in dem man
+  liest, ist hervorgehoben. In schmaleren Fenstern steht sie zugeklappt am Anfang des Rapports.
+- Die Filterleiste der Befunde bleibt oben stehen, solange Befunde im Bild sind. Danach rollt sie mit ihnen weg.
 
 ### 3. Datenblatt je Indikator
 
@@ -284,11 +294,19 @@ der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle.
 
 ### 6. Ergebnisse
 
-Abschlussrapport, Ermittlungsprotokoll und Datenblätter: ansehen, als HTML und PDF herunterladen, dazu
-`indikatoren.csv`, `Ermittlungsprotokoll.csv` und `befunde.json`. Bei jedem Dokument steht, ob es dem Stand der Daten
-entspricht oder älter ist und warum («seit der Erzeugung kamen 3 Protokolleinträge dazu», «befunde.json wurde seit der
-Erzeugung geändert»). Alles zusammen gibt es als Archiv, siehe «Ergebnisse und Archiv» unter «Bedienung». Die frühere
-Ansicht «Dokumente» gibt es unter ihrer Adresse weiter.
+Zuerst ein Satz zum Stand, unter dem Titel: «✓ aktuell · Alle Unterlagen entsprechen dem Stand der Daten.», «! veraltet ·
+Älter als die Daten: …» oder «○ keine · Noch keine Unterlagen erzeugt.». Dann je Unterlage eine Zeile:
+Abschlussrapport, Ermittlungsprotokoll und Datenblätter mit ihrer Zustandsmarke und den Knöpfen «Ansehen», «PDF holen» und
+«HTML holen», dazu `indikatoren.csv`, `Ermittlungsprotokoll.csv` und `befunde.json`. Ist ein Dokument älter als die Daten,
+steht der Grund neben der Marke («seit der Erzeugung kamen 3 Protokolleinträge dazu», «befunde.json wurde seit der
+Erzeugung geändert»). Fehlt das PDF, steht an seiner Stelle «○ noch kein PDF». Das Schild sagt, dass es sich in der
+bedienbaren Oberfläche erzeugen lässt. Alles zusammen gibt es als Archiv, siehe «Ergebnisse und Archiv» unter «Bedienung».
+Die frühere Ansicht «Dokumente» gibt es unter ihrer Adresse weiter.
+
+«Ansehen» öffnet das gespeicherte Dokument im Rahmen. Sein Titel ist der des Dokuments («Datenblätter (Anhang)»), rechts
+stehen «PDF holen» und «HTML holen». Der Rahmen füllt die Bühne bis unten: Gerollt wird nur das Dokument, nicht auch noch
+die Bühne. Das geht, weil die gespeicherten Dokumente im Rahmen selbst rollen. Am 01.12.2026 im Browser nachgesehen, auch
+für die Datenblätter des Musterfalls (Bauplan 5.5): Ihr Stil hebt `body{overflow:hidden}` am Ende wieder auf.
 
 ### 7. Akten
 
@@ -495,6 +513,13 @@ weder den Akten-Eingang noch den Chat.
 | 4. Ermitteln | «Ermittlung» | Pflichtquellen anwählen, wenn gewünscht. Vorgaben in den Chat, starten, zusehen. Nachrichten jederzeit, Rückfragen als Fenster. |
 | 5. Ergebnisse holen | «Ergebnisse» | Ansehen, einzeln herunterladen oder alles als ein Archiv, samt Sitzungsprotokoll. |
 | 6. Zurückführen | «Bedienen» | Der Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. |
+
+Solange ein Schritt läuft, steht unter seinem Knopf «Läuft …» und daneben die Zeit seit dem Start («seit 0:42»), jede
+Sekunde nachgeführt. Schritte, die Minuten dauern können (Unterlagen und PDF erzeugen, Kette prüfen, die Testabfrage einer
+Quelle), sagen dazu «Das kann einige Minuten dauern.». Ihr Formular trägt dafür das Merkmal `data-lang`. Ein
+Vorleseprogramm liest die Zeit nicht jede Sekunde vor: Sie ist als Zeitgeber ausgezeichnet (`role="timer"`). Steht der
+Knopf in einer Zeile neben anderen («PDF erzeugen» unter «Ergebnisse»), steht die Rückmeldung unter der Zeile: Das Formular
+nennt ihr Feld mit dem Merkmal `data-ergebnis`.
 
 ### Akten-Eingang
 
@@ -767,15 +792,25 @@ ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
 Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Belegen stehen in
 der Leiste:
 
-- **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und
-  PDF zum Herunterladen. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
-  JSON. «Alle Unterlagen neu erzeugen» ruft die Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die
-  Daten, ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt.
-- **Protokoll der Sitzung:** Zahl der Einträge, was verlangt, aber nicht ausgeführt wurde, und seit dem 30.11.2026 in
-  einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
+- **Stand:** der Satz unter dem Titel (siehe Ansicht 6). Rechts daneben «Alle Unterlagen neu erzeugen»: Es ruft die
+  Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die Daten, ist dieser Knopf der gefüllte, sonst ist
+  auf der Seite keiner gefüllt.
+- **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand und den Knöpfen «Ansehen», «PDF
+  holen», «HTML holen». Fehlt das PDF, steht in der Zeile «PDF erzeugen» (das Formular «Dokumente» mit `was=pdf`, wie
+  «alle als PDF» unter «Bedienen»: `tools/pdf.py` erzeugt die PDF zu Abschlussrapport und Ermittlungsprotokoll,
+  `tools/anhang.py` die Datenblätter neu, mit PDF). Was «PDF erzeugen» zurückmeldet, steht unter der Zeile: «Läuft …»
+  mit der Zeit rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze Breite. Name, Stand und Knöpfe bleiben
+  dabei, wo sie sind. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
+  JSON.
+- **Alles mitnehmen:** drei Archive (ZIP), darunter die Wege «Einzeln erzeugen und Kette prüfen» (nach «Bedienen») und
+  «Rapport zurückführen (lokal, Klartext)».
+- **Protokoll der Sitzung:** eine Feldliste. Links der Name, rechts die Zahl, darunter leise der Satz, der sie erklärt:
+  Einträge des Sitzungsprotokolls, was verlangt, aber nicht ausgeführt wurde, Dateien mit dem Verlauf aus dem Chat und die
+  Einträge der Protokollkette mit ihrem Stand. Dazu, wenn es sie gibt, die Aufrufe ohne Abschluss und seit dem 30.11.2026
+  in einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
   und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit). Einzelheiten stehen im
-  Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort».
-- **Alles mitnehmen:** drei Archive (ZIP).
+  Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort». Ein Vorleseprogramm liest jede Zeile als Satz («Verlangt,
+  aber nicht ausgeführt: 2 Aufrufe. Davon …»).
 
 | Archiv | Inhalt |
 |---|---|
