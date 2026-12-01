@@ -40,7 +40,8 @@ ZUSTAND = {"ok": "Treffer", "kein_treffer": "kein Treffer", "fehler": "Fehlschla
 # «passiv»: Eine gelesene Seite wurde aufgerufen, wenn auch über Tor. Was nicht ausgeführt wurde, ist weder Treffer noch Fehlschlag.
 SPUR_ART = {"auswertung": "Auswertung", "lokal": "lokale Liste", "aktiv": "aktiv", "von_hand": "von Hand", "tor": "über Tor", "robin_lokal": "Robin, lokal",
             "extern": "weiteres Werkzeug"}
-SPUR_ZEICHEN = {"ok": ("●", "gut"), "kein_treffer": ("○", "neutral"), "fehler": ("✕", "kritisch"), "abgelehnt": ("⊘", "kritisch"), "nicht_ausgefuehrt": ("⊘", "warnung")}
+# «abgelehnt» ist gelb wie überall sonst (Bauplan 10.2 Nr. 9): Es wurde nicht ausgeführt, gescheitert ist nichts. Bis zum 01.12.2026 stand es hier rot
+SPUR_ZEICHEN = {"ok": ("●", "gut"), "kein_treffer": ("○", "neutral"), "fehler": ("✕", "kritisch"), "abgelehnt": ("⊘", "warnung"), "nicht_ausgefuehrt": ("⊘", "warnung")}
 
 
 class NichtGefunden(Exception):

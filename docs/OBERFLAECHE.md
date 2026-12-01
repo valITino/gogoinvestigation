@@ -50,13 +50,14 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 | Bereich | Inhalt |
 |---|---|
 | Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
-| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». Ganz rechts, in jeder Ansicht, der Verweis «Begriffe» (`#/begriffe`, siehe «Begriffe und Zeichen»). In schmalen Fenstern steht vorne der Knopf «Menü»; unter 760 px bleibt «Begriffe» in der ersten Zeile neben dem Pfad. Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Reiter des Browsers | Das Zeichen der Oberfläche (Favicon, das kleine Bild im Reiter): ein blaues Quadrat mit weissem Fadenkreuz, in den Farben der Oberfläche, ohne Schrift. Es kommt als `favicon.svg` vom eigenen Server, wie Skript und Stil: Die Content-Security-Policy (die Regel, von wo die Seite etwas laden darf) erlaubt Bilder nur von dort (`img-src 'self'`) und musste dafür nicht gelockert werden. Seit dem 01.12.2026. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
 | Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
 | Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
 | Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
-| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
+| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund, in Gelb wie überall sonst, auch «abgelehnt» (bis zum 01.12.2026 stand es hier rot). Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
 | Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». Im Fach wird nicht gestartet: Gibt es weder eine Sitzung noch eine frühere, steht dort «Die Ermittlung ist nicht gestartet.» und der Weg «Zur Ermittlung». Im Fach ist nie ein Knopf gefüllt. |
 | Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. Der Fokus bleibt darin (Tab, Umschalt+Tab). `Esc` blendet es aus wie «Erst nachsehen» und beantwortet nichts. |
 | Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
@@ -117,7 +118,8 @@ auf demselben Rechner läuft:
 | `#/fall/<Fall-ID>/freigaben` | Die drei Freigaben: erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar: erteilen, den Untersuchungsbereich ändern, entziehen |
 | `#/neu`, `#/fall/<Fall-ID>/ermittlung`, `…/bedienen`, `…/zurueck` | Bedienung, siehe dort |
 | `#/quellen` | Verzeichnis der Quellen und Begriffe |
-| `#/arbeitsplatz` | Was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» |
+| `#/arbeitsplatz` | Dieses Fenster (Modus, Fassung), was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» und der Gefahrenbereich |
+| `#/begriffe` | Begriffe und Zeichen: was die Wörter und Zeichen der Oberfläche bedeuten. Auch im Modus «nur lesen» |
 
 Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift) und als CSV ausgeben. Ab neun Zeilen steht über ihr
 ein Feld zum Filtern mit dem Zähler und dem Knopf «CSV», kleinere Tabellen haben nur ein leises «CSV» an ihrem Fuss.
@@ -181,7 +183,11 @@ zur Abdeckung weiter unten, Befunde zum Rapport. Eine Zeile darunter nennt die A
 Massnahmen. Dann die **offenen Punkte** in drei Gruppen: Mängel (Protokollkette, fehlende oder fehlerhafte Befunde, Mängel der
 Prüfregeln), «Fehlgeschlagen, abgelehnt, nicht ausgeführt» (mit dem Beleg als Verweis) und Hinweise (Hinweise der Prüfregeln,
 Befunde ohne Gegenprüfung, Unterlagen, die älter sind als die Daten). Je Gruppe stehen fünf Zeilen da, der Rest hinter
-«alle n zeigen». Mit einer Vorgabe folgen die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
+«alle n zeigen». Dann die **Kernaussagen** aus `befunde.json`, wie im Abschlussrapport unter «1 Das Wichtigste in Kürze»:
+je Aussage der Text, die Sicherheit als Marke im Wortlaut des Rapports («Sicherheit ●●○ mittel») und die Befunde, die sie
+tragen, als Verweise an ihre Stelle im Rapport (das Schild nennt den Titel des Befunds). Gibt es noch keine Befunde, keine
+Kernaussage oder lässt sich `befunde.json` nicht lesen, sagt ein Satz, weshalb da nichts steht. Mit einer Vorgabe folgen
+die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
 Bedienbar steht am Fuss, was unter «Bedienen» sonst noch geht. Jede Zelle der Abdeckung zeigt einen von sieben
 Zuständen, als Zeichen und als Wort:
 
@@ -215,11 +221,40 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
   Indikator am anderen Ende ausgeblendet sind (sie trägt ihn in `data-nabe`).
 - Die Zeitachse lässt sich auf einen Zeitraum einengen.
 - Im Geldfluss führt jede Station zu ihren Einzelheiten.
-- Über dem Rapport steht, ob der gespeicherte Abschlussrapport der Akte noch zum Stand der Daten passt.
+- Im Seitenkopf über dem Rapport steht als Zustandsmarke, ob der gespeicherte Abschlussrapport der Akte noch zum Stand der
+  Daten passt («✓ Abschlussrapport der Akte: entspricht dem Stand der Daten», sonst «! … älter als die Daten» mit dem
+  Grund daneben). Rechts davon «Gespeichertes Dokument ansehen» und «PDF holen». Fehlt das PDF, steht dort «○ noch kein
+  PDF», und das Schild sagt, wo es sich erzeugen lässt.
+- Das Kennfeld am Anfang (Fall, Stand, Sachbearbeitung, Klassifizierung, Fassung) steht als eine Zeile, der Name klein vor
+  dem Wert. So beginnt «1 Das Wichtigste in Kürze» weiter oben. Wortlaut und Reihenfolge bleiben.
+- **Auf dieser Seite:** die Abschnitte des Rapports (seine `h2`) als Liste, vom Skript gebaut. Ein Eintrag rollt an den
+  Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt dabei, wie sie ist. Ab 1280 px Fensterbreite
+  (mit geschlossenem Fach) steht die Liste rechts neben dem Text und läuft beim Rollen mit. Der Abschnitt, in dem man
+  liest, ist hervorgehoben. In schmaleren Fenstern steht sie zugeklappt am Anfang des Rapports.
+- Die Filterleiste der Befunde bleibt oben stehen, solange Befunde im Bild sind. Danach rollt sie mit ihnen weg.
 
 ### 3. Datenblatt je Indikator
 
-Alles, was irgendeine Quelle zu diesem Indikator geliefert hat, in festen Abschnitten. Die Reihenfolge ist je Art
+Die Liste **Indikatoren** zeigt je Indikator Nummer, Bewertung des Teams, Typ, Wert, Rolle, Herkunft und die Zahl der
+Protokolleinträge, die zu ihm gehören. Darüber steht je Bewertung ein Filter mit der Zahl (im Musterfall «! Bösartig 6»,
+«~ Verdächtig 6», «✓ Unauffällig 1»), davor «alle». Er gilt zusammen mit dem Filterfeld der Tabelle. Jede Zeile führt zum
+Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite, mit jeder geprüften Schrift: Ein sehr langes Wort in
+Rolle oder Herkunft bricht notfalls im Wort um, statt die Liste über den Rand zu schieben, und der Kopf «Protokolleinträge»
+trennt mit Trennstrich («Protokoll-» / «einträge»). Am Bildschirm steht er auf einer Zeile, und die CSV-Datei nennt ihn wie bisher.
+Die Trennstelle ist ein unsichtbares Zeichen (weiches Trennzeichen, U+00AD). Wer den Kopf am Bildschirm markiert und von Hand
+kopiert, etwa in eine Tabellenkalkulation, bekommt es mit. Für eine Tabellenkalkulation ist darum «CSV» der richtige Weg.
+
+Das Datenblatt beginnt mit dem Wert gross in Festbreite, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Dann,
+ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «5 Quellen ·
+11 Belege» und darunter je Ergebnis die Zahl, «● 11 Treffer») und die Befunde, die den Indikator nennen, als kurze Verweise
+an ihre Stelle im Rapport. Gezählt werden dieselben Einträge, die der Satz «Gefragt wurden: …» unter einem leeren Abschnitt
+nennt. Eine **Auswertung** (vom Gateway aus mehreren Abfragen errechnet, gefragt wurde dafür keine Quelle) steht für sich
+darunter, bei I-01 «dazu 1 Auswertung des Gateways». Zusammen ergeben sie die Zeilen der Tabelle «Befragte Quellen».
+Darunter die **Sprungmarken**: je Abschnitt ein Verweis, der an den Abschnitt rollt und die Adresse lässt, wie sie ist.
+Vor einem Abschnitt ohne Angabe steht «○», ein Vorleseprogramm liest dort «keine Angabe». Im Anhang für die Akte bleibt
+der Kopf, wie er war: Nummer und Wert als Titel, die Bewertung des Teams darunter.
+
+Danach alles, was irgendeine Quelle zu diesem Indikator geliefert hat, in festen Abschnitten. Die Reihenfolge ist je Art
 des Indikators immer dieselbe:
 
 | Art | Abschnitte in dieser Reihenfolge |
@@ -243,7 +278,12 @@ Jede Angabe trägt vier Dinge: die Quelle, die Abfragezeit, den Beleg und die St
 (zum Beispiel `/data/attributes/country`). Mit dem Beleg und der Stelle lässt sich jeder Wert in der Rohdatei nachschlagen.
 
 - **Keine Angabe.** Hat keine Quelle zu einem Abschnitt etwas geliefert, steht «keine Angabe», und dahinter, welche
-  Quellen gefragt wurden, mit Ergebnis und Beleg.
+  Quellen gefragt wurden, mit Ergebnis und Beleg. In der Oberfläche steht ein solcher Abschnitt auf einer Zeile: links
+  sein Titel, daneben der Satz. Ebenso «Befragte Quellen» und «Befunde, die den Indikator nennen», wenn sie leer sind.
+- **Zeiten.** Neben einer Zeit steht der Wert der Quelle («(Original: 2026-09-30T06:18:00Z)»). Er bricht nie an seinen
+  Bindestrichen um, nur nach «Original:» und zwischen Datum und Uhrzeit, auch in schmalen Spalten wie «Datum» und «Zeit»
+  der Tabellen «Berichte» und «Scans». Bis zum 01.12.2026 brach dort das Datum mitten durch («2026-09-» / «30T06:18:00Z)»).
+  Auf Papier darf er umbrechen.
 - **Widerspruch.** Nennen zwei Quellen für dasselbe Feld Verschiedenes, steht «Widerspruch» dabei. Verglichen werden
   einzelne Werte: Zahlen als Zahl (AS64500 und 64500 sind dasselbe), Zeiten als Zeitpunkt, Texte ohne Gross- und
   Kleinschreibung und ohne Satzzeichen. Steckt der eine Text ganz im andern («Beispiel Hosting AG» und
@@ -273,27 +313,70 @@ Quelle sagt, und die Rohdatei. Ergebnis und Kettenprüfung stehen als Marke nur 
 Ergebnis nicht nochmals, und bei der Rohdatei steht die Prüfung in Worten. Der Weg zurück heisst beim Namen, zum Beispiel
 «zurück zu Beleg P-0007».
 
-Je Abfrage der Protokolleintrag, die Rohdatei, ihre Grösse, ihre Prüfsumme und die Auskunft, ob sie noch zur
-Protokollkette passt. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle.
+Die **Rohdatei** (`…/roh/<Beleg>`) nennt im Seitenkopf als Zustandsmarke, ob sie noch zur Protokollkette passt, daneben
+Quelle, Ziel und Form, rechts den Weg zum Beleg. Dann folgt gleich ihr Inhalt. Darüber, zugeklappt unter «Eintrag im
+Protokoll und Prüfsumme»: die Rohdatei mit Grösse, Prüfsumme laut Protokoll und der Prüfung in Worten, und der
+Protokolleintrag. Gedruckt steht beides offen da. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder
+als Bild, CSV als Tabelle.
 Eine Rohdatei, die nach der Abfrage verändert wurde, ist rot markiert: in der Ansicht, in der Fallübersicht und in der Arbeitsspur.
 
 ### 5. Suche
 
 Sucht im ganzen Fall: Indikatoren, Befunde, Protokoll (Quelle, Werkzeug, Ziel, Zweck, Fehlermeldung) und den Inhalt
-der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle.
+der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle. Über den Treffern steht je Ort ein Filter mit der Zahl
+(im Musterfall für «203.0.113.7»: «Indikator 1», «Befund 6», «Protokoll 17», «Rohdaten 22»), davor «alle». Ein zweites
+Filterfeld gibt es dort nicht: Das Suchfeld ist der Filter. «CSV» steht leise am Fuss der Treffer. Die Treffer nutzen die
+ganze Breite der Mitte, wie die Liste der Indikatoren. Kennungen in «Treffer» und «Auszug» (eine Fall-ID wie
+MUSTER-2025-017, B-14, P-0093, I-01) brechen am Bildschirm nie um, auch nicht an ihren Bindestrichen. Bis zum 01.12.2026
+stand im Titel von B-14 «… im Fall MUSTER-2025-» / «017 vor». Eine Fall-ID in Kleinbuchstaben wird dabei nicht erkannt.
 
 ### 6. Ergebnisse
 
-Abschlussrapport, Ermittlungsprotokoll und Datenblätter: ansehen, als HTML und PDF herunterladen, dazu
-`indikatoren.csv`, `Ermittlungsprotokoll.csv` und `befunde.json`. Bei jedem Dokument steht, ob es dem Stand der Daten
-entspricht oder älter ist und warum («seit der Erzeugung kamen 3 Protokolleinträge dazu», «befunde.json wurde seit der
-Erzeugung geändert»). Alles zusammen gibt es als Archiv, siehe «Ergebnisse und Archiv» unter «Bedienung». Die frühere
-Ansicht «Dokumente» gibt es unter ihrer Adresse weiter.
+Zuerst ein Satz zum Stand, unter dem Titel: «✓ aktuell · Alle Unterlagen entsprechen dem Stand der Daten.», «! veraltet ·
+Älter als die Daten: …» oder «○ keine · Noch keine Unterlagen erzeugt.». Dann je Unterlage eine Zeile:
+Abschlussrapport, Ermittlungsprotokoll und Datenblätter mit ihrer Zustandsmarke und den Knöpfen «Ansehen», «PDF holen» und
+«HTML holen», dazu `indikatoren.csv`, `Ermittlungsprotokoll.csv` und `befunde.json`. Ist ein Dokument älter als die Daten,
+steht der Grund neben der Marke («seit der Erzeugung kamen 3 Protokolleinträge dazu», «befunde.json wurde seit der
+Erzeugung geändert»). Fehlt das PDF, steht an seiner Stelle «○ noch kein PDF». Das Schild sagt, dass es sich in der
+bedienbaren Oberfläche erzeugen lässt. Alles zusammen gibt es als Archiv, siehe «Ergebnisse und Archiv» unter «Bedienung».
+Die frühere Ansicht «Dokumente» gibt es unter ihrer Adresse weiter.
+
+«Ansehen» öffnet das gespeicherte Dokument im Rahmen. Sein Titel ist der des Dokuments («Datenblätter (Anhang)»), rechts
+stehen «PDF holen» und «HTML holen». Der Rahmen füllt die Bühne bis unten: Gerollt wird nur das Dokument, nicht auch noch
+die Bühne. Das geht, weil die gespeicherten Dokumente im Rahmen selbst rollen. Am 01.12.2026 im Browser nachgesehen, auch
+für die Datenblätter des Musterfalls (Bauplan 5.5): Ihr Stil hebt `body{overflow:hidden}` am Ende wieder auf.
 
 ### 7. Akten
 
-Was im Eingang des Falls liegt: jedes Dokument mit dem Stand der PII-Prüfung (geprüft, übersteuert, nicht geprüft) und
-der Grösse. Im Modus «nur lesen» ist das alles. Bedienbar steht darüber der Akten-Eingang, siehe «Bedienung».
+Was im Eingang des Falls liegt: jedes Dokument mit dem Stand der PII-Prüfung (geprüft, übersteuert, nicht geprüft), der
+Zeit der Prüfung («12.11.2026 08:56», Sekunden und Original im Schild) und der Grösse. Im Modus «nur lesen» ist das alles.
+Bedienbar steht darüber die Leiste mit den Schritten für die Auswahl und darunter «Weitere Akten aufnehmen» mit dem
+Akten-Eingang, siehe «Bedienung».
+
+### 8. Begriffe und Zeichen
+
+Die Ansicht `#/begriffe` (Verweis «Begriffe» rechts in der Kopfzeile, in jeder Ansicht, auch im Modus «nur lesen») erklärt
+die Wörter und Zeichen der Oberfläche in einfachen Worten. Sie hat zwei Tabellen: **Begriffe** (dieselbe Tabelle steht weiter
+unter «Quellen») und **Zeichen**. Ein Zustand steht in der Oberfläche immer als Zeichen und Wort da, nie als Farbe allein.
+Jedes Zeichen hat eine Bedeutung, und kein Zeichen bedeutet zweierlei. Die Form trennt, was dasselbe Zeichen trägt: eine
+Pille ohne Rand sagt etwas (Zustand), mit gestricheltem Umriss heisst sie «noch nicht». In der Ansicht steht neben jedem
+Zeichen, wie es aussieht:
+
+| Zeichen | Bedeutung | Wörter dazu | Form |
+|---|---|---|---|
+| ✓ | in Ordnung, erfüllt | bereit, erteilt, erfüllt, erledigt, abgeschlossen, unversehrt, passt zur Kette, entspricht dem Stand, nicht auf der Sperrliste, Unauffällig | Pille, grün |
+| ● | Treffer. Im Rapport als «●●○» die Sicherheit (fest, aus dem Generator) | Treffer | Pille, grün |
+| ○ | nichts da. Als Ergebnis: kein Treffer (gefüllt, grau). Als «noch nicht»: gestrichelter Umriss | kein Treffer; nicht erteilt, offen, Schlüssel fehlt, nicht begonnen, ohne Akten, nicht abgeschlossen | Pille, grau gefüllt oder gestrichelt |
+| ✕ | Fehlschlag, Mangel | Fehlschlag, Personendaten, nicht geprüft, Kette gebrochen, abgebrochen | Pille, rot |
+| ⊘ | nicht ausgeführt | abgelehnt, nicht ausgeführt, auf der Sperrliste (rot) | Pille, gelb (Sperrliste rot) |
+| ! | braucht dich, Achtung | wartet auf dich, Hinweis, Risiko übernommen, übersteuert, veraltet. Fest aus dem Generator: Bösartig (rot) | Pille, gelb (Bösartig rot) |
+| ~ | Verdächtig (fest, aus dem Generator) | Verdächtig | Pille, gelb |
+| ? | nicht feststellbar | Unbekannt, Stand nicht feststellbar | Pille, grau |
+| – | geht nicht | nicht lesbar, Quelle nicht eingerichtet | gestrichelt |
+| · | nicht abgefragt | nicht abgefragt (Zelle der Abdeckung) | Zelle |
+| ⏻ | ausgeschaltet | ausgeschaltet | gestrichelt |
+| ‖ | steht still, lässt sich fortsetzen | angehalten | Pille, grau |
+| (Punkt) | läuft. Kein Schriftzeichen: ein gezeichneter Punkt, der pulsiert (bei reduzierter Bewegung steht er still) | läuft | Pille, grau, Punkt grün |
 
 ## Darsteller: Wie aus einer Rohantwort eine Ansicht wird
 
@@ -496,6 +579,13 @@ weder den Akten-Eingang noch den Chat.
 | 5. Ergebnisse holen | «Ergebnisse» | Ansehen, einzeln herunterladen oder alles als ein Archiv, samt Sitzungsprotokoll. |
 | 6. Zurückführen | «Bedienen» | Der Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. |
 
+Solange ein Schritt läuft, steht unter seinem Knopf «Läuft …» und daneben die Zeit seit dem Start («seit 0:42»), jede
+Sekunde nachgeführt. Schritte, die Minuten dauern können (Unterlagen und PDF erzeugen, Kette prüfen, die Testabfrage einer
+Quelle), sagen dazu «Das kann einige Minuten dauern.». Ihr Formular trägt dafür das Merkmal `data-lang`. Ein
+Vorleseprogramm liest die Zeit nicht jede Sekunde vor: Sie ist als Zeitgeber ausgezeichnet (`role="timer"`). Steht der
+Knopf in einer Zeile neben anderen («PDF erzeugen» unter «Ergebnisse»), steht die Rückmeldung unter der Zeile: Das Formular
+nennt ihr Feld mit dem Merkmal `data-ergebnis`.
+
 ### Akten-Eingang
 
 Der Akten-Eingang nimmt den Rapport und seine Beilagen auf, bevor es einen Fall gibt («Neuer Fall»), und weitere
@@ -504,6 +594,13 @@ Ordner mit Unterordnern oder ein ZIP. Die Knöpfe «Dateien wählen» und «Ordn
 
 Was hochgeladen ist, liegt im Speicher der Oberfläche und nirgends sonst, bis es in einen Fall aufgenommen oder entfernt
 wird. Wird die Oberfläche beendet, ist der Akten-Eingang leer.
+
+**«Neuer Fall»** nennt unter dem Titel die drei Schritte: «1 Akten hineinziehen · 2 Prüfen und nachbessern · 3 Fall
+anlegen». Der erreichte steht dunkel und fett: 1, solange der Akten-Eingang leer ist, 2 mit Dateien, von denen keine
+bereit ist, 3, sobald eine bereit ist. Das Formular «Fall anlegen» (Fall-ID, Titel, Kürzel, Auftrag) steht von Anfang an
+da. Solange keine Datei hochgeladen ist, sind Felder und Knopf gesperrt, und daneben steht der Grund: «Zuerst Akten
+hineinziehen». Gefüllt (blau) ist der Knopf erst, wenn eine Datei bereit ist: Vorher legte er keinen Fall an. Wo
+Klartext und Zuordnungstabellen liegen, steht zugeklappt unter **«Wo die Dateien liegen»**.
 
 | Format | Wie es gelesen wird |
 |---|---|
@@ -565,11 +662,24 @@ danach die Marke «Risiko übernommen» mit Kürzel und Begründung, und «In de
 - Am Terminal gibt es dasselbe weiterhin mit `--trotzdem "Begründung" --durch "Kürzel"` und einer Eingabe von Hand. Ein
   Agent kann es auf keinem der beiden Wege: Die Oberfläche verlangt das Geheimnis, das Terminal einen Menschen.
 
-**Was im Fall liegt.** Unter «Akten» steht auch der Eingang des Falls. Gewählte Dokumente lassen sich entfernen (mit
-«Durch» und «Grund», das Register hält es fest) oder in einen anderen Fall verschieben (dort mit PII-Prüfung
-aufgenommen, hier entfernt). Liegt dort schon ein Dokument gleichen Namens, kommt das verschobene unter der nächsten
-freien Nummer an. Ein Dokument, das jemand von Hand in den Eingang kopiert hat, erscheint als «nicht geprüft»: Es lässt
-sich nachträglich prüfen oder entfernen. Von seinem Namen bleibt nach dem Entfernen nichts im Register, nur die Prüfsumme.
+**Was im Fall liegt.** «Akten» zeigt zuerst den Eingang des Falls («Im Fall»), danach «Weitere Akten aufnehmen» mit
+dem Akten-Eingang. Über der Tabelle «Im Fall» steht eine Leiste wie im Akten-Eingang: «Nachträglich prüfen» (nur, wenn
+etwas ungeprüft ist), «Nachbessern», «Entfernen», «Verschieben». Ohne Auswahl sind die Knöpfe aus. Braucht ein Schritt
+Angaben, klappt sein Knopf darunter ein Feld auf, mit demselben Formular wie bisher; Esc klappt es wieder zu. Gewählte
+Dokumente lassen sich entfernen (mit «Durch» und «Grund», das Register hält es fest, die Rückfrage ist rot) oder in einen
+anderen Fall verschieben (dort mit PII-Prüfung aufgenommen, hier entfernt, die Rückfrage ist rot). Liegt dort schon ein Dokument
+gleichen Namens, kommt das verschobene unter der nächsten freien Nummer an. Ein Dokument, das jemand von Hand in den
+Eingang kopiert hat, erscheint als «nicht geprüft»: Es lässt sich nachträglich prüfen oder entfernen. Von seinem Namen
+bleibt nach dem Entfernen nichts im Register, nur die Prüfsumme. Wann ein Dokument geprüft wurde, steht als
+«12.11.2026 08:56» in der Zeit des Arbeitsplatzes; Sekunden und den Wert aus dem Register nennt das Schild beim Zeiger
+und beim Fokus.
+
+**Getipptes bleibt.** Lädt dieselbe Ansicht neu, etwa nach dem Hochladen einer weiteren Datei, nach einem Schritt im
+Akten-Eingang oder einem Entscheid auf dem Bildschirm «Pseudonymisieren», stehen getippte Angaben, Auswahlfelder und
+Haken der Formulare danach wieder da, ebenso, was aufgeklappt war. Nicht wieder da ist, was eben abgeschickt wurde.
+Gemerkt wird nur im Skript des Fensters, für die Dauer des Neuladens: nie im Speicher des Browsers (`sessionStorage`,
+`localStorage`) und nie in einem Cookie, denn auf diesen Bildschirmen stehen Personendaten. Passwortfelder (Schlüssel)
+und verborgene Felder liest das Skript dafür nie.
 
 Grenzen des Akten-Eingangs: 60 MB je Datei, 600 MB und 2000 Dateien je Eingang.
 
@@ -598,7 +708,14 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
   über dessen Zuordnungstabelle.
 - **«Übernehmen»** schickt das Ergebnis durch die PII-Prüfung. Besteht es, ersetzt es die Datei im Akten-Eingang, und der
   Klartext verlässt den Speicher. Besteht es nicht, bleibt alles, wie es war, und die Seite zeigt die Stellen maskiert.
-- **«Abbrechen»** lässt die Datei, wie sie war.
+  «Übernehmen» ist der gefüllte Knopf und klebt mit «Abbrechen» am Fuss der rechten Spalte: Er ist zu sehen, wie weit die
+  Spalte auch gerollt ist, auch in einem niedrigen Fenster oder bei 200 % gleich nach dem Öffnen. Dort ist die Spalte
+  zuerst niedrig, im äussersten Fall nur so hoch wie ihr Fuss, und wächst, sobald die Seite rollt. Die rechte Spalte
+  rollt für sich und behält ihre Stelle, wenn der Bildschirm nach einem Entscheid neu lädt. Sind noch Kandidaten offen,
+  fragt «Übernehmen» vorher nach («Übernehmen, obwohl 30 Kandidaten noch offen sind?»).
+- **«Abbrechen»** lässt die Datei, wie sie war, und verwirft alle Entscheide dieses Bildschirms. Deshalb fragt es vorher
+  nach, rot: «Alle Entscheide verwerfen?». Der Knopf zum Bestätigen heisst «Entscheide verwerfen», der Fokus steht auf
+  «Abbrechen».
 - Die Zuordnungstabelle entsteht in der Ablage ausserhalb des Projekts, sobald die Akten in den Fall aufgenommen sind
   (`<Ablage>/<Fall-ID>/zuordnung.csv`). Sie enthält, was hier ersetzt wurde. Platzhalter von anderer Hand kennt sie
   nicht: Für sie gilt die Zuordnung, die im Haus geführt wird.
@@ -782,16 +899,26 @@ ist darin schon etwas gewählt oder getippt, ersetzt es sich nicht von selbst.
 Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Wege zu Rapport, Indikatoren und Belegen stehen in
 der Leiste:
 
-- **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand, zum Ansehen und als HTML und
-  PDF zum Herunterladen. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
-  JSON. «Alle Unterlagen neu erzeugen» ruft die Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die
-  Daten, ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt.
-- **Protokoll der Sitzung:** Zahl der Einträge, was verlangt, aber nicht ausgeführt wurde, und seit dem 30.11.2026 in
-  einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
-  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit oder einer Abweisung wegen Nutzungsguthaben).
-  Einzelheiten stehen im
-  Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort».
-- **Alles mitnehmen:** drei Archive (ZIP).
+- **Stand:** der Satz unter dem Titel (siehe Ansicht 6). Rechts daneben «Alle Unterlagen neu erzeugen»: Es ruft die
+  Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die Daten, ist dieser Knopf der gefüllte, sonst ist
+  auf der Seite keiner gefüllt.
+- **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand und den Knöpfen «Ansehen», «PDF
+  holen», «HTML holen». Fehlt das PDF, steht in der Zeile «PDF erzeugen» (das Formular «Dokumente» mit `was=pdf`, wie
+  «alle als PDF» unter «Bedienen»: `tools/pdf.py` erzeugt die PDF zu Abschlussrapport und Ermittlungsprotokoll,
+  `tools/anhang.py` die Datenblätter neu, mit PDF). Was «PDF erzeugen» zurückmeldet, steht unter der Zeile: «Läuft …»
+  mit der Zeit rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze Breite. Name, Stand und Knöpfe bleiben
+  dabei, wo sie sind. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
+  JSON.
+- **Alles mitnehmen:** drei Archive (ZIP), darunter die Wege «Einzeln erzeugen und Kette prüfen» (nach «Bedienen») und
+  «Rapport zurückführen (lokal, Klartext)».
+- **Protokoll der Sitzung:** eine Feldliste. Links der Name, rechts die Zahl, darunter leise der Satz, der sie erklärt:
+  Einträge des Sitzungsprotokolls, was verlangt, aber nicht ausgeführt wurde, Dateien mit dem Verlauf aus dem Chat und die
+  Einträge der Protokollkette mit ihrem Stand. Dazu, wenn es sie gibt, die Aufrufe ohne Abschluss und seit dem 30.11.2026
+  in einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
+  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit oder einer Abweisung wegen
+  Nutzungsguthaben). Einzelheiten stehen im
+  Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort». Ein Vorleseprogramm liest jede Zeile als Satz («Verlangt,
+  aber nicht ausgeführt: 2 Aufrufe. Davon …»).
 
 | Archiv | Inhalt |
 |---|---|
@@ -809,7 +936,8 @@ Für ein Dokument, das schon im Fall liegt und in dem noch eine geschützte Anga
 eine Meldung der Ermittlung: Sie verwendet die Angabe nicht, nennt die Stelle (Dokument und Zeile) und trägt sie in
 `arbeitsstand/klartext.json` ein. Die Ansicht «Ermittlung» zeigt die Meldung.
 
-1. Unter «Akten» das Dokument auswählen und **«Gewählte nachbessern»** öffnen, Kürzel eintragen, «Zum Nachbessern holen»
+1. Unter «Akten», «Im Fall», das Dokument auswählen und in der Leiste «Nachbessern» drücken: Das Feld
+   **«Gewählte nachbessern»** klappt auf. Kürzel eintragen, «Zum Nachbessern holen»
    (`eingang_nachbessern`). Das Dokument kommt in den Akten-Eingang dieses Falls. Im Fall bleibt es vorerst liegen.
 2. Im Akten-Eingang «pseudonymisieren»: Das Dokument öffnet sich auf dem lokalen Bildschirm, die Fundstellen sind
    markiert. Ersetzen, was ersetzt sein muss, und übernehmen.
@@ -826,7 +954,7 @@ lesen soll. Solange die geschützte Angabe im Akten-Eingang noch dasteht, ersetz
 |---|---|---|
 | **Freigaben** | Aktive Massnahmen, Dark Web und Kontoabfragen per Klick, mit «Durch» und «Grundlage». Eigene Ansicht «Freigaben» (`…/freigaben`), dieselben Karten unter «Bedienen». «Freigabe entziehen» fragt vorher nach: In der Fallakte steht danach nicht mehr, wer sie erteilt hat und auf welcher Grundlage. Im Modus «nur lesen» zeigt die Ansicht die Karten ohne Formular. | `tools/fall.py` (Funktion `freigabe_setzen`) |
 | **Pflichtquellen** | In der Ansicht «Ermittlung»: Quellen, die die Ermittlung abfragen muss. Siehe oben. | `tools/fall.py` (Funktion `pflichtquellen_setzen`) |
-| **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. | `tools/beleg.py` |
+| **Abklärung von Hand** | Formular für Indikator, Quelle, Zeit und Wortlaut. Der Eintrag geht in die Kette und ist als «von Hand erfasst» gekennzeichnet. «Beleg erfassen» fragt vorher nach: Ein Eintrag in der Kette lässt sich nicht mehr entfernen. | `tools/beleg.py` |
 | **Dokumente** | Abschlussrapport, Ermittlungsprotokoll, Datenblätter und PDF einzeln neu erzeugen, Kette prüfen. Die Seite zeigt die Ausgabe des Werkzeugs. | `tools/rapport.py`, `protokoll.py`, `anhang.py`, `pdf.py`, `audit_pruefen.py` |
 | **Zurückführen** | Der fertige Rapport mit echten Angaben, lokal, mit der Zuordnungstabelle. | `tools/reidentifizieren.py` |
 | **Fall löschen** | Nur, solange nichts abgefragt wurde: keine Protokolleinträge, keine Rohdaten, keine Befunde. Nie der Musterfall. Für eine falsche Fall-ID. | `tools/fall.py` (Funktion `loeschen`) |
@@ -841,8 +969,12 @@ keinem Sitzungsprotokoll, ihr Ergebnis steht in `.env`.
 
 Die Seite **«Quellen»** zeigt jede Quelle des Gateways mit ihrem Stand: bereit, bereit und gedrosselt, Schlüssel fehlt
 oder ausgeschaltet. Darüber stehen drei Zahlen, eine Suche (Name der Quelle, Variable oder Werkzeug) und ein Filter
-nach Stand. Unter «Einzelheiten» stehen je Quelle ihre Werkzeuge, nötige Freigaben, Hinweise und woher der Schlüssel
-kommt. Im Modus «nur lesen» ist das alles.
+nach Stand. Die Zeile einer Quelle nennt ihren Namen, den Stand und, bedienbar, die Knöpfe. Unter «Einzelheiten und
+Schlüssel» (bei einer Quelle ohne Schlüssel «Einzelheiten») stehen je Quelle zuerst der Name der Variablen und ob ein
+Schlüssel eingetragen ist (bis zum 01.12.2026 stand das in jeder Zeile), dann ihre Werkzeuge, nötige Freigaben, Hinweise
+und woher der Schlüssel kommt. Zuunterst steht unter «Lokale Listen» der Stand der Etikettenliste für Krypto-Adressen:
+Stand, Datum («vom 05.11.2026»), Zahl der Einträge, Prüfsumme und, solange sie fehlen, der Hinweis auf die Massenlisten
+(Zahlen mit Tausenderzeichen, bis zum 01.12.2026 «vom 2026-11-05» und «481322 Adressen»). Im Modus «nur lesen» ist das alles.
 
 Bedienbar kommt dazu:
 
@@ -854,6 +986,22 @@ Bedienbar kommt dazu:
 | **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer der laut Anbieter 10 Aufrufe im Monat), fragt die Oberfläche vorher nach. |
 | **Kontingent** | Bei Shodan und urlscan.io ein eigener Knopf neben der Testabfrage: Er liest Paket und Rest des Schlüssels, ohne etwas zu verbrauchen. Was jeder Schlüssel kann und kostet, steht in [QUELLEN.md, «Schlüssel und Kontingente»](QUELLEN.md#schlüssel-und-kontingente). |
 | **Ausschalten, einschalten** | Trägt die Quelle in `OSINT_QUELLEN_AUS` ein oder nimmt sie heraus. Ihr Schlüssel bleibt stehen. |
+
+**Nach dem Eintragen.** Die Meldung oben («Der Schlüssel für VirusTotal ist eingetragen …») bleibt stehen, bis sie
+jemand schliesst, und trägt den Knopf **«Testabfrage starten»**: Er schickt die Testabfrage der Zeile ab wie ein Klick
+darauf, mit ihrer Rückfrage, wenn sie ein knappes Kontingent kostet. Bis in diesem Browserfenster eine Testabfrage dieser
+Quelle gelingt, steht in ihrer Zeile neben dem Stand **«! eingetragen, noch nicht getestet»**, auch nach dem Neuladen des
+Fensters (F5). Gemerkt wird dafür nur der Name der Quelle, nie der Schlüssel, im Speicher dieses Browserfensters
+(`sessionStorage`, Eintrag `quellen-ungetestet`: Er gilt nur für dieses Fenster und verschwindet mit ihm). Die Marke steht
+nur bei einer Quelle, die eine Testabfrage hat. Bei einer ohne (RapidAPI Telegram) kommt die Meldung ohne den Knopf, und
+gemerkt wird nichts. Fehlt der Schlüssel wieder, ist auch die Marke weg. Eine ausgeschaltete Quelle zeigt sie erst nach
+dem Einschalten wieder. Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet («Läuft … seit 0:12», das
+Ergebnis, ein Fehler), steht unter der Zeile; Name, Stand und Knöpfe bleiben, wo sie sind (wie «PDF erzeugen» auf
+«Ergebnisse»). Die Rückfrage vor einer knappen Testabfrage hat die Frage als Titel («Die Testabfrage bei Chainabuse
+ausführen?»), darunter, was sie kostet.
+
+**Läuft eine Ermittlung**, die diese Oberfläche gestartet hat, steht oben die Auskunft «Eine laufende Ermittlung nutzt
+einen neuen Schlüssel erst nach ihrem nächsten Start.» (siehe «Ab wann es gilt»).
 
 **Was für Schlüssel gilt**
 
@@ -897,17 +1045,31 @@ und bei Quellen, die nur mit Schlüssel laufen. Acht Quellen haben keinen. Die S
 | Krypto-Kurse | Die Blockchain-Werkzeuge rechnen mit ihr den Gegenwert einer Zahlung am Stichtag. |
 | GraphSense TagPacks | Das ist eine Liste im Projekt, keine Abfrage. |
 
-**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen oder beenden, fragen in einem Fenster der
-Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen heisst wie
-der Schritt und ist rot. Der Fokus steht auf «Abbrechen», die Tabulatortaste bleibt im Fenster, Esc und ein Klick
-daneben brechen ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster.
+**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen, verwerfen oder beenden, fragen in einem
+Fenster der Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen
+heisst wie der Schritt und ist rot. Rechts stehen «Abbrechen», dann der Schritt (bis zum 01.12.2026 umgekehrt). Der Fokus
+steht auf «Abbrechen», die Tabulatortaste bleibt im Fenster und geht in derselben Reihenfolge, Esc und ein Klick daneben
+brechen ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster. Seit dem 01.12.2026
+fragen auch «Verschieben» im Eingang eines Falls (rot: Es nimmt die Dokumente aus diesem Fall), «Abbrechen» beim
+Pseudonymisieren (rot: Es verwirft alle Entscheide) und «Beleg erfassen» nach. Was sich nicht zurücknehmen lässt, aber
+nichts entfernt, wie «Beleg erfassen» (der Eintrag lässt sich danach nicht mehr entfernen), fragt in Blau, und der Fokus
+steht auf dem Schritt. Ebenso blau fragen «Freigabe erteilen» und «Übernehmen», solange Kandidaten offen sind.
 
 ### Arbeitsplatz: alles abschalten
 
-Die Seite «Arbeitsplatz» zeigt, was zum Arbeitsplatz gehört und gerade läuft: die Oberfläche, laufende Ermittlungen,
-Web-Check, Robin und Tor, wenn der Arbeitsplatz es als Proxy nutzt. Im Modus «nur lesen» ist das alles.
+Die Seite «Arbeitsplatz» hat vier Blöcke, in dieser Reihenfolge (seit dem 01.12.2026):
 
-Bedienbar steht darunter der Knopf **«Alles abschalten»**. Nach einer Rückfrage geschieht in dieser Reihenfolge:
+| Block | Was darin steht |
+|---|---|
+| **Dieses Fenster** | Der Modus: «bedienbar» (dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern), «Dieses Fenster liest nur» (die Oberfläche ist bedienbar, aber dieses Fenster hat das Geheimnis des Starts nicht) oder «nur lesen». Die Fassung des Arbeitsplatzes, wie am Fuss der Leiste, mit dem Hinweis, wenn im Repository eine neuere liegt. Darunter «Schutz dieser Oberfläche». |
+| **Was läuft** | Die Oberfläche, laufende Ermittlungen, Web-Check, Robin und Tor, wenn der Arbeitsplatz es als Proxy nutzt. |
+| **Alles abschalten** | Bedienbar der Knopf. Die Befehle für das Terminal stehen zugeklappt unter «Am Terminal», jeder auf einer Zeile: Ein Befehl bricht nie zwischen «python3» und dem Werkzeug um. |
+| **Gefahrenbereich** | Ein Block mit rotem Rand: «Arbeitsplatz löschen» und «Vollständig deinstallieren», je eingeklappt wie bisher. Auch hier stehen die Befehle unter «Am Terminal». Pfade (Sicherung, Ablage, Projektordner) stehen in Festbreite, auch im Grund, weshalb sich der Arbeitsplatz nicht löschen lässt. |
+
+Im Modus «nur lesen» zeigt die Seite dieselben Blöcke ohne Knöpfe und sagt, wo es geht: in der bedienbaren Oberfläche
+oder am Terminal.
+
+Bedienbar steht unter «Alles abschalten» der Knopf **«Alles abschalten»**. Nach einer Rückfrage geschieht in dieser Reihenfolge:
 
 1. Jede laufende Ermittlung wird angehalten. Im Sitzungsprotokoll ihres Falls steht «Ermittlung angehalten» mit dem
    Grund. Sie lässt sich später fortsetzen.
@@ -981,7 +1143,7 @@ Wer auch das entfernen will: «Vollständig deinstallieren», gleich darunter.
 nur löschen, solange in ihm nichts abgefragt wurde. Dieselbe Regel gilt hier: Was abgefragt wurde, verlässt den Rechner
 nicht, es zieht in die Sicherung um. Wer auch die Sicherung nicht mehr braucht, entfernt sie selbst und bewusst.
 
-**Wann der Abschnitt keinen Knopf zeigt.** Dann steht an seiner Stelle der Grund, und es lässt sich nichts auslösen:
+**Wann der Abschnitt keinen Knopf zeigt.** Dann steht an seiner Stelle der Grund (Pfade darin in Festbreite), und es lässt sich nichts auslösen:
 
 | Grund | Warum das anhält |
 |---|---|
@@ -1087,7 +1249,9 @@ geklappt» ebenfalls.
 
 **Die Seite**
 
-- Drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen.
+- Eine Zeile mit drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen
+  («✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 2 Einträge aus früheren Läufen»). Gibt es Fehler in diesem
+  Lauf, steht ihre Zahl rot mit «✕» (bis zum 01.12.2026 drei Kacheln).
 - **Alles kopieren** legt das ganze Protokoll als Text in die Zwischenablage. **Als Datei speichern** gibt denselben
   Text als Datei, mit Datum und Zeit im Namen (`fehlerprotokoll-20261119-141022.txt`). Der Text beginnt mit einem Kopf:
   Datum, System, Version von Python, ob Claude Code bereit ist, was die Bereiche bedeuten und wie bereinigt wurde. So

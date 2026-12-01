@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 225 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 233 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -697,50 +697,58 @@ python3 tools/oberflaeche.py MUSTER-2026-001     # öffnet gleich diesen Fall
 
 Ein Befehl, auf Linux, macOS und Windows. Dahinter steht ein kleiner Server in Python, der nur die
 Standardbibliothek braucht: kein Bauschritt, kein zusätzliches Paket, kein Internet. Beenden mit Strg+C, oder mit
-«Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor),
-und hält mit einem Knopf alles an. Eingeklappt darunter steht «Arbeitsplatz löschen»: Es entfernt den Arbeitsplatz von diesem
-Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
+«Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, ob dieses Fenster ändern darf und welche Fassung auf dem
+Rechner liegt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor), und hält mit einem Knopf alles an. Befehle für
+das Terminal stehen dort zugeklappt unter «Am Terminal». Im Gefahrenbereich darunter steht eingeklappt «Arbeitsplatz
+löschen»: Es entfernt den Arbeitsplatz von diesem Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
 Einrichtung im System installiert hat und was Claude Code zu diesem Ordner führt. Siehe [Abschalten und einschalten](#einrichten),
 «Alles löschen» und «Vollständig deinstallieren» gleich danach.
 
 ![Fallübersicht mit Kennzahlen, Schritten und Arbeitsspur](docs/bilder/oberflaeche-uebersicht.png)
 
 Links die Leiste in drei festen Gruppen: oben die Fälle, dazwischen der offene Fall (Ablauf, dann Nachschlagen), unten
-Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall und den Knöpfen zum Fach,
+Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall, den Knöpfen zum Fach und,
+in jeder Ansicht, dem Verweis «Begriffe» (`#/begriffe`: was die Wörter und Zeichen der Oberfläche bedeuten),
 darunter das Fallband: wie der Fall steht, ein Satz zur Lage und ein Knopf zum nächsten Schritt, aufgeklappt mit
 Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet: die Arbeitsspur (das Abfrageprotokoll,
 laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
 Oberfläche bedienbar ist, der Chat zur Ermittlung. In schmalen Fenstern liegen Leiste und Fach als Lade über der Mitte.
 
-**Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte und die Abdeckung
-Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind so sichtbar wie ein Treffer:
+**Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte, die Kernaussagen des
+Rapports (je mit Sicherheit und dem Weg zu den Befunden) und die Abdeckung Indikator × Quelle. «Kein Treffer», Fehlschlag
+und «nicht abgefragt» sind so sichtbar wie ein Treffer:
 
 ![Abdeckung: welche Quelle zu welchem Indikator gefragt wurde](docs/bilder/oberflaeche-abdeckung.png)
 
 **Rapport.** Derselbe Inhalt, dieselbe Reihenfolge und derselbe Wortlaut wie der Abschlussrapport, weil er aus
 demselben Generator kommt. Dazu: Befunde filtern (Sicherheit, Art, Indikator, Analyst), jeden Beleg bis zur
 Rohdatei aufklappen, den Graf verschieben und vergrössern, die Zeitachse einengen, die Stationen im Geldfluss anklicken.
+«Auf dieser Seite» führt zu jedem Abschnitt, im Seitenkopf stehen der Stand des gespeicherten Abschlussrapports und «PDF holen».
 
 ![Rapport: Befunde mit Filter](docs/bilder/oberflaeche-rapport.png)
 
 ![Rapport: Beziehungsgraf zum Verschieben und Vergrössern](docs/bilder/oberflaeche-graf.png)
 
-**Datenblatt je Indikator.** Alles, was irgendeine Quelle geliefert hat, in festen Abschnitten je Art des
-Indikators. Jede Angabe nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. Hat keine Quelle etwas
-geliefert, steht «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Verschiedenes, steht «Widerspruch» dabei.
+**Datenblatt je Indikator.** Zuoberst der Wert gross, darunter der Kern: die Bewertung des Teams, wie viele Quellen und
+Belege befragt wurden und mit welchem Ergebnis, und die Befunde, die den Indikator nennen. Sprungmarken führen zu jedem
+Abschnitt. Dann alles, was irgendeine Quelle geliefert hat, in festen Abschnitten je Art des Indikators. Jede Angabe
+nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. Hat keine Quelle etwas geliefert, steht der Abschnitt auf
+einer Zeile mit «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Verschiedenes, steht «Widerspruch» dabei. Die
+Liste der Indikatoren lässt sich nach der Bewertung filtern, mit der Zahl je Bewertung.
 
-![Datenblatt einer Domain, mit einem Widerspruch zwischen zwei Quellen](docs/bilder/oberflaeche-datenblatt.png)
+![Datenblatt einer Domain: der Wert gross, darunter der Kern und die Sprungmarken zu den Abschnitten](docs/bilder/oberflaeche-datenblatt.png)
 
 **Belege, Beleg und Rohdatei.** Die Ansicht «Belege» zeigt jeden Eintrag des Protokolls, die neuesten zuerst, auch
 Fehlschläge und abgelehnte Abfragen, die keine Rohdatei haben. Kommen während einer Ermittlung Einträge dazu, holt sie
 die Ansicht nach. Je Abfrage der Protokolleintrag und die Antwort der
 Quelle, geordnet von einem Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der
 Quelle». Keine Angabe geht verloren. Zuoberst steht, ob die Rohdatei noch zur Protokollkette passt, zu welchem
-Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben, mit Prüfsumme.
+Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben: zuoberst, ob sie zur Kette passt,
+dann gleich ihr Inhalt, Prüfsumme und Protokolleintrag zum Aufklappen.
 
 ![Beleg: die Antwort von Shodan, geordnet vom Darsteller](docs/bilder/oberflaeche-beleg.png)
 
-![Rohdatei mit Prüfsumme und Kettenprüfung](docs/bilder/oberflaeche-rohdatei.png)
+![Rohdatei: zuoberst, ob sie zur Kette passt, dann gleich ihr Inhalt](docs/bilder/oberflaeche-rohdatei.png)
 
 Bei Robin (Dark Web) sagt der Beleg, was die Antwort belegt: wie viele Treffer, wie viele Seiten gelesen, oder dass nichts
 ausgeführt wurde. Zu jeder gelesenen Seite steht, ob ihre Adresse vorher gegen die Sperrliste geprüft war, mit dem Beleg
@@ -749,7 +757,8 @@ nie anklickbar.
 
 ![Beleg von Robin: gelesene Seiten mit dem Stand der Sperrliste. Der Aufruf lief ohne Freigabe, der Beleg sagt es (erfundene Adressen)](docs/bilder/oberflaeche-robin.png)
 
-**Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Unter «Ergebnisse» stehen
+**Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Die Treffer lassen sich nach ihrem Ort filtern
+(Indikator, Befund, Protokoll, Rohdaten). Unter «Ergebnisse» stehen
 Abschlussrapport, Ermittlungsprotokoll und Datenblätter, als HTML und PDF, mit dem Vermerk, ob sie noch zum Stand
 der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben (nicht
 auf Bildschirmen mit echten Angaben), Kennungen brechen nicht um, lange Werte stehen in der Mitte gekürzt und ganz im
@@ -831,9 +840,10 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 
 *Das Bild zeigt den Stand vor dem Umbau.*
 
-- **Ergebnisse.** Rapport, Protokoll und Datenblätter ansehen, als HTML und PDF einzeln herunterladen oder alles als
-  ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes Archiv
-  nennt in `INHALT.txt` die Prüfsumme jeder Datei.
+- **Ergebnisse.** Zuerst ein Satz, ob alle Unterlagen dem Stand der Daten entsprechen. Rapport, Protokoll und
+  Datenblätter ansehen, als HTML und PDF einzeln herunterladen (fehlt das PDF, lässt es sich in der Zeile erzeugen) oder
+  alles als ein Archiv mitnehmen: mit Sitzungsprotokoll und Verlauf, auf Wunsch die ganze Fallakte mit Rohdaten. Jedes
+  Archiv nennt in `INHALT.txt` die Prüfsumme jeder Datei.
 
 ![Ergebnisse: Unterlagen mit Stand, einzeln oder als Archiv](docs/bilder/oberflaeche-ergebnisse.png)
 
@@ -1798,7 +1808,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 225 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 233 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2831,6 +2841,343 @@ PowerShell 7:
   laufen die Selbsttests in der CI). In der Druckansicht, die Playwright mit 688 px Breite nachstellt, waren die Tabellen
   «Indikatoren» und die eines Datenblatts breiter als die Seite (834 und 767 px). Im PDF stehen sie innerhalb der Seite.
   Woher der Unterschied kommt, ist nicht geklärt.
+- Lieferung B, Schritt B1 des Bauplans (gebaut am 01.12.2026): «Ergebnisse», lange Läufe, «Rapport» und «Dokument».
+  «Ergebnisse» beginnt mit einem Satz zum Stand der Unterlagen samt Zustandsmarke. Je Unterlage folgt eine Zeile mit Stand
+  und den Knöpfen «Ansehen», «PDF holen», «HTML holen». Fehlt ein PDF, steht bedienbar «PDF erzeugen» in der Zeile, im
+  Modus «nur lesen» «○ noch kein PDF» mit einem Schild. «Protokoll der Sitzung» ist eine Feldliste. Ein laufender Schritt
+  zeigt die Zeit seit dem Start, ein langer dazu «Das kann einige Minuten dauern.». Der Rapport hat einen Seitenkopf mit
+  «PDF holen», sein Kennfeld steht als eine Zeile, «Auf dieser Seite» führt zu jedem Abschnitt, und die Filterleiste der
+  Befunde klebt oben, solange Befunde im Bild sind. Das Dokument trägt seinen Titel, sein Rahmen füllt die Bühne. Ein
+  Selbsttest gilt dem. Ein bestehender ist an die Feldliste angepasst und prüft weiter, dass die Zeile «Sprachmodelle»
+  aus `modelle_kurz` kommt.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbare
+  Seite «Ergebnisse» als Antwort aus `tools/ui/seiten.py` mit Attrappen, vom Browser an die Stelle der lesenden gesetzt,
+  jede Anfrage ausser GET und HEAD abgebrochen): 213 Selbsttests bestanden. 18 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Ergebnisse» (lesend und bedienbar, ohne PDF, mit Attrappen der
+  PDF, älter als die Daten), «Rapport» und «Dokument», hell und dunkel, bei 1440 und 700 px, dazu der Druck. Messung bei
+  1440 und 700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile. Mit Tab durch alle Ziele
+  von «Ergebnisse», «Rapport» und «Dokument», hell und dunkel (376 Ziele bei 1440 px, 324 bei 700 px): Jedes hat einen
+  sichtbaren Rahmen, steht im Fenster und liegt unter nichts. Drei Stellen sind wie bisher im Bild angesehen (zwei Bänder
+  im Geldfluss, der Rahmen des Dokuments). «Auf dieser Seite» lässt die Adresse, wie sie ist, und setzt den Fokus auf die
+  Überschrift. Die Filterleiste steht bei B-05 am oberen Rand der Mitte und ist mit den Befunden weg, sobald «7
+  Zusammenhänge» oben steht. Befund zu Bauplan 5.5: Die Datenblätter des Musterfalls rollen im Rahmen (65'352 px Inhalt,
+  700 px sichtbar, nach dem Mausrad um 1200 px gerollt), ebenso Abschlussrapport und Ermittlungsprotokoll. Deshalb füllt
+  der Rahmen jetzt die Bühne: Bei 1440 × 900 endet er 24 px über dem Fensterrand, und die Bühne rollt nicht mehr mit
+  (vorher 85 px). «1 Das Wichtigste in Kürze» beginnt bei 1440 × 900 bei y 393 statt 452. Die Bilder
+  `oberflaeche-rapport.png`, `oberflaeche-graf.png` und `oberflaeche-ergebnisse.png` sind neu, das letzte mit Attrappen
+  der PDF im Wegwerf-Projekt. Dabei behoben: Unter 760 px stand, was oben in der Mitte klebt, 8 px über ihrem Rand und
+  war oben abgeschnitten. Die Knöpfe der drei Archive waren verschieden breit.
+  **Nicht geprüft:** «PDF erzeugen» und «Alle Unterlagen neu erzeugen» in der bedienbaren Oberfläche, abgeschickt wurde
+  nichts. Die Zeit eines Laufs ist im Browser nachgestellt: Die Funktion des Skripts lief ohne Anfrage. Die Lage y 260
+  aus dem Bauplan ist nicht erreicht: Davor stehen Musterstreifen, Titel und der Satz zu den Platzhaltern, und kein Wort
+  des Rapports wird verborgen. Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in
+  der CI). Der Druck der Ansicht «Dokument» zeigt vom Rahmen nur den Anfang, wie schon vor diesem Schritt.
+- Nachbesserung zu Schritt B1 nach einer unabhängigen Prüfung (01.12.2026). Was «PDF erzeugen» in der Zeile einer
+  Unterlage zurückmeldet («Läuft … seit 0:42», ein Fehler), stand im Formular zwischen «Ansehen» und «HTML holen».
+  «PDF erzeugen» rutschte dadurch über die Zeile, bei einem Fehler und 700 px stand jeder Knopf auf einer eigenen Zeile.
+  Jetzt nennt das Formular sein Feld mit `data-ergebnis`. Das Feld steht zuletzt in der Zeile und bekommt, sobald es etwas
+  zeigt, eine eigene Zeile darunter: «Läuft …» rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze
+  Breite. Name, Stand und Knöpfe bleiben, wo sie sind. Im Druck steht die Rückmeldung nicht. Der Test zu Schritt B1 prüft
+  dazu den Satz «○ unvollständig» und «? nicht feststellbar» samt Marke (grau, nicht gelb, auch im Seitenkopf des
+  Rapports) und dass «Auf dieser Seite» beim Rollen nachgeführt wird. Ein neuer Selbsttest prüft in Chromium die Lage der
+  Rückmeldung bei 1440 und 700 px und das Nachführen beim Rollen, mit je einer Gegenprobe im Test.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbare
+  Seite «Ergebnisse» als Attrappe wie im Schritt B1): 214 Selbsttests bestanden. 11 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Ergebnisse» mit einem Lauf in der ersten und einem Fehler in der
+  zweiten Zeile, hell und dunkel, bei 1440 und 700 px. Vorher wuchs die erste Zeile bei 1440 px von 45 auf 111 px, und
+  «PDF erzeugen» stand 33 px über «Ansehen». Nachher bleiben alle Knöpfe auf ihrer Höhe, die Zeile wächst um die
+  Rückmeldung auf 95 px. In Ruhe ist nichts verschoben (45 px bei 1440, 75 px bei 700). Druck mit Lauf und Fehler: nur
+  Name und Stand. Messung bei 1440 und 700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine
+  Zeile. Mit Tab durch «Ergebnisse», «Rapport» und «Dokument», hell und dunkel (376 Ziele bei 1440 px, 324 bei 700 px),
+  dazu durch «Ergebnisse» bedienbar mit Lauf und Fehler (je 19 Ziele): Jedes hat einen sichtbaren Rahmen, steht im
+  Fenster und liegt unter nichts.
+  **Nicht geprüft:** «PDF erzeugen» abgeschickt. Lauf und Fehler sind nachgestellt: Der Knopf wurde geklickt, das Skript
+  lief durch `formularSenden`, nur `senden` war ersetzt, es ging nichts an den Server. Firefox, Safari, ein
+  Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der neue Test braucht Chromium und prüft
+  ohne ihn nur das Skript).
+- Lieferung B, Schritt B2 des Bauplans (gebaut am 01.12.2026): «Datenblatt», «Indikatoren», «Rohdatei», «Suche» und die
+  Kernaussagen in der Fallübersicht. Das Datenblatt zeigt zuoberst den Wert gross, die Nummer klein davor, darunter den
+  Kern: die Bewertung des Teams, was befragt wurde («6 Quellen · 12 Belege», je Ergebnis die Zahl, gezählt wie die Tabelle
+  «Befragte Quellen») und die Befunde, die den Indikator nennen, als kurze Verweise. Sprungmarken führen zu jedem Abschnitt,
+  ohne die Adresse zu ändern. Ein Abschnitt ohne Angabe steht auf einer Zeile, Wortlaut und Reihenfolge der Abschnitte
+  bleiben. Datum und Uhrzeit der Quelle neben einer Zeit («(Original: 2026-09-30T06:18:00Z)») brechen nicht mehr an ihren
+  Bindestrichen um, nur nach «Original:» und zwischen Datum und Uhrzeit. Bis dahin stand in den Tabellen «Berichte» und
+  «Scans» eines Datenblatts «2026-09-» / «30T06:18:00Z)». Die Datenblätter der Akte bleiben Byte für Byte, wie sie waren.
+  Die Liste der Indikatoren hat die Spalten Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge und darüber
+  einen Filter je Bewertung mit der Zahl. Er gilt zusammen mit dem Filterfeld der Tabelle. Gedruckt passt die Liste jetzt
+  auf die Breite einer A4-Seite. Die Rohdatei sagt im Seitenkopf als Zustandsmarke, ob sie zur Kette passt, dann folgt
+  gleich ihr Inhalt, der Kopf des Eintrags ist zugeklappt (gedruckt offen). Über den Treffern der Suche steht ein Filter
+  je Ort mit der Zahl, keine Tabellenleiste mehr. Die Fallübersicht zeigt nach den offenen Punkten die Kernaussagen des
+  Rapports mit der Sicherheit und den Verweisen auf die Befunde. Ohne Befunde, ohne Kernaussage oder mit unlesbarer
+  `befunde.json` sagt ein Satz, weshalb da nichts steht. Zwei Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; den Leerzustand
+  der Kernaussagen zeigte der Browser mit der Fallübersicht einer Kopie des Musterfalls ohne `befunde.json`, an die Stelle
+  der lesenden Antwort gesetzt): 216 Selbsttests bestanden. 17 Gegenproben, in jeder eine Korrektur zurückgenommen: alle
+  rot, ohne Rücknahme beide Tests grün. Bilder vorher und nachher von Fallübersicht, Indikatoren, den Datenblättern I-01,
+  I-05, I-07 und I-11, Rohdatei und Suche, hell und dunkel, bei 1440 und 700 px, dazu der Druck. Messung bei 1440 und
+  700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile. Bei 1440 px rollen dieselben neun
+  Ansichten eine Tabelle für sich seitlich wie vorher, die Tabellen «Berichte» und «Scans» sind dabei schmaler geworden
+  (1225 statt 1238 px, 1432 statt 1447 px). Mit Tab durch Fallübersicht, Indikatoren, Datenblatt, Rohdatei und Suche, hell
+  und dunkel (597 Ziele bei 1440 px, 532 bei 700 px): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter
+  nichts. Druck: Fallübersicht, Indikatoren, Datenblatt I-05 und I-07, Rohdatei und Suche ragen in der Druckansicht
+  (688 px) nicht über den Rand, die Indikatoren vorher um 146 px. Befund zu Bauplan 5.5 und 10.2 Nr. 8: Die eingefrorene
+  Kopie `faelle/MUSTER-2026-001/rapport/Datenblaetter.html` rollt auch unmittelbar im Browser geöffnet (`file://`, ohne
+  Oberfläche). Ihr Stil setzt zuerst `html,body{height:100%}` und `body{overflow:hidden}`, am Ende aber
+  `html,body{height:auto}` und `body{overflow:visible}` (`tools/anhang.py`, ZUSATZ), und das gilt: Bei 1440 × 900 ist
+  der Inhalt 65'078 px hoch, nach dem Mausrad steht die Seite bei 1200 px, nach der Taste Ende bei 64'452 px (unten
+  65'352 px). Bei 700 × 900 ebenso. Eine Korrektur ist nicht nötig, der Musterfall bleibt.
+  **Nicht geprüft:** Die Datenblätter I-01 und I-11 sind in der Druckansicht breiter als die Seite (165 und 251 px, vor
+  diesem Schritt 180 und 251 px). Ein PDF davon ist nicht erzeugt (am 30.11.2026 stand die Tabelle eines Datenblatts im
+  PDF innerhalb der Seite). Die bedienbare Oberfläche: Angesehen ist nur «nur lesen». Datenblatt, Indikatoren, Rohdatei,
+  Suche und der Block «Kernaussagen» sind bedienbar dasselbe HTML (laut Code). Firefox, Safari, ein Bildschirmleser,
+  Windows und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne einen Browser nichts).
+- Nachbesserung zu Schritt B2 nach einer unabhängigen Prüfung (01.12.2026). Vier Mängel, alle bestätigt und behoben.
+  (1) Die Hülle des neuen Filters über «Indikatoren» und den Treffern der Suche fiel unter die Stilregel für Lesetext und
+  war samt Tabelle höchstens 1120 px breit: bei 1920 px 1120 statt 1624 px, Werte wurden ohne Not in der Mitte gekürzt.
+  Jetzt trägt sie «breit» wie die Abdeckung, und beide Tabellen sind so breit wie die Mitte. (2) «Befragt» im Kern des
+  Datenblatts zählte die Auswertungen des Gateways als Quelle und als Treffer mit, der Satz «Gefragt wurden: …» auf
+  derselben Seite nicht: Bei I-01 stand «6 Quellen · 12 Belege», der Satz nannte 11 Einträge aus 5 Quellen. Jetzt zählt der
+  Kern dieselben Einträge wie der Satz («5 Quellen · 11 Belege», «● 11 Treffer») und nennt die Auswertungen für sich
+  darunter («dazu 1 Auswertung des Gateways», mit Erklärung hinter dem Hilfezeichen). Die Bilder
+  `oberflaeche-datenblatt.png` und `oberflaeche-dunkel.png` sind neu. (3) Zwei Zusagen hatten keinen Test: die Belege einer
+  Kernaussage als Verweise und «keine Angabe» an der Sprungmarke eines leeren Abschnitts (Beschreibung für Vorleseprogramme
+  und Schild). (4) In den Treffern der Suche brach die Fall-ID im Titel eines Befunds am Bindestrich um («… im Fall
+  MUSTER-2025-» / «017 vor», im Musterfall bei 700 bis 1920 px). Jetzt stehen Kennungen in «Treffer» und «Auszug» (Fall-ID,
+  B-14, P-0093, I-01) am Bildschirm je auf einer Zeile. Die Messung «keine Kennung über mehr als eine Zeile» des Eintrags
+  davor fasste nur Kennungen, die allein in einer Zelle stehen, nicht solche im Text. Die zwei Selbsttests zu Schritt B2
+  prüfen das jetzt mit, der in Chromium mit je einer Gegenprobe im Test.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall): 216 Selbsttests
+  bestanden. 7 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne Rücknahme beide Tests grün. Vorher und
+  nachher gemessen: Indikatoren und Treffer bei 1920 px 1120 und nachher 1624 px breit (die Mitte), bei 1440 px 1120 und
+  nachher 1144 px. In den Treffern für «203.0.113.7» lief die Fall-ID MUSTER-2025-017 vorher bei 700, 1280, 1440 und
+  1920 px über zwei Zeilen (bei 1440 px im Titel von B-14 im Bild gesehen), für «example» bei 1280 px auch P-0031.
+  Nachher läuft in beiden Suchen jede Kennung über eine Zeile. Bilder von Indikatoren, Suche und Datenblatt I-01, hell
+  und dunkel, bei 1440 und 700 px, dazu 1920 px hell und der Druck. Messung bei 1920, 1440 und 700 px in
+  je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile, bei 1440 und 700 px dieselben Tabellen, die
+  für sich seitlich rollen, wie im Eintrag davor. Mit Tab durch Fallübersicht, Indikatoren, Datenblatt und Suche, hell und
+  dunkel (570 Ziele bei 1440 px, 518 bei 700 px): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter
+  nichts. Den Befund zu `Datenblaetter.html` nachgemessen: Sie rollt bei 1440 × 900 und 700 × 900 bis ans Ende.
+  **Nicht geprüft:** eine Fall-ID in Kleinbuchstaben: Sie wird nicht als Kennung erkannt und kann weiter umbrechen. Der
+  Block «Kernaussagen» mit Belegen im Browser: Im Musterfall nennt keine Kernaussage Belege, geprüft ist das HTML.
+  Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI).
+- Nachtrag zu Schritt B2 nach der CI (01.12.2026). Unter Linux war in der CI der Test zu Schritt B2 in Chromium rot: Gedruckt
+  war die Liste der Indikatoren 691 px breit, Platz hatte sie 673 px. Zwei Ursachen, beide nachgestellt: Dort steht für die
+  Systemschrift DejaVu Sans statt Inter, die breiter läuft (kleinste Breite der Liste 691 statt 656 px), und ist die Seite
+  höher als das Fenster, nimmt ihr die Bildlaufleiste 15 px (hier im vollen Chromium und in der Shell ohne Fenster
+  gesehen; mit Inter war die Seite im Test zu kurz dafür). Jetzt passt die Liste mit jeder geprüften Schrift auf die Seite.
+  Rolle und Herkunft sind auf Papier mindestens 11.5em breit (126 px): Darin stehen «Erpresserschreibens» und
+  «Namensauflösungen», die längsten Wörter des Musterfalls, auch in DejaVu Sans ganz. Nur ein Wort, das auch so keinen
+  Platz hat (etwa «Kryptowährungsdienstleistungsanbieter» aus einem echten Fall), bricht im Wort um, statt die Tabelle
+  über den Rand zu schieben. Der Kopf «Protokolleinträge» darf auf Papier mit Trennstrich umbrechen («Protokoll-» /
+  «einträge»): Seine Zellen sind Zahlen, und allein der Kopf machte die Spalte 126 px breit. Die Trennstelle ist ein
+  weiches Trennzeichen, ein unsichtbares Zeichen, das nur am Zeilenende als Trennstrich erscheint. Am Bildschirm ist es
+  ausgeschaltet, in die CSV-Datei kommt es nicht. Gewählt statt eines leeren Elements an derselben Stelle, das den Text
+  nicht verändert hätte: Dieses teilte den Kopf in zwei Textstücke und verschob am Bildschirm mit DejaVu Sans Spalten um
+  1/64 px (bei 1440 px 1752 Pixel anders). Der Test zu Schritt B2 in Chromium prüft den Druck jetzt auch bei 673 px (wie
+  neben einer Bildlaufleiste) und mit einem langen Wort in Rolle und Herkunft (mit einer Gegenprobe im Test), dazu: Kein
+  Wort des Musterfalls bricht dort im Wort um, ein Kopf nur zwischen Wörtern oder mit Trennstrich, am Bildschirm steht
+  jeder Kopf der Liste auf einer Zeile, und die CSV-Datei nennt die Köpfe wie bisher.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Modus «nur lesen», am Musterfall; die Schriften der CI nachgestellt mit
+  einer Schriftkonfiguration ohne Inter und JetBrains Mono, DejaVu Sans für die Systemschrift): 216 Selbsttests bestanden
+  in der Shell ohne Fenster mit Inter, ebenso 216 im vollen Chromium mit den Schriften der CI. Der Test zu Schritt B2 grün
+  mit Inter, DejaVu Sans, Liberation Sans, FreeSans und Carlito, je im vollen Chromium und in der Shell ohne
+  Fenster. 7 Gegenproben, je mit DejaVu Sans und mit Inter in beiden Browsern (28 Läufe): alle rot, ohne Rücknahme alle
+  grün. Ohne die Korrektur rot wie in der CI (691 px, Platz 673 px) und mit Inter am langen Wort (861 px). Ohne die
+  Trennstelle mit Inter erst bei 673 px rot (678 px), ohne die Mindestbreite brechen mit beiden Schriften Wörter des
+  Musterfalls um («Erpresserschreibens»). Kleinste Breite der Liste auf Papier nachher: DejaVu Sans 651 px, Inter 635 px,
+  Liberation Sans 608 px, bei 673 px mit Bildlaufleiste auch in DejaVu Sans innerhalb der Seite (658 px). Bilder des
+  Drucks vorher und nachher mit Inter und mit DejaVu Sans: vorher ragte die Liste mit DejaVu Sans 3 px über den Rand,
+  nachher nicht, «Protokoll-» / «einträge» mit Trennstrich. Ein PDF mit DejaVu Sans: vorher 2 Seiten, nachher 1. Am
+  Bildschirm Bild für Bild gleich wie vorher: 36 Bilder der Liste (in der Seite, die der Test zu Schritt B2 nachbaut) bei
+  1920, 1440, 1100, 900, 700 und 500 px mit Inter, DejaVu Sans und Liberation Sans, ebenso die Breiten aller Zellen, die CSV-Datei Zeichen für Zeichen, Sortieren nach
+  jeder Spalte, der Filter nach Bewertung und das Filterfeld.
+  **Nicht geprüft:** Google Chrome selbst und Ubuntu 26.04: nachgestellt mit Chromium aus Playwright und den Schriften.
+  Windows (Segoe UI) und macOS (SF Pro): Bemessen sind die Spalten für DejaVu Sans, die breiteste der geprüften Schriften,
+  eine noch breitere ist nicht geprüft. Firefox und Safari, auch nicht, ob sie das weiche Trennzeichen am Bildschirm
+  ebenso ausschalten. Ein Bildschirmleser. Zum Kopieren des Kopfs der nächste Punkt.
+- Nachgeprüft nach einer Durchsicht von Schritt B2 (01.12.2026). Zwei Hinweise, beide nachgestellt und zutreffend.
+  Erstens hing die Prüfung, dass kein Wort des Musterfalls in Rolle und Herkunft im Wort umbricht, von der Schrift ab:
+  Bei 688 und 673 px verteilt Chromium die freie Breite auf die Spalten, Rolle und Herkunft stehen dort nie auf ihrer
+  Mindestbreite. Mit 9em statt 11.5em war der Test mit Inter grün, nur mit DejaVu Sans rot. Jetzt prüft er den Druck auch
+  auf der kleinsten Breite der Liste (Tabelle auf `min-content`): Rolle und Herkunft stehen dann genau auf ihrer
+  Mindestbreite (das prüft er mit), kein Wort des Musterfalls bricht im Wort um und kein Kopf ohne Trennstrich. Eine
+  Gegenprobe im Test setzt beide Spalten auf 6em: Dann brechen Wörter um, und die Messung sieht es. Zweitens kommt das
+  weiche Trennzeichen beim Kopieren mit. Wer am Bildschirm den Kopf «Protokolleinträge» markiert, hat im Text der Auswahl
+  zwischen «Protokoll» und «einträge» das unsichtbare Zeichen U+00AD, auch wenn er die ganze Kopfzeile oder Tabelle
+  markiert. Ebenso heisst die Spalte samt Knopf zum Sortieren für die Bedienungshilfen. Wer die Liste von Hand in eine
+  Tabellenkalkulation kopiert, hat dieses Zeichen im Kopf, die CSV-Datei hat es nicht. Das bleibt so und steht in
+  `docs/OBERFLAECHE.md`: Beim Kopieren abfangen liesse es sich nur, wenn die Oberfläche auch die HTML-Fassung der
+  Zwischenablage selbst schriebe, die Tabellenkalkulationen beim Einfügen nehmen, und ein zweiter Kopf nur für den Druck
+  hätte den Text des Kopfs doppelt im Dokument. Beides geht über die Trennstelle hinaus, die der Auftrag zuliess.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, am Musterfall; der Test zu Schritt B2 je im vollen Chromium und in der
+  Shell ohne Fenster, mit Inter und mit den Schriften der CI): der Test grün in allen vier Läufen. Auf kleinster Breite
+  ist die Liste mit Inter 635 px breit, mit DejaVu Sans 651 px, Rolle und Herkunft je 126.5 px. Gegenproben in
+  Wegwerfkopien: Mit 9em rot in allen vier Läufen, mit Inter jetzt an der neuen Prüfung (580 px, «Erpresserschreibens»,
+  «Namensauflösungen», «Einzahlungsadresse» im Wort umbrochen); ohne `min-content` rot in allen vier (Rolle 140 statt
+  126.5 px mit Inter); mit 10.5em rot mit DejaVu Sans an der neuen Prüfung, mit Inter grün; mit 11em grün. Von den
+  gemessenen Stufen (je 0.25em) reicht mit Inter 10.5em, mit DejaVu Sans erst 11em. Auswahl und Namen der
+  Bedienungshilfen im vollen Chromium und in der Shell gemessen, mit beiden Schriften gleich. Bilder des Drucks der Liste
+  in der Oberfläche (Modus «nur lesen») vor dem 01.12.2026 und jetzt, mit Inter bei 688 px und mit DejaVu Sans bei 688
+  und 673 px: vorher mit DejaVu Sans 691 px breit (3 und 18 px über dem Rand, der Kopf «Protokolleinträg» bei 673 px
+  abgeschnitten), jetzt mit beiden Schriften innerhalb der Seite, «Protokoll-» / «einträge» mit Trennstrich, kein Wort
+  in Rolle oder Herkunft im Wort umbrochen.
+  **Nicht geprüft:** die Zwischenablage selbst (in der Seite des Tests gibt es `navigator.clipboard` nicht; gemessen ist
+  der Text der Auswahl), das Einfügen in eine Tabellenkalkulation und ein Bildschirmleser. Eine Mindestbreite zwischen
+  10.5em und 11em fällt mit Inter nicht auf, erst mit DejaVu Sans, also in der CI unter Linux.
+- Lieferung B, Schritt B3 des Bauplans (gebaut am 01.12.2026): «Neuer Fall», «Akten», der Bildschirm «Pseudonymisieren»,
+  «Getipptes bleibt» und drei neue Rückfragen. «Neuer Fall» nennt unter dem Titel die drei Schritte («1 Akten hineinziehen ·
+  2 Prüfen und nachbessern · 3 Fall anlegen», der erreichte dunkel und fett). «Fall anlegen» steht von Anfang an da, gesperrt
+  mit dem Grund «Zuerst Akten hineinziehen», und ist erst gefüllt, wenn eine Datei bereit ist. Die Zeile zur Ablage steht
+  zugeklappt unter «Wo die Dateien liegen». «Akten» zeigt zuerst «Im Fall» mit einer Leiste über der Tabelle wie im
+  Akten-Eingang (dieselben Formulare, je in einem Feld, das ihr Knopf aufklappt), danach «Weitere Akten aufnehmen». Die
+  Zeit der Prüfung steht als «12.11.2026 08:56», Sekunden und Original im Schild. «Übernehmen» ist der gefüllte Knopf und
+  klebt mit «Abbrechen» am Fuss der rechten Spalte, die ihren Rollstand über das Neuladen behält. Lädt dieselbe Ansicht neu,
+  stehen Getipptes, Auswahlfelder, Haken und Aufgeklapptes wieder da, gemerkt nur im Skript, nie im Speicher des Browsers,
+  nie aus Passwortfeldern oder verborgenen Feldern. Neu fragen «Beleg erfassen», «Verschieben» im Eingang des Falls und
+  «Abbrechen» beim Pseudonymisieren nach («Freigabe entziehen» fragte schon seit Lieferung A). Im Fenster stehen rechts
+  «Abbrechen», dann der Schritt. Zwei Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Antworten aus `tools/ui/formulare.py` mit Attrappen und erfundenen Angaben, vom Browser an die Stelle der
+  lesenden gesetzt, «Pseudonymisieren» dabei unter `#/neu`, jede Anfrage ausser GET und HEAD abgebrochen): 218
+  Selbsttests bestanden. 27 Gegenproben, in jeder eine Korrektur zurückgenommen: jede macht mindestens einen der zwei Tests
+  rot, ohne Rücknahme sind beide grün. Bilder vorher und nachher von «Neuer Fall» (leer, mit Dateien, nur mit gesperrten),
+  «Akten» (mit und ohne Akten-Eingang), «Pseudonymisieren», «Bedienen» und den Rückfragen, hell und dunkel, bei 1440 und
+  700 px, dazu der Druck. Vorher: Auf «Akten» waren zwei Knöpfe gefüllt («Rapport lesen» im Fallband und «In den Fall …
+  aufnehmen»), nachher einer. «Übernehmen» lag bei 1440 × 900 in der rechten Spalte bei y 2846 (700 px: y 3727), nachher
+  bei y 844 bis 876 (700 px: 784 bis 816), auch mit gerollter Spalte. Das Fenster zu «Entfernen» im Eingang hiess «Bitte
+  bestätigen» und hatte «Entfernen» links von «Abbrechen»; nachher ist die Frage der Titel, «Abbrechen» steht links und hat
+  bei Gefahr den Fokus. «Getipptes bleibt» und der Rollstand (rechte Spalte 333 px, Mitte 120 px) nach `laden()` derselben
+  Adresse nachgesehen, Speicher des Browsers und Cookies blieben leer. Messung bei 1440 und 700 px in je 231 Ansichten:
+  kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch alle Ziele, hell und dunkel:
+  lesend «Neuer Fall», «Akten», «Bedienen», «Freigaben» (77 Ziele bei 1440 px, 32 bei 700 px), bedienbar «Neuer Fall» leer
+  und voll, «Akten» mit offenem Feld «Entfernen» und «Pseudonymisieren» (195 bei 1440 px, 164 bei 700 px): Jedes hat
+  einen sichtbaren Rahmen, steht im Fenster und liegt unter nichts. Druck: «Neuer Fall», «Akten» und «Pseudonymisieren»
+  in der Breite einer A4-Seite (688 px), ohne Formulare. Dabei behoben: Im Druck von «Pseudonymisieren» endete die rechte
+  Spalte bei ihrer Höhe am Bildschirm (7 von 12 Kandidaten, «Angaben und Platzhalter» fehlte); jetzt steht sie ganz da,
+  unter dem Dokument. Im Banner «nur lesen» brach der Befehl bei 1440 px nach «python3» um. In der Tabelle «Angaben und
+  Platzhalter» war ein leerer Knopf zum Sortieren (0 px breit) ein Ziel der Tabulatortaste, schon vor diesem Schritt.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: Hochladen, Absenden und das Neuladen nach einer echten Handlung
+  (nachgestellt mit `laden()` und Attrappen, abgeschickt wurde nichts), «Pseudonymisieren» unter seiner eigenen Adresse
+  (sie holt ihren Inhalt per POST). Die 14 Bilder der bedienbaren Oberfläche (Bauplan 10.2 Nr. 1) zeigen weiter den Stand
+  vor dem Umbau. Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der Test
+  in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da sind).
+- Nachbesserung zu Schritt B3 nach einer unabhängigen Prüfung (01.12.2026). Vier Mängel, alle bestätigt und behoben, dazu
+  zwei Stellen derselben Art. (1) Bei 200 % und in niedrigen Fenstern lag «Übernehmen» zuerst unter dem Fensterrand: Die
+  rechte Spalte von «Pseudonymisieren» war mindestens 240 px hoch. Bei 720 × 450 CSS-Pixeln (ein Fenster von 1440 × 900
+  bei 200 %) stand der Knopf bei y 457 bis 489, bei 700 × 500 bei y 479 bis 511, im Bild erst, wenn die Seite rollte.
+  Jetzt reicht die Spalte bis 16 px über den Rand und ist nie niedriger als ihr Fuss samt seinem Abstand oben: bei
+  720 × 450 129 px hoch, «Übernehmen» bei y 346 bis 378, bei 700 × 500 bei y 384 bis 416. Ein Fuss ohne seinen Abstand
+  hätte «Abbrechen» unten abgeschnitten. (2) «Verschieben» im Eingang eines Falls fragte blau, mit dem Fokus auf
+  «Verschieben», obwohl es die Dokumente aus diesem Fall nimmt und die Doku Schritte, die etwas entfernen, rot fragen
+  lässt. Jetzt fragt es rot, der Fokus steht auf «Abbrechen». Doku und Beschreibung von `formular` sagen dasselbe. (3) Die
+  Rückfrage vor «Übernehmen» bei offenen Kandidaten hiess im Fenster «Bitte bestätigen», weil die Frage am Ende stand,
+  und bei einem Kandidaten stand «1 Kandidaten sind». Jetzt: «Übernehmen, obwohl 30 Kandidaten noch offen sind?», bei
+  einem «… 1 Kandidat noch offen ist?». Dasselbe Fenster hatte «Fall löschen» (eine Frage ohne Erklärung): Jetzt ist die
+  Frage der Titel, darunter steht, was geschieht. (4) Auf «Bedienen» trugen die Felder «Durch» und «Grundlage» der
+  Freigaben, «Durch» von «Beleg erfassen» und von «Fall löschen» dieselben ids (`f-durch` viermal, `f-vermerk` dreimal),
+  und jede Beschriftung gehörte zum ersten Feld. Jetzt hat jedes Feld seine eigene id, auch auf «Freigaben». Der Eintrag
+  davor nannte 200 % und reduzierte Bewegung nicht unter «Nicht geprüft», obwohl beides beim Bau nicht gemessen war. Die
+  zwei Selbsttests zu Schritt B3 prüfen das jetzt mit: der in Chromium auch bei 720 × 450 und mit einer Spalte, die so
+  tief beginnt, dass nur der Fuss Platz hat (mit Gegenprobe im Test), der andere «Verschieben» rot, die Frage als Titel
+  bei den Rückfragen des Schritts und vor «Fall löschen», die Einzahl und eindeutige ids samt Beschriftungen auf
+  «Bedienen» und «Freigaben».
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Attrappen wie im Eintrag davor, dazu «Bedienen» eines erfundenen Falls ohne Abfragen mit erteilter
+  Freigabe «Dark Web»): 218 Selbsttests bestanden. 10 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne
+  Rücknahme beide Tests grün. Bilder vorher und nachher der Fenster zu «Verschieben», «Übernehmen» (30 und 1 Kandidat) und
+  «Fall löschen», hell und dunkel, bei 1440 und 700 px, und von «Pseudonymisieren» bei 720 × 450 und 720 × 380 (doppelte
+  Dichte), 700 × 500, 1440 × 600, 1280 × 720, 1440 × 900 und 700 × 900, je oben und mit gerollter Seite. Nachher alle
+  bedienbaren Ansichten des Schritts, hell und dunkel, bei 1440 und 700 px, und der Druck. Bei 1440 × 900 und 700 × 900
+  steht «Übernehmen» wie vorher (y 844 bis 876 und 784 bis 816). Reduzierte Bewegung: In «Neuer Fall», «Akten» mit offenem
+  Feld der Leiste, «Pseudonymisieren», «Bedienen» und im Fenster «Verschieben» bewegt sich mit der Einstellung nichts
+  (keine Animation, kein Übergang, kein weiches Rollen), ohne sie haben 23 bis 105 Elemente einen Übergang und das
+  Fenster blendet ein. «Pseudonymisieren» hat in keiner der sieben Grössen einen Querüberlauf. Messung bei 1440 und 700 px
+  in je 231 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch alle
+  Ziele, hell und dunkel: lesend «Neuer
+  Fall», «Akten», «Bedienen», «Freigaben» (77 Ziele bei 1440 px, 32 bei 700 px), bedienbar «Neuer Fall» leer und voll,
+  «Akten» mit offenem Feld «Verschieben» und «Pseudonymisieren» (220 bei 1440 px, 189 bei 700 px): Jedes hat einen
+  sichtbaren Rahmen, steht im Fenster und liegt unter nichts.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst (wie im Eintrag davor) und die Vergrösserung des Browsers selbst:
+  200 % ist mit doppelter Dichte bei halber Fenstergrösse nachgestellt. Bei 720 × 380 (200 % in einem 760 px hohen
+  Fenster) steht «Übernehmen» gleich im Bild (y 346 bis 378), «Abbrechen» darunter erst, wenn die Seite rollt. Reduzierte
+  Bewegung ist mit der Einstellung des Browsers nachgestellt, nicht mit der des Betriebssystems. Die Rückfrage vor einer
+  knappen Testabfrage auf «Quellen» («… Trotzdem ausführen?») heisst weiter «Bitte bestätigen»: «Quellen» gehört zu Schritt
+  B4, und ein Selbsttest erwartet ihren Wortlaut. Die Zeile über dem Dokument sagt bei einem Kandidaten weiter «1
+  Kandidaten offen» (gesehen, vor B3, nicht behoben). Firefox, Safari, ein Bildschirmleser, Windows und macOS.
+- Lieferung B, Schritt B4 des Bauplans (gebaut am 01.12.2026): «Quellen», «Arbeitsplatz», «Fehlerprotokoll», die neue Ansicht
+  «Begriffe und Zeichen» und das Favicon. Auf «Quellen» nennt die Zeile einer Quelle Name, Stand und Knöpfe; der Name der
+  Variablen steht unter «Einzelheiten und Schlüssel». Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet, steht
+  unter der Zeile (wie «PDF erzeugen» in B1). Nach «Schlüssel eintragen» bleibt die Meldung stehen und trägt «Testabfrage
+  starten», die Zeile zeigt «! eingetragen, noch nicht getestet», bis in diesem Fenster eine Testabfrage gelingt (gemerkt wird
+  nur der Name der Quelle, im Skript, nicht im Speicher des Browsers). Läuft eine Ermittlung, sagt eine Auskunft, dass sie einen
+  neuen Schlüssel erst nach ihrem nächsten Start nutzt. Die Rückfrage vor der knappen Testabfrage hat die Frage als Titel
+  («Die Testabfrage bei Chainabuse ausführen?»). «Arbeitsplatz» steht in vier Blöcken: «Dieses Fenster» (Modus, Fassung,
+  Schutz dieser Oberfläche), «Was läuft», «Alles abschalten», dann der Gefahrenbereich mit «Arbeitsplatz löschen» und
+  «Vollständig deinstallieren». Befehle stehen dort zugeklappt unter «Am Terminal», Pfade in Festbreite, ebenso der Befehl zu
+  den Massenlisten auf «Quellen» und der Pfad unter einem Bild im Beleg. Das Fehlerprotokoll nennt seine drei Zahlen in einer
+  Zeile. `#/begriffe` zeigt die Begriffe und die Tabelle der Zeichen (über den lesenden Weg `GET /api/begriffe`, auch im Modus
+  «nur lesen»), der Verweis «Begriffe» steht rechts in der Kopfzeile jeder Ansicht. Das Favicon ist ein blaues Quadrat mit
+  weissem Fadenkreuz (`tools/ui/favicon.svg`, vom eigenen Server). «abgelehnt» steht in der Arbeitsspur gelb wie überall. Zwei
+  Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Antworten aus `tools/ui/formulare.py` mit Attrappen, vom Browser an die Stelle der lesenden gesetzt, `senden`
+  ersetzt, jede Anfrage ausser GET und HEAD abgebrochen): 220 Selbsttests bestanden. 26 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Quellen», «Arbeitsplatz» und «Fehlerprotokoll» (lesend und
+  bedienbar), der Fallübersicht (Kopfzeile) und nachher von «Begriffe und Zeichen», hell und dunkel, bei 1440 und 700 px, dazu
+  der Druck. Vorher schob «Läuft …» in der Zeile von Shodan InternetDB «Testabfrage» bei 1440 px von x 904 nach 799, ein
+  Fehler nach 561; bei 700 px rutschten beide Knöpfe eine Zeile tiefer. Nachher bleiben die Knöpfe bei 1440 und 700 px an
+  ihrer Stelle, die Rückmeldung steht darunter. Die Meldung nach dem Eintragen war vorher nach 9 s weg, nachher steht sie mit
+  «Testabfrage starten»; nach einer gescheiterten Testabfrage bleibt die Marke, nach einer gelungenen geht sie, auch über
+  `laden()`. Mit den Pfaden in Festbreite rollte die Tabelle «Was gelöscht wird» bei 700 px seitlich, weil ein Pfad in einer
+  Zelle nicht umbrach (im Bild gesehen); jetzt bricht er um, die Tabelle bleibt in der Breite der Seite. Messung bei 1440 und
+  700 px in je 232 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als
+  eine Zeile. Mit Tab durch «Quellen», «Arbeitsplatz», «Fehlerprotokoll» und «Begriffe und Zeichen», hell und dunkel, lesend
+  (86 Ziele bei 1440 px, 62 bei 700 px) und bedienbar mit laufender Testabfrage, Marke und Meldung (532 Ziele in den vier
+  Kombinationen): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter nichts. 200 %: kein Querüberlauf. Das
+  Favicon lädt unter der unveränderten CSP (`img-src 'self'`), ein Bild aus `data:` bleibt gesperrt. Pfade im Fliesstext in
+  228 lesenden Ansichten und den Attrappen gesucht: Ausser den behobenen stehen nur noch ein Pfad aus einem Befund des
+  Musterfalls («/gate.php», Wortlaut der Akte), ein Pfad in einer Meldung des Fehlerprotokolls und Pfade hinter «Von Hand» in
+  Befehlen in der Schrift des Textes. Der Musterfall blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: Eingetragen und getestet wurde nichts, nachgestellt mit `senden` und
+  Attrappen. Das Favicon im Reiter eines Browsers mit Fenster (Chromium ohne Fenster zeigt keinen Reiter), in Firefox und
+  Safari. Die Fassung im Block «Dieses Fenster» mit einem echten Git-Stand: Die Wegwerf-Kopie hat keinen und zeigt
+  «? nicht feststellbar». Ein Pfad mit Leerzeichen (Benutzerordner unter Windows) steht nur bis zum ersten Leerzeichen in
+  Festbreite. Reduzierte Bewegung ist für diesen Schritt nicht eigens gemessen (die Meldung nutzt dieselbe Bewegung wie
+  bisher). Die Bilder `docs/bilder/oberflaeche-*.png` der bedienbaren Oberfläche sind nicht neu. Ein Bildschirmleser, Windows
+  und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da
+  sind).
+- Nachbesserung zu Schritt B4 nach einer unabhängigen Prüfung (01.12.2026). Sechs Mängel, alle bestätigt und behoben.
+  (1) Unter «Am Terminal» auf «Arbeitsplatz» brach ein Befehl bei 700 px um («python3» am Zeilenende, «tools/loeschen.py»
+  am Anfang der nächsten), schon vor B4. Jetzt steht jeder Befehl der Seite als `<code class="zusammen">`. Die Messung des
+  Eintrags davor lief mit zugeklappten Aufklappern und sah das nicht. (2) «! eingetragen, noch nicht getestet» verlangte
+  auch bei einer Quelle ohne Testabfrage (RapidAPI Telegram) einen Test und blieb bis zum Neuladen stehen. Jetzt steht die
+  Marke nur, wo die Zeile eine Testabfrage hat; sonst kommt die Meldung ohne den Knopf, und gemerkt wird nichts. (3) Die
+  Marke überstand kein Neuladen (F5), obwohl der Bauplan sie zeigt, «bis in diesem Fenster ein Test gelang». Jetzt stehen
+  die Namen der Quellen auch im Speicher dieses Browserfensters (`sessionStorage`, Eintrag `quellen-ungetestet`), nie ein
+  Schlüssel; Unlesbares darin wird verworfen. Der Test zu Schritt B3 lässt diesen einen Eintrag mehr zu, der zu B4 prüft, was
+  darin steht. (4) Das Fehlerprotokoll sagte «1 Hinweise in diesem Lauf», «1 Einträge aus früheren Läufen». Jetzt richtet
+  sich das Wort nach der Zahl. (5) Der Grund, weshalb sich der Arbeitsplatz nicht löschen oder deinstallieren lässt, nennt
+  Pfade (Projektordner, Ablage): jetzt in Festbreite wie überall auf der Seite. (6) «Lokale Listen» auf «Quellen» nannte
+  «vom 2026-11-05» und «481322 Adressen», schon vor B4: jetzt «vom 05.11.2026» und «481'322 Adressen», nur in der
+  Darstellung (der Hinweis kommt Wort für Wort aus dem Gateway). Die zwei Selbsttests zu Schritt B4 prüfen das mit, der in
+  Chromium mit Gegenproben im Test (Befehle ohne `.zusammen`, Marke ohne den Speicher des Fensters).
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Attrappen wie im Eintrag davor, ein Neuladen mit F5 im Browser nachgestellt, jede Anfrage ausser GET und
+  HEAD abgebrochen): 220 Selbsttests bestanden. 15 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne
+  Rücknahme die Tests zu B3 und B4 grün. Vorher und nachher, hell und dunkel, bei 1440 und 700 px: «Arbeitsplatz» lesend
+  mit allem aufgeklappt (vorher bei 700 px «python3 tools/loeschen.py» über zwei Zeilen, nachher kein Befehl über mehr
+  als eine Zeile), bedienbar mit und ohne Hindernis (vorher der Pfad im Banner in der Schrift des Textes, nachher in
+  Festbreite), «Quellen» nach dem Eintragen bei VirusTotal und RapidAPI Telegram (vorher beide mit Marke, nach F5 beide
+  ohne und der Speicher leer; nachher die Marke nur bei VirusTotal, nach F5 noch da, im Speicher `["VirusTotal"]`), das
+  Fehlerprotokoll mit je einem und je zwei Einträgen, «Lokale Listen», dazu der Druck. Messung bei 1440 und 700 px in je
+  232 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch
+  «Quellen» (Marke nach F5, Meldung mit Knopf), «Arbeitsplatz» mit und ohne Hindernis, «Fehlerprotokoll» und «Begriffe und
+  Zeichen», bedienbar, hell und dunkel, bei 1440 und 700 px (560 Ziele): Jedes hat einen sichtbaren Rahmen, steht im
+  Fenster und liegt unter nichts. Der Musterfall blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst (wie im Eintrag davor), ein echter Schlüssel und eine echte
+  Testabfrage. Im Druckbild ohne das Ereignis «beforeprint» bleiben die Aufklapper zu; dass der Druck sie öffnet, steht im
+  Skript (laut Code, nicht im Druckdialog gesehen). Der Speicher des Fensters in Firefox und Safari, ein Bildschirmleser,
+  Windows und macOS.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

@@ -2183,7 +2183,8 @@ def _():
     kurz = protokollwerkzeug.modelle_kurz(mz, z)
     assert kurz.startswith("Hauptsitzung Mythos 5.2 (Effort high); 4 Aufträge an Subagenten; 2 Rückfälle: blockchain-analyst von Mythos 5.2 auf Fable 5.2") \
         and "1 mit anderem Modell als verlangt" in kurz, kurz
-    assert "Sprachmodelle: " in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
+    # Seit dem 01.12.2026 steht die Zeile in einer Feldliste (Bauplan 8.2): der Name als Feld, der Satz aus modelle_kurz als Wert
+    assert '_feld("Sprachmodelle", ' in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
 
 
 # Der Wortlaut aus dem Programm von Claude Code 2.1.333 (gelesen am 01.12.2026, Fehlerart subagent_model_bills_credits_unasked)
@@ -5711,7 +5712,8 @@ def _():
 
     def knoepfe(name: str) -> str:
         return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
-    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen der laut Anbieter 10 Aufrufe im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    # Die Frage steht vorn und wird so der Titel des Fensters (Schritt B4, Bauplan 6.6). Bis zum 01.12.2026 stand sie am Ende («… Trotzdem ausführen?»)
+    assert 'data-frage="Die Testabfrage bei Chainabuse ausführen? Sie kostet einen der laut Anbieter 10 Aufrufe im Monat."' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
     assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
@@ -10682,8 +10684,8 @@ def _():
     try:
         gezaehlt = 0
         for weg, typ in (("/", "text/html"), ("/basis.css", "text/css"), ("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/bedienung.css", "text/css"),
-                         ("/api/faelle", "application/json"), ("/api/quellen", "application/json"), ("/api/neu", "application/json"), ("/api/bedienung", "application/json"),
-                         ("/api/rueckfragen", "application/json")):
+                         ("/favicon.svg", "image/svg+xml"), ("/api/faelle", "application/json"), ("/api/quellen", "application/json"), ("/api/neu", "application/json"),
+                         ("/api/bedienung", "application/json"), ("/api/rueckfragen", "application/json"), ("/api/begriffe", "application/json")):
             status, kopf, inhalt = holen(weg)
             assert status == 200 and kopf["content-type"].startswith(typ) and inhalt, f"{weg}: {status} {kopf.get('content-type')}"
             assert "default-src 'none'" in kopf["content-security-policy"] and kopf["x-content-type-options"] == "nosniff" and kopf["cache-control"] == "no-store", weg
@@ -11272,6 +11274,792 @@ def _():
     # Ohne Sitzungsprotokoll steht die Zeile nicht da
     leer = robin_fall("MODELL-TEST-LEER")
     assert "Sprachmodelle:" not in Seite(ui_seiten.ergebnisse_seite(ui_daten.Fall(leer.name), False)).text
+
+
+@test("Oberfläche, Ergebnisse, Rapport und Dokument (Bauplan 8.2, Schritt B1): ein Satz zum Stand, je Unterlage Stand und Knöpfe, «PDF erzeugen» nur bedienbar, "
+      "das Protokoll der Sitzung als Feldliste, der Seitenkopf des Rapports mit «PDF holen», der Titel des Dokuments, lange Läufe mit Zeit, «Auf dieser Seite»")
+def _():
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+    kopie = PROJEKT / "faelle" / "ERGEB-2026-001"
+    shutil.copytree(u["muster"].pfad, kopie)
+    try:
+        fallwerkzeug.schreiben(kopie / "fall.json", {**json.loads(lesen(kopie / "fall.json")), "fall_id": "ERGEB-2026-001"})
+        f = ui_daten.Fall("ERGEB-2026-001")
+        fid = "ERGEB-2026-001"
+
+        def formen(html_: str, was: str) -> list[str]:        # die Formulare «Dokumente» mit diesem Schritt
+            return [x for x in re.findall(r'<form [^>]*data-aktion="dokumente"[^>]*>.*?</form>', html_) if f'name="was" value="{was}"' in x]
+
+        def gefuellt(html_: str) -> list[str]:
+            return [t for t, a in Seite(html_).elemente if "haupt" in a.get("class", "").split()]
+        # 1. Alles entspricht dem Stand der Daten, kein PDF: zuerst der Satz zum Stand, im Seitenkopf unter dem Titel
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        sl, sb = Seite(lesend), Seite(bedienbar)
+        kopf = lesend[:lesend.index("<h2>Unterlagen</h2>")]
+        assert kopf.startswith('<div class="seitenkopf"><div><h1>Ergebnisse</h1>') and "✓ aktuell" in Seite(kopf).text \
+            and "Alle Unterlagen entsprechen dem Stand der Daten." in Seite(kopf).text, Seite(kopf).text
+        # je Unterlage die Zustandsmarke und Knöpfe zweiten Rangs «Ansehen» und «HTML holen». Ohne PDF: nur lesen «○ noch kein PDF» mit dem Schild,
+        # erreichbar mit der Tastatur. Bedienbar steht dort «PDF erzeugen»: das bestehende Formular «Dokumente» mit was=pdf, ein langer Schritt
+        knoepfe = {(a.get("href"), "download" in a) for t, a in sl.elemente if t == "a" and a.get("class") == "knopf"}
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            assert (f"#/fall/{fid}/dokument/{name}", False) in knoepfe and (f"/fall/{fid}/dokument/{name}.html?holen=1", True) in knoepfe, (name, sorted(knoepfe))
+        assert sl.text.count("✓ entspricht dem Stand der Daten") == 3 and not gefuellt(lesend)
+        schilder = [a for t, a in sl.elemente if "kein-pdf" in a.get("class", "").split()]
+        assert len(schilder) == 3 and all(a.get("data-schild") == ui_seiten.KEIN_PDF == "Erzeugen lässt es sich in der bedienbaren Oberfläche." and a.get("tabindex") == "0"
+                                          and "z-leer" in a.get("class", "") for a in schilder) and sl.text.count("○ noch kein PDF") == 3, schilder
+        assert "form" not in sl.namen() and "Einzeln erzeugen und Kette prüfen" not in sl.text, "im Modus «nur lesen» lässt sich nichts erzeugen"
+        pdf_formen = formen(bedienbar, "pdf")
+        assert len(pdf_formen) == 3 and all(">PDF erzeugen</button>" in x and " data-lang>" in x and 'data-danach="neu-laden"' in x for x in pdf_formen), pdf_formen
+        assert "noch kein PDF" not in sb.text and not gefuellt(bedienbar), "alles aktuell: kein gefüllter Knopf, auch nicht «PDF erzeugen»"
+        # Die Rückmeldung von «PDF erzeugen» steht nicht im Formular zwischen den Knöpfen, sondern im Feld, das es mit data-ergebnis nennt: zuletzt in der
+        # Zeile, nach den Knöpfen (seit dem 01.12.2026, im Browser geprüft im Test «Oberfläche im Browser, «Ergebnisse» und «Rapport»»)
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            form_ = [x for x in pdf_formen if f'data-ergebnis="ergebnis-pdf-{name}"' in x]
+            assert len(form_) == 1 and 'class="ergebnis"' not in form_[0], ("«PDF erzeugen» nennt sein Feld nicht mit data-ergebnis", name, pdf_formen)
+            zeile_ = re.search(r"<li>(?:(?!</li>).)*" + re.escape(form_[0]) + r"(?:(?!</li>).)*</li>", bedienbar)
+            assert zeile_ and zeile_.group(0).endswith(f'</div><div class="ergebnis" id="ergebnis-pdf-{name}" aria-live="polite"></div></li>'), \
+                ("das Feld steht nicht zuletzt in der Zeile, nach den Knöpfen", name)
+        assert bedienbar.count('class="ergebnis"') == 4, "drei Felder in den Zeilen, eines im Formular «Alle Unterlagen neu erzeugen»"
+        # Die drei Archive als Knöpfe zweiten Rangs, mit dem Symbol vor dem Wort. Bedienbar die zwei Wege weiter
+        for teile in ("unterlagen,sitzung", "unterlagen", "unterlagen,sitzung,akte"):
+            assert f'<a class="knopf" href="/fall/{fid}/paket.zip?teile={teile}" download><span class="sym" data-sym="holen" aria-hidden="true"></span>' in lesend, teile
+        verweise = [a.get("href") for t, a in sb.elemente if t == "a"]
+        assert f"#/fall/{fid}/bedienen" in verweise and f"#/fall/{fid}/zurueck" in verweise and "Einzeln erzeugen und Kette prüfen" in sb.text \
+            and "Rapport zurückführen (lokal, Klartext)" in sb.text
+        # Das Protokoll der Sitzung als Feldliste: vier Zahlen, die Sätze leise darunter. Linear gelesen (Vorleseprogramm, Kopieren) bleibt jede Zeile ein Satz
+        feldliste = lesend[lesend.index("<h2>Protokoll der Sitzung</h2>"):]
+        assert feldliste.startswith('<h2>Protokoll der Sitzung</h2><dl class="felder sitzung-felder">'), feldliste[:200]
+        namen = re.findall(r'<dt>([^<]*)<span class="nur-text">: </span></dt>', feldliste)
+        assert namen == ["Sitzungsprotokoll", "Verlangt, aber nicht ausgeführt", "Verlauf aus dem Chat", "Protokollkette der Abfragen"], namen
+        assert feldliste.count('<span class="feld-hilfe">') == 4 and len(re.findall(r'<span class="feld-wert">(?:<span[^>]*>[^<]*</span>, )?<b>\d+</b>', feldliste)) == 4, feldliste[:900]
+        kette_wort = "✓ unversehrt" if f.kette()["ok"] else "✕ gebrochen"       # die Kopie trägt eine andere Fall-ID als ihre Kette
+        assert "Sitzungsprotokoll: 0 Einträge aus 0 Sitzungen. Der Protokoll-Hook schreibt es mit:" in sl.text and \
+            f"Protokollkette der Abfragen: {kette_wort}, {len(f.eintraege())} Einträge. Lesbar aufbereitet im Ermittlungsprotokoll." in sl.text, sl.text[-900:]
+        # Der Rapport: Seitenkopf mit Marke (Zeichen und Wort) und «Gespeichertes Dokument ansehen». Ohne PDF «○ noch kein PDF». Der Rapport steht in seiner Hülle
+        rapport_ = ui_seiten.rapport_seite(f)
+        rk = Seite(rapport_[:rapport_.index('<div class="rapport-rahmen">')])
+        assert "✓ Abschlussrapport der Akte: entspricht dem Stand der Daten" in rk.text and "○ noch kein PDF" in rk.text and \
+            [a.get("href") for t, a in rk.elemente if t == "a"] == [f"#/fall/{fid}/dokument/Abschlussrapport"], rk.text
+        assert '<div class="rapport-rahmen"><div class="rapport" data-fall=' in rapport_ and not verstoesse(rapport_, fid)
+        # Das Dokument: Der Titel ist der des Dokuments, nicht der Dateiname. Ohne PDF nur «HTML holen»
+        for name, titel in (("Datenblaetter", "Datenblätter (Anhang)"), ("Abschlussrapport", "Abschlussrapport"), ("Ermittlungsprotokoll", "Ermittlungsprotokoll")):
+            dok = ui_seiten.dokument_seite(f, name)
+            assert re.findall(r"<h1>([^<]*)</h1>", dok) == [html_escape(titel)] and not verstoesse(dok, fid, rahmen=True), dok[:300]
+            assert [a.get("href") for t, a in Seite(dok).elemente if t == "a"] == [f"/fall/{fid}/dokument/{name}.html?holen=1"], dok[:500]
+        # 2. Mit PDF: «PDF holen» in der Zeile, im Seitenkopf des Rapports und im Dokument, je mit dem Symbol vor dem Wort. Nichts mehr zu erzeugen
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            (kopie / "rapport" / f"{name}.pdf").write_bytes(b"%PDF-1.4 Probe")
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        holen = '<span class="sym" data-sym="holen" aria-hidden="true"></span>PDF holen</a>'
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            assert f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in lesend and \
+                f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in ui_seiten.dokument_seite(f, name), name
+        assert "noch kein PDF" not in Seite(lesend).text and not formen(bedienbar, "pdf") and len(formen(bedienbar, "alles")) == 1
+        assert f'<a class="knopf" href="/fall/{fid}/dokument/Abschlussrapport.pdf" download>{holen}' in ui_seiten.rapport_seite(f)
+        # 2a. Stand nicht feststellbar: Der Abschlussrapport nennt keinen Kettenwert. Grau mit «?» (Bauplan 5.6), nicht Gelb: im Satz, in der Zeile (der
+        # Grund klein daneben) und im Seitenkopf des Rapports. Bedienbar sagt der Satz, wie der aktuelle Stand entsteht
+        rapport_datei = kopie / "rapport" / "Abschlussrapport.html"
+        rapport_text = lesen(rapport_datei)
+        ohne_kette, n = re.subn(r"Letzter Kettenwert: <span class='mono'>[0-9a-f]{64}</span>", "", rapport_text)
+        assert n == 1, "der Abschlussrapport der Kopie nennt seinen Kettenwert nicht genau einmal"
+        os.chmod(rapport_datei, 0o644)
+        plattform.text_schreiben(rapport_datei, ohne_kette)
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        assert '<p class="kennzeile stand-satz"><span class="marke z-neutral">? nicht feststellbar</span> Stand nicht feststellbar: Abschlussrapport.</p>' in lesend, \
+            Seite(lesend).text[:400]
+        assert '<span class="marke z-neutral">? Stand nicht feststellbar</span> <span class="klein unterlage-grund">Das Dokument nennt keinen Kettenwert. '\
+            'Neu erzeugen.</span>' in lesend and lesend.count("z-neutral") == 2 and lesend.count("✓ entspricht dem Stand der Daten") == 2, Seite(lesend).text[:700]
+        assert "Stand nicht feststellbar: Abschlussrapport. Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." in Seite(bedienbar).text
+        assert '<span class="marke z-neutral">? Abschlussrapport der Akte: Stand nicht feststellbar</span> <span class="klein">Das Dokument nennt keinen '\
+            'Kettenwert. Neu erzeugen.</span>' in ui_seiten.rapport_kopf(f), ui_seiten.rapport_kopf(f)
+        plattform.text_schreiben(rapport_datei, rapport_text)
+        # 2b. Unvollständig: Das Ermittlungsprotokoll fehlt, die anderen entsprechen dem Stand. «○ unvollständig», der Satz nennt, was fehlt, die Zeile
+        # «○ noch nicht erzeugt». Bedienbar ist Erzeugen der gefüllte Knopf
+        protokoll_datei = kopie / "rapport" / "Ermittlungsprotokoll.html"
+        protokoll_text = lesen(protokoll_datei)
+        protokoll_datei.unlink()
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        assert '<p class="kennzeile stand-satz"><span class="marke z-leer">○ unvollständig</span> Noch nicht erzeugt: Ermittlungsprotokoll.</p>' in lesend, \
+            Seite(lesend).text[:400]
+        assert "<li><div class=\"unterlage-name\"><b>Ermittlungsprotokoll</b> <span class=\"marke z-leer\">○ noch nicht erzeugt</span></div>" in lesend \
+            and Seite(lesend).text.count("✓ entspricht dem Stand der Daten") == 2 and "z-neutral" not in lesend, Seite(lesend).text[:700]
+        assert gefuellt(bedienbar) == ["button"] and "Noch nicht erzeugt: Ermittlungsprotokoll. Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." \
+            in Seite(bedienbar).text
+        plattform.text_schreiben(protokoll_datei, protokoll_text)
+        # 3. Älter als die Daten: der Satz nennt, welche, die Marke der Zeile «! älter als die Daten», der Grund daneben. Bedienbar ist Erzeugen der gefüllte Knopf
+        os.chmod(kopie / "befunde.json", 0o644)
+        plattform.text_schreiben(kopie / "befunde.json", lesen(kopie / "befunde.json") + "\n")
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        sl = Seite(lesend)
+        assert "! veraltet Älter als die Daten: Abschlussrapport, Datenblätter (Anhang)." in sl.text and \
+            sl.text.count("! älter als die Daten befunde.json wurde seit der Erzeugung geändert") == 2, sl.text[:700]
+        assert gefuellt(bedienbar) == ["button"] and "Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." in Seite(bedienbar).text
+        assert "! Abschlussrapport der Akte: älter als die Daten befunde.json wurde seit der Erzeugung geändert" in Seite(ui_seiten.rapport_kopf(f)).text
+        # 4. Keine Unterlagen: «Noch keine Unterlagen erzeugt.», jede Zeile «○ noch nicht erzeugt», keine Knöpfe zum Ansehen
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            for endung in (".html", ".pdf"):
+                (kopie / "rapport" / f"{name}{endung}").unlink()
+        lesend = ui_seiten.ergebnisse_seite(f, False)
+        assert "○ keine Noch keine Unterlagen erzeugt. Sie entstehen am Ende der Ermittlung." in Seite(lesend).text and \
+            Seite(lesend).text.count("○ noch nicht erzeugt") == 3 and "/dokument/Abschlussrapport" not in lesend
+        assert "○ Der Abschlussrapport für die Akte ist noch nicht erzeugt." in Seite(ui_seiten.rapport_kopf(f)).text
+    finally:
+        plattform.baum_loeschen(kopie)
+    # Lange Läufe: «dokumente» und «quelle_testen» tragen data-lang, andere Schritte nicht. Das Skript zählt die Zeit und sagt bei langen Schritten,
+    # dass es dauern kann
+    assert " data-lang>" in ui_formulare.formular("dokumente", "", "x") and " data-lang>" in ui_formulare.formular("quelle_testen", "", "x") \
+        and "data-lang" not in ui_formulare.formular("beleg", "", "x") and set(ui_formulare.LANGE_AKTIONEN) == {"dokumente", "quelle_testen"}
+    skript, stil = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "app.css")
+    for stueck in ("function laufZeigen(feld, lang) {", 'const laufEnde = laufZeigen(feld, form.hasAttribute("data-lang"));', "finally { laufEnde();",
+                   '"Das kann einige Minuten dauern."', 'zeit.textContent = `seit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;', 'role: "timer", "aria-live": "off"'):
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    assert 'ergebnisZeigen(feld, { meldung: "Läuft …" })' not in skript, "«Läuft …» ohne Zeit"
+    # «Auf dieser Seite»: aus den h2 des Rapports, ab 1280 px seitlich, und sie ändert die Adresse nicht (kein location, kein history in ihrem Teil des Skripts)
+    teil = skript[skript.index("function sprunglisteBauen(rapport) {"):skript.index("function sprunglisteNachfuehren() {")]
+    for stueck in ('titel = $$("h2", rapport)', 'h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true });', '"Auf dieser Seite"',
+                   "innerWidth >= SPRUNG_FENSTER", 'rahmen.classList.toggle("seitlich", jetzt);'):
+        assert stueck in teil, f"in sprunglisteBauen fehlt: {stueck}"
+    assert "location" not in teil and "history" not in teil and "const SPRUNG_FENSTER = 1280" in skript and "sprunglisteBauen(rapport);" in skript
+    # Beim Rollen der Mitte zeigt sie, in welchem Abschnitt man liest: als Ort (aria-current="location"), höchstens einmal je Bild nachgeführt. Im Browser
+    # geprüft im Test «Oberfläche im Browser, «Ergebnisse» und «Rapport»»
+    nachfuehren = skript[skript.index("function sprunglisteNachfuehren() {"):]
+    nachfuehren = nachfuehren[:nachfuehren.index("\n}\n")]
+    assert 'k.setAttribute("aria-current", "location"); else k.removeAttribute("aria-current");' in nachfuehren, nachfuehren
+    assert '$("#mitte").addEventListener("scroll", () => { if (!sprungBild) sprungBild = requestAnimationFrame(() => { sprungBild = 0; '\
+        'sprunglisteNachfuehren(); }); }, { passive: true });' in skript, "die Sprungliste wird beim Rollen nicht nachgeführt"
+    # «PDF erzeugen» in der Zeile: Das Skript schreibt in das Feld, das das Formular mit data-ergebnis nennt. Es steht unter der Zeile
+    assert "const feld = (form.dataset.ergebnis && document.getElementById(form.dataset.ergebnis)) || $(\".ergebnis\", form) ||" in skript, \
+        "formularSenden nimmt das Feld aus data-ergebnis nicht"
+    assert "ul.unterlagen>li>.ergebnis{flex-basis:100%;" in stil, "die Rückmeldung in der Zeile bekommt keine eigene Zeile"
+    assert ".unterlage-knoepfe,ul.unterlagen>li>.ergebnis{display:none}" in stil.split("@media print{", 1)[1], "im Druck steht die Rückmeldung der Zeile"
+    # Die Filterleiste der Befunde klebt nur in ihrem Block, das Kennfeld steht als eine Zeile, der Rahmen des Dokuments füllt die Bühne (nur am Bildschirm)
+    assert 'el("div", { klasse: "befunde-block" })' in skript and ".befunde-block>.filterleiste{position:sticky;" in stil
+    assert ".rapport>h1+.unter+.kopf{display:flex;" in stil and ".rapport>h1+.unter+.kopf b{display:inline;" in stil
+    assert "@media screen{\n  #mitte:has(>iframe.dokument){display:flex;flex-direction:column;" in stil and "#mitte>iframe.dokument{flex:1 0 auto;" in stil
+    assert ".rapport-rahmen.seitlich{display:grid;" in stil and "  .rapport-rahmen.seitlich{display:block}" in stil.split("@media print{", 1)[1]
+    # Unter 760 px ist der Innenabstand der Mitte oben 16 px: Was oben klebt (die Filterleiste der Befunde, Leisten der Auswahl), nimmt genau so viel
+    # zurück und steht bündig am Rand, nicht 8 px darüber. Die drei Archive stehen in einem Raster, ihre Knöpfe gleich breit
+    bed = lesen(REPO / "tools" / "ui" / "bedienung.css")
+    schmal = bed.split("@media screen and (max-width:759px){", 1)[1].split("\n}", 1)[0]
+    assert "#mitte{padding:var(--a-4) 16px 48px;--kleb-oben:calc(-1 * var(--a-4))}" in schmal, schmal
+    assert "ul.archive{display:grid;grid-template-columns:max-content minmax(0,1fr);" in bed and "ul.archive li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;" in bed
+
+
+@test("Oberfläche, Datenblatt, Indikatoren, Rohdatei, Suche und Kernaussagen (Bauplan 8.2, Schritt B2): der Wert gross und der Kern im Datenblatt "
+      "(«Befragt» zählt wie «Gefragt wurden», Auswertungen für sich), leere Abschnitte auf einer Zeile, die Zeit der Quelle bricht nicht am Bindestrich, "
+      "Filter nach Bewertung und nach «Wo», Kennungen in den Treffern zusammengehalten, die Prüfung der Rohdatei zuoberst, die Kernaussagen in der "
+      "Fallübersicht samt Belegen. Die Datenblätter der Akte bleiben, wie sie sind")
+def _():
+    u = ui_vorbereiten()
+    muster, fall = u["muster"], u["fall"]
+    # 1. Datenblatt der Oberfläche: Seitenkopf mit der Nummer klein vor dem Wert, darunter Typ, Rolle, Herkunft. Dann ohne Überschrift der Kern
+    mit_satz_und_auswertung = []
+    for f in (muster, fall):
+        for i in f.indikatoren():
+            kennung, d = i["id"], f.datenblatt(i["id"])
+            ui_blatt, akte_blatt = ui_seiten.datenblatt(f, kennung), ui_seiten.datenblatt(f, kennung, fuer_akte=True)
+            assert ui_blatt.startswith(f'<div class="seitenkopf blatt-kopf"><div><h1 id="{html_escape(kennung)}" class="blatt-titel"><span class="blatt-nr">'
+                                       f'{html_escape(kennung)}</span> <span class="mono blatt-wert">{html_escape(i["wert"])}</span></h1><p class="kennzeile">'), (f.id, kennung, ui_blatt[:300])
+            kern_ = ui_blatt[ui_blatt.index('<div class="blatt-kern">'):ui_blatt.index("</dl>")]
+            assert ui_blatt.index('<div class="blatt-kern">') < ui_blatt.index("<h2>") and "<h2" not in kern_, (f.id, kennung)
+            name, _, zeichen, _ = ui_seiten.STATUS.get(i.get("bewertung"), ui_seiten.STATUS["unbekannt"])
+            assert f'<span class="marke z-{i.get("bewertung") or "unbekannt"}">{zeichen} {name}</span>' in kern_, (f.id, kennung)
+            # «Befragt»: Quellen und Belege, dazu je Ergebnis die Zahl. Gezählt werden dieselben Einträge, die der Satz «Gefragt wurden: …» unter einem
+            # leeren Abschnitt nennt: alle ausser den Auswertungen des Gateways (errechnet, keine Quelle gefragt). Diese stehen für sich darunter
+            # («dazu 1 Auswertung des Gateways»), mit ihnen zusammen ergibt sich die Zahl der Zeilen in der Tabelle «Befragte Quellen». Bis zum
+            # 01.12.2026 zählte der Kern sie als Quelle und als Treffer mit (I-01 im Musterfall: «6 Quellen · 12 Belege», der Satz nannte 11 Einträge)
+            kt = Seite(kern_).text
+            befragt = [b for b in d["befragt"] if b["art"] != "auswertung"]
+            auswertungen = len(d["befragt"]) - len(befragt)
+            quellen_ = len({b["quelle"] for b in befragt if b["quelle"]})
+            if befragt:
+                assert f"{quellen_} {'Quelle' if quellen_ == 1 else 'Quellen'} · {len(befragt)} {'Beleg' if len(befragt) == 1 else 'Belege'}" in kt, (f.id, kennung, kt)
+                for wert, (zz, wort, _f) in ui_seiten.ERGEBNIS.items():
+                    n = sum(1 for b in befragt if b["ergebnis"] == wert)
+                    assert (f"{zz} {n} {wort}" in kt) == bool(n), (f.id, kennung, wert, n, kt)
+            else:
+                assert "keine Quelle" in kt, (f.id, kennung, kt)
+            assert (f"dazu {auswertungen} {'Auswertung' if auswertungen == 1 else 'Auswertungen'} des Gateways" in kt) == bool(auswertungen), (f.id, kennung, kt)
+            assert "Auswertung" not in kt or auswertungen, (f.id, kennung, kt)
+            # Kern und Satz «Gefragt wurden: …» derselben Seite nennen dieselben Belege, in derselben Zahl
+            satz = re.search(r"Gefragt wurden: (.*?)\.</span></p>", ui_blatt)
+            if satz:
+                belege_satz = re.findall(r", ([PX]-\d+)\)", satz.group(1))
+                assert belege_satz == [b["beleg"] for b in befragt], (f.id, kennung, belege_satz)
+                assert (f" · {len(belege_satz)} {'Beleg' if len(belege_satz) == 1 else 'Belege'}" in kt) if belege_satz else "keine Quelle" in kt, (f.id, kennung, kt)
+                if auswertungen:
+                    mit_satz_und_auswertung.append((f.id, kennung))
+            # «Befunde»: je Befund, der den Indikator nennt, ein kurzer Verweis an seine Stelle im Rapport
+            verweise = re.findall(r'<a class="beleg" href="#/fall/[^/"]+/rapport/([^"]+)"', kern_)
+            assert verweise == [x["id"] for x in d["befunde"]] and (bool(verweise) or "keiner nennt ihn" in kt), (f.id, kennung, verweise)
+            # Reihenfolge und Wortlaut der Abschnitte, «keine Angabe.» und «Gefragt wurden: …» wie in der Akte. Ein leerer Abschnitt steht in der Oberfläche
+            # mit seinem Satz in einem Block (eine Zeile), in der Akte wie bisher untereinander
+            titel_ui, titel_akte = re.findall(r"<h2>(.*?)</h2>", ui_blatt), re.findall(r"<h2>(.*?)</h2>", akte_blatt)
+            assert titel_ui == titel_akte, (f.id, kennung, titel_ui, titel_akte)
+            leere = re.findall(r'(<h2>[^<]*</h2>)\n(<p class="keine">.*?</p>)', akte_blatt)
+            assert leere == re.findall(r'<div class="abschnitt-leer">(<h2>[^<]*</h2>)\n(<p class="keine">.*?</p>)</div>', ui_blatt), (f.id, kennung)
+            assert ui_blatt.count('<p class="keine">') == len(leere) and "abschnitt-leer" not in akte_blatt and "blatt-kern" not in akte_blatt
+            # Die Zeit der Quelle neben einer Zeit bricht nicht an ihren Bindestrichen: in der Oberfläche zusammengehalten, in der Akte unverändert
+            assert ui_blatt.count('<span class="orig">(Original: ') == ui_blatt.count('<span class="orig">(Original: <span class="zusammen">') \
+                == akte_blatt.count('<span class="orig">(Original: '), (f.id, kennung)
+            assert 'class="zusammen"' not in akte_blatt and Seite(ui_blatt.split("</dl>", 1)[1]).text.count("(Original: ") == Seite(akte_blatt).text.count("(Original: ")
+            assert not verstoesse(ui_blatt, f.id), (f.id, kennung, verstoesse(ui_blatt, f.id)[:3])
+    # Der Fall, an dem die Zahlen auseinanderliefen, ist dabei: I-01 im Musterfall, mit einem leeren Abschnitt und einer Auswertung
+    assert ("MUSTER-2026-001", "I-01") in mit_satz_und_auswertung, mit_satz_und_auswertung
+    kern_01 = Seite(ui_seiten.blatt_kern(muster, muster.datenblatt("I-01"))).text
+    assert "5 Quellen · 11 Belege" in kern_01 and "● 11 Treffer" in kern_01 and "dazu 1 Auswertung des Gateways" in kern_01, kern_01
+    # Die Akte: der Kopf, wie er bis zum 01.12.2026 war (der Anhang des Musterfalls wird ausserdem Byte für Byte verglichen)
+    akte_blatt = akte_blatt_01 = ui_seiten.datenblatt(muster, "I-01", fuer_akte=True)
+    assert akte_blatt.startswith('<h1 id="I-01">I-01 · <span class="mono">kundenportal-sicher.example</span></h1>\n<p class="unter">Domain · ')
+    # Die zwei Tabellen, in denen die Zeit umbrach: Datum und Uhrzeit der Quelle je für sich zusammengehalten, dazwischen darf sie umbrechen (<wbr>).
+    # Der Text der Tabelle ist derselbe wie in der Akte
+    ui_blatt = ui_seiten.datenblatt(muster, "I-01")
+    for name in ("I-01 Berichte urlquery", "I-01 Scans urlscan.io"):
+        tab, tab_akte = (re.search(r'<table [^>]*data-name="' + re.escape(name) + r'".*?</table>', x, re.S) for x in (ui_blatt, akte_blatt_01))
+        assert tab and re.search(r'<span class="orig">\(Original: <span class="zusammen">2026-09-\d\d</span><wbr><span class="zusammen">T[0-9:.]+Z\)</span></span>',
+                                 tab.group(0)), name
+        assert Seite(tab.group(0)).text == Seite(tab_akte.group(0)).text, name
+    # Ein Wert der Quelle ohne «T» bricht zwischen Datum und Uhrzeit am Leerzeichen um, einer ohne Datum steht ganz zusammen
+    assert ui_seiten.zeit_zusammen('<span class="orig">(Original: 2026-08-30 19:02:45)</span>') == \
+        '<span class="orig">(Original: <span class="zusammen">2026-08-30</span> <span class="zusammen">19:02:45)</span></span>'
+    assert ui_seiten.zeit_zusammen('<span class="orig">(Original: 1790408460)</span>') == '<span class="orig">(Original: <span class="zusammen">1790408460)</span></span>'
+    # Leere «Befragte Quellen» und «Befunde, die den Indikator nennen» stehen ebenso auf einer Zeile
+    ohne = next((i for i in fall.indikatoren() if not fall.datenblatt(i["id"])["befunde"]), None)
+    assert ohne and '<div class="abschnitt-leer"><h2>Befunde, die den Indikator nennen</h2>\n<p class="keine">Kein Befund nennt diesen Indikator.</p></div>' \
+        in ui_seiten.datenblatt(fall, ohne["id"]), "kein Indikator ohne Befund im Fall der Oberfläche"
+    # Auch im Beleg bricht die Zeit der Quelle nicht am Bindestrich (dieselben Tabellen, hier aus der Rohdatei)
+    scans = next(e["id"] for e in muster.eintraege() if e.get("werkzeug") == "urlscan_suche")
+    assert '<span class="orig">(Original: <span class="zusammen">2026-09-' in ui_seiten.beleg_seite(muster, scans)
+    # 2. Indikatoren: Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge, darüber der Filter nach Bewertung (vom Skript gezählt)
+    liste = ui_seiten.indikatoren_seite(muster)
+    # Als Text dieselben Köpfe wie vor dem 01.12.2026. Neu steht im letzten ein weiches Trennzeichen nach «Protokoll», sonst nirgends: Auf Papier darf er
+    # dort mit Trennstrich umbrechen (Stilregeln und Test zu Schritt B2 in Chromium, Teil 5)
+    koepfe = re.findall(r"<th>(.*?)</th>", liste)
+    assert koepfe == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokoll&shy;einträge"], koepfe
+    assert [html_unescape(k).replace("\u00ad", "") for k in koepfe] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"]
+    # Die Hülle trägt «breit», sonst begrenzt die Stilregel für Lesetext sie samt Tabelle auf 1120 px (im Browser-Test zu B2 gemessen)
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Bewertung"><div class="tabelle-breit"><table class="daten" data-name="Indikatoren">' in liste
+    zellen = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", liste)
+    bewertungen = [ui_seiten.STATUS[i.get("bewertung") or "unbekannt"] for i in muster.indikatoren()]
+    assert [Seite(b_).text for _, b_ in zellen] == [f"{s[2]} {s[0]}" for s in bewertungen], zellen[:2]
+    # 3. Suche: über den Treffern nur der Filter nach «Wo», keine Tabellenleiste
+    suche = ui_seiten.suche_seite(muster, "203.0.113.7")
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Wo" data-nur-spaltenfilter><div class="tabelle-breit"><table class="daten" data-name="Suche">' in suche
+    assert "spaltenfilter" not in ui_seiten.suche_seite(muster, "gibt-es-ganz-sicher-nicht-4711"), "ohne Treffer keine Tabelle und kein Filter"
+    # Kennungen in «Treffer» und «Auszug» brechen nicht um: Jede Fall-ID und jede Nummer eines Befunds, Belegs oder Indikators steht in
+    # <span class="kennung">, der Text bleibt Zeichen für Zeichen derselbe. Bis zum 01.12.2026 brach im Titel von B-14 «MUSTER-2025-» / «017 vor» um
+    # (nicht als Teil eines Worts, einer Adresse oder eines Dateinamens: kein Buchstabe, Punkt, Schrägstrich oder Bindestrich davor, danach weder
+    # Buchstabe noch Bindestrich noch ein Punkt mit Buchstabe)
+    kennung_test = re.compile(r"(?<![\w./-])(?:[A-Z]+-\d{4}-\d{3}|[BPXI]-\d{2,4})(?![\w-]|\.\w)")
+    for frage in ("203.0.113.7", "example", "MUSTER-2025-017"):
+        html_s, treffer_s = ui_seiten.suche_seite(muster, frage), muster.suche(frage)
+        zellen_s = re.findall(r"<tr><td>[^<]*</td><td><a [^>]*>(.*?)</a></td><td>(.*?)</td></tr>", html_s)
+        assert len(zellen_s) == len(treffer_s) >= 3, (frage, len(zellen_s), len(treffer_s))
+        for t, (titel_s, auszug_s) in zip(treffer_s, zellen_s):
+            for roh_s, html_z in ((t["titel"], titel_s), (t["auszug"], auszug_s)):
+                assert html_unescape(re.sub(r"<[^>]+>", "", html_z)) == roh_s, (frage, roh_s, html_z)
+                gefasst = re.findall(r'<span class="kennung">([^<]*)</span>', html_z)
+                for k in kennung_test.findall(roh_s):
+                    assert gefasst.count(k) == len(re.findall(r"(?<![\w./-])" + re.escape(k) + r"(?![\w-]|\.\w)", roh_s)), (frage, k, html_z)
+    assert '<span class="kennung">B-14</span> · Der Server 203.0.113.7 kam schon im Fall <span class="kennung">MUSTER-2025-017</span> vor' in \
+        ui_seiten.suche_seite(muster, "203.0.113.7")
+    # Nicht gefasst wird, was zu einem Wort, einer Adresse oder einem Dateinamen gehört. Fremdinhalt bleibt Text
+    assert ui_seiten.kennungen_zusammen("x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD AB-1.") == 'x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD <span class="kennung">AB-1</span>.'
+    assert ui_seiten.kennungen_zusammen(BOESE + "P-0001") == html_escape(BOESE) + '<span class="kennung">P-0001</span>'
+    # 4. Rohdatei: zuoberst die Prüfung als Zustandsmarke, dann gleich «Inhalt». Der Kopf des Eintrags ist zugeklappt, mit allem, was er bisher zeigte
+    mit_roh = next(e for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
+    roh_html = ui_seiten.roh_seite(muster, mit_roh["id"])
+    kopf_roh, rest_roh = roh_html.split("</h1>", 1)
+    assert kopf_roh.startswith('<div class="seitenkopf"><div><h1>Rohdatei zu ') and rest_roh.startswith('<p class="kennzeile roh-kennzeile"><span class="marke z-gut">✓ passt zur Kette</span> ')
+    zu = re.search(r'<details class="rohkopf"><summary>Eintrag im Protokoll und Prüfsumme</summary>(.*?)</details><h2>Inhalt</h2>', roh_html, re.S)
+    assert zu and "<b>Ergebnis</b>" in zu.group(1) and mit_roh["antwort"]["sha256"] in zu.group(1) and "Die Prüfsumme der Rohdatei stimmt" in zu.group(1), roh_html[:600]
+    assert Seite(roh_html).text.count("passt zur Kette") == 1 and roh_html.index("</details><h2>Inhalt</h2>") < roh_html.index('<ul class="baum">')
+    # 5. Fallübersicht: Kernaussagen nach den offenen Punkten, vor Pflichtquellen und Abdeckung. Je Aussage Text, Sicherheit als Art-Marke, Verweise
+    ueber = ui_seiten.uebersicht(muster)
+    b = muster.befunde()
+    block = re.search(r'<section class="kernaussagen"><h2>Kernaussagen \((\d+)\)</h2><ul class="kernaussagen-liste">(.*?)</ul>', ueber, re.S)
+    assert block and int(block.group(1)) == len(b["kernaussagen"]) >= 5, ueber[:300]
+    assert ueber.index("<h2>Offene Punkte") < ueber.index("<h2>Kernaussagen") < ueber.index("<h2>Abdeckung"), "Kernaussagen stehen nach den offenen Punkten"
+    zeilen_ = re.findall(r"<li>(.*?)</li>", block.group(2))
+    assert len(zeilen_) == len(b["kernaussagen"])
+    for k, z in zip(b["kernaussagen"], zeilen_):
+        assert f'<p class="ka-text">{html_escape(k["text"])}</p>' in z and f'<span class="marke art">Sicherheit {ui_seiten.rapport.SICHERHEIT[k["sicherheit"]]}</span>' in z, z
+        assert re.findall(r'href="#/fall/MUSTER-2026-001/rapport/([^"]+)"', z) == k["befunde"], z
+    assert not verstoesse(ueber, muster.id)
+    # Fremdinhalt in einer Kernaussage steht als Text da (der Fall der Oberfläche hat eine mit Markup)
+    ueber_f = ui_seiten.uebersicht(fall)
+    assert "Kernaussage " + BOESE in Seite(ueber_f).text and not verstoesse(ueber_f, fall.id)
+    # Leerzustand: ohne befunde.json, mit unlesbarer befunde.json, mit Befunden ohne Kernaussage. Je ein Satz, der sagt weshalb
+    leer_ = PROJEKT / "faelle" / "KERN-0001"
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (leer_ / ordner).mkdir(parents=True, exist_ok=True)
+    fallwerkzeug.schreiben(leer_ / "fall.json", {"fall_id": "KERN-0001", "titel": "Ohne Befunde", "freigaben": {}})
+    try:
+        for inhalt, satz in ((None, "Noch keine Kernaussagen: Es gibt noch keine Befunde. Beides schreibt der Rapportführer am Ende der Ermittlung."),
+                             ("{kein json", "Die Befunde lassen sich nicht lesen. Der Grund steht unter «Offene Punkte»."),
+                             (json.dumps({"befunde": [], "kernaussagen": []}), "Die Befunde nennen keine Kernaussage.")):
+            if inhalt is not None:
+                plattform.text_schreiben(leer_ / "befunde.json", inhalt)
+            ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
+            assert f'<section class="kernaussagen"><h2>Kernaussagen</h2><p class="leer">{html_escape(satz)}</p></section>' in ue, (satz, Seite(ue).text[-600:])
+        # Nennt eine Kernaussage Belege, stehen sie als Verweise zum Beleg hinter denen zu den Befunden (im Musterfall nennt keine Kernaussage Belege)
+        plattform.text_schreiben(leer_ / "befunde.json", json.dumps({
+            "befunde": [{"id": "B-01", "titel": "Erfundener Befund"}],
+            "kernaussagen": [{"text": "Erfundene Aussage mit Belegen", "sicherheit": "mittel", "befunde": ["B-01"], "belege": ["P-0001", "X-0002"]}]}))
+        ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
+        ka = re.search(r'<section class="kernaussagen"><h2>Kernaussagen \(1\)</h2>.*?</section>', ue, re.S)
+        assert ka, Seite(ue).text[-600:]
+        assert re.findall(r'<a class="beleg" href="#/fall/KERN-0001/([^"]+)"', ka.group(0)) == ["rapport/B-01", "beleg/P-0001", "beleg/X-0002"], ka.group(0)
+        assert '<span class="ka-verweise"><a class="beleg" href="#/fall/KERN-0001/rapport/B-01" data-schild="B-01 · Erfundener Befund">B-01</a> ' \
+               '<a class="beleg" href="#/fall/KERN-0001/beleg/P-0001">P-0001</a> <a class="beleg" href="#/fall/KERN-0001/beleg/X-0002">X-0002</a></span>' in ka.group(0)
+    finally:
+        plattform.baum_loeschen(leer_)
+    # 6. Das Skript: Filter nach einer Spalte (zusammen mit dem Filterfeld der Tabelle), Sprungmarken im Datenblatt, keine Tabellenleiste über den Treffern
+    skript, stil = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "app.css")
+    einr = skript[skript.index("function einrichten(wurzel, a) {"):]
+    einr = einr[:einr.index("\n}\n")]
+    assert "spaltenfilterEinrichten(wurzel);" in einr and "blattEinrichten(wurzel);" in einr and \
+        einr.index("forEach(tabelleEinrichten)") < einr.index("spaltenfilterEinrichten(wurzel);"), einr[:300]
+    for stueck in ("z.hidden = (q !== \"\" && !z.textContent.toLocaleLowerCase(\"de-CH\").includes(q)) || Boolean(wahl && !wahl(z));",
+                   'if (zeilen().length >= 9 && !tabelle.closest("[data-nur-spaltenfilter]")) huelle.before(leiste);',
+                   'tabelle.spaltenWahl = w === null ? null : (z) => wert(z) === w;', 'el("span", { klasse: "filter-zahl", text: String(n) })',
+                   'el("nav", { klasse: "blatt-sprung nicht-drucken", "aria-label": "Abschnitte dieses Datenblatts" }, liste)',
+                   'h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true });'):
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    teil = skript[skript.index("function blattEinrichten(wurzel) {"):skript.index("/* ---------- Was jede Ansicht bekommt")]
+    assert "location" not in teil and "history" not in teil, "die Sprungmarken ändern die Adresse nicht"
+    for stueck in ("table[data-name=\"Indikatoren\"] td:nth-child(4){min-width:28ch}", ".abschnitt-leer{display:flex;", ".zusammen{white-space:nowrap}",
+                   "h1.blatt-titel{display:flex;", ".blatt-kern{", "details.rohkopf>summary{"):
+        assert stueck in stil, f"in app.css fehlt: {stueck}"
+    druck = stil.split("@media print{", 1)[1]
+    assert 'table[data-name="Indikatoren"]{font-size:11px;' in druck and ".orig>.zusammen{white-space:normal}" in druck, "Druck der Indikatoren und der Zeit der Quelle"
+    # Die Liste passt mit jeder üblichen Schrift auf die Seite (in Chromium geprüft im Test zu Schritt B2, Teil 5): Rolle und Herkunft mindestens 11.5em
+    # breit und notfalls im Wort umbrochen, die Trennstelle im Kopf «Protokolleinträge» nur auf Papier, und nicht in der CSV-Datei
+    assert 'table[data-name="Indikatoren"] td:nth-child(5),table[data-name="Indikatoren"] td:nth-child(6){min-width:11.5em;overflow-wrap:anywhere}' in druck
+    assert 'table[data-name="Indikatoren"] th{hyphens:none}' in stil.split("@media print{", 1)[0] and 'table[data-name="Indikatoren"] th{hyphens:manual}' in druck
+    assert 'const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\\u00ad/g, ""));' in skript, "das weiche Trennzeichen in der CSV-Datei"
+
+
+@test("Oberfläche, Neuer Fall, Akten und Pseudonymisieren (Bauplan 8.2, Schritt B3): die drei Schritte als Kennzeile, «Fall anlegen» von Anfang an da und "
+      "gesperrt mit dem Grund, gefüllt erst mit einer bereiten Datei, die Ablage zugeklappt, «Im Fall» zuerst mit der Leiste über der Tabelle und denselben "
+      "Formularen, ein Datumsformat, «Übernehmen» gefüllt am Fuss der rechten Spalte, die neuen Rückfragen (Beleg erfassen, Verschieben rot, Abbrechen), jede "
+      "mit der Frage als Titel, Fenster mit «Abbrechen» vor dem Schritt, Kennungen auf «Bedienen» je einmal, Getipptes bleibt ohne Speicher des Browsers "
+      "und ohne Passwortfelder")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+
+    def gefuellt(html_: str) -> list[str]:       # die Wörter der gefüllten Knöpfe (Klasse «haupt»)
+        return [re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<(?:button|a)\b[^>]*\bclass="(?:[^"]* )?haupt(?: [^"]*)?"[^>]*>(.*?)</(?:button|a)>', html_)]
+
+    def eintrag(nr: int, stand: str, **mehr) -> types.SimpleNamespace:
+        e = dict(id=f"e{nr}", name=f"datei-{nr}.txt", ordner="", groesse=1000 + nr, endung=".txt", stand=stand, grund="", sperren=0, hinweise=0, platzhalter=1,
+                 rolle="beilage", ersetzt=None, vorgang=None, risiko=None, statt=None, bericht="", text="Text")
+        e.update(mehr)
+        return types.SimpleNamespace(**e)
+
+    def stellvertreter(*eintraege) -> types.SimpleNamespace:     # ein Akten-Eingang mit erfundenen Dateien, ohne Bedienschicht
+        korb = types.SimpleNamespace(eintraege={e.id: e for e in eintraege})
+        return types.SimpleNamespace(ablage=Path("/ablage/OSINT-Ablage"), korb=lambda ziel: korb)
+
+    def formular_von(html_: str, aktion: str) -> str:
+        treffer = re.findall(r'<form [^>]*data-aktion="' + aktion + r'"[^>]*>.*?</form>', html_)
+        assert len(treffer) == 1, (aktion, len(treffer))
+        return treffer[0]
+    schritte = "1 Akten hineinziehen · 2 Prüfen und nachbessern · 3 Fall anlegen"
+    # 1. «Neuer Fall», leerer Akten-Eingang: Schritt 1 erreicht. «Fall anlegen» steht da, Felder und Knopf gesperrt, daneben der Grund. Nichts ist gefüllt
+    leer = ui_formulare.akten_seite(stellvertreter(), "")
+    assert leer.startswith('<h1>Neuer Fall</h1><p class="kennzeile neu-schritte"><span class="neu-schritt" aria-current="step">1 Akten hineinziehen</span> · ') \
+        and schritte in Seite(leer).text and leer.count('aria-current="step"') == 1 and "class='unter'" not in leer[:200], leer[:300]
+    form = formular_von(leer, "korb_aufnehmen")
+    assert " data-gesperrt" in form and '<fieldset class="gesperrt-felder" disabled>' in form and form.index("<fieldset") < form.index('name="fall"'), form[:400]
+    assert '<button type="submit" disabled aria-describedby="grund-korb_aufnehmen">Fall anlegen und Akten aufnehmen</button>' \
+           '<span class="klein gesperrt-grund" id="grund-korb_aufnehmen">Zuerst Akten hineinziehen</span>' in form, form[-400:]
+    assert all(f'name="{n}"' in form for n in ("fall", "titel", "kuerzel", "auftrag", "neutral", "ziel", "ids")), "dieselben Felder wie bisher"
+    assert not gefuellt(leer) and "data-aufnehmen-hinweis" not in leer, gefuellt(leer)
+    # Die Zeile zur Ablage steht zugeklappt unter «Wo die Dateien liegen», und nur dort
+    assert leer.count("Ablage für Klartext") == 1 and '<details class="mehr ablage-mehr"><summary>Wo die Dateien liegen</summary><p class="klein">Ablage für Klartext' in leer
+    # 2. Nur gesperrte und unlesbare Dateien: Schritt 2, das Formular lässt sich benutzen, gefüllt ist nichts (es legte keinen Fall an)
+    zwei = ui_formulare.akten_seite(stellvertreter(eintrag(1, "personendaten", sperren=1), eintrag(2, "nicht_lesbar", text=None, grund="Bild")), "")
+    assert '<span class="neu-schritt" aria-current="step">2 Prüfen und nachbessern</span>' in zwei and "data-gesperrt" not in zwei and "disabled" not in formular_von(zwei, "korb_aufnehmen")
+    assert not gefuellt(zwei), gefuellt(zwei)
+    # 3. Eine Datei bereit (oder mit übernommenem Risiko): Schritt 3, «Fall anlegen und Akten aufnehmen» ist der eine gefüllte Knopf
+    for e in (eintrag(1, "sauber"), eintrag(1, "risiko", sperren=1, risiko={"durch": "MUS", "grund": "gebraucht"})):
+        drei = ui_formulare.akten_seite(stellvertreter(e, eintrag(2, "personendaten", sperren=1)), "")
+        assert '<span class="neu-schritt" aria-current="step">3 Fall anlegen</span>' in drei and gefuellt(drei) == ["Fall anlegen und Akten aufnehmen"], gefuellt(drei)
+        assert '<button type="submit" class="haupt">Fall anlegen und Akten aufnehmen</button>' in formular_von(drei, "korb_aufnehmen") and "data-aufnehmen-hinweis" in drei
+    # Im Modus «nur lesen» dieselbe Kennzeile, ohne erreichten Schritt
+    assert ui_formulare.neu_seite(None).startswith('<h1>Neuer Fall</h1><p class="kennzeile neu-schritte">') and "aria-current" not in ui_formulare.neu_seite(None)
+    assert '<code class="zusammen">python3 tools/oberflaeche.py</code>' in ui_formulare.NUR_LESEN, "der Befehl im Banner «nur lesen» bricht um"
+    # 4. «Akten» zu einem Fall: «Im Fall» zuerst, die Leiste über der Tabelle, danach «Weitere Akten aufnehmen» mit Ablegen, Akten-Eingang und Aufnehmen
+    assert ui_formulare.andere_faelle(MUSTER), "zum Verschieben braucht es einen anderen Fall"
+    akten = ui_formulare.akten_seite(stellvertreter(eintrag(1, "sauber")), MUSTER)
+    reihe = [akten.index(x) for x in ('class="klartext-band"', "<h2>Im Fall (1)</h2>", "<h2>Weitere Akten aufnehmen</h2>", "data-hochladen", "<h3>Im Akten-Eingang (1)</h3>",
+                                      "<h3>In den Fall aufnehmen</h3>", "Wo die Dateien liegen")]
+    assert reihe == sorted(reihe), reihe
+    im_fall = akten[akten.index("<h2>Im Fall (1)</h2>"):akten.index("<h2>Weitere Akten aufnehmen</h2>")]
+    leiste = im_fall[im_fall.index('<div class="auswahlleiste"'):im_fall.index("</div>", im_fall.index('<div class="auswahlleiste"'))]
+    assert im_fall.index('<div class="auswahlleiste"') < im_fall.index("<table") and "data-gewaehlt" in leiste, im_fall[:600]
+    knoepfe = re.findall(r'<button type="button" data-handlung="(\w+)" aria-expanded="false" aria-controls="([\w-]+)">([^<]+)</button>', leiste)
+    assert [(n, w) for n, _k, w in knoepfe] == [("nachbessern", "Nachbessern"), ("entfernen", "Entfernen"), ("verschieben", "Verschieben")], knoepfe
+    for name, kennung, _wort in knoepfe:       # jedes Feld zu, mit Titel, und darin dasselbe Formular wie bisher (Handlung, Felder, verborgene Angaben)
+        feld_ = re.search(r'<div class="handlung-feld" id="' + kennung + r'" data-handlung-feld="' + name + r'" role="group" aria-labelledby="' + kennung + r'-titel" hidden>.*?</form></div>', im_fall)
+        assert feld_ and im_fall.index(feld_.group(0)) < im_fall.index("<table"), name
+        f_ = formular_von(feld_.group(0), f"eingang_{name}")
+        assert 'class="aktion mit-auswahl"' in f_ and 'data-danach="neu-laden"' in f_ and f'name="fall" value="{MUSTER}"' in f_ and 'name="namen" value=""' in f_ and 'name="durch"' in f_, f_
+    assert 'name="grund"' in formular_von(im_fall, "eingang_entfernen") and '<select id="eingang-nach" name="nach">' in formular_von(im_fall, "eingang_verschieben")
+    assert "Gewählte nachbessern (nochmals pseudonymisieren)" in Seite(im_fall).text and "Gewählte entfernen" in Seite(im_fall).text
+    kennungen = [a["id"] for t, a in Seite(akten).elemente if a.get("id")]
+    assert len(kennungen) == len(set(kennungen)), f"eine id steht zweimal auf der Seite (die Beschriftung gehörte zum ersten Feld): {sorted(k for k in kennungen if kennungen.count(k) > 1)}"
+    assert gefuellt(akten) == [f"In den Fall {MUSTER} aufnehmen"] and not verstoesse(akten, MUSTER), gefuellt(akten)
+    # Ein Datumsformat: «12.11.2026 08:56», Sekunden und Original im Schild, mit der Tastatur erreichbar. Auch im Modus «nur lesen»
+    original = json.loads(lesen(PROJEKT / "faelle" / MUSTER / "eingang" / ".freigabe.json"))["dateien"]["rapport_pseudonymisiert.md"]["geprueft"]
+    lokal = ui_daten.ds.zeit(original)[0]
+    assert re.fullmatch(r"\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d", lokal), lokal
+    zeit_html = f'<time class="klein" tabindex="0" data-schild="{lokal} · Original: {html_escape(original)}">{lokal[:16]}</time>'
+    for wo, html_ in (("bedienbar", akten), ("nur lesen", ui_formulare.akten_lesen(MUSTER, False))):
+        assert zeit_html in html_ and original[:10] not in Seite(html_).text, (wo, re.findall(r"<time[^>]*>[^<]*</time>", html_))
+    # 5. Pseudonymisieren: «Übernehmen» ist der eine gefüllte Knopf und steht mit «Abbrechen» am Fuss der rechten Spalte, die ihren Rollstand behält.
+    # «Abbrechen» fragt nach, rot, und der Knopf zum Bestätigen heisst «Entscheide verwerfen»
+    v = ps.Vorgang("Rapport\n\n1. Geschädigte/-r\nName: Muster\nVorname: Hans\nTelefon: 079 555 01 97\n\nSachverhalt\nHans Muster meldet einen Zugriff von 203.0.113.7.\n")
+    pseudo = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=v, ziel="", name="rapport.txt"), "kennung")
+    rand = pseudo[pseudo.index('<div class="klartext-rand" data-rollstand="rand">'):]
+    fuss = rand[rand.index('<div class="klartext-fuss">'):]
+    assert rand.index("<h2>Übernehmen</h2>") < rand.index('<div class="klartext-fuss">') and fuss.endswith('<div class="ergebnis" id="ergebnis-abschluss" aria-live="polite"></div></div></div></div>'), fuss[-300:]
+    assert gefuellt(pseudo) == ["Übernehmen"] and '<button type="submit" class="haupt">Übernehmen</button>' in formular_von(fuss, "pseudo_uebernehmen")
+    abbrechen = formular_von(fuss, "pseudo_verwerfen")
+    assert f'data-frage="{html_escape(ui_formulare.ABBRECHEN_FRAGE)}" data-gefahr data-ja="Entscheide verwerfen"' in abbrechen and \
+        ">Abbrechen: Die Datei bleibt, wie sie war</button>" in abbrechen and 'data-ergebnis="ergebnis-abschluss"' in abbrechen, abbrechen[:400]
+    assert ui_formulare.ABBRECHEN_FRAGE.startswith("Alle Entscheide verwerfen? ") and "geht verloren" in ui_formulare.ABBRECHEN_FRAGE
+    # 6. Die neuen Rückfragen (Bauplan 10.2 Nr. 3): «Beleg erfassen» (nicht mehr zu entfernen), «Verschieben» im Eingang des Falls. «Freigabe entziehen»
+    # brachte Lieferung A: rot, wie «Entfernen»
+    beleg = formular_von(ui_formulare.bedienen_seite(u["muster"], stellvertreter()), "beleg")
+    assert f'data-frage="{html_escape(ui_formulare.beleg_frage(MUSTER))}"' in beleg and "data-gefahr" not in beleg and "nicht mehr entfernen" in ui_formulare.beleg_frage(MUSTER)
+    # «Verschieben» nimmt die Dokumente aus diesem Fall: rot wie «Entfernen», der Fokus auf «Abbrechen» (Nachbesserung vom 01.12.2026, vorher blau)
+    assert f'data-frage="{html_escape(ui_formulare.VERSCHIEBEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_verschieben")
+    assert f'data-frage="{html_escape(ui_formulare.ENTFERNEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_entfernen")
+    erteilt = types.SimpleNamespace(id="FREI-0001", freigaben=lambda: [{"name": "aktiv", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung"}])
+    entziehen = [x for x in re.findall(r'<form [^>]*data-aktion="freigabe"[^>]*>.*?</form>', ui_formulare.freigaben_karten(erteilt, True)) if 'name="entziehen"' in x]
+    assert len(entziehen) == 1 and "data-frage=" in entziehen[0] and " data-gefahr" in entziehen[0], entziehen
+    # Die Überschrift des Fensters ist die Frage (app.js, fragen): Jede Rückfrage beginnt mit ihr, und eine Erklärung folgt. Bis zur Nachbesserung vom
+    # 01.12.2026 hiessen «Übernehmen» mit offenen Kandidaten und «Fall löschen» «Bitte bestätigen», und bei einem Kandidaten stand «1 Kandidaten sind»
+    for frage in (ui_formulare.beleg_frage(MUSTER), ui_formulare.VERSCHIEBEN_FRAGE, ui_formulare.ENTFERNEN_FRAGE, ui_formulare.ABBRECHEN_FRAGE,
+                  ui_formulare.uebernehmen_frage(1), ui_formulare.uebernehmen_frage(30), ui_formulare.loeschen_frage("2026-0501")):
+        assert re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", frage), f"das Fenster macht aus dem ersten Satz keinen Titel: {frage}"
+    assert ui_formulare.uebernehmen_frage(1).startswith("Übernehmen, obwohl 1 Kandidat noch offen ist? ") \
+        and ui_formulare.uebernehmen_frage(30).startswith("Übernehmen, obwohl 30 Kandidaten noch offen sind? ")
+    v_offen = ps.Vorgang("Rapport\n\nAbschnitt 1\nEin Herr Kunz meldete sich am Schalter.\n\nAbschnitt 2\nFrau Beispiel meldete sich ebenso.\n")
+    mit_offenen = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=v_offen, ziel="", name="r.txt"), "k")
+    offen = v_offen.ergebnis().offen
+    assert offen and f'data-frage="{html_escape(ui_formulare.uebernehmen_frage(offen))}"' in formular_von(mit_offenen, "pseudo_uebernehmen"), offen
+    # Kennungen kommen auf «Bedienen» und «Freigaben» nur einmal vor (Nachbesserung vom 01.12.2026: vorher f-durch viermal, f-vermerk dreimal, und jede
+    # Beschriftung gehörte zum ersten Feld). Dazu ein erfundener Fall ohne Abfragen («Fall löschen» steht da) mit erteilter Freigabe Dark Web
+    probe = types.SimpleNamespace(id="2026-0501", freigaben=lambda: [
+        {"name": "aktiv", "erteilt": False, "durch": "", "am": "", "vermerk": ""},
+        {"name": "darkweb", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung", "bereich": "threat_intel"},
+        {"name": "personenbezug", "erteilt": False, "durch": "", "am": "", "vermerk": ""}])
+    seiten_ = {"Bedienen, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter()),
+               "Freigaben, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter(), teil="freigaben")}
+    loeschbar_vorher = fallwerkzeug.loeschbar
+    fallwerkzeug.loeschbar = lambda fall_id: ""          # nur die Seite: kein Fall wird angelegt oder gelöscht
+    try:
+        seiten_["Bedienen, löschbar"] = ui_formulare.bedienen_seite(probe, stellvertreter())
+    finally:
+        fallwerkzeug.loeschbar = loeschbar_vorher
+    assert f'data-frage="{html_escape(ui_formulare.loeschen_frage("2026-0501"))}" data-gefahr' in formular_von(seiten_["Bedienen, löschbar"], "fall_loeschen")
+    zahlen = [seiten_["Bedienen, Musterfall"].count('name="durch"'), seiten_["Bedienen, löschbar"].count('name="durch"'), seiten_["Freigaben, Musterfall"].count('name="vermerk"')]
+    assert zahlen == [4, 4, 3], ("zu wenig Felder: Die Prüfung der Kennungen sähe nichts", zahlen)
+    for wo, html_ in seiten_.items():
+        kennungen = [a["id"] for t, a in Seite(html_).elemente if a.get("id")]
+        assert len(kennungen) == len(set(kennungen)), (wo, sorted({k for k in kennungen if kennungen.count(k) > 1}))
+        for form in re.findall(r"<form .*?</form>", html_, re.S):      # jede Beschriftung gehört zu einem Feld im eigenen Formular
+            for ziel_ in re.findall(r'<label for="([^"]+)"', form):
+                assert f' id="{ziel_}"' in form, (wo, ziel_)
+    # 7. Das Skript: Fenster mit «Abbrechen» vor dem Schritt, die Tabulatortaste in derselben Reihenfolge; data-ja; ein gesperrtes Formular sendet nichts;
+    # was abgeschickt ist, kommt nach dem Neuladen nicht wieder
+    skript, bed = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "bedienung.css")
+    for stueck in ('el("div", { klasse: "knopfzeile" }, knopfNein, knopfJa));', "const ziele = [feld, knopfNein, knopfJa].filter(Boolean);",
+                   "(feld || (gefahr ? knopfNein : knopfJa)).focus();", 'role: gefahr ? "alertdialog" : "dialog"', "function dialogZeigen(",
+                   'if (form.hasAttribute("data-gesperrt")) return;', "fragen(form.dataset.frage, form.dataset.ja || knopf.textContent, form.hasAttribute(\"data-gefahr\"))",
+                   'else if (danach === "neu-laden") { form.reset(); await laden(); }', "handlungenEinrichten(wurzel);",
+                   'if (!gemerkt.size) for (const knopf of $$("[data-handlung]", bereich)) handlungSetzen(knopf, false);',
+                   'if (getComputedStyle(kleber).bottom !== "auto" && huelleOben.scrollHeight > huelleOben.clientHeight) { if (r.bottom > k.top) huelleOben.scrollTop += r.bottom + 8 - k.top; return; }',
+                   'rand.style.scrollPaddingBottom = (fuss ? fuss.offsetHeight + 8 : 0) + "px";', 'if (e.key !== "Escape" || !knopf) return;',
+                   'if (!th.textContent.trim()) return;'):     # eine Spalte ohne Überschrift bekommt keinen leeren Knopf zum Sortieren (ein Fokus ohne Ort)
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    assert ".dialog .knopfzeile{justify-content:flex-end;" in bed
+    # Getipptes bleibt: gelesen vor dem Einsetzen, nur bei derselben Adresse, gesetzt nach dem Einrichten, der Rollstand nach dem der Mitte. Nur in einer
+    # Variablen des Skripts: Der Teil ruft keinen Speicher des Browsers und kein Cookie, und das ganze Skript legt keinen neuen Schlüssel dort ab. Nie gelesen
+    # werden Passwortfelder und verborgene Felder
+    teil = skript[skript.index("const fuellbar = (x) =>"):skript.index("async function laden() {")]
+    for verboten in ("sessionStorage", "localStorage", "cookie", "indexedDB", "caches", "postMessage", "fetch(", "input[type=hidden]", ".defaultValue = "):
+        assert verboten not in teil, f"Getipptes bleibt nutzt {verboten}"
+    assert 'const fuellbar = (x) => Boolean(x.name) && x.type !== "password" && x.type !== "hidden" && x.type !== "file";' in teil \
+        and teil.count("if (!fuellbar(x)) continue;") == 1 and ".filter(fuellbar)" in teil and teil.count("getipptFelder(wurzel, (") == 2, \
+        "Lesen, Setzen und das Wiedererkennen eines Formulars gehen nicht alle über dieselbe Auswahl der Felder"
+    # «quellen-ungetestet» (Schritt B4): nur die Namen von Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht getestet ist. Was genau
+    # darin steht, prüft der Test zu Schritt B4
+    assert sorted(set(re.findall(r'(?:session|local)Storage\.setItem\("([^"]+)"', skript))) == ["chat-schritte", "fach", "farbe", "fehler-gesehen", "geheimnis",
+                                                                                                  "quellen-ungetestet"]
+    assert "document.cookie" not in skript
+    lad = skript[skript.index("async function laden() {"):skript.index("async function kopfLaden(fall) {")]
+    for stueck in ("const getippt = gleiche ? getipptLesen(mitte) : null;", "einsetzen(mitte, daten.html);", "bedienungEinrichten(mitte);", "getipptSetzen(mitte, getippt);",
+                   "else mitte.scrollTop = gleiche ? hoehe :", "rollstandSetzen(mitte, getippt);"):
+        assert stueck in lad, f"in laden fehlt: {stueck}"
+    assert lad.index("const getippt") < lad.index("einsetzen(mitte, daten.html);") < lad.index("bedienungEinrichten(mitte);") < lad.index("getipptSetzen(mitte, getippt);") \
+        < lad.index("else mitte.scrollTop = gleiche ? hoehe :") < lad.index("rollstandSetzen(mitte, getippt);")
+    # «Übernehmen» klebt am Fuss, die Höhe der rechten Spalte folgt beim Rollen. Gefüllt sind Aufnehmen und Übernehmen nur über die Klasse «haupt»
+    assert ".klartext-fuss{position:sticky;bottom:0;" in bed and "randHoehe(); });" in skript and 'randBild = requestAnimationFrame(() => { randBild = 0; randHoehe(); });' in skript
+    assert "form.aufnehmen .knoepfe button" not in bed and "form.uebernehmen .knoepfe button" not in bed and "fieldset.gesperrt-felder:disabled{opacity:.5}" in bed
+    assert "p.neu-schritte .neu-schritt[aria-current]{color:var(--tinte);font-weight:600}" in bed
+    druck = bed.split("@media print{", 1)[1]
+    assert ".klartext-fuss,.handlung-feld{display:none}" in druck and "max-height:none!important;overflow:visible}" in druck, "Druck von «Pseudonymisieren»"
+    doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
+    for stueck in ("Zuerst Akten hineinziehen", "Wo die Dateien liegen", "Getipptes bleibt", "Entscheide verwerfen", "nicht mehr entfernen"):
+        assert stueck in doku, f"docs/OBERFLAECHE.md nennt «{stueck}» nicht"
+
+
+@test("Oberfläche, Quellen, Arbeitsplatz, Fehlerprotokoll, Begriffe und Favicon (Bauplan 8.2, Schritt B4): der Name der Variablen unter «Einzelheiten und "
+      "Schlüssel», die Rückmeldung der Knöpfe unter der Zeile, die Auskunft bei laufender Ermittlung, die Frage als Titel vor einer knappen Testabfrage; "
+      "Datum und Zahlen der «Lokalen Listen» nach 5.3; Arbeitsplatz in den Blöcken «Dieses Fenster», «Was läuft», «Alles abschalten» und Gefahrenbereich, "
+      "Befehle unter «Am Terminal» und jeder Befehl als .zusammen, Pfade in Festbreite, auch im Banner eines Hindernisses; die Zahlen des Fehlerprotokolls in "
+      "einer Zeile, das Wort nach der Zahl («1 Hinweis»); #/begriffe mit den Tabellen «Begriffe» und «Zeichen» (wie in der Doku) über einen lesenden Weg; "
+      "ein eigenes Favicon ohne Schrift unter unveränderter CSP; «abgelehnt» in der Arbeitsspur gelb")
+def _():
+    import types
+    import xml.etree.ElementTree as ET
+    from tools import dienste, loeschen
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+
+    def zeilen_von(html_: str) -> dict[str, str]:
+        """Je Quelle ihr Listenpunkt, ab den Merkmalen bis vor </li>."""
+        return {m.group(1): teil.split("</li>")[0] for teil in html_.split('<li class="quelle ')[1:] if (m := re.search(r'data-name="([^"]+)"', teil.split(">", 1)[0]))}
+
+    class Sitzung:
+        def __init__(self, laeuft: bool):
+            self._laeuft = laeuft
+
+        def laeuft(self) -> bool:
+            return self._laeuft
+    ruhig = types.SimpleNamespace(ermittlungen={"FALL-A": Sitzung(False)}, ablage=Path("/ablage"))
+    laufend = types.SimpleNamespace(ermittlungen={"FALL-A": Sitzung(False), "FALL-B": Sitzung(True)}, ablage=Path("/ablage"))
+    auskunft = "Eine laufende Ermittlung nutzt einen neuen Schlüssel erst nach ihrem nächsten Start."
+    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY", "SHODAN_API_KEY")}
+    try:
+        # ---- 1. Quellen: Die Zeile nennt Name, Stand und Knöpfe. Der Name der Variablen steht unter «Einzelheiten und Schlüssel», in beiden Modi
+        for modus, html_ in (("bedienbar", ui_formulare.quellen_seite(ruhig)), ("nur lesen", ui_formulare.quellen_seite(None))):
+            zeilen = zeilen_von(html_)
+            assert len(zeilen) == len(ui_daten.quellen()) and all('data-stand="' in z.split(">", 1)[0] for z in zeilen.values()), modus
+            for q in ui_daten.quellen():
+                z = zeilen[q["name"]]
+                kopf_, mehr = z.split('<p class="quelle-zweck">')[0], z.split('<details class="quelle-mehr">')[1]
+                if q["schluessel"]:
+                    assert q["schluessel"] not in kopf_ and f'<summary>Einzelheiten und Schlüssel</summary><dl class="felder"><dt>Schlüssel</dt><dd><span class="mono">{q["schluessel"]}</span> ' in mehr, \
+                        (modus, q["name"], kopf_[-300:], mehr[:200])
+                else:
+                    assert "<summary>Einzelheiten</summary><dl class=\"felder\"><dt>Schlüssel</dt><dd>kein Schlüssel nötig</dd>" in mehr and "kein Schlüssel nötig" not in kopf_, (modus, q["name"])
+            # die ersten drei Zahlen bleiben die Kacheln der Seite
+            assert len(re.findall(r'<div class="wert">', html_)) >= 3 and html_.index('<div class="wert">') < html_.index('<ul class="quellenliste"'), modus
+        # Jedes Formular in den Knöpfen einer Zeile meldet sich im Feld unter der Zeile (data-ergebnis): Es steht in der Zeile nach den Knöpfen, je Quelle eines
+        bedienbar_ = ui_formulare.quellen_seite(ruhig)
+        felder_ = re.findall(r'<div class="ergebnis" id="(ergebnis-quelle-[^"]+)" aria-live="polite"></div>', bedienbar_)
+        assert len(felder_) == len(set(felder_)) == len(ui_daten.quellen()), "je Quelle ein Feld mit eigener id"
+        formen_ = 0
+        for name, z in zeilen_von(bedienbar_).items():
+            knoepfe_ = z.split('<div class="quelle-knoepfe">', 1)[1].split('<div class="ergebnis"', 1)[0]
+            feld_ = "ergebnis-quelle-" + ui_seiten.quelle_kennung(name)
+            assert f'</div><div class="ergebnis" id="{feld_}" aria-live="polite"></div></div><p class="quelle-zweck">' in z, (name, z[:600])
+            for form_ in re.findall(r"<form [^>]*>", knoepfe_):
+                formen_ += 1
+                assert f'data-ergebnis="{feld_}"' in form_, (name, form_)
+            assert '<div class="ergebnis"' not in knoepfe_, f"{name}: ein Formular hat noch sein eigenes Feld zwischen den Knöpfen"
+        assert formen_ > 20, formen_
+        assert "<form" not in ui_formulare.quellen_seite(None) and 'class="ergebnis"' not in ui_formulare.quellen_seite(None), "im Modus «nur lesen» weder Knopf noch Feld"
+        # Die Auskunft, wenn eine Ermittlung läuft, die diese Oberfläche gestartet hat. Sonst und im Modus «nur lesen» nicht
+        assert auskunft in Seite(ui_formulare.quellen_seite(laufend)).text and auskunft not in Seite(bedienbar_).text and auskunft not in Seite(ui_formulare.quellen_seite(None)).text
+        assert f'<p class="banner auskunft" data-laufend>{auskunft}</p>' in ui_formulare.quellen_seite(laufend)
+        # «Lokale Listen»: ein Datumsformat und Zahlen mit Tausenderzeichen (Bauplan 5.3), nur in der Darstellung. Bis zum 01.12.2026 stand dort
+        # «vom 2026-11-05» und «481322 Adressen». Erst mit der Liste im Repo, dann mit einem Stand, dem die Massenlisten fehlen (der Wortlaut bleibt)
+        from gateway import krypto_listen as ui_listen
+        datum_ = ui_listen.laden().stand["datum"]
+        listen_ = bedienbar_.split("<h2>Lokale Listen</h2>", 1)[1]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d", datum_) and f' vom <time datetime="{datum_}">{datum_[8:]}.{datum_[5:7]}.{datum_[:4]}</time>, ' in listen_ \
+            and f"vom {datum_}" not in listen_, listen_[:300]
+        echt_laden = ui_listen.laden
+        hinweis_ = "Die Massenlisten (481322 Adressen: Reserve-Adressen einer Börse) sind nicht geladen. Nachholen: python3 tools/listen.py laden"
+        try:
+            ui_listen.laden = lambda: types.SimpleNamespace(hinweis=hinweis_, stand={"stand": "83754852bd65", "datum": "2026-11-05", "eintraege": 31718,
+                                                                                     "umfang": "Kern", "sha256": "ab" * 32})
+            for seite_ in (ui_formulare.quellen_seite(ruhig), ui_formulare.quellen_seite(None)):
+                listen_ = seite_.split("<h2>Lokale Listen</h2>", 1)[1]
+                text_ = " ".join(Seite(listen_).text.split())
+                assert ("Stand 83754852bd65 vom 05.11.2026, 31'718 Einträge (Kern)" in text_ and "Die Massenlisten (481'322 Adressen: Reserve-Adressen einer Börse) "
+                        "sind nicht geladen. Nachholen: python3 tools/listen.py laden" in text_ and "2026-11-05," not in text_ and "481322" not in text_), text_
+                assert '<code class="zusammen">python3 tools/listen.py laden</code>' in listen_
+        finally:
+            ui_listen.laden = echt_laden
+        # Die Rückfrage vor einer knappen Testabfrage: Die Frage steht vorn und wird so der Titel des Fensters (app.js, fragen: die erste Frage bis 110 Zeichen)
+        frage_ = ui_formulare.quellen_knoepfe({"name": "Chainabuse", "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False,
+                                                "aus": False}).split('data-frage="', 1)[1].split('"', 1)[0]
+        titel_ = re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", html_unescape(frage_))
+        assert titel_ and titel_.group(1) == "Die Testabfrage bei Chainabuse ausführen?" and "10 Aufrufe im Monat" in titel_.group(2), frage_
+        # Das Skript: «noch nicht getestet» nur als Name der Quelle, im Skript und im Speicher dieses Fensters (übersteht F5), die Meldung nach dem
+        # Eintragen mit dem Knopf, sie bleibt stehen. Die Marke nur, wo die Zeile eine Testabfrage hat
+        js = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        for stueck in ("ungetestet: ungetestetLesen(),", 'const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";',
+                       'if (aktion === "quelle_schluessel") ungetestetMerken();', "zustand.ungetestet.delete(name);\n  ungetestetMerken();",
+                       'sessionStorage.setItem("quellen-ungetestet", JSON.stringify(Array.from(zustand.ungetestet)));',
+                       "if (test && li.dataset.stand !== \"fehlt\") {", 'else if (li.dataset.stand === "fehlt" || (mitFormularen && li.dataset.stand === "bereit" && !test)) {',
+                       "if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);", 'else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);',
+                       'hinweisZeigen(daten.meldung, "erfolg", daten, form ? { text: "Testabfrage starten", tun: () => {', "m.frist = fehler || einzelheiten || knopf ? 0 : 8000;",
+                       '"! eingetragen, noch nicht getestet"', "if (neuerSchluessel) schluesselGemeldet(neuerSchluessel, daten);"):
+            assert stueck in js, f"app.js: {stueck} fehlt"
+        assert len(re.findall(r"zustand\.ungetestet\.add\(", js)) == 1, "in die Liste kommt nur der Name, den der Server für den eingetragenen Schlüssel zurückgibt"
+        # In den Speicher des Fensters kommt nur diese Liste, an genau einer Stelle, und nie in den dauerhaften Speicher (localStorage)
+        assert re.findall(r'(?:session|local)Storage\.setItem\("quellen-ungetestet", ([^;]*)\);', js) == ["JSON.stringify(Array.from(zustand.ungetestet))"] \
+            and 'localStorage.setItem("quellen-ungetestet"' not in js and js.count('"quellen-ungetestet"') == 3, "der Speicher hält nur die Namen der Liste"
+        # ---- 2. Arbeitsplatz: vier Blöcke in dieser Reihenfolge, der Gefahrenbereich zuletzt um beide Abschnitte, Befehle unter «Am Terminal»
+        echt = dienste.stand
+        try:
+            dienste.stand = lambda mit_oberflaeche=True: {"docker": {"installiert": True, "laeuft": True, "vor": []}, "webcheck": "laeuft", "robin": [], "robin_ablage": None,
+                                                          "tor": {"gehoert": False, "laeuft": False}, "oberflaechen": None}
+            for modus, b_ in (("bedienbar", ruhig), ("nur lesen", None)):
+                text = ui_formulare.arbeitsplatz_seite(b_)
+                koepfe = [html_unescape(h) for h in re.findall(r"<h2>(.*?)</h2>", text)]
+                assert koepfe == ["Dieses Fenster", "Was läuft", "Alles abschalten", "Arbeitsplatz löschen", "Vollständig deinstallieren"], (modus, koepfe)
+                zone = text[text.index('<section class="gefahrzone" aria-label="Gefahrenbereich">'):]
+                assert zone.index("<h2>Arbeitsplatz löschen</h2>") < zone.index("<h2>Vollständig deinstallieren</h2>") and zone.endswith("</section>"), modus
+                assert "<h3>Schutz dieser Oberfläche</h3>" in text and "Adressen aus dem Fall sind nie anklickbar" in text, modus
+                assert re.search(r"<dt>Modus</dt><dd><span data-modus=\"" + ("bedienbar" if b_ else "lesen") + r'">', text) and "<dt>Fassung</dt><dd>" in text, modus
+                # Jeder Befehl, den die Seite selbst nennt, steht zugeklappt unter «Am Terminal»
+                terminal = "".join(re.findall(r'<details class="mehr am-terminal"><summary>Am Terminal</summary>(.*?)</details>', text, re.S))
+                ohne = re.sub(r'<details class="mehr am-terminal">.*?</details>', "", text, flags=re.S)
+                # (im Modus «nur lesen» nennt der Modus selbst, wie die Oberfläche bedienbar startet: der Satz, der auf jeder Seite «nur lesen» steht)
+                for befehl_ in ("tools/dienste.py aus", "tools/dienste.py ein", "tools/loeschen.py alles", "tools/loeschen.py deinstallieren",
+                                "tools/oberflaeche.py</code>" if b_ else "tools/loeschen.py</code>"):
+                    assert befehl_ in terminal and befehl_ not in ohne, (modus, befehl_)
+                assert text.count('<details class="mehr am-terminal">') == 3, (modus, text.count('<details class="mehr am-terminal">'))
+                # Jeder Befehl auf der Seite bricht nicht um (<code class="zusammen">): Bis zum 01.12.2026 stand unter «Am Terminal» bei 700 px «python3»
+                # am Ende einer Zeile und «tools/loeschen.py» am Anfang der nächsten
+                codes_ = re.findall(r"<code[^>]*>", text)
+                assert len(codes_) >= 5 and all(c == '<code class="zusammen">' for c in codes_), (modus, sorted(set(codes_)))
+            # Was das Löschen verhindert, nennt Pfade (Projektordner, Ablage): im Banner in Festbreite wie überall auf der Seite (Bauplan 5.3)
+            drin = PROJEKT / "ablage-im-projekt"
+            text = ui_formulare.arbeitsplatz_seite(types.SimpleNamespace(ermittlungen={}, ablage=drin))
+            banner_ = re.findall(r'<p class="banner">So lässt sich der Arbeitsplatz nicht (löschen|deinstallieren): (.*?)</p>', text)
+            assert [w for w, _ in banner_] == ["löschen", "deinstallieren"], banner_
+            for _, inhalt_ in banner_:
+                frei_ = re.sub(r'<span class="mono pfad">[^<]*</span>', "", inhalt_)
+                assert '<span class="mono pfad">' in inhalt_ and html_escape(str(PROJEKT)) not in frei_ and "<code" not in frei_, inhalt_
+            assert 'name="bestaetigung"' not in text and 'name="ordnername"' not in text, "mit einem Hindernis kein Formular"
+            # Pfade in Festbreite (Bauplan 5.3), der Wortlaut bleibt Zeichen für Zeichen
+            text = ui_formulare.arbeitsplatz_seite(types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4"))
+            sicherung = html_escape(str(Path.home() / loeschen.SICHERUNG))
+            assert text.count(sicherung) >= 2 and text.count(sicherung) == text.count(f'<span class="mono pfad">{sicherung}</span>'), "jede Nennung der Sicherung in Festbreite"
+            assert text.count(f'<span class="mono pfad">{html_escape(str(PROJEKT.parent / "ablage-b4"))}</span>') >= 2, "die Ablage in Festbreite"
+        finally:
+            dienste.stand = echt
+        z_ = ui_formulare.pfade_fest
+        assert z_("/tmp/a/OSINT-Sicherung (Archiv mit Prüfsummen)") == '<span class="mono pfad">/tmp/a/OSINT-Sicherung</span> (Archiv mit Prüfsummen)'
+        assert z_("/x/pb: wird entfernt") == '<span class="mono pfad">/x/pb</span>: wird entfernt' and z_("(~/a/.claude/projects)") == '(<span class="mono pfad">~/a/.claude/projects</span>)'
+        assert z_(r"C:\Users\a\OSINT-Ablage.") == r'<span class="mono pfad">C:\Users\a\OSINT-Ablage</span>.'
+        for kein_pfad in ("und/oder", "1/2 der Fälle", "https://example.com/a", "Ein- und Ausschalten", "a / b", "Fehlschlag/abgelehnt"):
+            assert z_(kein_pfad) == html_escape(kein_pfad), kein_pfad
+        assert z_("<b>/x</b>") == '&lt;b&gt;<span class="mono pfad">/x</span>&lt;/b&gt;', "alles andere bleibt maskierter Text"
+        assert z_("lädt einmal: python3 tools/listen.py laden") == 'lädt einmal: <code class="zusammen">python3 tools/listen.py laden</code>', "ein Befehl als Befehl"
+        # Wo Pfade und Befehle bis dahin in der Schrift des Textes standen: der Hinweis einer Quelle, die Lokalen Listen, die Unterschrift eines Bilds
+        hinweise_ = [q for q in ui_daten.quellen() if "tools/listen.py" in q["hinweis"]]
+        assert hinweise_ and all('<code class="zusammen">python3 tools/listen.py laden</code>' in zeilen_von(bedienbar_)[q["name"]] for q in hinweise_), [q["name"] for q in hinweise_]
+        assert "<figcaption><span class=\"mono\">" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
+        # Vor «von Hand» steht ein Pfad in Festbreite, dahinter gehört er zu einem Befehl
+        assert ui_formulare.befehle_zusammen("bleibt: /tmp/s. Von Hand: rm -rf /tmp/s") == \
+            'bleibt: <span class="mono pfad">/tmp/s</span>. Von Hand: rm <span class="zusammen">-rf</span> /tmp/s'
+        # ---- 3. Fehlerprotokoll: drei Zahlen in einer Zeile, keine Kacheln mehr. Fehler in diesem Lauf mit Zeichen und Farbe. Im Satz richtet sich
+        # das Wort nach der Zahl: «1 Hinweis», «1 Eintrag», sonst «Hinweise», «Einträge» (beim Bau stand «1 Hinweise in diesem Lauf»)
+        from tools.ui import fehlerbuch as ui_fehlerbuch
+        stufen_ = {}
+        for stufe_, frueher_n, dieser_n in (("leer", 0, 0), ("eins", 0, 1), ("frueher-eins", 1, 1), ("mehr", 2, 2)):
+            with tempfile.TemporaryDirectory(prefix="b4-fehler-", dir=PROJEKT.parent) as ordner_:
+                frueher_ = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261130-160500")
+                for i in range(frueher_n):
+                    frueher_.eintragen("Werkzeug", "hinweis", f"Probe früher {i}")
+                buch = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261201-091500")       # liest die Einträge des früheren Laufs aus der Datei
+                for i in range(dieser_n):
+                    buch.eintragen("Oberfläche", "fehler", f"Probe {i}")
+                    buch.eintragen("Aktion", "hinweis", f"Probe Hinweis {i}")
+                stufen_[stufe_] = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
+        erwartet_ = {"leer": "0 Fehler in diesem Lauf · 0 Hinweise in diesem Lauf · 0 Einträge aus früheren Läufen",
+                     "eins": "✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 0 Einträge aus früheren Läufen",
+                     "frueher-eins": "✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 1 Eintrag aus früheren Läufen",
+                     "mehr": "✕ 2 Fehler in diesem Lauf · 2 Hinweise in diesem Lauf · 2 Einträge aus früheren Läufen"}
+        for stufe_, html_ in stufen_.items():
+            zeile_ = re.search(r'<p class="fehler-zahlen">(.*?)</p>', html_).group(1)
+            assert "kachel" not in html_ and Seite(zeile_).text.replace("\n", "") == erwartet_[stufe_], (stufe_, Seite(zeile_).text)
+            rot = stufe_ != "leer"
+            assert ('<span class="fehler-zahl z-kritisch"><b>✕ ' in zeile_) == rot and zeile_.count("z-kritisch") == (1 if rot else 0), (stufe_, zeile_)
+        # ---- 4. Begriffe und Zeichen: über einen lesenden Weg, auch im Modus «nur lesen». Die Tabelle der Zeichen steht gleich in der Doku
+        server = ui_server.starten(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def anfrage_(weg: str) -> tuple[int, dict, bytes]:
+            c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+            try:
+                c.request("GET", weg, headers={"Host": f"127.0.0.1:{server.server_address[1]}"})
+                r = c.getresponse()
+                return r.status, {k.lower(): w for k, w in r.getheaders()}, r.read()
+            finally:
+                c.close()
+        try:
+            status, kopf, inhalt = anfrage_("/api/begriffe")
+            seite_ = json.loads(inhalt)
+            assert status == 200 and seite_["titel"] == "Begriffe und Zeichen" and seite_["html"] == ui_seiten.begriffe_seite(), (status, seite_.get("titel"))
+            status, kopf, svg_ = anfrage_("/favicon.svg")
+            assert status == 200 and kopf["content-type"] == "image/svg+xml" and svg_ == (REPO / "tools" / "ui" / "favicon.svg").read_bytes() and "nosniff" in kopf["x-content-type-options"]
+        finally:
+            server.shutdown()
+            server.server_close()
+        b_html = seite_["html"]
+        assert not verstoesse(b_html, "x") and '<table class="schlicht" data-name="Begriffe">' in b_html and '<table class="schlicht" data-name="Zeichen">' in b_html
+        assert b_html.index("<h2>Begriffe</h2>") < b_html.index("<h2>Zeichen</h2>") and all(html_escape(v) in b_html for v in ui_blaetter.BEGRIFFE.values())
+        doku = lesen(REPO / "docs" / "OBERFLAECHE.md")
+        assert len(ui_seiten.ZEICHEN) == 13 and [z for z, *_ in ui_seiten.ZEICHEN][:12] == ["✓", "●", "○", "✕", "⊘", "!", "~", "?", "–", "·", "⏻", "‖"]
+        for zeichen, bedeutung, woerter, formen in ui_seiten.ZEICHEN:
+            assert f"| {zeichen or '(Punkt)'} | {bedeutung} | {woerter} |" in doku, f"docs/OBERFLAECHE.md: die Zeile zu «{zeichen or 'läuft'}» weicht ab"
+            assert html_escape(bedeutung) in b_html and html_escape(woerter) in b_html
+            for klasse, beispiel in formen:
+                assert (f'<span class="marke {klasse}">{html_escape(beispiel)}</span>' if klasse != "zelle" else '<span class="zelle z-leer" aria-hidden="true">·</span>') in b_html, (zeichen, klasse)
+                if klasse != "zelle":
+                    assert beispiel.startswith(zeichen), (zeichen, beispiel)
+        assert "### 8. Begriffe und Zeichen" in doku and "| `#/begriffe` |" in doku and "favicon.svg" in doku
+        # Das Skript: die Adresse ist bekannt, holt /api/begriffe, der Verweis steht in der Kopfzeile jeder Ansicht. Die Selbstprüfung ruft beide Wege ab
+        assert '"klartext", "begriffe"].includes(a.ansicht)' in js and 'a.ansicht === "begriffe" ? "begriffe" : "faelle"' in js and \
+            'zeile.append(el("a", { klasse: "kopf-begriffe", href: "#/begriffe", text: "Begriffe" }));' in js
+        start = lesen(PROJEKT / "tools" / "oberflaeche.py")
+        assert '"/api/begriffe"' in start and '"/favicon.svg"' in start
+        # ---- 5. Favicon: vom eigenen Server, schlicht, ohne Schrift, in den Farben der Oberfläche. Die CSP ist dieselbe wie vorher, Bilder nur von hier
+        assert ui_server.STATISCH["/favicon.svg"] == ("favicon.svg", "image/svg+xml") and '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in ui_server.SEITE
+        assert ui_server.CSP == ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-src 'self'; "
+                                 "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"), "die CSP ist unverändert und erlaubt das Favicon (img-src 'self')"
+        bild = ET.fromstring(svg_.decode("utf-8"))
+        namen_ = {e.tag.split("}")[-1] for e in bild.iter()}
+        assert bild.tag.endswith("svg") and namen_ <= {"svg", "rect", "g", "circle", "path"}, namen_
+        attribute_ = [(k, v) for e in bild.iter() for k, v in e.attrib.items()]
+        assert not [k for k, _ in attribute_ if k.lower().startswith("on") or "href" in k.lower() or k == "style"], attribute_
+        farben = {v.lower() for k, v in attribute_ if k in ("fill", "stroke") and v != "none"}
+        stil_ = lesen(PROJEKT / "tools" / "ui" / "app.css")
+        assert farben == {"#1d5fd0", "#ffffff"} and "--serie:#1d5fd0;" in stil_ and "--auf-serie:#ffffff;" in stil_, farben
+        assert not re.findall(r"https?://(?!www\.w3\.org/2000/svg)", svg_.decode("utf-8")), "keine Adresse nach aussen"
+        # ---- 6. «abgelehnt» in der Arbeitsspur gelb wie überall sonst (Bauplan 10.2 Nr. 9). Das Zeichen bleibt
+        assert ui_daten.SPUR_ZEICHEN["abgelehnt"] == ("⊘", "warnung") == ui_daten.SPUR_ZEICHEN["nicht_ausgefuehrt"]
+        e_ = next(e for e in u["fall"].spur()["eintraege"] if e["id"] == u["ids"]["abgelehnt"])
+        assert (e_["zeichen"], e_["farbe"]) == ("⊘", "warnung"), e_
+    finally:
+        for n, w in alt.items():
+            if w is not None:
+                os.environ[n] = w
 
 
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")
@@ -18115,6 +18903,811 @@ def _():
             # Gegenprobe: Mit der Führung bis zum 30.11.2026 kommt derselbe Klick nicht an. Das zeigt, dass der Test den Fehler sieht
             seite(alt)
             assert klick("I-01") == "", "Gegenprobe: Mit der alten Zeigerführung müsste der Klick ins Leere gehen"
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, «Ergebnisse» und «Rapport» (Schritt B1): Die Rückmeldung von «PDF erzeugen» («Läuft …», ein Fehler) steht unter der "
+      "Zeile der Unterlage, Name und Knöpfe bleiben, wo sie sind (1440 und 700 px); «Auf dieser Seite» hebt beim Rollen den Abschnitt hervor, in dem "
+      "man liest. In Chromium, wo einer da ist (Linux, macOS); Gegenproben mit der Rückmeldung im Formular wie bis zum 01.12.2026 und ohne das "
+      "Nachführen beim Rollen")
+def _():
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen. `senden` sendet nichts: Es tut, was der Test vorgibt (window.SENDEN)
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), "const zustand = { auswahl: {} };", "const bedienbar = () => false;",
+                       "const senden = () => window.SENDEN();", stueck(r"^const auswahlName = .*?$"), stueck(r"^function ergebnisZeigen\(.*?\n}\n"),
+                       stueck(r"^function laufZeigen\(.*?\n}\n"), stueck(r"^async function formularSenden\(.*?\n}\n"), stueck(r"^const SPRUNG_FENSTER = .*?$"),
+                       stueck(r"^let sprungBeobachter = null;$"), stueck(r"^function sprunglisteBauen\(.*?\n}\n"),
+                       stueck(r"^function sprunglisteNachfuehren\(.*?\n}\n"), stueck(r"^let sprungBild = 0;$")])
+    rollen = stueck(r'^\$\("#mitte"\)\.addEventListener\("scroll", .*?$')
+    browser = chromium_lokal()
+    if not browser:
+        return
+    u = ui_vorbereiten()
+    ergebnisse_html, rapport_html = ui_seiten.ergebnisse_seite(u["muster"], True), ui_seiten.rapport_seite(u["muster"])
+    assert ergebnisse_html.count('data-ergebnis="ergebnis-pdf-') == 3, "im Musterfall fehlen die PDF in der Fallakte: dreimal «PDF erzeugen»"
+    # Das Gerüst der Oberfläche mit ihren drei Stilen, ohne app.js: Was davon läuft, setzt der Test ein
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
+                         ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    assert seite_html.count("<style>") == 3 and "<script" not in seite_html and '<div id="mitte"' in seite_html
+    fehltext = "Die PDF liess sich nicht erzeugen: Es fehlt ein Browser der Chromium-Familie. Einzelheiten im Fehlerprotokoll."
+    # Lage einer Zeile, relativ zu ihrer oberen linken Ecke: Name und Stand, die Knöpfe, sichtbare Rückmeldungen, wo der Text «Läuft …» rechts endet
+    lage_js = ("(titel) => { const li = [...document.querySelectorAll('ul.unterlagen>li')].find(x => x.querySelector('.unterlage-name>b').textContent === titel); "
+               "const o = li.getBoundingClientRect(); const r = (e) => { const b = e.getBoundingClientRect(); "
+               "return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top].map(Math.round); }; "
+               "const p = li.querySelector(':scope>.ergebnis p.meldung'), t = document.createRange(); if (p) t.selectNodeContents(p); "
+               "return { name: r(li.querySelector('.unterlage-name')), knoepfe: [...li.querySelectorAll('.unterlage-knoepfe a.knopf, .unterlage-knoepfe button')].map(r), "
+               "feld: [...li.querySelectorAll('.ergebnis')].filter(e => e.textContent.trim()).map(r), text: li.textContent, "
+               "rechts: p ? Math.round(t.getBoundingClientRect().right - o.left) : null }; }")
+
+    def unter_der_zeile(ruhe: dict, jetzt: dict) -> str:
+        """Leer, wenn Name und Knöpfe stehen wie in Ruhe und die Rückmeldung ganz darunter. Sonst, was nicht stimmt."""
+        if jetzt["name"] != ruhe["name"]:
+            return f"Name und Stand haben sich verschoben: {ruhe['name']} -> {jetzt['name']}"
+        if jetzt["knoepfe"] != ruhe["knoepfe"]:
+            return f"die Knöpfe haben sich verschoben: {ruhe['knoepfe']} -> {jetzt['knoepfe']}"
+        if len(jetzt["feld"]) != 1:
+            return f"nicht genau eine Rückmeldung zu sehen: {jetzt['feld']}"
+        unten = max(k[3] for k in jetzt["knoepfe"] + [jetzt["name"]])
+        return "" if jetzt["feld"][0][1] >= unten else f"die Rückmeldung beginnt bei y {jetzt['feld'][0][1]}, über dem unteren Rand von Name und Knöpfen ({unten})"
+    with tempfile.TemporaryDirectory(prefix="b1-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster (wie ein Snap ohne Zugang): Es bleiben die Prüfungen im Test zu Schritt B1
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str, mit_rollen: bool = True) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
+                werten("window.B1 = (() => {\n" + teile + "\n" + (rollen if mit_rollen else "") + "\nreturn { formularSenden, sprunglisteBauen };\n})(); true")
+
+            def lage(titel: str) -> dict:
+                return werten(f"({lage_js})({json.dumps(titel)})")
+
+            for breite in (1440, 700):
+                laden(breite, ergebnisse_html)
+                ruhe = {t: lage(t) for t in ("Abschlussrapport", "Ermittlungsprotokoll")}
+                for t, l in ruhe.items():
+                    assert len(l["knoepfe"]) == 3 and len({k[1] for k in l["knoepfe"]}) == 1 and not l["feld"], (breite, t, l)
+                # Ein Lauf in der ersten Zeile (senden antwortet nie), ein Fehler in der zweiten (senden scheitert), beides durch formularSenden wie beim Klick
+                werten("window.SENDEN = () => new Promise(() => {}); B1.formularSenden(document.querySelectorAll('ul.unterlagen form.aktion')[0]); true")
+                werten("window.SENDEN = () => Promise.reject(new Error(" + json.dumps(fehltext) + ")); "
+                       "B1.formularSenden(document.querySelectorAll('ul.unterlagen form.aktion')[1]).then(() => true)")
+                lauf, fehler = lage("Abschlussrapport"), lage("Ermittlungsprotokoll")
+                assert "Läuft … seit 0:0" in lauf["text"] and "Das kann einige Minuten dauern." in lauf["text"] and fehltext in fehler["text"], (lauf, fehler)
+                for titel, ruhe_, jetzt in (("Abschlussrapport", ruhe["Abschlussrapport"], lauf), ("Ermittlungsprotokoll", ruhe["Ermittlungsprotokoll"], fehler)):
+                    grund = unter_der_zeile(ruhe_, jetzt)
+                    assert not grund, f"{breite} px, {titel}: {grund}"
+                # «Läuft …» endet rechts, wo die Knöpfe enden. Der Fehler steht als Banner über die ganze Breite der Zeile
+                assert lauf["rechts"] is not None and abs(lauf["rechts"] - lauf["knoepfe"][-1][2]) <= 1, (breite, lauf["rechts"], lauf["knoepfe"])
+                assert fehler["feld"][0][0] == fehler["name"][0] and fehler["feld"][0][2] >= fehler["knoepfe"][-1][2] - 1, (breite, fehler)
+            # Gegenprobe: Steht die Rückmeldung wie bis zum 01.12.2026 im Formular zwischen den Knöpfen, sieht dieser Test es
+            laden(1440, ergebnisse_html)
+            ruhe = lage("Abschlussrapport")
+            werten("(() => { const f = document.querySelectorAll('ul.unterlagen form.aktion')[0], feld = document.getElementById(f.dataset.ergebnis); "
+                   "delete f.dataset.ergebnis; f.append(feld); window.SENDEN = () => new Promise(() => {}); B1.formularSenden(f); })(); true")
+            alt = lage("Abschlussrapport")
+            assert "Läuft … seit 0:0" in alt["text"] and unter_der_zeile(ruhe, alt), ("Gegenprobe: Mit der Rückmeldung im Formular verschieben sich die Knöpfe", alt)
+
+            # «Auf dieser Seite»: Rollen der Mitte, ohne Klick in die Liste, führt die Hervorhebung nach, hinunter und wieder hinauf
+            def sprung(mit_rollen: bool) -> tuple[list, list]:
+                laden(1440, rapport_html, mit_rollen)
+                werten("B1.sprunglisteBauen(document.querySelector('#mitte .rapport')); true")
+                aktuell = "(document.querySelector('#mitte .sprungliste button[aria-current=\"location\"]') || {}).textContent || null"
+                titel = werten("[...document.querySelectorAll('#mitte .rapport h2')].map(h => h.textContent.replace(/\\s+/g, ' ').trim())")
+                assert len(titel) >= 7 and werten("document.querySelectorAll('#mitte .sprungliste button').length") == len(titel), titel
+                gesehen = [werten(aktuell)]
+                for nr in (5, 0):
+                    gesehen.append(werten("(async () => { const m = document.getElementById('mitte'), h = m.querySelectorAll('.rapport h2')[" + str(nr) + "]; "
+                                          "m.scrollTop += h.getBoundingClientRect().top - m.getBoundingClientRect().top - 8; "
+                                          "await new Promise(r => setTimeout(r, 400)); return " + aktuell + "; })()"))
+                return titel, gesehen
+            titel, gesehen = sprung(True)
+            assert gesehen == [titel[0], titel[5], titel[0]], (gesehen, titel[:7])
+            # Gegenprobe: Ohne das Nachführen beim Rollen bliebe der erste Abschnitt hervorgehoben
+            titel, gesehen = sprung(False)
+            assert gesehen == [titel[0]] * 3, ("Gegenprobe: Ohne das Nachführen beim Rollen bleibt die Hervorhebung stehen", gesehen)
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, Datenblatt, Indikatoren und Suche (Schritt B2): Datum und Uhrzeit der Quelle stehen in den Tabellen «Berichte» und "
+      "«Scans» des Datenblatts je auf einer Zeile (1440 und 700 px), die Sprungmarken führen zum Abschnitt und lassen die Adresse, der Filter nach Bewertung zählt "
+      "je Wert und gilt zusammen mit dem Filterfeld, über den Treffern der Suche steht nur der Filter nach «Wo», Kennungen in den Treffern laufen über eine Zeile, "
+      "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), die CSV-Datei der Indikatoren nennt die Köpfe ohne weiches Trennzeichen, "
+      "am Bildschirm steht jeder ihrer Köpfe auf einer Zeile (1440 und 700 px), gedruckt passt die Liste der Indikatoren auf die Seite, auch neben einer "
+      "Bildlaufleiste (673 px) und mit einem langen Wort in Rolle und Herkunft, ohne dass ein Wort des Musterfalls im Wort oder ein Kopf ohne Trennstrich "
+      "umbricht, auch nicht auf der kleinsten Breite der Liste. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, ohne <span class=\"kennung\">, "
+      "ohne «breit» an der Hülle des Filters, mit dem langen Wort ohne Umbruch und mit Rolle und Herkunft auf 6em")
+def _():
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen: Tabellen, Filter nach einer Spalte, Sprungmarken. CSV gibt hier keine Datei
+    # heraus, der Inhalt steht in window.B2CSV
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), 'const zustand = { fall: "MUSTER-2026-001" };',
+                       "const dateiGeben = (name, inhalt) => { window.B2CSV = [name, inhalt]; };",
+                       stueck(r"^function zellwert\(.*?\n}\n"), stueck(r"^function csvSicher\(.*?\n}\n"), stueck(r"^const NACHWEIS = .*?$"),
+                       stueck(r"^function nurZahl\(.*?\n}\n"), stueck(r"^function kuerzen\(.*?\n}\n"), stueck(r"^function tabelleEinrichten\(.*?\n}\n"),
+                       stueck(r"^function tabellenBreite\(.*?\n}\n"), stueck(r"^function spaltenfilterEinrichten\(.*?\n}\n"),
+                       stueck(r"^function blattEinrichten\(.*?\n}\n")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    blatt_html, liste_html = ui_seiten.datenblatt(muster, "I-01"), ui_seiten.indikatoren_seite(muster)
+    suche_html, treffer = ui_seiten.suche_seite(muster, "203.0.113.7"), muster.suche("203.0.113.7")
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
+                         ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    assert seite_html.count("<style>") == 3 and "<script" not in seite_html and '<div id="mitte"' in seite_html
+    # Je Wert der Quelle neben einer Zeit in den zwei Tabellen: über wie viele Zeilen der Zeitpunkt läuft (der Text nach «Original: »)
+    # (zusammengehalten: die meisten Zeilen eines Teils, Datum oder Uhrzeit; sonst die des Datums, der zehn Zeichen nach «Original: »)
+    zeit_zeilen = ("(() => { const zeilen = (r) => new Set([...r.getClientRects()].filter(x => x.width > 0.5).map(x => Math.round(x.top))).size; "
+                   "return [...document.querySelectorAll('#mitte table[data-name=\"I-01 Berichte urlquery\"] .orig, "
+                   "#mitte table[data-name=\"I-01 Scans urlscan.io\"] .orig')].map(o => { const z = [...o.querySelectorAll('.zusammen')]; "
+                   "if (z.length) return Math.max(...z.map(s => { const r = document.createRange(); r.selectNodeContents(s); return zeilen(r); })); "
+                   "o.normalize(); const t = o.firstChild, ab = t.textContent.indexOf('Original: ') + 10, r = document.createRange(); "
+                   "r.setStart(t, ab); r.setEnd(t, ab + 10); return zeilen(r); }); })()")
+    with tempfile.TemporaryDirectory(prefix="b2-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster (wie ein Snap ohne Zugang): Es bleiben die Prüfungen im Test zu Schritt B2
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
+                werten("window.B2 = (() => {\n" + teile + "\nconst m = $('#mitte'); $$('table', m).forEach(tabelleEinrichten); spaltenfilterEinrichten(m); "
+                       "blattEinrichten(m); tabellenBreite(); return { tabelleEinrichten };\n})(); true")
+
+            # 1. Datenblatt: Datum und Uhrzeit der Quelle laufen je über eine Zeile, auch wenn die Tabelle für sich seitlich rollt
+            for breite in (1440, 700):
+                laden(breite, blatt_html)
+                zeilen_ = werten(zeit_zeilen)
+                assert len(zeilen_) >= 4 and set(zeilen_) == {1}, (breite, "die Zeit der Quelle bricht um", zeilen_)
+            # Auch in einer Spalte, die schmaler ist als das Datum, bricht es nicht am Bindestrich (die Stilregel zu .zusammen hält es zusammen)
+            werten("document.querySelectorAll('#mitte table[data-name=\"I-01 Scans urlscan.io\"] .orig').forEach(o => { o.style.display = 'inline-block'; "
+                   "o.style.width = '4ch'; }); true")
+            zeilen_ = werten(zeit_zeilen)
+            assert zeilen_ and set(zeilen_) == {1}, ("in einer schmalen Spalte bricht die Zeit der Quelle am Bindestrich", zeilen_)
+            # Gegenprobe: ohne das Zusammenhalten (wie bis zum 01.12.2026) bricht das Datum in der schmalen Spalte am Bindestrich um
+            werten("document.querySelectorAll('#mitte .orig > .zusammen').forEach(z => z.replaceWith(z.textContent)); "
+                   "document.querySelectorAll('#mitte .orig > wbr').forEach(w => w.remove()); true")
+            assert max(werten(zeit_zeilen)) > 1, ("Gegenprobe: Ohne .zusammen müsste die Zeit umbrechen", werten(zeit_zeilen))
+            # Sprungmarken: je Abschnitt ein Knopf, «○» vor den leeren. Ein Knopf rollt die Mitte an den Abschnitt, der Fokus geht auf die Überschrift,
+            # die Adresse bleibt
+            laden(1440, blatt_html)
+            titel = werten("[...document.querySelectorAll('#mitte h2')].map(h => [h.textContent.trim(), Boolean(h.closest('.abschnitt-leer'))])")
+            knoepfe = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => k.textContent.trim())")
+            assert knoepfe == [("○ " if leer_ else "") + t for t, leer_ in titel] and len(knoepfe) >= 8, (knoepfe, titel)
+            # Ein Vorleseprogramm liest das «○» nicht (aria-hidden): «keine Angabe» steht als Beschreibung am Knopf und im Schild, nur an den leeren
+            merkmale = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => [k.getAttribute('aria-description'), k.dataset.schild || null, "
+                              "k.querySelector('.sprung-leer') ? k.querySelector('.sprung-leer').getAttribute('aria-hidden') : null])")
+            assert merkmale == [["keine Angabe", "keine Angabe", "true"] if leer_ else [None, None, None] for _, leer_ in titel] and any(leer_ for _, leer_ in titel), \
+                (merkmale, titel)
+            assert werten("document.querySelector('#mitte .blatt-kern').nextElementSibling.matches('nav.blatt-sprung')")
+            lage = werten("(() => { const vorher = location.href, k = [...document.querySelectorAll('#mitte nav.blatt-sprung button')]"
+                          ".find(x => x.textContent.trim() === 'Befragte Quellen'); k.click(); const h = document.activeElement, m = document.getElementById('mitte'); "
+                          "return { h: h.tagName + ':' + h.textContent.trim(), oben: Math.round(h.getBoundingClientRect().top - m.getBoundingClientRect().top), "
+                          "gerollt: m.scrollTop, gleich: location.href === vorher }; })()")
+            assert lage["h"] == "H2:Befragte Quellen" and 0 <= lage["oben"] <= 40 and lage["gerollt"] > 1000 and lage["gleich"], lage
+            # 2. Indikatoren: je Bewertung ein Knopf mit der Zahl, in der Reihenfolge des ersten Vorkommens, davor «alle»
+            laden(1440, liste_html)
+            werte_ = [f"{ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][2]} {ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][0]}" for i in muster.indikatoren()]
+            soll = [f"alle {len(werte_)}"] + [f"{w} {werte_.count(w)}" for w in dict.fromkeys(werte_)]
+            assert werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].map(k => k.textContent.replace(/\\s+/g, ' ').trim())") == soll, soll
+            # Die CSV-Datei nennt die Köpfe wie vor dem 01.12.2026: Das weiche Trennzeichen, das im Kopf «Protokolleinträge» für den Druck steht, kommt
+            # nicht hinein. Je Indikator eine Zeile
+            werten("[...document.querySelectorAll('#mitte .tabellenleiste button')].find(k => k.textContent === 'CSV').click(); true")
+            name_, csv_ = werten("window.B2CSV")
+            assert name_ == "MUSTER-2026-001_Indikatoren.csv" and csv_.split("\r\n")[0] == "\ufeffNr.;Bewertung;Typ;Wert;Rolle;Herkunft;Protokolleinträge", csv_[:200]
+            assert "\u00ad" not in csv_ and len(csv_.split("\r\n")) == len(werte_) + 1, ("ein weiches Trennzeichen in der CSV-Datei", csv_[:200])
+            sichtbar = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr')].filter(z => !z.hidden)"
+                        ".map(z => z.cells[0].textContent.trim())")
+            wahl = "~ Verdächtig"
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith(" + json.dumps(wahl) + ")).click(); true")
+            verdaechtig = [i["id"] for i, w in zip(muster.indikatoren(), werte_) if w == wahl]
+            assert werten(sichtbar) == verdaechtig and werten("[...document.querySelectorAll('#mitte .spaltenfilter button[aria-pressed=\"true\"]')].length") == 1
+            # Zusammen mit dem Filterfeld der Tabelle: beides gilt
+            zeile_text = {i["id"]: " ".join([i["id"], w, ui_seiten.TYPEN.get(i.get("typ"), ("?",))[0], i["wert"], i.get("rolle") or "", i.get("herkunft") or ""]).lower()
+                          for i, w in zip(muster.indikatoren(), werte_)}
+            tippen = "(() => { const f = document.querySelector('#mitte .tabellenleiste input'); f.value = 'wallet'; f.dispatchEvent(new Event('input')); return true; })()"
+            werten(tippen)
+            beides = [x for x in verdaechtig if "wallet" in zeile_text[x]]
+            assert werten(sichtbar) == beides and 0 < len(beides) < len([x for x in zeile_text if "wallet" in zeile_text[x]]), (werten(sichtbar), beides)
+            assert werten("document.querySelector('#mitte .tabellenleiste .klein').textContent") == f"{len(beides)} von {len(werte_)} Zeilen"
+            werten("document.querySelector('#mitte .spaltenfilter button').click(); true")       # «alle»: Das Filterfeld gilt weiter
+            assert werten(sichtbar) == [x for x in zeile_text if "wallet" in zeile_text[x]]
+            # Gegenprobe: Ein Filterfeld, das den Filter nach Bewertung übergeht (sein Handler bis zum 01.12.2026: nur der eigene Text), zeigt mehr Zeilen
+            laden(1440, liste_html)
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith(" + json.dumps(wahl) + ")).click(); "
+                   "const t = document.querySelector('#mitte table[data-name=\"Indikatoren\"]'), alt = document.querySelector('#mitte .tabellenleiste input'), "
+                   "neu = alt.cloneNode(true); alt.replaceWith(neu); neu.addEventListener('input', () => { const q = neu.value.trim().toLowerCase(); "
+                   "for (const z of t.tBodies[0].rows) z.hidden = q !== '' && !z.textContent.toLowerCase().includes(q); }); true")
+            werten(tippen)
+            assert werten(sichtbar) != beides, "Gegenprobe: Ein Filterfeld ohne den Filter nach Bewertung müsste mehr Zeilen zeigen"
+            # 3. Suche: über den Treffern der Filter nach «Wo» mit der Zahl je Ort, keine Tabellenleiste. «CSV» steht leise am Fuss
+            laden(1440, suche_html)
+            wo = [t["wo"] for t in treffer]
+            assert len(wo) >= 9 and len(set(wo)) >= 3, "zu wenig Treffer, um die Leiste zu prüfen"
+            assert werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].map(k => k.textContent.replace(/\\s+/g, ' ').trim())") == \
+                [f"alle {len(wo)}"] + [f"{w} {wo.count(w)}" for w in dict.fromkeys(wo)]
+            assert werten("document.querySelectorAll('#mitte .tabellenleiste').length") == 0 and werten("document.querySelectorAll('#mitte .tabellenfuss button').length") == 1
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith('Befund ')).click(); true")
+            assert werten("[...document.querySelectorAll('#mitte table[data-name=\"Suche\"] tbody tr')].filter(z => !z.hidden).map(z => z.cells[0].textContent.trim())") \
+                == ["Befund"] * wo.count("Befund")
+            # Kennungen in den Treffern laufen über eine Zeile: bei 700 px, wo bis zum 01.12.2026 «MUSTER-2025-» / «017 vor» umbrach, und in einer Spalte, die
+            # schmaler ist als die Kennung. Gegenprobe ohne <span class="kennung">: In der schmalen Spalte bricht die Fall-ID um
+            kennung_zeilen = ("(() => { const zeilen = (r) => new Set([...r.getClientRects()].filter(x => x.width > 0.5).map(x => Math.round(x.top))).size; "
+                              "return [...document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung')].map(s => { const r = document.createRange(); "
+                              "r.selectNodeContents(s); return [s.textContent, zeilen(r)]; }); })()")
+            schmal = ("document.querySelectorAll('#mitte table[data-name=\"Suche\"] td:nth-child(2) a').forEach(a => { a.style.display = 'inline-block'; "
+                      "a.style.width = '10ch'; }); true")
+            laden(700, suche_html)
+            gemessen = werten(kennung_zeilen)
+            assert len(gemessen) >= 20 and ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung über zwei Zeilen", gemessen)
+            werten(schmal)
+            gemessen = werten(kennung_zeilen)
+            assert ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung in schmaler Spalte über zwei Zeilen", gemessen)
+            werten("document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung').forEach(s => { s.className = 'ohne'; }); true")
+            ohne = werten(kennung_zeilen.replace(".kennung", ".ohne"))
+            assert any(t == "MUSTER-2025-017" and z > 1 for t, z in ohne), ("Gegenprobe: ohne .kennung müsste sie umbrechen", ohne)
+            # 4. Breite: Indikatoren und Treffer der Suche nutzen die ganze Breite der Mitte, auch mit dem Filter nach einer Spalte darüber. Bis zum
+            # 01.12.2026 begrenzte die Stilregel für Lesetext die Hülle des Filters samt Tabelle auf 1120 px (bei 1920 px statt 1624 px). Gegenprobe ohne «breit»
+            breite_messen = ("(() => { const m = document.getElementById('mitte'), cs = getComputedStyle(m), t = document.querySelector('#mitte table.daten'); "
+                             "return [Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), Math.round(t.getBoundingClientRect().width), "
+                             "Math.round(t.closest('[data-spaltenfilter]').getBoundingClientRect().width)]; })()")
+            for breite in (1920, 1440):
+                for name, inhalt in (("Indikatoren", liste_html), ("Suche", suche_html)):
+                    laden(breite, inhalt)
+                    mitte, tab, huelle = werten(breite_messen)
+                    assert mitte > 1120 and abs(tab - mitte) <= 1 and abs(huelle - mitte) <= 1, (breite, name, "nicht so breit wie die Mitte", mitte, tab, huelle)
+            werten("document.querySelector('#mitte [data-spaltenfilter]').classList.remove('breit'); true")
+            mitte, tab, huelle = werten(breite_messen)
+            assert tab <= 1120 < mitte, ("Gegenprobe: ohne «breit» müsste die Tabelle auf 1120 px begrenzt sein", mitte, tab, huelle)
+            # 5. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird), auch neben einer
+            # Bildlaufleiste (673 px: So viel bleibt, wenn sie 15 px nimmt, wie im vollen Chromium der CI), und mit einem langen Wort in Rolle und Herkunft,
+            # wie es ein echter Fall bringen kann. Das Wort ist in jeder Schrift breiter als die Spalte, also prüft dieser Teil auch dort, wo die Schrift
+            # schmal läuft. Bis zum 01.12.2026 war die Liste in der Druckansicht 834 px breit, danach in der CI (DejaVu Sans statt Inter, mit Bildlaufleiste)
+            # 691 statt 673 px. Dabei bricht kein Wort des Musterfalls in Rolle und Herkunft im Wort um, nur das lange Wort darf es. Ein Kopf bricht nur
+            # zwischen Wörtern oder am weichen Trennzeichen mit Trennstrich («Protokoll-» / «einträge»).
+            # Zuerst der Bildschirm: Dort gilt das weiche Trennzeichen nicht. Jeder Kopf der Liste steht auf einer Zeile, auch bei 700 px, wo die Liste für
+            # sich seitlich rollt und jede Spalte so schmal ist, wie sie sein kann. Gezählt werden die Zeilen des Texts (Oberkanten mehr als 6 px
+            # auseinander: Der Knopf zum Sortieren und sein Text beginnen je nach Schrift ein, zwei Pixel versetzt)
+            kopf_zeilen = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] thead th')].map(c => { const oben = [], "
+                           "gang = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let k = gang.nextNode(); k; k = gang.nextNode()) { "
+                           "const r = document.createRange(); r.selectNodeContents(k); for (const x of r.getClientRects()) if (x.width > 0.5) oben.push(x.top); } "
+                           "oben.sort((a, b) => a - b); return oben.filter((o, i) => i === 0 || o - oben[i - 1] > 6).length; })")
+            for breite in (1440, 700):
+                laden(breite, liste_html)
+                assert werten(kopf_zeilen) == [1] * 7, (breite, "am Bildschirm bricht ein Kopf der Indikatoren um", werten(kopf_zeilen))
+            langes_wort = "Kryptowährungsdienstleistungsanbieter"
+            druck_messen = (
+                "(() => { const t = document.querySelector('#mitte table[data-name=\"Indikatoren\"]'), d = document.documentElement; "
+                "const ort = (x) => Math.round(x.left) + ':' + Math.round(x.top); "
+                # Wortteile je Textknoten, getrennt an Leerzeichen, nach Bindestrich und nach weichem Trennzeichen: die Zeilen des Teils (ohne das weiche
+                # Trennzeichen) und wie breit dieses gezeichnet ist (am Zeilenende der Trennstrich, sonst nichts). Chromium rechnet den gezeichneten
+                # Trennstrich auch dem Text danach zu: Dort zählt sein Rechteck nicht als Zeile
+                "const teile = (zelle) => { const aus = [], gang = document.createTreeWalker(zelle, NodeFilter.SHOW_TEXT); let strichOrte = []; "
+                "for (let k = gang.nextNode(); k; k = gang.nextNode()) for (const m of k.textContent.matchAll(/[^\\s\\u00ad-]+[-\\u00ad]?/g)) { "
+                "const ende = m.index + m[0].length, shy = m[0].endsWith('\\u00ad'), r = document.createRange(); r.setStart(k, m.index); r.setEnd(k, ende - (shy ? 1 : 0)); "
+                "const zeilen = [...new Set([...r.getClientRects()].filter(x => x.width > 0.5 && !strichOrte.includes(ort(x))).map(x => Math.round(x.top)))]; "
+                "let strich = 0; strichOrte = []; if (shy) { const z = document.createRange(); z.setStart(k, ende - 1); z.setEnd(k, ende); "
+                "const q = [...z.getClientRects()].filter(x => x.width >= 1); strich = Math.max(0, ...q.map(x => x.width)); strichOrte = q.map(ort); } "
+                "aus.push({ teil: m[0].replace('\\u00ad', ''), zeilen, shy, strich }); } return aus; }; "
+                # Je Kopf: sein Text, die Teile über mehr als eine Zeile, und ein Umbruch am weichen Trennzeichen ohne Trennstrich
+                "const kopf = [...t.tHead.rows[0].cells].map(c => { const tt = teile(c), fehler = []; tt.forEach((x, i) => { "
+                "if (x.zeilen.length > 1) fehler.push(x.teil); const n = tt[i + 1]; "
+                "if (x.shy && n && n.zeilen[0] !== x.zeilen[0] && x.strich < 1) fehler.push(x.teil + ' ohne Trennstrich'); }); "
+                "return [c.textContent.replace(/\\u00ad/g, ''), fehler]; }); "
+                # Rolle und Herkunft: die Wörter, die im Wort umbrechen, mit der Nummer der Zeile
+                "const woerter = [...t.tBodies[0].rows].flatMap(z => [4, 5].flatMap(i => teile(z.cells[i]).filter(x => x.zeilen.length > 1)"
+                ".map(x => z.cells[0].textContent.trim() + ' ' + x.teil))); "
+                "return { rechts: Math.round(t.getBoundingClientRect().right), sw: d.scrollWidth, cw: d.clientWidth, kopf, woerter }; })()")
+            for breite in (688, 673):
+                for wort in ("", langes_wort):
+                    laden(breite, liste_html)
+                    if wort:
+                        werten("(() => { const z = document.querySelector('#mitte table[data-name=\"Indikatoren\"] tbody tr'); "
+                               "z.cells[4].textContent = 'Konto bei einem ' + " + json.dumps(wort) + "; "
+                               "z.cells[5].textContent = 'Auskunft des ' + " + json.dumps(wort + "s") + "; return true; })()")
+                    b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+                    try:
+                        m = werten(druck_messen)
+                        if wort:        # Gegenprobe: Bräche das lange Wort nicht um (overflow-wrap wie am Bildschirm), ragte die Tabelle über den Rand
+                            werten("document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr:first-child td').forEach(z => { "
+                                   "z.style.overflowWrap = 'normal'; }); true")
+                            ohne = werten(druck_messen)
+                    finally:
+                        b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+                    lage = [breite, wort or "Musterfall", m["rechts"], m["sw"], m["cw"]]
+                    assert m["rechts"] <= breite and m["sw"] <= m["cw"], ("im Druck breiter als die Seite", lage)
+                    assert [k[0] for k in m["kopf"]] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"] \
+                        and not [k for k in m["kopf"] if k[1]], ("ein Kopf bricht im Wort oder ohne Trennstrich um", lage, m["kopf"])
+                    if wort:
+                        assert sorted(m["woerter"]) == ["I-01 " + wort, "I-01 " + wort + "s"], ("nur das lange Wort bricht um, und es muss", lage, m["woerter"])
+                        assert ohne["rechts"] > breite, ("Gegenprobe: Ohne Umbruch müsste das lange Wort die Tabelle verbreitern", lage, ohne["rechts"])
+                    else:
+                        assert m["woerter"] == [], ("ein Wort des Musterfalls bricht in Rolle oder Herkunft im Wort um", lage, m["woerter"])
+            # Dazu die Liste so schmal, wie sie werden kann (Tabelle auf min-content): Erst dann stehen Rolle und Herkunft auf ihrer Mindestbreite. Bei 688
+            # und 673 px verteilt Chromium die freie Breite auf die Spalten, auch mit dem langen Wort. Eine zu kleine Mindestbreite fiel dort nur mit einer
+            # breiten Schrift auf: Mit 9em statt 11.5em war der Test bis zum 01.12.2026 mit Inter grün und nur mit DejaVu Sans rot. Auch hier bricht kein
+            # Wort des Musterfalls im Wort um und kein Kopf ohne Trennstrich. Gegenprobe: Mit Rolle und Herkunft auf 6em brechen Wörter um (die Messung sieht es)
+            tab_js = "document.querySelector('#mitte table[data-name=\"Indikatoren\"]')"
+            laden(688, liste_html)
+            b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+            try:
+                werten(tab_js + ".style.width = 'min-content'; true")
+                m = werten(druck_messen)
+                # Breite der Spalten Rolle und Herkunft und ihre Mindestbreite aus der Stilregel, je in px
+                stand = werten("(() => { const t = " + tab_js + ", z = t.tBodies[0].rows[0]; return [4, 5].map(i => [t.tHead.rows[0].cells[i]"
+                               ".getBoundingClientRect().width, parseFloat(getComputedStyle(z.cells[i]).minWidth)]); })()")
+                werten("for (const z of " + tab_js + ".tBodies[0].rows) for (const i of [4, 5]) z.cells[i].style.minWidth = '6em'; true")
+                ohne = werten(druck_messen)
+            finally:
+                b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+            assert all(mindest > 0 and abs(breit_ - mindest) <= 1 for breit_, mindest in stand), ("Rolle und Herkunft stehen nicht auf ihrer Mindestbreite", stand)
+            assert m["woerter"] == [] and not [k for k in m["kopf"] if k[1]], \
+                ("auf kleinster Breite bricht ein Wort des Musterfalls oder ein Kopf um", m["rechts"], stand, m["woerter"], m["kopf"])
+            assert ohne["woerter"], ("Gegenprobe: Mit Rolle und Herkunft auf 6em müssten Wörter des Musterfalls umbrechen", ohne["rechts"])
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, Akten und Pseudonymisieren (Schritt B3): Getipptes bleibt über das Neuladen (Textfelder, Auswahlfelder, Haken, offene "
+      "Aufklapper und Felder der Leiste), nie ein Passwortfeld, nichts im Speicher des Browsers; «Übernehmen» steht am Fuss der rechten Spalte im Bild, oben, "
+      "gerollt und nach dem Rollen der Mitte (1440 und 700 px, dazu 720 × 450 wie bei 200 %), auch wenn bis zum Rand nur noch Platz für den Fuss bleibt, die "
+      "Spalte behält ihren Rollstand, und ein Ziel mit Fokus liegt nie unter dem Fuss; Esc klappt "
+      "das Feld der Leiste zu; im Fenster «Abbrechen» links vom Schritt, bei Gefahr mit dem Fokus. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "Setzen nach dem Neuladen, mit der festen Höhe bis zum 01.12.2026, ohne Freilegen unter dem Fuss und mit einer Spalte, die nur so hoch ist wie der Fuss "
+      "ohne seinen Abstand")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), stueck(r"^const fuellbar = .*?$")] + [stueck(r"^function " + name + r"\(.*?\n}\n") for name in (
+        "handlungSetzen", "handlungenEinrichten", "getipptOrt", "getipptFelder", "aufklapperOrt", "getipptLesen", "getipptSetzen", "rollstandSetzen", "randHoehe",
+        "dialogZeigen", "fokusFrei")]
+        + [stueck(r"^let randBild = 0;$")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    u = ui_vorbereiten()
+    eintrag = types.SimpleNamespace(id="e1", name="datei-1.txt", ordner="", groesse=1200, endung=".txt", stand="sauber", grund="", sperren=0, hinweise=0, platzhalter=1,
+                                    rolle="rapport", ersetzt=None, vorgang=None, risiko=None, statt=None, bericht="", text="Text")
+    korb = types.SimpleNamespace(eintraege={"e1": eintrag})
+    akten_html = ui_formulare.akten_seite(types.SimpleNamespace(ablage=Path("/ablage/OSINT-Ablage"), korb=lambda ziel: korb), MUSTER)
+    akten_html += ui_formulare.formular("quelle_schluessel", '<div class="feld"><label for="probe-wert">Schlüssel</label><input id="probe-wert" name="wert" type="password"></div>',
+                                        "Schlüssel eintragen", verborgen={"quelle": "Probe"})
+    assert 'data-handlung="verschieben"' in akten_html, "zum Verschieben braucht es einen anderen Fall"
+    text = ("Rapport\n\n1. Geschädigte/-r\nName: Muster\nVorname: Hans\nTelefon: 079 555 01 97\n\nSachverhalt\nHans Muster meldet einen Zugriff von 203.0.113.7.\n\n"
+            + "".join(f"Abschnitt {n}\nEin Herr Kunz meldete sich am Schalter.\n\n" for n in range(1, 25)))
+    pseudo_html = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=ps.Vorgang(text), ziel="", name="rapport.txt"), "kennung")
+    assert pseudo_html.count('data-aktion="pseudo_entscheid"') > 30, "zu wenig Kandidaten: Die rechte Spalte rollt nicht"
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")), ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    geheim = "geheim-Probe-123"
+    with tempfile.TemporaryDirectory(prefix="b3-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster: Es bleiben die Prüfungen im Test zu Schritt B3
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str, hoehe: int = 900) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": hoehe, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("window.HTML = " + json.dumps(inhalt) + "; document.getElementById('mitte').innerHTML = HTML; true")
+                werten("window.B3 = (() => {\n" + teile + "\nreturn { handlungSetzen, handlungenEinrichten, getipptLesen, getipptSetzen, rollstandSetzen, randHoehe, dialogZeigen, fokusFrei };\n})(); true")
+                # Fallen: Jeder Griff zum Speicher des Browsers oder zu einem Cookie wird notiert (danach muss die Liste leer sein)
+                werten("window.SPEICHER = []; for (const n of ['sessionStorage', 'localStorage', 'indexedDB', 'caches']) Object.defineProperty(window, n, "
+                       "{ configurable: true, get() { SPEICHER.push(n); return undefined; } }); Object.defineProperty(document, 'cookie', { configurable: true, "
+                       "get() { SPEICHER.push('cookie'); return ''; }, set() { SPEICHER.push('cookie'); } }); true")
+
+            # 1. Getipptes bleibt: Felder füllen, ein Feld der Leiste und die Ablage aufklappen, dieselbe Seite neu einsetzen wie laden() es tut
+            fuellen = ("(() => { const q = (a) => document.querySelector(`form[data-aktion=\"${a}\"]`), v = q('eingang_verschieben'), e = q('eingang_entfernen');"
+                       "q('korb_aufnehmen').neutral.checked = false; v.durch.value = 'MUS'; v.nach.selectedIndex = v.nach.options.length - 1; e.grund.value = 'falsches Dokument';"
+                       f"q('quelle_schluessel').wert.value = {json.dumps(geheim)}; B3.handlungSetzen(document.querySelector('[data-handlung=\"verschieben\"]'), true);"
+                       "document.querySelector('details.ablage-mehr').open = true; return v.nach.value; })()")
+            stand_js = ("(() => { const q = (a) => document.querySelector(`form[data-aktion=\"${a}\"]`), v = q('eingang_verschieben');"
+                        "return { neutral: q('korb_aufnehmen').neutral.checked, durch: v.durch.value, nach: v.nach.value, grund: q('eingang_entfernen').grund.value,"
+                        "durch_entfernen: q('eingang_entfernen').durch.value, wert: q('quelle_schluessel').wert.value, fall: q('eingang_verschieben').fall.value,"
+                        "feld: !document.getElementById('eingang-verschieben').hidden, knopf: document.querySelector('[data-handlung=\"verschieben\"]').getAttribute('aria-expanded'),"
+                        "ablage: document.querySelector('details.ablage-mehr').open, speicher: window.SPEICHER }; })()")
+
+            def neu_laden(setzen: bool) -> dict:
+                gemerkt = werten("(() => { window.G = B3.getipptLesen(document.getElementById('mitte')); "
+                                 "return JSON.stringify([...G.felder].concat([...G.offen], [...G.handlungen])); })()")
+                werten("document.getElementById('mitte').innerHTML = HTML; " + ("B3.getipptSetzen(document.getElementById('mitte'), G); " if setzen else "") + "true")
+                return {"gemerkt": gemerkt, **werten(stand_js)}
+            laden(1440, akten_html)
+            nach = werten(fuellen)
+            danach = neu_laden(True)
+            assert geheim not in danach["gemerkt"] and MUSTER not in danach["gemerkt"], ("ein Passwortfeld oder ein verborgenes Feld wurde gelesen", danach["gemerkt"])
+            assert (danach["neutral"], danach["durch"], danach["nach"], danach["grund"], danach["feld"], danach["knopf"], danach["ablage"]) == \
+                (False, "MUS", nach, "falsches Dokument", True, "true", True), danach
+            assert danach["wert"] == "" and danach["durch_entfernen"] == "" and danach["fall"] == MUSTER and danach["speicher"] == [], danach
+            # Gegenprobe: Ohne Setzen nach dem Neuladen ist alles wieder leer und zu, wie bis zum 01.12.2026
+            laden(1440, akten_html)
+            werten(fuellen)
+            ohne = neu_laden(False)
+            assert (ohne["neutral"], ohne["durch"], ohne["grund"], ohne["feld"], ohne["ablage"]) == (True, "", "", False, False), ("Gegenprobe", ohne)
+            # Die Leiste über «Im Fall»: Der Knopf klappt das Feld auf, der Fokus geht ins erste Feld. Esc klappt es zu, der Fokus kehrt zum Knopf zurück
+            laden(1440, akten_html)
+            esc = werten("(() => { B3.handlungenEinrichten(document.getElementById('mitte')); const k = document.querySelector('[data-handlung=\"entfernen\"]'), "
+                         "f = document.getElementById('eingang-entfernen'); k.click(); const offen = [!f.hidden, k.getAttribute('aria-expanded'), document.activeElement.name]; "
+                         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); "
+                         "return offen.concat([f.hidden, k.getAttribute('aria-expanded'), document.activeElement === k]); })()")
+            assert esc == [True, "true", "durch", True, "false", True], esc
+
+            # 2. «Übernehmen» am Fuss der rechten Spalte, im Bild, und der Rollstand der Spalte über das Neuladen
+            lage_js = ("(() => { const r = document.querySelector('.klartext-rand'), k = [...r.querySelectorAll('button')].find(x => x.textContent === 'Übernehmen'),"
+                       "f = r.querySelector('.klartext-fuss').getBoundingClientRect(), a = r.getBoundingClientRect(), b2 = k.getBoundingClientRect();"
+                       "return { im_bild: b2.top >= a.top - 1 && b2.bottom <= a.bottom + 1 && f.bottom <= a.bottom + 1 && f.bottom <= innerHeight,"
+                       "unten: Math.round(b2.bottom), spalte: [Math.round(a.top), Math.round(a.bottom)], rollt: r.scrollHeight > r.clientHeight, gefuellt: k.classList.contains('haupt') }; })()")
+            vorbereiten = ("(() => { const m = document.getElementById('mitte'); m.setAttribute('data-klartext', ''); "
+                           "m.style.setProperty('--band-h', m.querySelector('.klartext-band').offsetHeight + 'px'); return true; })()")
+            # 720 × 450 ist ein Fenster von 1440 × 900 bei 200 %: Bis zur Nachbesserung vom 01.12.2026 war die Spalte mindestens 240 px hoch, und «Übernehmen»
+            # lag oben unter dem Fensterrand, bis die Mitte rollte
+            for breite, hoehe in ((1440, 900), (700, 900), (720, 450)):
+                laden(breite, pseudo_html, hoehe)
+                werten(vorbereiten)
+                werten("B3.randHoehe(); true")
+                oben = werten(lage_js)
+                werten("document.querySelector('.klartext-rand').scrollTop = 400; true")
+                gerollt = werten(lage_js)
+                werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
+                mitte_gerollt = werten(lage_js)
+                for wo, l in (("oben", oben), ("Spalte gerollt", gerollt), ("Mitte gerollt", mitte_gerollt)):
+                    assert l["im_bild"] and l["rollt"] and l["gefuellt"], (breite, hoehe, wo, l)
+                # Untergrenze: Beginnt die Spalte so weit unten, dass bis zum Rand weniger Platz bleibt als für den Fuss samt seinem Abstand oben, ist sie
+                # genau so hoch. Der Fuss steht dann ganz in ihr und im Fenster. Gegenprobe im Test: nur so hoch wie der Fuss ohne den Abstand, schneidet die
+                # Spalte ihn unten ab (der Abstand hält ihn unten)
+                tief = werten("(() => { const m = document.getElementById('mitte'), r = m.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
+                              "m.scrollTop = 0; r.scrollTop = 0; const unten = Math.ceil(fuss.offsetHeight + parseFloat(getComputedStyle(fuss).marginTop)); "
+                              "const abstand = document.createElement('div'); m.querySelector('.klartext').before(abstand); "
+                              "abstand.style.height = Math.max(0, innerHeight - 16 - (unten - 10) - r.getBoundingClientRect().top) + 'px'; B3.randHoehe(); "
+                              "const lage = () => { const a = r.getBoundingClientRect(), f = fuss.getBoundingClientRect(), k = [...r.querySelectorAll('button')].find(x => x.textContent === 'Übernehmen').getBoundingClientRect(); "
+                              "return { hoch: Math.round(a.height), ganz: f.top >= a.top - 1 && f.bottom <= a.bottom + 1, im_fenster: f.bottom <= innerHeight + 1 && k.bottom <= innerHeight + 1 }; }; "
+                              "const mit = lage(); r.style.maxHeight = fuss.offsetHeight + 'px'; const ohne = lage(); abstand.remove(); return { unten, mit, ohne }; })()")
+                assert tief["mit"] == {"hoch": tief["unten"], "ganz": True, "im_fenster": True}, (breite, hoehe, tief)
+                assert not tief["ohne"]["ganz"], ("Gegenprobe: Spalte nur so hoch wie der Fuss ohne seinen Abstand", breite, hoehe, tief)
+                werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
+                # Rollstand: dieselbe Seite neu einsetzen, die Mitte an ihre Stelle, dann die Spalte
+                werten("document.querySelector('.klartext-rand').scrollTop = 350; window.G = B3.getipptLesen(document.getElementById('mitte')); "
+                       "document.getElementById('mitte').innerHTML = HTML; document.getElementById('mitte').scrollTop = 260; true")
+                assert werten("document.querySelector('.klartext-rand').scrollTop") == 0, "das Neueinsetzen stellt die Spalte nicht zurück"
+                werten("B3.rollstandSetzen(document.getElementById('mitte'), G); true")
+                assert werten("Math.round(document.querySelector('.klartext-rand').scrollTop)") == 350, (breite, hoehe)
+                assert werten(lage_js)["im_bild"], (breite, hoehe)
+                # Ein Ziel mit Fokus liegt nie unter dem Fuss: das erste Ziel der Spalte, dessen linke obere Ecke unter dem Fuss liegt, bekommt den Fokus
+                unter_js = ("(async (mitFrei) => { const r = document.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
+                            "if (!mitFrei) { document.removeEventListener('focusin', B3.fokusFrei); r.style.scrollPaddingBottom = '0px'; } "
+                            "else document.addEventListener('focusin', B3.fokusFrei); r.scrollTop = 0; const f = fuss.getBoundingClientRect(); "
+                            "const z = [...r.querySelectorAll('button')].find(x => { const b = x.getBoundingClientRect(); return !fuss.contains(x) && b.top + 8 >= f.top && b.top + 8 <= f.bottom; }); "
+                            "if (!z) return null; z.focus(); await new Promise(a => requestAnimationFrame(() => requestAnimationFrame(a))); const b2 = z.getBoundingClientRect(); "
+                            "const oben = document.elementFromPoint(b2.left + Math.min(b2.width / 2, 8), b2.top + Math.min(b2.height / 2, 8)); "
+                            "return { frei: Boolean(oben && (oben === z || z.contains(oben))), gerollt: Math.round(r.scrollTop) }; })")
+                frei = werten(unter_js + "(true)")
+                assert frei and frei["frei"] and frei["gerollt"] > 0, (breite, hoehe, frei)
+                werten("document.removeEventListener('focusin', B3.fokusFrei); document.activeElement.blur(); B3.randHoehe(); true")
+                gegen = werten(unter_js + "(false)")
+                assert gegen and not gegen["frei"], ("Gegenprobe: ohne fokusFrei und Abstand unten", breite, hoehe, gegen)
+                # Gegenprobe: mit der festen Höhe aus der Stilregel allein (bis zum 01.12.2026) liegt «Übernehmen» oben unter dem Fenster
+                laden(breite, pseudo_html, hoehe)
+                werten(vorbereiten)
+                fest = werten(lage_js)
+                assert not fest["im_bild"] and fest["spalte"][1] > hoehe, ("Gegenprobe: ohne randHoehe", breite, hoehe, fest)
+
+            # 3. Fenster: «Abbrechen», dann der Schritt beim Namen, rechts. Bei Gefahr steht der Fokus auf «Abbrechen», sonst auf dem Schritt. Tab in derselben Reihenfolge
+            laden(1440, "<h1>Probe</h1>")
+            for gefahr, fokus in ((True, "Abbrechen"), (False, "Entfernen")):
+                werten("window.ANTWORT = 'offen'; B3.dialogZeigen({ titel: 'Probe entfernen?', text: 'Erklärung.', ja: 'Entfernen', gefahr: " + json.dumps(gefahr)
+                       + " }).then(a => { window.ANTWORT = a; }); true")
+                d = werten("(() => { const d = document.querySelector('.dialog'), k = [...d.querySelectorAll('.knopfzeile button')]; return { knoepfe: k.map(x => x.textContent), "
+                           "links: k.map(x => Math.round(x.getBoundingClientRect().left)), rechts: Math.round(d.getBoundingClientRect().right - k[k.length - 1].getBoundingClientRect().right), "
+                           "fokus: document.activeElement.textContent }; })()")
+                assert d["knoepfe"] == ["Abbrechen", "Entfernen"] and d["links"][0] < d["links"][1] and d["rechts"] <= 25 and d["fokus"] == fokus, (gefahr, d)
+                werten("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })); true")
+                assert werten("document.activeElement.textContent") == ("Entfernen" if gefahr else "Abbrechen"), gefahr
+                werten("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")
+                assert werten("[window.ANTWORT, document.querySelectorAll('.dialog').length]") == [False, 0], gefahr
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, «Quellen» und «Arbeitsplatz» (Schritt B4): Die Rückmeldung einer Testabfrage («Läuft …», ein Fehler) steht unter der Zeile, "
+      "die Knöpfe bleiben, wo sie sind (1440 und 700 px). Nach «Schlüssel eintragen» bleibt die Meldung stehen und trägt «Testabfrage starten», die Zeile "
+      "«! eingetragen, noch nicht getestet», bis eine Testabfrage gelingt, auch über das Neuladen des Fensters (F5), nur bei Quellen mit Testabfrage. "
+      "Ein Fenster ohne Geheimnis sagt im Block «Dieses Fenster», dass es nur liest. Ein Pfad in einer Zelle bricht um, statt die Tabelle breiter zu machen "
+      "(700 px). Befehle unter «Am Terminal» auf einer Zeile (700 px). In Chromium, wo einer da ist; Gegenproben mit der Rückmeldung im Formular (wie bis "
+      "zum 01.12.2026), ohne das Ende der Marke, ohne den Speicher des Fensters, mit einem Pfad ohne Umbruch und mit Befehlen ohne .zusammen")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen. `senden` sendet nichts (window.SENDEN), `laden` setzt die Seite neu ein,
+    # die der Test vorgibt (window.NEU), und richtet sie ein wie das Skript: So steht die Seite nach «Schlüssel eintragen» neu da
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"),
+                       stueck(r"^function ungetestetLesen\(.*?\n}\n"), stueck(r"^function ungetestetMerken\(.*?\n}\n"),
+                       'const zustand = { auswahl: {}, quellen: { filter: "", suche: "", offen: new Set() }, ungetestet: ungetestetLesen(), bedienung: false, geheimnis: "" };',
+                       "const bedienbar = () => Boolean(zustand.bedienung && zustand.geheimnis);", "const senden = () => window.SENDEN();",
+                       "const laden = async () => { const m = document.getElementById('mitte'); m.innerHTML = window.NEU; quellenEinrichten(m); fensterModus(m); };",
+                       stueck(r"^const SYMBOLE = \{.*?\n\};\n"), stueck(r"^function symbol\(.*?\n}\n"), stueck(r"^const meldungen = \[\];$"),
+                       stueck(r"^function meldungenZeigen\(.*?\n}\n"), stueck(r"^function meldungSchliessen\(.*?\n}\n"), stueck(r"^function hinweisZeigen\(.*?\n}\n"),
+                       stueck(r"^const auswahlName = .*?$"), stueck(r"^function ergebnisZeigen\(.*?\n}\n"), stueck(r"^function laufZeigen\(.*?\n}\n"),
+                       stueck(r"^async function formularSenden\(.*?\n}\n"), stueck(r"^function quellenEinrichten\(.*?\n}\n"), stueck(r"^function fensterModus\(.*?\n}\n"),
+                       stueck(r"^function quelleTestForm\(.*?\n}\n"), stueck(r"^function quelleGetestet\(.*?\n}\n"), stueck(r"^function schluesselGemeldet\(.*?\n}\n"),
+                       stueck(r"^const OHNE_GEHEIMNIS = .*?$")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    ui_vorbereiten()
+    stellvertreter = types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4")
+    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY", "RAPIDAPI_KEY")}
+    try:
+        ohne_html = ui_formulare.quellen_seite(stellvertreter)
+        # erfunden: Die Seite nennt nie einen Wert, nur den Namen der Variablen. RapidAPI Telegram hat einen Schlüssel, aber keine Testabfrage
+        os.environ["VIRUSTOTAL_API_KEY"] = "-".join(("ERFUNDEN", "B4", "0001"))
+        os.environ["RAPIDAPI_KEY"] = "-".join(("ERFUNDEN", "B4", "0002"))
+        mit_html = ui_formulare.quellen_seite(stellvertreter)
+    finally:
+        os.environ.pop("VIRUSTOTAL_API_KEY", None)
+        os.environ.pop("RAPIDAPI_KEY", None)
+        os.environ.update({n: w for n, w in alt.items() if w is not None})
+    assert "ERFUNDEN" not in mit_html and 'data-name="VirusTotal"' in mit_html and 'data-name="RapidAPI Telegram"' in ohne_html
+    assert next(q for q in ui_daten.QUELLEN if q.name == "RapidAPI Telegram").test is None, "RapidAPI Telegram hat inzwischen eine Testabfrage: eine andere Quelle wählen"
+    platz_html = ui_formulare.MODUS_BEDIENBAR
+    # Die Seite «Arbeitsplatz» im Modus «nur lesen», mit ihren Befehlen unter «Am Terminal»
+    from tools import dienste
+    echt_stand = dienste.stand
+    try:
+        dienste.stand = lambda mit_oberflaeche=True: {"docker": {"installiert": True, "laeuft": True, "vor": []}, "webcheck": "laeuft", "robin": [], "robin_ablage": None,
+                                                      "tor": {"gehoert": False, "laeuft": False}, "oberflaechen": None}
+        platz_lesen_html = ui_formulare.arbeitsplatz_seite(None)
+    finally:
+        dienste.stand = echt_stand
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
+                         ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    assert seite_html.count("<style>") == 3 and "<script" not in seite_html
+    # Lage einer Zeile relativ zu ihrer oberen linken Ecke: der Kopf (Name und Stand), die Knöpfe, sichtbare Rückmeldungen, die Marken
+    lage_js = ("(name) => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === name); const o = li.getBoundingClientRect(); "
+               "const r = (e) => { const b = e.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top].map(Math.round); }; "
+               "return { name: r(li.querySelector('.quelle-kopf h3')), knoepfe: [...li.querySelectorAll('.quelle-knoepfe button')].map(r), "
+               "feld: [...li.querySelectorAll('.ergebnis')].filter(e => e.textContent.trim()).map(r), text: li.textContent, "
+               "marken: [...li.querySelectorAll('.quelle-kopf .marke')].map(m => m.textContent.trim()) }; }")
+
+    def unter_der_zeile(ruhe: dict, jetzt: dict) -> str:
+        if jetzt["name"] != ruhe["name"]:
+            return f"der Name hat sich verschoben: {ruhe['name']} -> {jetzt['name']}"
+        if jetzt["knoepfe"] != ruhe["knoepfe"]:
+            return f"die Knöpfe haben sich verschoben: {ruhe['knoepfe']} -> {jetzt['knoepfe']}"
+        if len(jetzt["feld"]) != 1:
+            return f"nicht genau eine Rückmeldung zu sehen: {jetzt['feld']}"
+        unten = max(k[3] for k in jetzt["knoepfe"] + [jetzt["name"]])
+        return "" if jetzt["feld"][0][1] >= unten else f"die Rückmeldung beginnt bei y {jetzt['feld'][0][1]}, über dem unteren Rand der Knöpfe ({unten})"
+    with tempfile.TemporaryDirectory(prefix="b4-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster: Es bleiben die Prüfungen im Test zu Schritt B4
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str, ersatz: str = "", speicher: dict | None = None) -> None:
+                # Das Fenster lädt neu: Seite und Skript von vorn. Der Speicher dieses Fensters (sessionStorage) ist hier eine Nachbildung mit dem Inhalt
+                # `speicher`, denn about:blank hat keinen eigenen. B4.speicher.inhalt() zeigt, was das Skript hineingelegt hat
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
+                nachbildung = ("const sessionStorage = (() => { const d = new Map(Object.entries(" + json.dumps(speicher or {}) + ")); return { getItem: (k) => "
+                               "(d.has(k) ? d.get(k) : null), setItem: (k, v) => { d.set(k, String(v)); }, removeItem: (k) => { d.delete(k); }, "
+                               "inhalt: () => Object.fromEntries(d) }; })();")
+                werten("window.B4 = (() => {\n" + nachbildung + "\n" + teile + "\n" + ersatz + "\nquellenEinrichten(document.getElementById('mitte'));\n"
+                       "return { formularSenden, fensterModus, zustand, meldungen, laden, speicher: sessionStorage };\n})(); true")
+
+            def lage(name: str) -> dict:
+                return werten(f"({lage_js})({json.dumps(name)})")
+
+            def testabfrage(name: str, wie: str) -> None:
+                antwort = {"lauf": "() => new Promise(() => {})", "fehler": f"() => Promise.reject(new Error({json.dumps(name + ': HTTP 401: Die Quelle nimmt den Schlüssel nicht an.')}))",
+                           "gut": "() => Promise.resolve({ gelungen: true, beleg: 'P-0007', kurz: '', meldung: " + json.dumps(name + " antwortet (ok, P-0007 in der Fallakte SELBSTTEST).") + " })"}[wie]
+                werten(f"(async () => {{ window.SENDEN = {antwort}; const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === {json.dumps(name)}); "
+                       "const f = [...li.querySelectorAll('form[data-aktion=\"quelle_testen\"]')].find(x => !x.querySelector('input[name=\"kontingent\"]')); "
+                       "B4.formularSenden(f); await new Promise(r => setTimeout(r, 150)); return true; })()")
+            # 1. Die Rückmeldung einer Testabfrage unter der Zeile (Shodan InternetDB braucht keinen Schlüssel und hat zwei Knöpfe)
+            for breite in (1440, 700):
+                laden(breite, ohne_html)
+                ruhe = lage("Shodan InternetDB")
+                assert len(ruhe["knoepfe"]) == 2 and not ruhe["feld"], (breite, ruhe)
+                testabfrage("Shodan InternetDB", "lauf")
+                lauf = lage("Shodan InternetDB")
+                assert "Läuft … seit 0:0" in lauf["text"] and not unter_der_zeile(ruhe, lauf), (breite, unter_der_zeile(ruhe, lauf))
+                laden(breite, ohne_html)
+                testabfrage("Shodan InternetDB", "fehler")
+                fehler = lage("Shodan InternetDB")
+                assert "HTTP 401" in fehler["text"] and not unter_der_zeile(ruhe, fehler), (breite, unter_der_zeile(ruhe, fehler))
+            # Gegenprobe: Steht die Rückmeldung wie bis zum 01.12.2026 im Formular, verschieben sich die Knöpfe, und der Test sieht es
+            laden(700, ohne_html)
+            ruhe = lage("Shodan InternetDB")
+            werten("(() => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'Shodan InternetDB'); "
+                   "const f = li.querySelector('form[data-aktion=\"quelle_testen\"]'), feld = document.getElementById(f.dataset.ergebnis); delete f.dataset.ergebnis; f.append(feld); "
+                   "window.SENDEN = () => new Promise(() => {}); B4.formularSenden(f); })(); true")
+            alt_ = lage("Shodan InternetDB")
+            assert "Läuft … seit 0:0" in alt_["text"] and unter_der_zeile(ruhe, alt_), ("Gegenprobe: Mit der Rückmeldung im Formular verschieben sich die Knöpfe", alt_)
+
+            # 2. «Schlüssel eintragen» bei VirusTotal: Danach liefert «laden» die Seite mit eingetragenem Schlüssel
+            def eintragen(ersatz: str = "") -> None:
+                laden(1440, ohne_html, ersatz)
+                werten("window.NEU = " + json.dumps(mit_html) + "; true")
+                assert lage("VirusTotal")["marken"] == ["○ Schlüssel fehlt"]
+                werten("(async () => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'VirusTotal'); "
+                       "li.querySelector('input[name=\"wert\"]').value = 'erfunden-nur-im-test'; "
+                       "window.SENDEN = () => Promise.resolve({ quelle: 'VirusTotal', meldung: 'Der Schlüssel für VirusTotal ist eingetragen (VIRUSTOTAL_API_KEY). Ob er gilt, zeigt die Testabfrage.' }); "
+                       "await B4.formularSenden(li.querySelector('form[data-aktion=\"quelle_schluessel\"]')); return true; })()")
+            eintragen()
+            nach = lage("VirusTotal")
+            assert nach["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], nach["marken"]
+            meldung = werten("(() => { const m = document.querySelectorAll('#hinweis .meldung'); return { zahl: m.length, text: m.length ? m[0].textContent : '', "
+                             "knopf: [...document.querySelectorAll('#hinweis .meldung button[data-testabfrage]')].map(k => k.textContent), frist: B4.meldungen.map(x => [x.frist, x.zeit]) }; })()")
+            assert meldung["zahl"] == 1 and "Der Schlüssel für VirusTotal ist eingetragen" in meldung["text"] and meldung["knopf"] == ["Testabfrage starten"] \
+                and meldung["frist"] == [[0, None]], ("die Meldung bleibt stehen und trägt den nächsten Schritt", meldung)
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"] and "erfunden-nur-im-test" not in json.dumps(werten("[...B4.zustand.ungetestet]")), "nur der Name der Quelle"
+            # «Testabfrage starten» schickt die Testabfrage der Zeile ab. Sie scheitert: Die Marke bleibt, der Fehler steht unter der Zeile
+            werten("window.SENDEN = () => Promise.reject(new Error('VirusTotal: HTTP 401: Die Quelle nimmt den Schlüssel nicht an.')); "
+                   "document.querySelector('#hinweis .meldung button[data-testabfrage]').click(); true")
+            werten("new Promise(r => setTimeout(() => r(true), 150))")
+            gescheitert = lage("VirusTotal")
+            assert werten("document.querySelectorAll('#hinweis .meldung').length") == 0 and "HTTP 401" in gescheitert["text"] \
+                and gescheitert["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], gescheitert
+            # Die nächste gelingt: Die Marke geht sofort und kommt nach dem Neuladen nicht wieder
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("[...B4.zustand.ungetestet]") == []
+            werten("(async () => { await B4.laden(); return true; })()")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "nach dem Neuladen bleibt die Marke weg"
+            # Gegenprobe: Ohne das Ende der Marke bliebe sie nach einer gelungenen Testabfrage stehen
+            eintragen("quelleGetestet = () => {};")
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], "Gegenprobe: Ohne quelleGetestet bleibt die Marke"
+
+            # 2b. Die Marke übersteht ein Neuladen (F5), denn «bis in diesem Fenster ein Test gelang» (Bauplan 8.2): Im Speicher des Fensters steht nur
+            # der Name der Quelle, nie der Schlüssel. Nach der gelungenen Testabfrage ist der Eintrag weg
+            eintragen()
+            speicher_ = werten("B4.speicher.inhalt()")
+            assert speicher_ == {"quellen-ungetestet": '["VirusTotal"]'} and "erfunden-nur-im-test" not in json.dumps(speicher_), speicher_
+            laden(1440, mit_html, speicher=speicher_)
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"] and lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], \
+                ("nach dem Neuladen", lage("VirusTotal")["marken"])
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("B4.speicher.inhalt()") == {}, werten("B4.speicher.inhalt()")
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "nach Test und Neuladen bleibt die Marke weg"
+            # Gegenprobe: Merkt sich das Skript die Namen nur in seiner Variablen (so bis zum 01.12.2026), ist die Marke nach dem Neuladen weg
+            eintragen("ungetestetMerken = () => {};")
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "Gegenprobe: ohne den Speicher des Fensters übersteht die Marke kein Neuladen"
+            # Was im Speicher keine Liste kurzer Texte ist, wird verworfen: ein Objekt ganz, in einer Liste eine Zahl und ein überlanger Text
+            laden(1440, mit_html, speicher={"quellen-ungetestet": '{"VirusTotal": 1}'})
+            assert werten("[...B4.zustand.ungetestet]") == [] and lage("VirusTotal")["marken"] == ["✓ bereit"]
+            laden(1440, mit_html, speicher={"quellen-ungetestet": json.dumps(["VirusTotal", 42, "x" * 200])})
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"], werten("[...B4.zustand.ungetestet]")
+
+            # 2c. Eine Quelle ohne Testabfrage (RapidAPI Telegram): keine Marke, die einen Test verlangt, den es nicht gibt, die Meldung ohne den Knopf,
+            # und nichts bleibt gemerkt. Bis zum 01.12.2026 stand die Marke dort bis zum Neuladen
+            laden(1440, ohne_html)
+            werten("window.NEU = " + json.dumps(mit_html) + "; true")
+            werten("(async () => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'RapidAPI Telegram'); "
+                   "li.querySelector('input[name=\"wert\"]').value = 'erfunden-nur-im-test'; "
+                   "window.SENDEN = () => Promise.resolve({ quelle: 'RapidAPI Telegram', meldung: 'Der Schlüssel für RapidAPI Telegram ist eingetragen (RAPIDAPI_KEY).' }); "
+                   "await B4.formularSenden(li.querySelector('form[data-aktion=\"quelle_schluessel\"]')); return true; })()")
+            rapid_ = lage("RapidAPI Telegram")
+            assert rapid_["marken"] == ["✓ bereit"] and werten("[...B4.zustand.ungetestet]") == [] and werten("B4.speicher.inhalt()") == {}, \
+                (rapid_["marken"], werten("[...B4.zustand.ungetestet]"), werten("B4.speicher.inhalt()"))
+            meldung = werten("(() => ({ text: [...document.querySelectorAll('#hinweis .meldung')].map(m => m.textContent).join('|'), "
+                             "knopf: document.querySelectorAll('#hinweis .meldung button[data-testabfrage]').length }))()")
+            assert "RapidAPI Telegram ist eingetragen" in meldung["text"] and meldung["knopf"] == 0, meldung
+            # Eine ausgeschaltete Quelle behält den Namen: Die Marke kommt nach dem Einschalten (die Zeile hat dann wieder ihre Testabfrage)
+            aus_ = mit_html.replace('data-stand="bereit" data-name="VirusTotal"', 'data-stand="aus" data-name="VirusTotal"')
+            aus_ = re.sub(r'(data-name="VirusTotal".*?)<form [^>]*data-aktion="quelle_testen".*?</form>', r"\1", aus_, count=1, flags=re.S)
+            assert aus_ != mit_html
+            laden(1440, aus_, speicher={"quellen-ungetestet": '["VirusTotal"]'})
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("B4.speicher.inhalt()") == {"quellen-ungetestet": '["VirusTotal"]'}
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"]
+
+            # 3. «Dieses Fenster» auf «Arbeitsplatz»: Ohne das Geheimnis des Starts liest es nur, mit ihm bleibt «bedienbar»
+            for geheimnis, erwartet in (("", "Dieses Fenster liest nur: Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat."),
+                                        ("x", "bedienbar: Dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern.")):
+                laden(1440, f"<dl class='felder fenster-felder'><dt>Modus</dt><dd>{platz_html}</dd></dl>")
+                werten(f"B4.zustand.bedienung = true; B4.zustand.geheimnis = {json.dumps(geheimnis)}; B4.fensterModus(document.getElementById('mitte')); true")
+                assert werten("document.querySelector('#mitte [data-modus]').textContent") == erwartet, geheimnis
+
+            # 4. Ein Pfad im Text einer Zelle steht in Festbreite und darf umbrechen: Die Tabelle bleibt bei 700 px so breit wie die Mitte. Gegenprobe:
+            # in einer Zeile gehalten wie eine Kennung, wird sie breiter (so beim Bau am 01.12.2026 mit dem Pfad des Projektordners gesehen)
+            plan_html = ("<div data-ohne-leiste>" + ui_seiten.tabelle(["Was", "Was geschieht"], [["Projektordner", ui_seiten.pfade_fest(
+                "/tmp/" + "/".join(["ordner-mit-langem-namen"] * 6) + "/pb: wird am Schluss entfernt, mit Code, Einstellungen und Python-Umgebung")]],
+                "Was gelöscht wird") + "</div>")
+            breiten = "(() => { const t = document.querySelector('#mitte table'), m = document.getElementById('mitte'); return [Math.round(t.getBoundingClientRect().width), m.clientWidth - 32]; })()"
+            laden(700, plan_html)
+            tabelle_, mitte_ = werten(breiten)
+            assert '<span class="mono pfad">' in plan_html and tabelle_ <= mitte_, (tabelle_, mitte_)
+            werten("document.head.append(Object.assign(document.createElement('style'), { textContent: 'td .mono.pfad{white-space:nowrap;overflow-wrap:normal}' })); true")
+            tabelle_, mitte_ = werten(breiten)
+            assert tabelle_ > mitte_, ("Gegenprobe: Ein Pfad ohne Umbruch macht die Tabelle breiter als die Mitte", tabelle_, mitte_)
+
+            # 5. Die Befehle unter «Am Terminal» stehen je auf einer Zeile, auch bei 700 px (bis zum 01.12.2026 «python3» am Zeilenende, «tools/loeschen.py»
+            # am Anfang der nächsten). Gegenprobe: ohne .zusammen und in einer schmalen Spalte bricht ein Befehl um, und die Messung sieht es
+            zeilen_js = ("(() => { for (const d of document.querySelectorAll('#mitte details.am-terminal')) d.open = true; "
+                         "return [...document.querySelectorAll('#mitte details.am-terminal code')].map(c => [c.textContent, "
+                         "new Set([...c.getClientRects()].filter(r => r.width > 0.5).map(r => Math.round(r.top))).size]); })()")
+            laden(700, platz_lesen_html)
+            befehle_ = werten(zeilen_js)
+            assert len(befehle_) >= 5 and all(n == 1 for _, n in befehle_), befehle_
+            werten("for (const c of document.querySelectorAll('#mitte details.am-terminal code')) c.classList.remove('zusammen'); "
+                   "document.head.append(Object.assign(document.createElement('style'), { textContent: '#mitte details.am-terminal p{max-width:16ch}' })); true")
+            assert any(n > 1 for _, n in werten(zeilen_js)), "Gegenprobe: Ohne .zusammen bricht ein Befehl um"
         finally:
             b.schliessen()
 

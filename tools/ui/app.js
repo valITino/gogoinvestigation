@@ -23,6 +23,10 @@ const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, s
   rueckfrage: "", rueckfrageKennung: "", rueckfrageTimer: null,      // das HTML des Rückfrage-Fensters und die Kennung der Rückfrage darin
   fehler: { zahl: 0, gesehen: 0, lauf: "", gemeldet: 0 },      // Fehlerprotokoll: Fehler in diesem Lauf, wie viele davon schon gesehen sind, was dieses Fenster selbst gemeldet hat
   quellen: { filter: "", suche: "", offen: new Set() },        // Seite «Quellen»: Filter, Suche und was aufgeklappt ist, bleiben über ein Speichern hinweg
+  // Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht mit Erfolg getestet wurde (Bauplan 8.2: «bis in diesem Fenster ein Test gelang»).
+  // Nur Namen von Quellen, nie ein Schlüssel. Sie stehen auch im Speicher dieses Fensters (sessionStorage «quellen-ungetestet», ungetestetMerken), damit
+  // die Marke ein Neuladen (F5) übersteht. Bis zum 01.12.2026 war sie danach weg, obwohl nichts getestet war
+  ungetestet: ungetestetLesen(),
   kopf: { html: "", lage: null, nav: null, titel: "", timer: null },      // was …/kopf zuletzt geliefert hat: Fallband, Lage, Angaben für die Leiste
   ort: { fall: null },        // der Fall, den Leiste und Pfad zeigen: der offene, oder der, zu dem ein Dokument auf dem Bildschirm «Pseudonymisieren» gehört
   fach: "", fachNeu: 0,       // das Fach rechts: zu (leer), «spur» oder «chat», und wie viele Einträge der Arbeitsspur seit dem Schliessen dazukamen
@@ -153,6 +157,23 @@ function ergebnisZeigen(feld, daten, fehler) {
   if (daten && daten.dateinamen) feld.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
 }
 
+function laufZeigen(feld, lang) {
+  // Ein Schritt läuft: «Läuft …» und daneben die Zeit seit dem Start («seit 0:42»), jede Sekunde nachgeführt. Ein langer Schritt (data-lang am Formular:
+  // Unterlagen und PDF erzeugen, eine Quelle testen) sagt dazu, dass es dauern kann. Bis zum 01.12.2026 stand nur «Läuft …» da, auch nach Minuten.
+  // Die Zeit ist ein Zeitgeber (role=timer): Ein Vorleseprogramm sagt nicht jede Sekunde an. Zurück kommt die Funktion, die ihn anhält
+  const beginn = Date.now();
+  const zeit = el("span", { klasse: "lauf-zeit", role: "timer", "aria-live": "off", text: "seit 0:00" });
+  feld.replaceChildren(el("p", { klasse: "meldung lauf" }, "Läuft … ", zeit));
+  feld.className = "ergebnis";
+  if (lang) feld.append(el("p", { klasse: "klein", text: "Das kann einige Minuten dauern." }));
+  const takt = setInterval(() => {
+    if (!zeit.isConnected) { clearInterval(takt); return; }
+    const s = Math.floor((Date.now() - beginn) / 1000);
+    zeit.textContent = `seit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  return () => clearInterval(takt);
+}
+
 /* Meldungen, die einen Wechsel der Ansicht überstehen: ein Ort oben über der Bühne, sie schieben nichts. Höchstens drei sind zu sehen,
    die übrigen warten. Ein Erfolg geht nach acht Sekunden von selbst. Trägt er Einzelheiten (Ausgabe eines Werkzeugs, Ort der
    Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird: Nichts Wichtiges verschwindet von selbst. */
@@ -174,8 +195,9 @@ function meldungSchliessen(m) {
   meldungenZeigen();
 }
 
-function hinweisZeigen(text, art = "erfolg", daten = null) {
-  // `art`: «erfolg» oder «fehler». `daten`: die Antwort des Servers, wenn die Ansicht gleich neu lädt und das Formular mit seiner Ausgabe verschwindet
+function hinweisZeigen(text, art = "erfolg", daten = null, knopf = null) {
+  // `art`: «erfolg» oder «fehler». `daten`: die Antwort des Servers, wenn die Ansicht gleich neu lädt und das Formular mit seiner Ausgabe verschwindet.
+  // `knopf`: der nächste Schritt als Knopf in der Meldung ({text, tun}). Eine solche Meldung bleibt stehen, bis der Knopf oder «×» sie schliesst
   const fehler = art === "fehler";
   const gleich = meldungen.find(m => m.text === text && m.art === art);
   if (gleich) return;        // dieselbe Meldung steht schon da
@@ -189,8 +211,13 @@ function hinweisZeigen(text, art = "erfolg", daten = null) {
   if (daten && daten.dateinamen) mehr.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
   const einzelheiten = mehr.childElementCount > 1;
   if (einzelheiten) inhalt.append(mehr);
+  if (knopf) {
+    const k = el("button", { type: "button", "data-testabfrage": "", text: knopf.text });
+    k.addEventListener("click", () => { meldungSchliessen(m); knopf.tun(); });
+    inhalt.append(el("div", { klasse: "meldung-handlung" }, k));
+  }
   m.knoten = el("div", { klasse: "meldung " + (fehler ? "fehler" : "erfolg"), ...(fehler ? { role: "alert" } : {}) }, inhalt, zu);
-  m.frist = fehler || einzelheiten ? 0 : 8000;
+  m.frist = fehler || einzelheiten || knopf ? 0 : 8000;
   meldungen.push(m);
   meldungenZeigen();
 }
@@ -205,9 +232,11 @@ function dialogZeigen({ titel, text, ja = "Ja", nein = "Abbrechen", gefahr = fal
     const feld = eingabe !== null ? el("input", { type: "text", value: eingabe, "aria-labelledby": "dialog-text", autocomplete: "off", spellcheck: "false" }) : null;
     const knopfJa = el("button", { type: "button", klasse: gefahr ? "gefahr" : "haupt", text: ja });
     const knopfNein = el("button", { type: "button", text: nein });
+    // Knöpfe rechts: «Abbrechen», dann der Schritt beim Namen (Bauplan 6.6). Bis zum 01.12.2026 stand der Schritt links von «Abbrechen».
+    // Die Tabulatortaste geht in derselben Reihenfolge
     const dialog = el("div", { klasse: "dialog" + (gefahr ? " gefahr" : ""), role: gefahr ? "alertdialog" : "dialog", "aria-modal": "true", "aria-labelledby": "dialog-titel", "aria-describedby": "dialog-text" },
-      el("h2", { id: "dialog-titel", text: titel }), el("p", { id: "dialog-text", text }), ...(feld ? [feld] : []), el("div", { klasse: "knopfzeile" }, knopfJa, knopfNein));
-    const ziele = [feld, knopfJa, knopfNein].filter(Boolean);
+      el("h2", { id: "dialog-titel", text: titel }), el("p", { id: "dialog-text", text }), ...(feld ? [feld] : []), el("div", { klasse: "knopfzeile" }, knopfNein, knopfJa));
+    const ziele = [feld, knopfNein, knopfJa].filter(Boolean);
     const ende = (wert) => {
       document.removeEventListener("keydown", tasten, true);
       ebene.remove();
@@ -244,7 +273,9 @@ function fragen(frage, ja, gefahr) {
 const auswahlName = (bereich) => bereich.dataset.auswahl + ":" + (bereich.dataset.ziel || bereich.dataset.fall || "");
 
 async function formularSenden(form) {
-  const feld = $(".ergebnis", form) || form.appendChild(el("div", { klasse: "ergebnis" }));
+  // Die Rückmeldung steht im Formular, oder in dem Feld, das es mit data-ergebnis nennt: so bei «PDF erzeugen» in der Zeile einer Unterlage,
+  // wo sie unter der Zeile steht und nicht zwischen den Knöpfen (formulare.formular, Merkmal `ergebnis`)
+  const feld = (form.dataset.ergebnis && document.getElementById(form.dataset.ergebnis)) || $(".ergebnis", form) || form.appendChild(el("div", { klasse: "ergebnis" }));
   const angaben = {};
   for (const [name, wert] of new FormData(form).entries()) if (!(wert instanceof File)) angaben[name] = wert;
   for (const kasten of $$("input[type=checkbox]", form)) angaben[kasten.name] = kasten.checked ? "1" : "";
@@ -257,32 +288,42 @@ async function formularSenden(form) {
   }
   if (form.classList.contains("aufnehmen")) angaben.ids = gewaehlt;
   const knopf = $("button[type=submit]", form);
-  if (form.dataset.frage && !(await fragen(form.dataset.frage, knopf.textContent, form.hasAttribute("data-gefahr")))) return;
+  if (form.hasAttribute("data-gesperrt")) return;        // steht da, lässt sich aber noch nicht benutzen: Der Grund steht neben dem Knopf
+  // Der Knopf zum Bestätigen heisst wie der Schritt, oder wie data-ja ihn nennt (beim Pseudonymisieren «Entscheide verwerfen» statt «Abbrechen: …»)
+  if (form.dataset.frage && !(await fragen(form.dataset.frage, form.dataset.ja || knopf.textContent, form.hasAttribute("data-gefahr")))) return;
   // Ein Schlüssel bleibt nie im Feld stehen: Er ist in den Angaben, das Feld wird gleich geleert
   for (const geheim of $$("input[type=password]", form)) geheim.value = "";
   knopf.disabled = true;
-  ergebnisZeigen(feld, { meldung: "Läuft …" });
+  const laufEnde = laufZeigen(feld, form.hasAttribute("data-lang"));
   try {
     const aktion = form.dataset.aktion;
     const daten = await senden("/api/aktion/" + aktion, angaben);
     if (daten.abgeschaltet) return abgeschaltet(daten);
     ergebnisZeigen(feld, daten);
     if (aktion === "zurueckfuehren") klartextZeigen(daten);
+    // Seite «Quellen»: Ein eingetragener Schlüssel gilt als «noch nicht getestet», bis in diesem Fenster eine Testabfrage gelang (quellenEinrichten)
+    const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";
+    if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);
+    else if (aktion === "quelle_schluessel" && angaben.entfernen) zustand.ungetestet.delete(angaben.quelle);
+    else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);
+    if (aktion === "quelle_schluessel") ungetestetMerken();
     const gelungen = (daten.aufgenommen !== false || daten.angelegt === true) && daten.gelungen !== false && daten.uebernommen !== false;
     const danach = gelungen ? (form.dataset.danach || "") : "";
     if (gelungen && bereich && (form.classList.contains("mit-auswahl") || form.classList.contains("aufnehmen"))) delete zustand.auswahl[auswahlName(bereich)];
-    // Die Ansicht lädt gleich neu oder wechselt: Was das Formular gemeldet hat, steht dann oben, samt Ausgabe und Ort der Zuordnungstabelle
-    if (danach && daten.meldung && danach !== "rueckfrage") hinweisZeigen(daten.meldung, "erfolg", daten);
+    // Die Ansicht lädt gleich neu oder wechselt: Was das Formular gemeldet hat, steht dann oben, samt Ausgabe und Ort der Zuordnungstabelle.
+    // Nach «Schlüssel eintragen» erst nach dem Neuladen, mit dem Knopf «Testabfrage starten» (schluesselGemeldet)
+    if (danach && daten.meldung && danach !== "rueckfrage" && !neuerSchluessel) hinweisZeigen(daten.meldung, "erfolg", daten);
     if (danach === "fall" && daten.fall) location.hash = weg("fall", daten.fall, daten.bleibt ? "akten" : "ermittlung");
     else if (danach === "weiter") await naechstesDokument(daten.ziel || "");
     else if (danach === "rueckfrage") rueckfragenHolen();
-    else if (danach === "neu-laden") await laden();
+    else if (danach === "neu-laden") { form.reset(); await laden(); }      // was abgeschickt ist, kommt nach dem Neuladen nicht wieder (getipptLesen)
     else if (danach.startsWith("#/")) { if (aktion === "pseudo_verwerfen") zustand.warteschlange = null; if (location.hash === danach) await laden(); else location.hash = danach; }
+    if (neuerSchluessel) schluesselGemeldet(neuerSchluessel, daten);
     if (aktion.startsWith("ermittlung_")) chatHolen();
     if (zustand.fall) kopfLaden(zustand.fall).catch(() => {});
   } catch (e) {
     ergebnisZeigen(feld, null, e.message);
-  } finally { knopf.disabled = false; }
+  } finally { laufEnde(); knopf.disabled = false; }
 }
 
 function befehleZusammen(text) {
@@ -365,6 +406,7 @@ function bedienungEinrichten(wurzel) {
     if (ziel) { ziel.scrollIntoView({ block: "center" }); ziel.classList.add("ziel"); setTimeout(() => ziel.classList.remove("ziel"), 1600); }
   });
   for (const zone of $$("[data-hochladen]", wurzel)) hochladenEinrichten(zone);
+  handlungenEinrichten(wurzel);
   for (const bereich of $$("[data-auswahl]", wurzel)) auswahlEinrichten(bereich);
   for (const feld of $$("[data-pflicht]", wurzel)) pflichtEinrichten(feld);
   const schlange = $("[data-warteschlange]", wurzel), w = zustand.warteschlange;
@@ -464,6 +506,7 @@ function auswahlEinrichten(bereich) {
     if (alle) { alle.checked = zu_sehen.length > 0 && zu_sehen.every(k => k.checked); alle.indeterminate = !alle.checked && zu_sehen.some(k => k.checked); }
     if (zaehler) zaehler.textContent = gemerkt.size ? `${gemerkt.size} von ${liste.length} gewählt` : "nichts gewählt";
     for (const knopf of $$(".auswahlleiste button", bereich)) knopf.disabled = gemerkt.size === 0;
+    if (!gemerkt.size) for (const knopf of $$("[data-handlung]", bereich)) handlungSetzen(knopf, false);      // ohne Auswahl kein offenes Feld eines Schritts
     const hinweis = bereich.dataset.auswahl === "korb" ? $("[data-aufnehmen-hinweis]") : null;
     if (hinweis) {      // beim Knopf steht, was er aufnehmen wird: Eine Auswahl von vorhin soll niemanden überraschen
       // bereit ist auch, wofür der Sachbearbeiter das Risiko übernommen hat
@@ -488,6 +531,36 @@ function auswahlEinrichten(bereich) {
   bereich.addEventListener("input", (e) => { if (e.target.type === "search") zeigen(); });
   for (const knopf of $$("[data-korb]", bereich)) knopf.addEventListener("click", () => korbAktion(bereich, knopf, gemerkt));
   zeigen();
+}
+
+/* ---------- Leiste über «Im Fall»: Ein Knopf klappt das Feld mit den Angaben seines Schritts auf (Durch, Grund, Nach Fall), höchstens eines zugleich.
+   Die Formulare darin sind dieselben wie bis zum 01.12.2026, als jedes in einem Aufklapper unter der Tabelle stand ---------- */
+
+function handlungSetzen(knopf, offen) {
+  const feld = document.getElementById(knopf.getAttribute("aria-controls") || "");
+  if (!feld) return;
+  feld.hidden = !offen;
+  knopf.setAttribute("aria-expanded", String(offen));
+}
+
+function handlungenEinrichten(wurzel) {
+  const knoepfe = $$("[data-handlung]", wurzel);
+  for (const knopf of knoepfe) knopf.addEventListener("click", () => {
+    const offen = knopf.getAttribute("aria-expanded") !== "true";
+    for (const k of knoepfe) handlungSetzen(k, k === knopf && offen);
+    // Wer aufklappt, will die Angaben eintragen: Der Fokus geht ins erste Feld. Zugeklappt bleibt er auf dem Knopf
+    const erstes = offen ? $("input:not([type=hidden]), select, textarea", document.getElementById(knopf.getAttribute("aria-controls"))) : null;
+    if (erstes) erstes.focus();
+  });
+  // Esc im Feld klappt es zu, der Fokus kehrt zum Knopf zurück. Esc geht dann nicht weiter an tasteEsc (sonst schlösse es zugleich die oberste Meldung)
+  for (const feld of $$("[data-handlung-feld]", wurzel)) feld.addEventListener("keydown", (e) => {
+    const knopf = knoepfe.find(k => k.getAttribute("aria-controls") === feld.id);
+    if (e.key !== "Escape" || !knopf) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handlungSetzen(knopf, false);
+    knopf.focus();
+  });
 }
 
 async function korbAktion(bereich, knopf, gemerkt) {
@@ -1115,13 +1188,27 @@ function quellenEinrichten(wurzel) {
   const suche = $("[data-quellen-suche]", seite), zahl = $("[data-quellen-zahl]", seite), nichts = $("[data-quellen-nichts]", seite);
   suche.value = merk.suche;
   const texte = new Map(eintraege.map(li => [li, (li.dataset.suche + " " + $(".quelle-zweck", li).textContent).toLocaleLowerCase("de-CH")]));
+  const mitFormularen = Boolean($("form", seite));       // bedienbar: Jede Zeile, die bereit ist und eine Testabfrage kennt, hat ihr Formular
+  let vergessen = false;
   for (const li of eintraege) {
     const mehr = $("details.quelle-mehr", li);
     mehr.open = merk.offen.has(li.dataset.name);
     mehr.addEventListener("toggle", () => { if (mehr.open) merk.offen.add(li.dataset.name); else merk.offen.delete(li.dataset.name); });
     const oeffnen = $("[data-schluessel-oeffnen]", li), feld = $("input[name=wert]", li);
     if (oeffnen && feld) oeffnen.addEventListener("click", () => { mehr.open = true; feld.focus(); feld.scrollIntoView({ block: "nearest" }); });
+    // Ein Schlüssel, in diesem Fenster eingetragen und noch nicht mit Erfolg getestet: Zeichen und Wort neben dem Stand (Bauplan 8.2). Nur, wo die Zeile
+    // eine Testabfrage hat: Bis zum 01.12.2026 verlangte die Marke auch bei einer Quelle ohne Testabfrage (RapidAPI Telegram) einen Test und blieb stehen.
+    // Vergessen wird der Name, wenn der Schlüssel fehlt oder die Quelle bereit ist und keine Testabfrage kennt. Eine ausgeschaltete behält ihn
+    if (!zustand.ungetestet.has(li.dataset.name)) continue;
+    const test = $$('form[data-aktion="quelle_testen"]', li).some(f => !$('input[name="kontingent"]', f));
+    if (test && li.dataset.stand !== "fehlt") {
+      $(".quelle-kopf > .marke", li).after(el("span", { klasse: "marke z-warnung", "data-ungetestet": "" }, "! eingetragen, noch nicht getestet"));
+    } else if (li.dataset.stand === "fehlt" || (mitFormularen && li.dataset.stand === "bereit" && !test)) {
+      zustand.ungetestet.delete(li.dataset.name);
+      vergessen = true;
+    }
   }
+  if (vergessen) ungetestetMerken();
   const filtern = () => {
     const q = suche.value.trim().toLocaleLowerCase("de-CH");
     let n = 0;
@@ -1137,6 +1224,63 @@ function quellenEinrichten(wurzel) {
   suche.addEventListener("input", () => { merk.suche = suche.value; filtern(); });
   for (const k of knoepfe) k.addEventListener("click", () => { merk.filter = k.dataset.quellenFilter; filtern(); });
   filtern();
+}
+
+function fensterModus(wurzel) {
+  // Seite «Arbeitsplatz», Block «Dieses Fenster»: Der Server weiss nur, dass die Oberfläche bedienbar ist. Hat dieses Fenster das Geheimnis des Starts
+  // nicht, kann es nichts ändern: Das steht dann an der Stelle des Modus, wie in der Zeile unter der Kopfzeile
+  const ort = $('[data-modus="bedienbar"]', wurzel);
+  if (!ort || bedienbar()) return;
+  ort.dataset.modus = "fenster-liest";
+  ort.replaceChildren(symbol("schloss"), el("b", { text: "Dieses Fenster liest nur" }), ": " + OHNE_GEHEIMNIS.replace(/^Dieses Fenster kann nur lesen\. /, ""));
+}
+
+function quelleTestForm(name) {
+  // Das Formular «Testabfrage» einer Quelle auf der Seite (nicht «Kontingent»), oder null, wenn es für sie keine gibt
+  const li = $$("#mitte li.quelle").find(x => x.dataset.name === name);
+  return li ? $$('form[data-aktion="quelle_testen"]', li).find(f => !$('input[name="kontingent"]', f)) || null : null;
+}
+
+function ungetestetLesen() {
+  // Die Quellen «noch nicht getestet» aus dem Speicher dieses Fensters (ungetestetMerken). Was keine Liste kurzer Texte ist, wird verworfen
+  const namen = new Set();
+  try {
+    const gelesen = JSON.parse(sessionStorage.getItem("quellen-ungetestet") || "[]");
+    if (Array.isArray(gelesen)) for (const n of gelesen) if (typeof n === "string" && n.length <= 80) namen.add(n);
+  } catch (e) { /* ohne Speicher gilt die Marke bis zum Neuladen */ }
+  return namen;
+}
+
+function ungetestetMerken() {
+  // Im Speicher dieses Fensters (sessionStorage) stehen nur die Namen der Quellen, wie der Server sie nach «Schlüssel eintragen» zurückgibt
+  // (daten.quelle), nie ein Schlüssel. Ist die Liste leer, verschwindet der Eintrag
+  try {
+    if (zustand.ungetestet.size) sessionStorage.setItem("quellen-ungetestet", JSON.stringify(Array.from(zustand.ungetestet)));
+    else sessionStorage.removeItem("quellen-ungetestet");
+  } catch (e) { /* siehe ungetestetLesen */ }
+}
+
+function quelleGetestet(name) {
+  // Eine Testabfrage gelang: Die Quelle ist nicht mehr «noch nicht getestet», die Marke geht sofort, ohne Neuladen
+  zustand.ungetestet.delete(name);
+  ungetestetMerken();
+  const li = $$("#mitte li.quelle").find(x => x.dataset.name === name);
+  if (li) for (const m of $$("[data-ungetestet]", li)) m.remove();
+}
+
+function schluesselGemeldet(name, daten) {
+  // Nach «Schlüssel eintragen»: Die Meldung bleibt stehen und trägt den nächsten Schritt, «Testabfrage starten» (Bauplan 8.2). Der Knopf schickt das
+  // Formular «Testabfrage» der Zeile ab, wie ein Klick darauf: mit seiner Rückfrage, wenn sie ein knappes Kontingent kostet, und der Rückmeldung unter
+  // der Zeile. Gibt es für die Quelle keine Testabfrage (oder ist sie ausgeschaltet), steht die Meldung ohne Knopf da
+  const form = quelleTestForm(name);
+  hinweisZeigen(daten.meldung, "erfolg", daten, form ? { text: "Testabfrage starten", tun: () => {
+    const jetzt = quelleTestForm(name);      // die Seite kann inzwischen neu geladen sein
+    if (!jetzt) return;
+    const knopf = $("button[type=submit]", jetzt);
+    jetzt.closest("li.quelle").scrollIntoView({ block: "nearest" });
+    knopf.focus();
+    formularSenden(jetzt);
+  } } : null);
 }
 
 function fehlerMelden(meldung, einzelheiten) {
@@ -1173,7 +1317,7 @@ function adresse() {
   return { fall: null, ansicht: teile[0] || "faelle", arg: "" };
 }
 
-const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext"].includes(a.ansicht);
+const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext", "begriffe"].includes(a.ansicht);
 
 function darstellungBauen() {
   // System, Hell, Dunkel: drei verbundene Knöpfe, genau einer gilt. «System» heisst: kein Merkmal am Dokument und kein Eintrag im Speicher
@@ -1280,7 +1424,8 @@ function pfadStufen(a) {
   const fall = a.ansicht === "klartext" ? zustand.ort.fall : a.fall, stufen = [["Fälle", "#/"]];
   if (!fall) {
     if (a.ansicht === "klartext") return stufen.concat([["Neuer Fall", "#/neu"], ["Pseudonymisieren", ""]]);
-    return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]]) : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll" }[a.ansicht] || "Fälle", ""]];
+    return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]])
+      : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll", begriffe: "Begriffe und Zeichen" }[a.ansicht] || "Fälle", ""]];
   }
   const zu = (...teile) => weg("fall", fall, ...teile), name = (ORTE[a.ansicht] || ["", ""])[1];
   stufen.push([fall, zu(), "fall"]);
@@ -1340,10 +1485,13 @@ function leisteBauen(a) {
       zeile.append(suche, fachKnopf("spur", "Arbeitsspur"));
       if (chat) zeile.append(fachKnopf("chat", "Chat"));
     }
+    zeile.append(el("a", { klasse: "kopf-begriffe", href: "#/begriffe", text: "Begriffe" }));      // von jeder Ansicht aus (Bauplan 3.3, Punkt 6)
     leiste.replaceChildren(zeile);
     if (auskunft) leiste.append(el("p", { klasse: "auskunft" + (zustand.anmeldefehler ? " fehler" : ""), role: "note" }, ...(zustand.anmeldefehler ? [] : [symbol("schloss")]), auskunft));
   }
   pfadZeigen(a);
+  const begriffe = $("#leiste a.kopf-begriffe");
+  if (begriffe) { if (a.ansicht === "begriffe") begriffe.setAttribute("aria-current", "page"); else begriffe.removeAttribute("aria-current"); }
   fachKnoepfe();
 }
 
@@ -1513,6 +1661,98 @@ function sichtbarkeitGeaendert() {
   if (zustand.fall) kopfLaden(zustand.fall).catch(kopfTakt);
 }
 
+/* ---------- Getipptes bleibt: Lädt dieselbe Adresse neu (nach einer Handlung, nach dem Hochladen, wenn sich die Lage ändert), stehen getippte Angaben,
+   Auswahlfelder und Haken der Formulare danach wieder da, ebenso, was aufgeklappt war, und der Rollstand einer Spalte, die für sich rollt
+   (data-rollstand). Bis zum 01.12.2026 war nach jedem Neuladen leer, was noch nicht abgeschickt war, zum Beispiel Fall-ID und Titel unter «Fall anlegen»,
+   sobald eine weitere Datei hochgeladen war. Gemerkt wird nur in einer Variablen dieses Skripts und nur für die Dauer eines Neuladens: nie im Speicher
+   des Browsers (sessionStorage, localStorage) und nie in einem Cookie, denn auf Klartext-Bildschirmen stehen Personendaten. Nie gelesen werden
+   Passwortfelder (dort stehen Schlüssel) und verborgene Felder (ihren Wert setzt der Server) ---------- */
+
+// Was jemand füllen kann: nie ein Passwortfeld (dort stehen Schlüssel), nie ein verborgenes Feld (seinen Wert setzt der Server), nie die Wahl einer Datei
+const fuellbar = (x) => Boolean(x.name) && x.type !== "password" && x.type !== "hidden" && x.type !== "file";
+
+function getipptOrt(form, zaehler) {
+  // Woran ein Formular nach dem Neuladen wiederzuerkennen ist: an seiner Handlung und den Namen der Felder, die jemand füllen kann («Ergänzen» unter den
+  // vielen Formularen «annehmen» und «verwerfen»), und das wievielte dieser Art es ist. Verborgene Felder liest das Skript auch dafür nicht
+  const art = form.dataset.aktion + "|" + Array.from(new Set($$("input, select, textarea", form).filter(fuellbar).map(x => x.name))).join(",");
+  const n = zaehler.get(art) || 0;
+  zaehler.set(art, n + 1);
+  return art + "#" + n;
+}
+
+function getipptFelder(wurzel, je) {
+  // Jedes Feld der Formulare, das jemand füllen kann, mit seinem Ort: Formular, Name und das wievielte Feld dieses Namens
+  const zaehler = new Map();
+  for (const form of $$("form.aktion", wurzel)) {
+    const ort = getipptOrt(form, zaehler), namen = new Map();
+    for (const x of $$("input, select, textarea", form)) {
+      if (!fuellbar(x)) continue;
+      const n = namen.get(x.name) || 0;
+      namen.set(x.name, n + 1);
+      je(ort + "|" + x.name + "#" + n, x, form);
+    }
+  }
+}
+
+function aufklapperOrt(d, zaehler) {
+  const titel = d.querySelector(":scope > summary");
+  const art = (d.id || d.className) + "|" + (titel ? titel.textContent.replace(/\s+/g, " ").trim().slice(0, 80) : "");
+  const n = zaehler.get(art) || 0;
+  zaehler.set(art, n + 1);
+  return art + "#" + n;
+}
+
+function getipptLesen(wurzel) {
+  // Nur, was jemand geändert hat: Was der Server eingesetzt hat, kommt mit dem neuen Inhalt ohnehin, vielleicht neuer
+  const felder = new Map();
+  getipptFelder(wurzel, (ort, x) => {
+    if (x.type === "checkbox" || x.type === "radio") { if (x.checked !== x.defaultChecked) felder.set(ort, x.checked); }
+    else if (x.tagName === "SELECT") { if (Array.from(x.options).some(o => o.selected !== o.defaultSelected)) felder.set(ort, x.value); }
+    else if (x.value !== x.defaultValue) felder.set(ort, x.value);
+  });
+  const zaehler = new Map(), offen = new Set();
+  for (const d of $$("details", wurzel)) { const ort = aufklapperOrt(d, zaehler); if (d.open) offen.add(ort); }
+  const handlungen = new Set($$('[data-handlung][aria-expanded="true"]', wurzel).map(k => k.dataset.handlung));
+  const rollen = new Map($$("[data-rollstand]", wurzel).map(r => [r.dataset.rollstand, r.scrollTop]));
+  return { felder, offen, handlungen, rollen };
+}
+
+function getipptSetzen(wurzel, g) {
+  if (!g) return;
+  getipptFelder(wurzel, (ort, x, form) => {
+    if (!g.felder.has(ort) || x.disabled || form.hasAttribute("data-gesperrt")) return;
+    if (x.type === "checkbox" || x.type === "radio") x.checked = g.felder.get(ort); else x.value = g.felder.get(ort);
+  });
+  const zaehler = new Map();
+  for (const d of $$("details", wurzel)) if (g.offen.has(aufklapperOrt(d, zaehler))) d.open = true;
+  for (const k of $$("[data-handlung]", wurzel)) if (g.handlungen.has(k.dataset.handlung) && !k.disabled) handlungSetzen(k, true);
+}
+
+function rollstandSetzen(wurzel, g) {
+  // nach dem Rollstand der Mitte: Wie hoch die rechte Spalte von «Pseudonymisieren» ist, hängt davon ab (randHoehe)
+  randHoehe();
+  if (g) for (const r of $$("[data-rollstand]", wurzel)) if (g.rollen.has(r.dataset.rollstand)) r.scrollTop = g.rollen.get(r.dataset.rollstand);
+}
+
+let randBild = 0;
+
+function randHoehe() {
+  // Die rechte Spalte von «Pseudonymisieren» rollt für sich, und «Übernehmen» klebt an ihrem Fuss. Sie endet deshalb 16 px über dem unteren Rand
+  // der Mitte, auch solange sie beim Rollen noch nicht oben klebt. Bis zum 01.12.2026 hatte sie eine feste Höhe, und ihr Fuss lag dann unter dem Fenster.
+  // Niedriger als ihr Fuss samt seinem Abstand oben wird sie nie: Der Abstand hält ihn sonst unten aus der Spalte, und «Abbrechen» wäre abgeschnitten.
+  // Bis zur Nachbesserung vom 01.12.2026 war sie mindestens 240 px hoch: In einem niedrigen Fenster (200 %, 720 × 450) lag «Übernehmen» dann zuerst unter
+  // dem Fensterrand
+  const rand = $("#mitte .klartext-rand");
+  if (!rand) return;
+  if (getComputedStyle(rand).position !== "sticky") { rand.style.maxHeight = ""; return; }
+  const m = $("#mitte").getBoundingClientRect(), kleben = parseFloat(getComputedStyle(rand).top) || 0, fuss = $(".klartext-fuss", rand);
+  const platz = Math.floor(m.bottom - Math.max(rand.getBoundingClientRect().top, m.top + kleben) - 16);
+  const unten = fuss ? Math.ceil(fuss.offsetHeight + (parseFloat(getComputedStyle(fuss).marginTop) || 0)) : 0;
+  rand.style.maxHeight = Math.max(unten, platz) + "px";
+  // Was mit der Tastatur den Fokus bekommt, rollt der Browser über den Fuss, nicht darunter (dazu fokusFrei)
+  rand.style.scrollPaddingBottom = (fuss ? fuss.offsetHeight + 8 : 0) + "px";
+}
+
 async function laden() {
   if (zustand.aus) return;          // nach «Alles abschalten» gibt es nichts mehr zu laden, auch nicht über «Zurück» im Browser
   let a = adresse();
@@ -1557,7 +1797,8 @@ async function laden() {
     if (lauf !== zustand.lauf) return;          // inzwischen wurde eine andere Ansicht verlangt
     zustand.ansicht = a.ansicht;
     const pfad = a.fall ? `/api/fall/${encodeURIComponent(a.fall)}/${encodeURIComponent(a.ansicht)}`
-      + (a.arg && a.ansicht !== "rapport" ? "/" + a.arg.split("/").map(encodeURIComponent).join("/") : "") : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : "faelle"}`;
+      + (a.arg && a.ansicht !== "rapport" ? "/" + a.arg.split("/").map(encodeURIComponent).join("/") : "")
+      : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : a.ansicht === "begriffe" ? "begriffe" : "faelle"}`;
     // Was echte Angaben zeigen kann, gibt der Server nur gegen das Geheimnis heraus: den Bildschirm der Pseudonymisierung, den Akten-Eingang
     // und das Fehlerprotokoll (bereinigt, aber Namen erkennt die Bereinigung nicht)
     const daten = a.ansicht === "klartext" ? await senden("/api/klartext/pseudo", { vorgang: a.arg })
@@ -1566,6 +1807,7 @@ async function laden() {
       : await holen(pfad);
     if (lauf !== zustand.lauf) return;
     if (daten.quellen && typeof daten.quellen.bereit === "number") { zustand.quellenZahl = daten.quellen; navStand(); }        // aus der Liste der Fälle
+    const getippt = gleiche ? getipptLesen(mitte) : null;      // dieselbe Adresse: was getippt, gewählt und aufgeklappt ist, kommt danach wieder
     einsetzen(mitte, daten.html);
     // Der Balken des Ladens nimmt Platz am Anfang der Mitte ein: Er geht, bevor der Rollstand gesetzt wird, sonst liegt die Stelle danach um einen Abstand daneben
     mitte.removeAttribute("aria-busy");
@@ -1583,6 +1825,8 @@ async function laden() {
     bedienungEinrichten(mitte);
     fehlerEinrichten(mitte, daten);
     quellenEinrichten(mitte);
+    fensterModus(mitte);
+    getipptSetzen(mitte, getippt);
     rueckwegZeigen(a, mitte);
     leisteBauen(a);
     fachZeigen();
@@ -1593,6 +1837,7 @@ async function laden() {
     if (befund) befund.classList.add("ziel");
     if (befund && !gleiche && !zurueckgekehrt) befund.scrollIntoView();
     else mitte.scrollTop = gleiche ? hoehe : zurueckgekehrt ? zustand.rollstand.get(zustand.eintrag) || 0 : 0;        // dieselbe Ansicht neu geladen: Die Stelle bleibt
+    rollstandSetzen(mitte, getippt);        // und die Stelle einer Spalte, die für sich rollt (die rechte Spalte von «Pseudonymisieren»)
     if (!gleiche) {
       mitte.removeAttribute("data-sprung");
       mitte.focus({ preventScroll: true });
@@ -1785,14 +2030,18 @@ function tabelleEinrichten(tabelle) {
   const feld = el("input", { type: "search", placeholder: "Tabelle filtern", "aria-label": "Tabelle filtern: " + (tabelle.dataset.name || "") });
   const csv = el("button", { type: "button", klasse: "leise", text: "CSV" });
   const zaehlen = () => { const sichtbar = zeilen().filter(z => !z.hidden).length; zahl.textContent = `${sichtbar} von ${zeilen().length} Zeilen`; };
-  feld.addEventListener("input", () => {
-    const q = feld.value.trim().toLocaleLowerCase("de-CH");
-    for (const z of zeilen()) z.hidden = q !== "" && !z.textContent.toLocaleLowerCase("de-CH").includes(q);
+  // Eine Zeile steht da, wenn sie zum Text im Filterfeld passt und zum Filter nach einer Spalte (spaltenfilterEinrichten setzt ihn als tabelle.spaltenWahl)
+  tabelle.filtern = () => {
+    const q = feld.value.trim().toLocaleLowerCase("de-CH"), wahl = tabelle.spaltenWahl;
+    for (const z of zeilen()) z.hidden = (q !== "" && !z.textContent.toLocaleLowerCase("de-CH").includes(q)) || Boolean(wahl && !wahl(z));
     zaehlen();
-  });
+  };
+  feld.addEventListener("input", tabelle.filtern);
   csv.addEventListener("click", () => {
     const text = (zelle) => { const k = zelle.cloneNode(true); k.querySelectorAll(".hilfe, .nicht-csv, summary").forEach(x => x.remove()); return k.textContent.replace(/\s+/g, " ").trim(); };
-    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(text);
+    // Ein weiches Trennzeichen in einem Kopf (seiten.indikatoren_seite: «Protokoll&shy;einträge», nur für den Druck) kommt nicht in die Datei. Die Zellen
+    // bleiben, wie die Quelle sie lieferte
+    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\u00ad/g, ""));
     const inhalt = [kopf].concat(zeilen().filter(z => !z.hidden).map(z => Array.from(z.cells).map(text)));
     dateiGeben(((zustand.fall ? zustand.fall + "_" : "") + (tabelle.dataset.name || "tabelle")).replace(/[^\w.-]+/g, "_") + ".csv",
       "﻿" + inhalt.map(z => z.map(csvSicher).join(";")).join("\r\n"), "text/csv;charset=utf-8");
@@ -1804,12 +2053,16 @@ function tabelleEinrichten(tabelle) {
   const ohneCsv = tabelle.hasAttribute("data-ohne-csv");
   if (ohneCsv) leiste.append(feld, zahl);
   else leiste.append(feld, ...(klartext ? [] : [csv]), zahl);
-  // Die Leiste mit Filter und Zähler steht erst ab neun Zeilen über der Tabelle. Darunter bleibt ein leises «CSV» am Fuss. Sortieren geht immer
+  // Die Leiste mit Filter und Zähler steht erst ab neun Zeilen über der Tabelle. Darunter bleibt ein leises «CSV» am Fuss. Sortieren geht immer.
+  // Wo über der Tabelle nur ein Filter nach einer Spalte stehen soll (die Treffer der Suche: Das Feld der Suche ist ihr Filter), bleibt es beim «CSV» am Fuss
   const huelle = tabelle.closest(".tabelle-breit") || tabelle;
-  if (zeilen().length >= 9) huelle.before(leiste);
+  if (zeilen().length >= 9 && !tabelle.closest("[data-nur-spaltenfilter]")) huelle.before(leiste);
   else if (!ohneCsv && !klartext) huelle.after(el("p", { klasse: "tabellenfuss nicht-drucken" }, csv));
   Array.from(tabelle.tHead.rows[0].cells).forEach((th, spalte) => {
     if (th.querySelector("input")) return;        // die Spalte mit den Haken zum Auswählen sortiert nicht
+    // Eine Spalte ohne Überschrift (die Knöpfe unter «Angaben und Platzhalter») auch nicht: Ihr Knopf war leer, 0 px breit und trotzdem ein Ziel der
+    // Tabulatortaste, ein Fokus ohne sichtbaren Ort (gemessen am 01.12.2026, schon vor Schritt B3)
+    if (!th.textContent.trim()) return;
     const knopf = el("button", { type: "button", klasse: "sortieren", title: "Nach dieser Spalte sortieren" });
     while (th.firstChild) knopf.append(th.firstChild);
     th.append(knopf);
@@ -1862,17 +2115,83 @@ function fokusFrei(e) {
     let kleber = oben;
     while (kleber && kleber !== mitte && getComputedStyle(kleber).position !== "sticky") kleber = kleber.parentElement;
     if (!kleber || kleber === mitte || !mitte.contains(kleber) || kleber === erste) return;
-    const k = kleber.getBoundingClientRect();
+    const k = kleber.getBoundingClientRect(), huelleOben = kleber.parentElement;
+    // unten: Der Fuss der rechten Spalte von «Pseudonymisieren» klebt unten in ihr. Dann rollt die Spalte, bis das Ziel über ihm steht
+    if (getComputedStyle(kleber).bottom !== "auto" && huelleOben.scrollHeight > huelleOben.clientHeight) { if (r.bottom > k.top) huelleOben.scrollTop += r.bottom + 8 - k.top; return; }
     if (k.bottom > r.top) mitte.scrollTop -= k.bottom + 8 - r.top;
   };
   freilegen();
   requestAnimationFrame(freilegen);
 }
 
+/* ---------- Filter nach einer Spalte: über den Indikatoren nach Bewertung, über den Treffern der Suche nach «Wo» ----------
+   Der Server nennt die Spalte (seiten.spaltenfilter, data-spaltenfilter). Das Skript zählt ihre Werte, in der Reihenfolge, in der sie zuerst vorkommen,
+   und setzt je Wert einen Knopf mit der Zahl, davor «alle». Gilt ein Wert, stehen nur seine Zeilen da. Mit dem Filterfeld der Tabelle zusammen gilt
+   beides (tabelle.filtern). Gedrückt heisst umgekehrt (Tinte), wie jeder Filter. Bei weniger als zwei Werten gibt es nichts zu wählen */
+
+function spaltenfilterEinrichten(wurzel) {
+  for (const bereich of $$("[data-spaltenfilter]", wurzel)) {
+    const tabelle = $("table", bereich);
+    if (!tabelle || !tabelle.tHead || !tabelle.tBodies[0] || bereich.dataset.fertig) continue;
+    const koepfe = Array.from(tabelle.tHead.rows[0].cells).map(th => th.textContent.replace(/\s+/g, " ").trim());
+    const spalte = koepfe.indexOf(bereich.dataset.spaltenfilter);
+    if (spalte < 0) continue;
+    const wert = (z) => (z.cells[spalte] ? z.cells[spalte].textContent.replace(/\s+/g, " ").trim() : "");
+    const zahlen = new Map();
+    for (const z of tabelle.tBodies[0].rows) zahlen.set(wert(z), (zahlen.get(wert(z)) || 0) + 1);
+    if (zahlen.size < 2) continue;
+    bereich.dataset.fertig = "1";
+    const gruppe = el("div", { klasse: "spaltenfilter nicht-drucken", role: "group", "aria-label": "Nach " + bereich.dataset.spaltenfilter + " filtern" });
+    const knoepfe = [];
+    const waehlen = (w) => {
+      tabelle.spaltenWahl = w === null ? null : (z) => wert(z) === w;
+      knoepfe.forEach(([k, kw]) => k.setAttribute("aria-pressed", String(kw === w)));
+      if (tabelle.filtern) tabelle.filtern();
+      else for (const z of tabelle.tBodies[0].rows) z.hidden = Boolean(tabelle.spaltenWahl && !tabelle.spaltenWahl(z));
+      tabellenBreite();
+    };
+    for (const [w, n] of [[null, tabelle.tBodies[0].rows.length], ...zahlen]) {
+      const k = el("button", { type: "button", "aria-pressed": String(w === null) }, (w === null ? "alle" : w) + " ", el("span", { klasse: "filter-zahl", text: String(n) }));
+      k.addEventListener("click", () => waehlen(w));
+      knoepfe.push([k, w]);
+      gruppe.append(k);
+    }
+    // vor der Tabellenleiste, sonst vor der Hülle der Tabelle
+    const huelle = tabelle.closest(".tabelle-breit") || tabelle, leiste = huelle.previousElementSibling;
+    (leiste && leiste.classList.contains("tabellenleiste") ? leiste : huelle).before(gruppe);
+  }
+}
+
+/* ---------- Datenblatt: Sprungmarken zu den Abschnitten ----------
+   Gebaut aus den h2 nach dem Kern (seiten.blatt_kern). Ein Knopf rollt an den Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt,
+   wie sie ist: Im Hash stehen die Ansichten. Vor einem Abschnitt ohne Angabe steht «○» (nichts da), das Schild sagt «keine Angabe» */
+
+function blattEinrichten(wurzel) {
+  const kern = $(".blatt-kern", wurzel);
+  if (!kern || (kern.nextElementSibling && kern.nextElementSibling.classList.contains("blatt-sprung"))) return;
+  const titel = $$("h2", wurzel).filter(h => !kern.contains(h));
+  if (titel.length < 2) return;
+  const liste = el("ul");
+  for (const h of titel) {
+    const leer = Boolean(h.parentElement.classList.contains("abschnitt-leer"));
+    const knopf = el("button", { type: "button", klasse: "verweis" }, h.textContent.replace(/\s+/g, " ").trim());
+    if (leer) {
+      knopf.prepend(el("span", { klasse: "sprung-leer", "aria-hidden": "true", text: "○ " }));
+      knopf.setAttribute("aria-description", "keine Angabe");
+      knopf.dataset.schild = "keine Angabe";
+    }
+    knopf.addEventListener("click", () => { h.tabIndex = -1; h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); });
+    liste.append(el("li", {}, knopf));
+  }
+  kern.after(el("nav", { klasse: "blatt-sprung nicht-drucken", "aria-label": "Abschnitte dieses Datenblatts" }, liste));
+}
+
 /* ---------- Was jede Ansicht bekommt ---------- */
 
 function einrichten(wurzel, a) {
   $$("table", wurzel).forEach(tabelleEinrichten);       // jede Tabelle: sortieren, filtern, CSV
+  spaltenfilterEinrichten(wurzel);
+  blattEinrichten(wurzel);
   for (const h of $$(".hilfe", wurzel)) {       // das Hilfezeichen «?»: mit der Maus und mit Eingabe oder Leertaste
     const zeigen = () => { h.classList.toggle("offen"); h.dataset.text = h.getAttribute("title"); };
     h.addEventListener("click", zeigen);
@@ -2042,7 +2361,16 @@ function rapportEinrichten(rapport, a) {
     };
     const leiste = el("div", { klasse: "filterleiste nicht-drucken", role: "group", "aria-label": "Befunde filtern" }, s, art, ind, wer, zahl);
     [s, art, ind, wer].forEach(w => w.addEventListener("change", filtern));
-    karten[0].before(leiste);
+    // Die Filterleiste klebt oben, solange Befunde im Bild sind: Sie steht mit den Karten in einem eigenen Block, und nur in ihm klebt sie.
+    // Der Block umfasst die Karten und was zwischen ihnen steht, in derselben Reihenfolge: Am Rapport ändert sich kein Wort
+    const geschwister = karten.every(k => k.parentElement === karten[0].parentElement);
+    if (geschwister) {
+      const block = el("div", { klasse: "befunde-block" });
+      karten[0].before(block);
+      const letzte = karten[karten.length - 1];
+      block.append(leiste);
+      for (let x = karten[0]; x;) { const weiter = x === letzte ? null : x.nextElementSibling; block.append(x); x = weiter; }
+    } else karten[0].before(leiste);
     filtern();
     for (const k of karten) {       // Befund aufklappen bis zum Beleg und zur Rohdatei
       const belege = k.dataset.belege.split(" ").filter(Boolean);
@@ -2062,6 +2390,52 @@ function rapportEinrichten(rapport, a) {
   if (fluss) flussEinrichten(fluss, fall, JSON.parse(rapport.dataset.fluesse || "[]"));
   const achse = $("ol.zeitachse", rapport);
   if (achse) zeitachseEinrichten(achse, JSON.parse(rapport.dataset.zeitachse || "[]"));
+  sprunglisteBauen(rapport);
+}
+
+/* ---------- «Auf dieser Seite»: die Abschnitte des Rapports als Sprungliste ----------
+   Gebaut aus seinen h2. Ein Eintrag rollt die Mitte an den Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt, wie sie ist:
+   Im Hash stehen die Ansichten. Ist die Hülle breit genug (Fenster ab 1280 px, Fach zu), steht die Liste rechts neben dem Text und läuft mit,
+   sonst zugeklappt am Anfang des Rapports. Wer sie selbst auf- oder zuklappt, dessen Wahl gilt, bis die Breite die Schwelle kreuzt */
+
+const SPRUNG_FENSTER = 1280, SPRUNG_HUELLE = 960;
+let sprungBeobachter = null;
+
+function sprunglisteBauen(rapport) {
+  const rahmen = rapport.closest(".rapport-rahmen"), titel = $$("h2", rapport);
+  if (sprungBeobachter) { sprungBeobachter.disconnect(); sprungBeobachter = null; }
+  if (!rahmen || titel.length < 2) return;
+  const liste = el("ol");
+  for (const h of titel) {
+    const knopf = el("button", { type: "button", klasse: "verweis", text: h.textContent.replace(/\s+/g, " ").trim() });
+    knopf.addEventListener("click", () => { h.tabIndex = -1; h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); sprunglisteNachfuehren(); });
+    liste.append(el("li", {}, knopf));
+  }
+  const feld = el("details", { klasse: "sprungliste nicht-drucken" }, el("summary", { text: "Auf dieser Seite" }), el("nav", { "aria-label": "Auf dieser Seite" }, liste));
+  feld.titel = titel;
+  rahmen.prepend(feld);
+  let seitlich = null;
+  const messen = () => {
+    const jetzt = innerWidth >= SPRUNG_FENSTER && rahmen.clientWidth >= SPRUNG_HUELLE;
+    if (jetzt === seitlich) return;
+    seitlich = jetzt;
+    rahmen.classList.toggle("seitlich", jetzt);
+    feld.open = jetzt;
+  };
+  messen();
+  if (window.ResizeObserver) { sprungBeobachter = new ResizeObserver(messen); sprungBeobachter.observe(rahmen); }
+  sprunglisteNachfuehren();
+}
+
+function sprunglisteNachfuehren() {
+  // Der Abschnitt, in dem man liest: die letzte Überschrift, die oben aus der Mitte hinausgerollt ist oder knapp darunter steht. Er ist ein Ort,
+  // keine Handlung: Tinte und Strich, nicht Blau (aria-current)
+  const feld = $("#mitte .sprungliste");
+  if (!feld || !feld.titel) return;
+  const oben = $("#mitte").getBoundingClientRect().top + 96;
+  let hier = 0;
+  feld.titel.forEach((h, i) => { if (h.getBoundingClientRect().top <= oben) hier = i; });
+  $$("button", feld).forEach((k, i) => { if (i === hier) k.setAttribute("aria-current", "location"); else k.removeAttribute("aria-current"); });
 }
 
 const ZUG_AB = 4;       // Pixel: Ab so viel Bewegung mit gedrückter Taste verschiebt der Zeiger das Bild, darunter ist es ein Klick
@@ -2201,7 +2575,7 @@ try { const farbe = localStorage.getItem("farbe"); if (farbe) document.documentE
 // Vor dem Druck geht alles Eingeklappte auf, damit nichts fehlt. Ausser dem Feld des Fallbands: Das Band druckt als eine Zeile (wer es aufklappt, druckt es mit)
 addEventListener("beforeprint", () => $$("details:not(.fallstand)").forEach(d => { d.dataset.war = d.open ? "1" : ""; d.open = true; }));
 addEventListener("afterprint", () => $$("details:not(.fallstand)").forEach(d => { d.open = d.dataset.war === "1"; }));
-addEventListener("resize", () => { chatHoehe(); bandHoehe(); tabellenBreite(); });
+addEventListener("resize", () => { chatHoehe(); bandHoehe(); tabellenBreite(); randHoehe(); });
 // Was im Skript dieses Fensters schiefgeht, steht sonst nur in der Konsole des Browsers: Es geht ins Fehlerprotokoll
 addEventListener("error", (e) => fehlerMelden(e.message || "Fehler im Skript der Oberfläche", (e.filename ? `${e.filename}:${e.lineno}:${e.colno}\n` : "") + ((e.error && e.error.stack) || "")));
 addEventListener("unhandledrejection", (e) => { const g = e.reason; fehlerMelden("Unbehandelter Fehler: " + ((g && g.message) || String(g)), (g && g.stack) || ""); });
@@ -2212,6 +2586,13 @@ addEventListener("unhandledrejection", (e) => { const g = e.reason; fehlerMelden
 $(".sprung").addEventListener("click", () => { $("#mitte").dataset.sprung = "1"; });
 $(".sprung").addEventListener("click", (e) => { e.preventDefault(); $("#mitte").focus(); });
 $("#mitte").addEventListener("blur", (e) => e.target.removeAttribute("data-sprung"));
+// «Auf dieser Seite» zeigt beim Rollen, in welchem Abschnitt man liest: höchstens einmal je Bild nachgeführt
+let sprungBild = 0;
+$("#mitte").addEventListener("scroll", () => { if (!sprungBild) sprungBild = requestAnimationFrame(() => { sprungBild = 0; sprunglisteNachfuehren(); }); }, { passive: true });
+// Rollt die Mitte, rückt die rechte Spalte von «Pseudonymisieren» hinauf, bis sie oben klebt: Ihre Höhe folgt, damit «Übernehmen» an ihrem Fuss im Bild bleibt
+document.getElementById("mitte").addEventListener("scroll", () => {
+  if (!randBild && $("#mitte .klartext-rand")) randBild = requestAnimationFrame(() => { randBild = 0; randHoehe(); });
+}, { passive: true });
 addEventListener("keydown", tasteEsc);
 document.addEventListener("keydown", rueckfrageFokus);
 document.addEventListener("visibilitychange", sichtbarkeitGeaendert);
