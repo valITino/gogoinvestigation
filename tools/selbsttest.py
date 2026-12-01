@@ -10733,6 +10733,201 @@ def _():
     assert "ul.archive{display:grid;grid-template-columns:max-content minmax(0,1fr);" in bed and "ul.archive li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;" in bed
 
 
+@test("Oberfläche, Datenblatt, Indikatoren, Rohdatei, Suche und Kernaussagen (Bauplan 8.2, Schritt B2): der Wert gross und der Kern im Datenblatt "
+      "(«Befragt» zählt wie «Gefragt wurden», Auswertungen für sich), leere Abschnitte auf einer Zeile, die Zeit der Quelle bricht nicht am Bindestrich, "
+      "Filter nach Bewertung und nach «Wo», Kennungen in den Treffern zusammengehalten, die Prüfung der Rohdatei zuoberst, die Kernaussagen in der "
+      "Fallübersicht samt Belegen. Die Datenblätter der Akte bleiben, wie sie sind")
+def _():
+    u = ui_vorbereiten()
+    muster, fall = u["muster"], u["fall"]
+    # 1. Datenblatt der Oberfläche: Seitenkopf mit der Nummer klein vor dem Wert, darunter Typ, Rolle, Herkunft. Dann ohne Überschrift der Kern
+    mit_satz_und_auswertung = []
+    for f in (muster, fall):
+        for i in f.indikatoren():
+            kennung, d = i["id"], f.datenblatt(i["id"])
+            ui_blatt, akte_blatt = ui_seiten.datenblatt(f, kennung), ui_seiten.datenblatt(f, kennung, fuer_akte=True)
+            assert ui_blatt.startswith(f'<div class="seitenkopf blatt-kopf"><div><h1 id="{html_escape(kennung)}" class="blatt-titel"><span class="blatt-nr">'
+                                       f'{html_escape(kennung)}</span> <span class="mono blatt-wert">{html_escape(i["wert"])}</span></h1><p class="kennzeile">'), (f.id, kennung, ui_blatt[:300])
+            kern_ = ui_blatt[ui_blatt.index('<div class="blatt-kern">'):ui_blatt.index("</dl>")]
+            assert ui_blatt.index('<div class="blatt-kern">') < ui_blatt.index("<h2>") and "<h2" not in kern_, (f.id, kennung)
+            name, _, zeichen, _ = ui_seiten.STATUS.get(i.get("bewertung"), ui_seiten.STATUS["unbekannt"])
+            assert f'<span class="marke z-{i.get("bewertung") or "unbekannt"}">{zeichen} {name}</span>' in kern_, (f.id, kennung)
+            # «Befragt»: Quellen und Belege, dazu je Ergebnis die Zahl. Gezählt werden dieselben Einträge, die der Satz «Gefragt wurden: …» unter einem
+            # leeren Abschnitt nennt: alle ausser den Auswertungen des Gateways (errechnet, keine Quelle gefragt). Diese stehen für sich darunter
+            # («dazu 1 Auswertung des Gateways»), mit ihnen zusammen ergibt sich die Zahl der Zeilen in der Tabelle «Befragte Quellen». Bis zum
+            # 01.12.2026 zählte der Kern sie als Quelle und als Treffer mit (I-01 im Musterfall: «6 Quellen · 12 Belege», der Satz nannte 11 Einträge)
+            kt = Seite(kern_).text
+            befragt = [b for b in d["befragt"] if b["art"] != "auswertung"]
+            auswertungen = len(d["befragt"]) - len(befragt)
+            quellen_ = len({b["quelle"] for b in befragt if b["quelle"]})
+            if befragt:
+                assert f"{quellen_} {'Quelle' if quellen_ == 1 else 'Quellen'} · {len(befragt)} {'Beleg' if len(befragt) == 1 else 'Belege'}" in kt, (f.id, kennung, kt)
+                for wert, (zz, wort, _f) in ui_seiten.ERGEBNIS.items():
+                    n = sum(1 for b in befragt if b["ergebnis"] == wert)
+                    assert (f"{zz} {n} {wort}" in kt) == bool(n), (f.id, kennung, wert, n, kt)
+            else:
+                assert "keine Quelle" in kt, (f.id, kennung, kt)
+            assert (f"dazu {auswertungen} {'Auswertung' if auswertungen == 1 else 'Auswertungen'} des Gateways" in kt) == bool(auswertungen), (f.id, kennung, kt)
+            assert "Auswertung" not in kt or auswertungen, (f.id, kennung, kt)
+            # Kern und Satz «Gefragt wurden: …» derselben Seite nennen dieselben Belege, in derselben Zahl
+            satz = re.search(r"Gefragt wurden: (.*?)\.</span></p>", ui_blatt)
+            if satz:
+                belege_satz = re.findall(r", ([PX]-\d+)\)", satz.group(1))
+                assert belege_satz == [b["beleg"] for b in befragt], (f.id, kennung, belege_satz)
+                assert (f" · {len(belege_satz)} {'Beleg' if len(belege_satz) == 1 else 'Belege'}" in kt) if belege_satz else "keine Quelle" in kt, (f.id, kennung, kt)
+                if auswertungen:
+                    mit_satz_und_auswertung.append((f.id, kennung))
+            # «Befunde»: je Befund, der den Indikator nennt, ein kurzer Verweis an seine Stelle im Rapport
+            verweise = re.findall(r'<a class="beleg" href="#/fall/[^/"]+/rapport/([^"]+)"', kern_)
+            assert verweise == [x["id"] for x in d["befunde"]] and (bool(verweise) or "keiner nennt ihn" in kt), (f.id, kennung, verweise)
+            # Reihenfolge und Wortlaut der Abschnitte, «keine Angabe.» und «Gefragt wurden: …» wie in der Akte. Ein leerer Abschnitt steht in der Oberfläche
+            # mit seinem Satz in einem Block (eine Zeile), in der Akte wie bisher untereinander
+            titel_ui, titel_akte = re.findall(r"<h2>(.*?)</h2>", ui_blatt), re.findall(r"<h2>(.*?)</h2>", akte_blatt)
+            assert titel_ui == titel_akte, (f.id, kennung, titel_ui, titel_akte)
+            leere = re.findall(r'(<h2>[^<]*</h2>)\n(<p class="keine">.*?</p>)', akte_blatt)
+            assert leere == re.findall(r'<div class="abschnitt-leer">(<h2>[^<]*</h2>)\n(<p class="keine">.*?</p>)</div>', ui_blatt), (f.id, kennung)
+            assert ui_blatt.count('<p class="keine">') == len(leere) and "abschnitt-leer" not in akte_blatt and "blatt-kern" not in akte_blatt
+            # Die Zeit der Quelle neben einer Zeit bricht nicht an ihren Bindestrichen: in der Oberfläche zusammengehalten, in der Akte unverändert
+            assert ui_blatt.count('<span class="orig">(Original: ') == ui_blatt.count('<span class="orig">(Original: <span class="zusammen">') \
+                == akte_blatt.count('<span class="orig">(Original: '), (f.id, kennung)
+            assert 'class="zusammen"' not in akte_blatt and Seite(ui_blatt.split("</dl>", 1)[1]).text.count("(Original: ") == Seite(akte_blatt).text.count("(Original: ")
+            assert not verstoesse(ui_blatt, f.id), (f.id, kennung, verstoesse(ui_blatt, f.id)[:3])
+    # Der Fall, an dem die Zahlen auseinanderliefen, ist dabei: I-01 im Musterfall, mit einem leeren Abschnitt und einer Auswertung
+    assert ("MUSTER-2026-001", "I-01") in mit_satz_und_auswertung, mit_satz_und_auswertung
+    kern_01 = Seite(ui_seiten.blatt_kern(muster, muster.datenblatt("I-01"))).text
+    assert "5 Quellen · 11 Belege" in kern_01 and "● 11 Treffer" in kern_01 and "dazu 1 Auswertung des Gateways" in kern_01, kern_01
+    # Die Akte: der Kopf, wie er bis zum 01.12.2026 war (der Anhang des Musterfalls wird ausserdem Byte für Byte verglichen)
+    akte_blatt = akte_blatt_01 = ui_seiten.datenblatt(muster, "I-01", fuer_akte=True)
+    assert akte_blatt.startswith('<h1 id="I-01">I-01 · <span class="mono">kundenportal-sicher.example</span></h1>\n<p class="unter">Domain · ')
+    # Die zwei Tabellen, in denen die Zeit umbrach: Datum und Uhrzeit der Quelle je für sich zusammengehalten, dazwischen darf sie umbrechen (<wbr>).
+    # Der Text der Tabelle ist derselbe wie in der Akte
+    ui_blatt = ui_seiten.datenblatt(muster, "I-01")
+    for name in ("I-01 Berichte urlquery", "I-01 Scans urlscan.io"):
+        tab, tab_akte = (re.search(r'<table [^>]*data-name="' + re.escape(name) + r'".*?</table>', x, re.S) for x in (ui_blatt, akte_blatt_01))
+        assert tab and re.search(r'<span class="orig">\(Original: <span class="zusammen">2026-09-\d\d</span><wbr><span class="zusammen">T[0-9:.]+Z\)</span></span>',
+                                 tab.group(0)), name
+        assert Seite(tab.group(0)).text == Seite(tab_akte.group(0)).text, name
+    # Ein Wert der Quelle ohne «T» bricht zwischen Datum und Uhrzeit am Leerzeichen um, einer ohne Datum steht ganz zusammen
+    assert ui_seiten.zeit_zusammen('<span class="orig">(Original: 2026-08-30 19:02:45)</span>') == \
+        '<span class="orig">(Original: <span class="zusammen">2026-08-30</span> <span class="zusammen">19:02:45)</span></span>'
+    assert ui_seiten.zeit_zusammen('<span class="orig">(Original: 1790408460)</span>') == '<span class="orig">(Original: <span class="zusammen">1790408460)</span></span>'
+    # Leere «Befragte Quellen» und «Befunde, die den Indikator nennen» stehen ebenso auf einer Zeile
+    ohne = next((i for i in fall.indikatoren() if not fall.datenblatt(i["id"])["befunde"]), None)
+    assert ohne and '<div class="abschnitt-leer"><h2>Befunde, die den Indikator nennen</h2>\n<p class="keine">Kein Befund nennt diesen Indikator.</p></div>' \
+        in ui_seiten.datenblatt(fall, ohne["id"]), "kein Indikator ohne Befund im Fall der Oberfläche"
+    # Auch im Beleg bricht die Zeit der Quelle nicht am Bindestrich (dieselben Tabellen, hier aus der Rohdatei)
+    scans = next(e["id"] for e in muster.eintraege() if e.get("werkzeug") == "urlscan_suche")
+    assert '<span class="orig">(Original: <span class="zusammen">2026-09-' in ui_seiten.beleg_seite(muster, scans)
+    # 2. Indikatoren: Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge, darüber der Filter nach Bewertung (vom Skript gezählt)
+    liste = ui_seiten.indikatoren_seite(muster)
+    # Als Text dieselben Köpfe wie vor dem 01.12.2026. Neu steht im letzten ein weiches Trennzeichen nach «Protokoll», sonst nirgends: Auf Papier darf er
+    # dort mit Trennstrich umbrechen (Stilregeln und Test zu Schritt B2 in Chromium, Teil 5)
+    koepfe = re.findall(r"<th>(.*?)</th>", liste)
+    assert koepfe == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokoll&shy;einträge"], koepfe
+    assert [html_unescape(k).replace("\u00ad", "") for k in koepfe] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"]
+    # Die Hülle trägt «breit», sonst begrenzt die Stilregel für Lesetext sie samt Tabelle auf 1120 px (im Browser-Test zu B2 gemessen)
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Bewertung"><div class="tabelle-breit"><table class="daten" data-name="Indikatoren">' in liste
+    zellen = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", liste)
+    bewertungen = [ui_seiten.STATUS[i.get("bewertung") or "unbekannt"] for i in muster.indikatoren()]
+    assert [Seite(b_).text for _, b_ in zellen] == [f"{s[2]} {s[0]}" for s in bewertungen], zellen[:2]
+    # 3. Suche: über den Treffern nur der Filter nach «Wo», keine Tabellenleiste
+    suche = ui_seiten.suche_seite(muster, "203.0.113.7")
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Wo" data-nur-spaltenfilter><div class="tabelle-breit"><table class="daten" data-name="Suche">' in suche
+    assert "spaltenfilter" not in ui_seiten.suche_seite(muster, "gibt-es-ganz-sicher-nicht-4711"), "ohne Treffer keine Tabelle und kein Filter"
+    # Kennungen in «Treffer» und «Auszug» brechen nicht um: Jede Fall-ID und jede Nummer eines Befunds, Belegs oder Indikators steht in
+    # <span class="kennung">, der Text bleibt Zeichen für Zeichen derselbe. Bis zum 01.12.2026 brach im Titel von B-14 «MUSTER-2025-» / «017 vor» um
+    # (nicht als Teil eines Worts, einer Adresse oder eines Dateinamens: kein Buchstabe, Punkt, Schrägstrich oder Bindestrich davor, danach weder
+    # Buchstabe noch Bindestrich noch ein Punkt mit Buchstabe)
+    kennung_test = re.compile(r"(?<![\w./-])(?:[A-Z]+-\d{4}-\d{3}|[BPXI]-\d{2,4})(?![\w-]|\.\w)")
+    for frage in ("203.0.113.7", "example", "MUSTER-2025-017"):
+        html_s, treffer_s = ui_seiten.suche_seite(muster, frage), muster.suche(frage)
+        zellen_s = re.findall(r"<tr><td>[^<]*</td><td><a [^>]*>(.*?)</a></td><td>(.*?)</td></tr>", html_s)
+        assert len(zellen_s) == len(treffer_s) >= 3, (frage, len(zellen_s), len(treffer_s))
+        for t, (titel_s, auszug_s) in zip(treffer_s, zellen_s):
+            for roh_s, html_z in ((t["titel"], titel_s), (t["auszug"], auszug_s)):
+                assert html_unescape(re.sub(r"<[^>]+>", "", html_z)) == roh_s, (frage, roh_s, html_z)
+                gefasst = re.findall(r'<span class="kennung">([^<]*)</span>', html_z)
+                for k in kennung_test.findall(roh_s):
+                    assert gefasst.count(k) == len(re.findall(r"(?<![\w./-])" + re.escape(k) + r"(?![\w-]|\.\w)", roh_s)), (frage, k, html_z)
+    assert '<span class="kennung">B-14</span> · Der Server 203.0.113.7 kam schon im Fall <span class="kennung">MUSTER-2025-017</span> vor' in \
+        ui_seiten.suche_seite(muster, "203.0.113.7")
+    # Nicht gefasst wird, was zu einem Wort, einer Adresse oder einem Dateinamen gehört. Fremdinhalt bleibt Text
+    assert ui_seiten.kennungen_zusammen("x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD AB-1.") == 'x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD <span class="kennung">AB-1</span>.'
+    assert ui_seiten.kennungen_zusammen(BOESE + "P-0001") == html_escape(BOESE) + '<span class="kennung">P-0001</span>'
+    # 4. Rohdatei: zuoberst die Prüfung als Zustandsmarke, dann gleich «Inhalt». Der Kopf des Eintrags ist zugeklappt, mit allem, was er bisher zeigte
+    mit_roh = next(e for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
+    roh_html = ui_seiten.roh_seite(muster, mit_roh["id"])
+    kopf_roh, rest_roh = roh_html.split("</h1>", 1)
+    assert kopf_roh.startswith('<div class="seitenkopf"><div><h1>Rohdatei zu ') and rest_roh.startswith('<p class="kennzeile roh-kennzeile"><span class="marke z-gut">✓ passt zur Kette</span> ')
+    zu = re.search(r'<details class="rohkopf"><summary>Eintrag im Protokoll und Prüfsumme</summary>(.*?)</details><h2>Inhalt</h2>', roh_html, re.S)
+    assert zu and "<b>Ergebnis</b>" in zu.group(1) and mit_roh["antwort"]["sha256"] in zu.group(1) and "Die Prüfsumme der Rohdatei stimmt" in zu.group(1), roh_html[:600]
+    assert Seite(roh_html).text.count("passt zur Kette") == 1 and roh_html.index("</details><h2>Inhalt</h2>") < roh_html.index('<ul class="baum">')
+    # 5. Fallübersicht: Kernaussagen nach den offenen Punkten, vor Pflichtquellen und Abdeckung. Je Aussage Text, Sicherheit als Art-Marke, Verweise
+    ueber = ui_seiten.uebersicht(muster)
+    b = muster.befunde()
+    block = re.search(r'<section class="kernaussagen"><h2>Kernaussagen \((\d+)\)</h2><ul class="kernaussagen-liste">(.*?)</ul>', ueber, re.S)
+    assert block and int(block.group(1)) == len(b["kernaussagen"]) >= 5, ueber[:300]
+    assert ueber.index("<h2>Offene Punkte") < ueber.index("<h2>Kernaussagen") < ueber.index("<h2>Abdeckung"), "Kernaussagen stehen nach den offenen Punkten"
+    zeilen_ = re.findall(r"<li>(.*?)</li>", block.group(2))
+    assert len(zeilen_) == len(b["kernaussagen"])
+    for k, z in zip(b["kernaussagen"], zeilen_):
+        assert f'<p class="ka-text">{html_escape(k["text"])}</p>' in z and f'<span class="marke art">Sicherheit {ui_seiten.rapport.SICHERHEIT[k["sicherheit"]]}</span>' in z, z
+        assert re.findall(r'href="#/fall/MUSTER-2026-001/rapport/([^"]+)"', z) == k["befunde"], z
+    assert not verstoesse(ueber, muster.id)
+    # Fremdinhalt in einer Kernaussage steht als Text da (der Fall der Oberfläche hat eine mit Markup)
+    ueber_f = ui_seiten.uebersicht(fall)
+    assert "Kernaussage " + BOESE in Seite(ueber_f).text and not verstoesse(ueber_f, fall.id)
+    # Leerzustand: ohne befunde.json, mit unlesbarer befunde.json, mit Befunden ohne Kernaussage. Je ein Satz, der sagt weshalb
+    leer_ = PROJEKT / "faelle" / "KERN-0001"
+    for ordner in fallwerkzeug.UNTERORDNER:
+        (leer_ / ordner).mkdir(parents=True, exist_ok=True)
+    fallwerkzeug.schreiben(leer_ / "fall.json", {"fall_id": "KERN-0001", "titel": "Ohne Befunde", "freigaben": {}})
+    try:
+        for inhalt, satz in ((None, "Noch keine Kernaussagen: Es gibt noch keine Befunde. Beides schreibt der Rapportführer am Ende der Ermittlung."),
+                             ("{kein json", "Die Befunde lassen sich nicht lesen. Der Grund steht unter «Offene Punkte»."),
+                             (json.dumps({"befunde": [], "kernaussagen": []}), "Die Befunde nennen keine Kernaussage.")):
+            if inhalt is not None:
+                plattform.text_schreiben(leer_ / "befunde.json", inhalt)
+            ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
+            assert f'<section class="kernaussagen"><h2>Kernaussagen</h2><p class="leer">{html_escape(satz)}</p></section>' in ue, (satz, Seite(ue).text[-600:])
+        # Nennt eine Kernaussage Belege, stehen sie als Verweise zum Beleg hinter denen zu den Befunden (im Musterfall nennt keine Kernaussage Belege)
+        plattform.text_schreiben(leer_ / "befunde.json", json.dumps({
+            "befunde": [{"id": "B-01", "titel": "Erfundener Befund"}],
+            "kernaussagen": [{"text": "Erfundene Aussage mit Belegen", "sicherheit": "mittel", "befunde": ["B-01"], "belege": ["P-0001", "X-0002"]}]}))
+        ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
+        ka = re.search(r'<section class="kernaussagen"><h2>Kernaussagen \(1\)</h2>.*?</section>', ue, re.S)
+        assert ka, Seite(ue).text[-600:]
+        assert re.findall(r'<a class="beleg" href="#/fall/KERN-0001/([^"]+)"', ka.group(0)) == ["rapport/B-01", "beleg/P-0001", "beleg/X-0002"], ka.group(0)
+        assert '<span class="ka-verweise"><a class="beleg" href="#/fall/KERN-0001/rapport/B-01" data-schild="B-01 · Erfundener Befund">B-01</a> ' \
+               '<a class="beleg" href="#/fall/KERN-0001/beleg/P-0001">P-0001</a> <a class="beleg" href="#/fall/KERN-0001/beleg/X-0002">X-0002</a></span>' in ka.group(0)
+    finally:
+        plattform.baum_loeschen(leer_)
+    # 6. Das Skript: Filter nach einer Spalte (zusammen mit dem Filterfeld der Tabelle), Sprungmarken im Datenblatt, keine Tabellenleiste über den Treffern
+    skript, stil = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "app.css")
+    einr = skript[skript.index("function einrichten(wurzel, a) {"):]
+    einr = einr[:einr.index("\n}\n")]
+    assert "spaltenfilterEinrichten(wurzel);" in einr and "blattEinrichten(wurzel);" in einr and \
+        einr.index("forEach(tabelleEinrichten)") < einr.index("spaltenfilterEinrichten(wurzel);"), einr[:300]
+    for stueck in ("z.hidden = (q !== \"\" && !z.textContent.toLocaleLowerCase(\"de-CH\").includes(q)) || Boolean(wahl && !wahl(z));",
+                   'if (zeilen().length >= 9 && !tabelle.closest("[data-nur-spaltenfilter]")) huelle.before(leiste);',
+                   'tabelle.spaltenWahl = w === null ? null : (z) => wert(z) === w;', 'el("span", { klasse: "filter-zahl", text: String(n) })',
+                   'el("nav", { klasse: "blatt-sprung nicht-drucken", "aria-label": "Abschnitte dieses Datenblatts" }, liste)',
+                   'h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true });'):
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    teil = skript[skript.index("function blattEinrichten(wurzel) {"):skript.index("/* ---------- Was jede Ansicht bekommt")]
+    assert "location" not in teil and "history" not in teil, "die Sprungmarken ändern die Adresse nicht"
+    for stueck in ("table[data-name=\"Indikatoren\"] td:nth-child(4){min-width:28ch}", ".abschnitt-leer{display:flex;", ".zusammen{white-space:nowrap}",
+                   "h1.blatt-titel{display:flex;", ".blatt-kern{", "details.rohkopf>summary{"):
+        assert stueck in stil, f"in app.css fehlt: {stueck}"
+    druck = stil.split("@media print{", 1)[1]
+    assert 'table[data-name="Indikatoren"]{font-size:11px;' in druck and ".orig>.zusammen{white-space:normal}" in druck, "Druck der Indikatoren und der Zeit der Quelle"
+    # Die Liste passt mit jeder üblichen Schrift auf die Seite (in Chromium geprüft im Test zu Schritt B2, Teil 5): Rolle und Herkunft mindestens 11.5em
+    # breit und notfalls im Wort umbrochen, die Trennstelle im Kopf «Protokolleinträge» nur auf Papier, und nicht in der CSV-Datei
+    assert 'table[data-name="Indikatoren"] td:nth-child(5),table[data-name="Indikatoren"] td:nth-child(6){min-width:11.5em;overflow-wrap:anywhere}' in druck
+    assert 'table[data-name="Indikatoren"] th{hyphens:none}' in stil.split("@media print{", 1)[0] and 'table[data-name="Indikatoren"] th{hyphens:manual}' in druck
+    assert 'const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\\u00ad/g, ""));' in skript, "das weiche Trennzeichen in der CSV-Datei"
+
+
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")
 def _():
     u = ui_vorbereiten()
@@ -17108,6 +17303,266 @@ def _():
             # Gegenprobe: Ohne das Nachführen beim Rollen bliebe der erste Abschnitt hervorgehoben
             titel, gesehen = sprung(False)
             assert gesehen == [titel[0]] * 3, ("Gegenprobe: Ohne das Nachführen beim Rollen bleibt die Hervorhebung stehen", gesehen)
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, Datenblatt, Indikatoren und Suche (Schritt B2): Datum und Uhrzeit der Quelle stehen in den Tabellen «Berichte» und "
+      "«Scans» des Datenblatts je auf einer Zeile (1440 und 700 px), die Sprungmarken führen zum Abschnitt und lassen die Adresse, der Filter nach Bewertung zählt "
+      "je Wert und gilt zusammen mit dem Filterfeld, über den Treffern der Suche steht nur der Filter nach «Wo», Kennungen in den Treffern laufen über eine Zeile, "
+      "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), die CSV-Datei der Indikatoren nennt die Köpfe ohne weiches Trennzeichen, "
+      "am Bildschirm steht jeder ihrer Köpfe auf einer Zeile (1440 und 700 px), gedruckt passt die Liste der Indikatoren auf die Seite, auch neben einer "
+      "Bildlaufleiste (673 px) und mit einem langen Wort in Rolle und Herkunft, ohne dass ein Wort des Musterfalls im Wort oder ein Kopf ohne Trennstrich "
+      "umbricht, auch nicht auf der kleinsten Breite der Liste. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, ohne <span class=\"kennung\">, "
+      "ohne «breit» an der Hülle des Filters, mit dem langen Wort ohne Umbruch und mit Rolle und Herkunft auf 6em")
+def _():
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen: Tabellen, Filter nach einer Spalte, Sprungmarken. CSV gibt hier keine Datei
+    # heraus, der Inhalt steht in window.B2CSV
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), 'const zustand = { fall: "MUSTER-2026-001" };',
+                       "const dateiGeben = (name, inhalt) => { window.B2CSV = [name, inhalt]; };",
+                       stueck(r"^function zellwert\(.*?\n}\n"), stueck(r"^function csvSicher\(.*?\n}\n"), stueck(r"^const NACHWEIS = .*?$"),
+                       stueck(r"^function nurZahl\(.*?\n}\n"), stueck(r"^function kuerzen\(.*?\n}\n"), stueck(r"^function tabelleEinrichten\(.*?\n}\n"),
+                       stueck(r"^function tabellenBreite\(.*?\n}\n"), stueck(r"^function spaltenfilterEinrichten\(.*?\n}\n"),
+                       stueck(r"^function blattEinrichten\(.*?\n}\n")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    u = ui_vorbereiten()
+    muster = u["muster"]
+    blatt_html, liste_html = ui_seiten.datenblatt(muster, "I-01"), ui_seiten.indikatoren_seite(muster)
+    suche_html, treffer = ui_seiten.suche_seite(muster, "203.0.113.7"), muster.suche("203.0.113.7")
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
+                         ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    assert seite_html.count("<style>") == 3 and "<script" not in seite_html and '<div id="mitte"' in seite_html
+    # Je Wert der Quelle neben einer Zeit in den zwei Tabellen: über wie viele Zeilen der Zeitpunkt läuft (der Text nach «Original: »)
+    # (zusammengehalten: die meisten Zeilen eines Teils, Datum oder Uhrzeit; sonst die des Datums, der zehn Zeichen nach «Original: »)
+    zeit_zeilen = ("(() => { const zeilen = (r) => new Set([...r.getClientRects()].filter(x => x.width > 0.5).map(x => Math.round(x.top))).size; "
+                   "return [...document.querySelectorAll('#mitte table[data-name=\"I-01 Berichte urlquery\"] .orig, "
+                   "#mitte table[data-name=\"I-01 Scans urlscan.io\"] .orig')].map(o => { const z = [...o.querySelectorAll('.zusammen')]; "
+                   "if (z.length) return Math.max(...z.map(s => { const r = document.createRange(); r.selectNodeContents(s); return zeilen(r); })); "
+                   "o.normalize(); const t = o.firstChild, ab = t.textContent.indexOf('Original: ') + 10, r = document.createRange(); "
+                   "r.setStart(t, ab); r.setEnd(t, ab + 10); return zeilen(r); }); })()")
+    with tempfile.TemporaryDirectory(prefix="b2-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster (wie ein Snap ohne Zugang): Es bleiben die Prüfungen im Test zu Schritt B2
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
+                werten("window.B2 = (() => {\n" + teile + "\nconst m = $('#mitte'); $$('table', m).forEach(tabelleEinrichten); spaltenfilterEinrichten(m); "
+                       "blattEinrichten(m); tabellenBreite(); return { tabelleEinrichten };\n})(); true")
+
+            # 1. Datenblatt: Datum und Uhrzeit der Quelle laufen je über eine Zeile, auch wenn die Tabelle für sich seitlich rollt
+            for breite in (1440, 700):
+                laden(breite, blatt_html)
+                zeilen_ = werten(zeit_zeilen)
+                assert len(zeilen_) >= 4 and set(zeilen_) == {1}, (breite, "die Zeit der Quelle bricht um", zeilen_)
+            # Auch in einer Spalte, die schmaler ist als das Datum, bricht es nicht am Bindestrich (die Stilregel zu .zusammen hält es zusammen)
+            werten("document.querySelectorAll('#mitte table[data-name=\"I-01 Scans urlscan.io\"] .orig').forEach(o => { o.style.display = 'inline-block'; "
+                   "o.style.width = '4ch'; }); true")
+            zeilen_ = werten(zeit_zeilen)
+            assert zeilen_ and set(zeilen_) == {1}, ("in einer schmalen Spalte bricht die Zeit der Quelle am Bindestrich", zeilen_)
+            # Gegenprobe: ohne das Zusammenhalten (wie bis zum 01.12.2026) bricht das Datum in der schmalen Spalte am Bindestrich um
+            werten("document.querySelectorAll('#mitte .orig > .zusammen').forEach(z => z.replaceWith(z.textContent)); "
+                   "document.querySelectorAll('#mitte .orig > wbr').forEach(w => w.remove()); true")
+            assert max(werten(zeit_zeilen)) > 1, ("Gegenprobe: Ohne .zusammen müsste die Zeit umbrechen", werten(zeit_zeilen))
+            # Sprungmarken: je Abschnitt ein Knopf, «○» vor den leeren. Ein Knopf rollt die Mitte an den Abschnitt, der Fokus geht auf die Überschrift,
+            # die Adresse bleibt
+            laden(1440, blatt_html)
+            titel = werten("[...document.querySelectorAll('#mitte h2')].map(h => [h.textContent.trim(), Boolean(h.closest('.abschnitt-leer'))])")
+            knoepfe = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => k.textContent.trim())")
+            assert knoepfe == [("○ " if leer_ else "") + t for t, leer_ in titel] and len(knoepfe) >= 8, (knoepfe, titel)
+            # Ein Vorleseprogramm liest das «○» nicht (aria-hidden): «keine Angabe» steht als Beschreibung am Knopf und im Schild, nur an den leeren
+            merkmale = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => [k.getAttribute('aria-description'), k.dataset.schild || null, "
+                              "k.querySelector('.sprung-leer') ? k.querySelector('.sprung-leer').getAttribute('aria-hidden') : null])")
+            assert merkmale == [["keine Angabe", "keine Angabe", "true"] if leer_ else [None, None, None] for _, leer_ in titel] and any(leer_ for _, leer_ in titel), \
+                (merkmale, titel)
+            assert werten("document.querySelector('#mitte .blatt-kern').nextElementSibling.matches('nav.blatt-sprung')")
+            lage = werten("(() => { const vorher = location.href, k = [...document.querySelectorAll('#mitte nav.blatt-sprung button')]"
+                          ".find(x => x.textContent.trim() === 'Befragte Quellen'); k.click(); const h = document.activeElement, m = document.getElementById('mitte'); "
+                          "return { h: h.tagName + ':' + h.textContent.trim(), oben: Math.round(h.getBoundingClientRect().top - m.getBoundingClientRect().top), "
+                          "gerollt: m.scrollTop, gleich: location.href === vorher }; })()")
+            assert lage["h"] == "H2:Befragte Quellen" and 0 <= lage["oben"] <= 40 and lage["gerollt"] > 1000 and lage["gleich"], lage
+            # 2. Indikatoren: je Bewertung ein Knopf mit der Zahl, in der Reihenfolge des ersten Vorkommens, davor «alle»
+            laden(1440, liste_html)
+            werte_ = [f"{ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][2]} {ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][0]}" for i in muster.indikatoren()]
+            soll = [f"alle {len(werte_)}"] + [f"{w} {werte_.count(w)}" for w in dict.fromkeys(werte_)]
+            assert werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].map(k => k.textContent.replace(/\\s+/g, ' ').trim())") == soll, soll
+            # Die CSV-Datei nennt die Köpfe wie vor dem 01.12.2026: Das weiche Trennzeichen, das im Kopf «Protokolleinträge» für den Druck steht, kommt
+            # nicht hinein. Je Indikator eine Zeile
+            werten("[...document.querySelectorAll('#mitte .tabellenleiste button')].find(k => k.textContent === 'CSV').click(); true")
+            name_, csv_ = werten("window.B2CSV")
+            assert name_ == "MUSTER-2026-001_Indikatoren.csv" and csv_.split("\r\n")[0] == "\ufeffNr.;Bewertung;Typ;Wert;Rolle;Herkunft;Protokolleinträge", csv_[:200]
+            assert "\u00ad" not in csv_ and len(csv_.split("\r\n")) == len(werte_) + 1, ("ein weiches Trennzeichen in der CSV-Datei", csv_[:200])
+            sichtbar = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr')].filter(z => !z.hidden)"
+                        ".map(z => z.cells[0].textContent.trim())")
+            wahl = "~ Verdächtig"
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith(" + json.dumps(wahl) + ")).click(); true")
+            verdaechtig = [i["id"] for i, w in zip(muster.indikatoren(), werte_) if w == wahl]
+            assert werten(sichtbar) == verdaechtig and werten("[...document.querySelectorAll('#mitte .spaltenfilter button[aria-pressed=\"true\"]')].length") == 1
+            # Zusammen mit dem Filterfeld der Tabelle: beides gilt
+            zeile_text = {i["id"]: " ".join([i["id"], w, ui_seiten.TYPEN.get(i.get("typ"), ("?",))[0], i["wert"], i.get("rolle") or "", i.get("herkunft") or ""]).lower()
+                          for i, w in zip(muster.indikatoren(), werte_)}
+            tippen = "(() => { const f = document.querySelector('#mitte .tabellenleiste input'); f.value = 'wallet'; f.dispatchEvent(new Event('input')); return true; })()"
+            werten(tippen)
+            beides = [x for x in verdaechtig if "wallet" in zeile_text[x]]
+            assert werten(sichtbar) == beides and 0 < len(beides) < len([x for x in zeile_text if "wallet" in zeile_text[x]]), (werten(sichtbar), beides)
+            assert werten("document.querySelector('#mitte .tabellenleiste .klein').textContent") == f"{len(beides)} von {len(werte_)} Zeilen"
+            werten("document.querySelector('#mitte .spaltenfilter button').click(); true")       # «alle»: Das Filterfeld gilt weiter
+            assert werten(sichtbar) == [x for x in zeile_text if "wallet" in zeile_text[x]]
+            # Gegenprobe: Ein Filterfeld, das den Filter nach Bewertung übergeht (sein Handler bis zum 01.12.2026: nur der eigene Text), zeigt mehr Zeilen
+            laden(1440, liste_html)
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith(" + json.dumps(wahl) + ")).click(); "
+                   "const t = document.querySelector('#mitte table[data-name=\"Indikatoren\"]'), alt = document.querySelector('#mitte .tabellenleiste input'), "
+                   "neu = alt.cloneNode(true); alt.replaceWith(neu); neu.addEventListener('input', () => { const q = neu.value.trim().toLowerCase(); "
+                   "for (const z of t.tBodies[0].rows) z.hidden = q !== '' && !z.textContent.toLowerCase().includes(q); }); true")
+            werten(tippen)
+            assert werten(sichtbar) != beides, "Gegenprobe: Ein Filterfeld ohne den Filter nach Bewertung müsste mehr Zeilen zeigen"
+            # 3. Suche: über den Treffern der Filter nach «Wo» mit der Zahl je Ort, keine Tabellenleiste. «CSV» steht leise am Fuss
+            laden(1440, suche_html)
+            wo = [t["wo"] for t in treffer]
+            assert len(wo) >= 9 and len(set(wo)) >= 3, "zu wenig Treffer, um die Leiste zu prüfen"
+            assert werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].map(k => k.textContent.replace(/\\s+/g, ' ').trim())") == \
+                [f"alle {len(wo)}"] + [f"{w} {wo.count(w)}" for w in dict.fromkeys(wo)]
+            assert werten("document.querySelectorAll('#mitte .tabellenleiste').length") == 0 and werten("document.querySelectorAll('#mitte .tabellenfuss button').length") == 1
+            werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith('Befund ')).click(); true")
+            assert werten("[...document.querySelectorAll('#mitte table[data-name=\"Suche\"] tbody tr')].filter(z => !z.hidden).map(z => z.cells[0].textContent.trim())") \
+                == ["Befund"] * wo.count("Befund")
+            # Kennungen in den Treffern laufen über eine Zeile: bei 700 px, wo bis zum 01.12.2026 «MUSTER-2025-» / «017 vor» umbrach, und in einer Spalte, die
+            # schmaler ist als die Kennung. Gegenprobe ohne <span class="kennung">: In der schmalen Spalte bricht die Fall-ID um
+            kennung_zeilen = ("(() => { const zeilen = (r) => new Set([...r.getClientRects()].filter(x => x.width > 0.5).map(x => Math.round(x.top))).size; "
+                              "return [...document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung')].map(s => { const r = document.createRange(); "
+                              "r.selectNodeContents(s); return [s.textContent, zeilen(r)]; }); })()")
+            schmal = ("document.querySelectorAll('#mitte table[data-name=\"Suche\"] td:nth-child(2) a').forEach(a => { a.style.display = 'inline-block'; "
+                      "a.style.width = '10ch'; }); true")
+            laden(700, suche_html)
+            gemessen = werten(kennung_zeilen)
+            assert len(gemessen) >= 20 and ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung über zwei Zeilen", gemessen)
+            werten(schmal)
+            gemessen = werten(kennung_zeilen)
+            assert ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung in schmaler Spalte über zwei Zeilen", gemessen)
+            werten("document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung').forEach(s => { s.className = 'ohne'; }); true")
+            ohne = werten(kennung_zeilen.replace(".kennung", ".ohne"))
+            assert any(t == "MUSTER-2025-017" and z > 1 for t, z in ohne), ("Gegenprobe: ohne .kennung müsste sie umbrechen", ohne)
+            # 4. Breite: Indikatoren und Treffer der Suche nutzen die ganze Breite der Mitte, auch mit dem Filter nach einer Spalte darüber. Bis zum
+            # 01.12.2026 begrenzte die Stilregel für Lesetext die Hülle des Filters samt Tabelle auf 1120 px (bei 1920 px statt 1624 px). Gegenprobe ohne «breit»
+            breite_messen = ("(() => { const m = document.getElementById('mitte'), cs = getComputedStyle(m), t = document.querySelector('#mitte table.daten'); "
+                             "return [Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), Math.round(t.getBoundingClientRect().width), "
+                             "Math.round(t.closest('[data-spaltenfilter]').getBoundingClientRect().width)]; })()")
+            for breite in (1920, 1440):
+                for name, inhalt in (("Indikatoren", liste_html), ("Suche", suche_html)):
+                    laden(breite, inhalt)
+                    mitte, tab, huelle = werten(breite_messen)
+                    assert mitte > 1120 and abs(tab - mitte) <= 1 and abs(huelle - mitte) <= 1, (breite, name, "nicht so breit wie die Mitte", mitte, tab, huelle)
+            werten("document.querySelector('#mitte [data-spaltenfilter]').classList.remove('breit'); true")
+            mitte, tab, huelle = werten(breite_messen)
+            assert tab <= 1120 < mitte, ("Gegenprobe: ohne «breit» müsste die Tabelle auf 1120 px begrenzt sein", mitte, tab, huelle)
+            # 5. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird), auch neben einer
+            # Bildlaufleiste (673 px: So viel bleibt, wenn sie 15 px nimmt, wie im vollen Chromium der CI), und mit einem langen Wort in Rolle und Herkunft,
+            # wie es ein echter Fall bringen kann. Das Wort ist in jeder Schrift breiter als die Spalte, also prüft dieser Teil auch dort, wo die Schrift
+            # schmal läuft. Bis zum 01.12.2026 war die Liste in der Druckansicht 834 px breit, danach in der CI (DejaVu Sans statt Inter, mit Bildlaufleiste)
+            # 691 statt 673 px. Dabei bricht kein Wort des Musterfalls in Rolle und Herkunft im Wort um, nur das lange Wort darf es. Ein Kopf bricht nur
+            # zwischen Wörtern oder am weichen Trennzeichen mit Trennstrich («Protokoll-» / «einträge»).
+            # Zuerst der Bildschirm: Dort gilt das weiche Trennzeichen nicht. Jeder Kopf der Liste steht auf einer Zeile, auch bei 700 px, wo die Liste für
+            # sich seitlich rollt und jede Spalte so schmal ist, wie sie sein kann. Gezählt werden die Zeilen des Texts (Oberkanten mehr als 6 px
+            # auseinander: Der Knopf zum Sortieren und sein Text beginnen je nach Schrift ein, zwei Pixel versetzt)
+            kopf_zeilen = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] thead th')].map(c => { const oben = [], "
+                           "gang = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let k = gang.nextNode(); k; k = gang.nextNode()) { "
+                           "const r = document.createRange(); r.selectNodeContents(k); for (const x of r.getClientRects()) if (x.width > 0.5) oben.push(x.top); } "
+                           "oben.sort((a, b) => a - b); return oben.filter((o, i) => i === 0 || o - oben[i - 1] > 6).length; })")
+            for breite in (1440, 700):
+                laden(breite, liste_html)
+                assert werten(kopf_zeilen) == [1] * 7, (breite, "am Bildschirm bricht ein Kopf der Indikatoren um", werten(kopf_zeilen))
+            langes_wort = "Kryptowährungsdienstleistungsanbieter"
+            druck_messen = (
+                "(() => { const t = document.querySelector('#mitte table[data-name=\"Indikatoren\"]'), d = document.documentElement; "
+                "const ort = (x) => Math.round(x.left) + ':' + Math.round(x.top); "
+                # Wortteile je Textknoten, getrennt an Leerzeichen, nach Bindestrich und nach weichem Trennzeichen: die Zeilen des Teils (ohne das weiche
+                # Trennzeichen) und wie breit dieses gezeichnet ist (am Zeilenende der Trennstrich, sonst nichts). Chromium rechnet den gezeichneten
+                # Trennstrich auch dem Text danach zu: Dort zählt sein Rechteck nicht als Zeile
+                "const teile = (zelle) => { const aus = [], gang = document.createTreeWalker(zelle, NodeFilter.SHOW_TEXT); let strichOrte = []; "
+                "for (let k = gang.nextNode(); k; k = gang.nextNode()) for (const m of k.textContent.matchAll(/[^\\s\\u00ad-]+[-\\u00ad]?/g)) { "
+                "const ende = m.index + m[0].length, shy = m[0].endsWith('\\u00ad'), r = document.createRange(); r.setStart(k, m.index); r.setEnd(k, ende - (shy ? 1 : 0)); "
+                "const zeilen = [...new Set([...r.getClientRects()].filter(x => x.width > 0.5 && !strichOrte.includes(ort(x))).map(x => Math.round(x.top)))]; "
+                "let strich = 0; strichOrte = []; if (shy) { const z = document.createRange(); z.setStart(k, ende - 1); z.setEnd(k, ende); "
+                "const q = [...z.getClientRects()].filter(x => x.width >= 1); strich = Math.max(0, ...q.map(x => x.width)); strichOrte = q.map(ort); } "
+                "aus.push({ teil: m[0].replace('\\u00ad', ''), zeilen, shy, strich }); } return aus; }; "
+                # Je Kopf: sein Text, die Teile über mehr als eine Zeile, und ein Umbruch am weichen Trennzeichen ohne Trennstrich
+                "const kopf = [...t.tHead.rows[0].cells].map(c => { const tt = teile(c), fehler = []; tt.forEach((x, i) => { "
+                "if (x.zeilen.length > 1) fehler.push(x.teil); const n = tt[i + 1]; "
+                "if (x.shy && n && n.zeilen[0] !== x.zeilen[0] && x.strich < 1) fehler.push(x.teil + ' ohne Trennstrich'); }); "
+                "return [c.textContent.replace(/\\u00ad/g, ''), fehler]; }); "
+                # Rolle und Herkunft: die Wörter, die im Wort umbrechen, mit der Nummer der Zeile
+                "const woerter = [...t.tBodies[0].rows].flatMap(z => [4, 5].flatMap(i => teile(z.cells[i]).filter(x => x.zeilen.length > 1)"
+                ".map(x => z.cells[0].textContent.trim() + ' ' + x.teil))); "
+                "return { rechts: Math.round(t.getBoundingClientRect().right), sw: d.scrollWidth, cw: d.clientWidth, kopf, woerter }; })()")
+            for breite in (688, 673):
+                for wort in ("", langes_wort):
+                    laden(breite, liste_html)
+                    if wort:
+                        werten("(() => { const z = document.querySelector('#mitte table[data-name=\"Indikatoren\"] tbody tr'); "
+                               "z.cells[4].textContent = 'Konto bei einem ' + " + json.dumps(wort) + "; "
+                               "z.cells[5].textContent = 'Auskunft des ' + " + json.dumps(wort + "s") + "; return true; })()")
+                    b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+                    try:
+                        m = werten(druck_messen)
+                        if wort:        # Gegenprobe: Bräche das lange Wort nicht um (overflow-wrap wie am Bildschirm), ragte die Tabelle über den Rand
+                            werten("document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr:first-child td').forEach(z => { "
+                                   "z.style.overflowWrap = 'normal'; }); true")
+                            ohne = werten(druck_messen)
+                    finally:
+                        b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+                    lage = [breite, wort or "Musterfall", m["rechts"], m["sw"], m["cw"]]
+                    assert m["rechts"] <= breite and m["sw"] <= m["cw"], ("im Druck breiter als die Seite", lage)
+                    assert [k[0] for k in m["kopf"]] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"] \
+                        and not [k for k in m["kopf"] if k[1]], ("ein Kopf bricht im Wort oder ohne Trennstrich um", lage, m["kopf"])
+                    if wort:
+                        assert sorted(m["woerter"]) == ["I-01 " + wort, "I-01 " + wort + "s"], ("nur das lange Wort bricht um, und es muss", lage, m["woerter"])
+                        assert ohne["rechts"] > breite, ("Gegenprobe: Ohne Umbruch müsste das lange Wort die Tabelle verbreitern", lage, ohne["rechts"])
+                    else:
+                        assert m["woerter"] == [], ("ein Wort des Musterfalls bricht in Rolle oder Herkunft im Wort um", lage, m["woerter"])
+            # Dazu die Liste so schmal, wie sie werden kann (Tabelle auf min-content): Erst dann stehen Rolle und Herkunft auf ihrer Mindestbreite. Bei 688
+            # und 673 px verteilt Chromium die freie Breite auf die Spalten, auch mit dem langen Wort. Eine zu kleine Mindestbreite fiel dort nur mit einer
+            # breiten Schrift auf: Mit 9em statt 11.5em war der Test bis zum 01.12.2026 mit Inter grün und nur mit DejaVu Sans rot. Auch hier bricht kein
+            # Wort des Musterfalls im Wort um und kein Kopf ohne Trennstrich. Gegenprobe: Mit Rolle und Herkunft auf 6em brechen Wörter um (die Messung sieht es)
+            tab_js = "document.querySelector('#mitte table[data-name=\"Indikatoren\"]')"
+            laden(688, liste_html)
+            b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+            try:
+                werten(tab_js + ".style.width = 'min-content'; true")
+                m = werten(druck_messen)
+                # Breite der Spalten Rolle und Herkunft und ihre Mindestbreite aus der Stilregel, je in px
+                stand = werten("(() => { const t = " + tab_js + ", z = t.tBodies[0].rows[0]; return [4, 5].map(i => [t.tHead.rows[0].cells[i]"
+                               ".getBoundingClientRect().width, parseFloat(getComputedStyle(z.cells[i]).minWidth)]); })()")
+                werten("for (const z of " + tab_js + ".tBodies[0].rows) for (const i of [4, 5]) z.cells[i].style.minWidth = '6em'; true")
+                ohne = werten(druck_messen)
+            finally:
+                b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+            assert all(mindest > 0 and abs(breit_ - mindest) <= 1 for breit_, mindest in stand), ("Rolle und Herkunft stehen nicht auf ihrer Mindestbreite", stand)
+            assert m["woerter"] == [] and not [k for k in m["kopf"] if k[1]], \
+                ("auf kleinster Breite bricht ein Wort des Musterfalls oder ein Kopf um", m["rechts"], stand, m["woerter"], m["kopf"])
+            assert ohne["woerter"], ("Gegenprobe: Mit Rolle und Herkunft auf 6em müssten Wörter des Musterfalls umbrechen", ohne["rechts"])
         finally:
             b.schliessen()
 

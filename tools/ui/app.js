@@ -1804,14 +1804,18 @@ function tabelleEinrichten(tabelle) {
   const feld = el("input", { type: "search", placeholder: "Tabelle filtern", "aria-label": "Tabelle filtern: " + (tabelle.dataset.name || "") });
   const csv = el("button", { type: "button", klasse: "leise", text: "CSV" });
   const zaehlen = () => { const sichtbar = zeilen().filter(z => !z.hidden).length; zahl.textContent = `${sichtbar} von ${zeilen().length} Zeilen`; };
-  feld.addEventListener("input", () => {
-    const q = feld.value.trim().toLocaleLowerCase("de-CH");
-    for (const z of zeilen()) z.hidden = q !== "" && !z.textContent.toLocaleLowerCase("de-CH").includes(q);
+  // Eine Zeile steht da, wenn sie zum Text im Filterfeld passt und zum Filter nach einer Spalte (spaltenfilterEinrichten setzt ihn als tabelle.spaltenWahl)
+  tabelle.filtern = () => {
+    const q = feld.value.trim().toLocaleLowerCase("de-CH"), wahl = tabelle.spaltenWahl;
+    for (const z of zeilen()) z.hidden = (q !== "" && !z.textContent.toLocaleLowerCase("de-CH").includes(q)) || Boolean(wahl && !wahl(z));
     zaehlen();
-  });
+  };
+  feld.addEventListener("input", tabelle.filtern);
   csv.addEventListener("click", () => {
     const text = (zelle) => { const k = zelle.cloneNode(true); k.querySelectorAll(".hilfe, .nicht-csv, summary").forEach(x => x.remove()); return k.textContent.replace(/\s+/g, " ").trim(); };
-    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(text);
+    // Ein weiches Trennzeichen in einem Kopf (seiten.indikatoren_seite: «Protokoll&shy;einträge», nur für den Druck) kommt nicht in die Datei. Die Zellen
+    // bleiben, wie die Quelle sie lieferte
+    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\u00ad/g, ""));
     const inhalt = [kopf].concat(zeilen().filter(z => !z.hidden).map(z => Array.from(z.cells).map(text)));
     dateiGeben(((zustand.fall ? zustand.fall + "_" : "") + (tabelle.dataset.name || "tabelle")).replace(/[^\w.-]+/g, "_") + ".csv",
       "﻿" + inhalt.map(z => z.map(csvSicher).join(";")).join("\r\n"), "text/csv;charset=utf-8");
@@ -1823,9 +1827,10 @@ function tabelleEinrichten(tabelle) {
   const ohneCsv = tabelle.hasAttribute("data-ohne-csv");
   if (ohneCsv) leiste.append(feld, zahl);
   else leiste.append(feld, ...(klartext ? [] : [csv]), zahl);
-  // Die Leiste mit Filter und Zähler steht erst ab neun Zeilen über der Tabelle. Darunter bleibt ein leises «CSV» am Fuss. Sortieren geht immer
+  // Die Leiste mit Filter und Zähler steht erst ab neun Zeilen über der Tabelle. Darunter bleibt ein leises «CSV» am Fuss. Sortieren geht immer.
+  // Wo über der Tabelle nur ein Filter nach einer Spalte stehen soll (die Treffer der Suche: Das Feld der Suche ist ihr Filter), bleibt es beim «CSV» am Fuss
   const huelle = tabelle.closest(".tabelle-breit") || tabelle;
-  if (zeilen().length >= 9) huelle.before(leiste);
+  if (zeilen().length >= 9 && !tabelle.closest("[data-nur-spaltenfilter]")) huelle.before(leiste);
   else if (!ohneCsv && !klartext) huelle.after(el("p", { klasse: "tabellenfuss nicht-drucken" }, csv));
   Array.from(tabelle.tHead.rows[0].cells).forEach((th, spalte) => {
     if (th.querySelector("input")) return;        // die Spalte mit den Haken zum Auswählen sortiert nicht
@@ -1888,10 +1893,74 @@ function fokusFrei(e) {
   requestAnimationFrame(freilegen);
 }
 
+/* ---------- Filter nach einer Spalte: über den Indikatoren nach Bewertung, über den Treffern der Suche nach «Wo» ----------
+   Der Server nennt die Spalte (seiten.spaltenfilter, data-spaltenfilter). Das Skript zählt ihre Werte, in der Reihenfolge, in der sie zuerst vorkommen,
+   und setzt je Wert einen Knopf mit der Zahl, davor «alle». Gilt ein Wert, stehen nur seine Zeilen da. Mit dem Filterfeld der Tabelle zusammen gilt
+   beides (tabelle.filtern). Gedrückt heisst umgekehrt (Tinte), wie jeder Filter. Bei weniger als zwei Werten gibt es nichts zu wählen */
+
+function spaltenfilterEinrichten(wurzel) {
+  for (const bereich of $$("[data-spaltenfilter]", wurzel)) {
+    const tabelle = $("table", bereich);
+    if (!tabelle || !tabelle.tHead || !tabelle.tBodies[0] || bereich.dataset.fertig) continue;
+    const koepfe = Array.from(tabelle.tHead.rows[0].cells).map(th => th.textContent.replace(/\s+/g, " ").trim());
+    const spalte = koepfe.indexOf(bereich.dataset.spaltenfilter);
+    if (spalte < 0) continue;
+    const wert = (z) => (z.cells[spalte] ? z.cells[spalte].textContent.replace(/\s+/g, " ").trim() : "");
+    const zahlen = new Map();
+    for (const z of tabelle.tBodies[0].rows) zahlen.set(wert(z), (zahlen.get(wert(z)) || 0) + 1);
+    if (zahlen.size < 2) continue;
+    bereich.dataset.fertig = "1";
+    const gruppe = el("div", { klasse: "spaltenfilter nicht-drucken", role: "group", "aria-label": "Nach " + bereich.dataset.spaltenfilter + " filtern" });
+    const knoepfe = [];
+    const waehlen = (w) => {
+      tabelle.spaltenWahl = w === null ? null : (z) => wert(z) === w;
+      knoepfe.forEach(([k, kw]) => k.setAttribute("aria-pressed", String(kw === w)));
+      if (tabelle.filtern) tabelle.filtern();
+      else for (const z of tabelle.tBodies[0].rows) z.hidden = Boolean(tabelle.spaltenWahl && !tabelle.spaltenWahl(z));
+      tabellenBreite();
+    };
+    for (const [w, n] of [[null, tabelle.tBodies[0].rows.length], ...zahlen]) {
+      const k = el("button", { type: "button", "aria-pressed": String(w === null) }, (w === null ? "alle" : w) + " ", el("span", { klasse: "filter-zahl", text: String(n) }));
+      k.addEventListener("click", () => waehlen(w));
+      knoepfe.push([k, w]);
+      gruppe.append(k);
+    }
+    // vor der Tabellenleiste, sonst vor der Hülle der Tabelle
+    const huelle = tabelle.closest(".tabelle-breit") || tabelle, leiste = huelle.previousElementSibling;
+    (leiste && leiste.classList.contains("tabellenleiste") ? leiste : huelle).before(gruppe);
+  }
+}
+
+/* ---------- Datenblatt: Sprungmarken zu den Abschnitten ----------
+   Gebaut aus den h2 nach dem Kern (seiten.blatt_kern). Ein Knopf rollt an den Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt,
+   wie sie ist: Im Hash stehen die Ansichten. Vor einem Abschnitt ohne Angabe steht «○» (nichts da), das Schild sagt «keine Angabe» */
+
+function blattEinrichten(wurzel) {
+  const kern = $(".blatt-kern", wurzel);
+  if (!kern || (kern.nextElementSibling && kern.nextElementSibling.classList.contains("blatt-sprung"))) return;
+  const titel = $$("h2", wurzel).filter(h => !kern.contains(h));
+  if (titel.length < 2) return;
+  const liste = el("ul");
+  for (const h of titel) {
+    const leer = Boolean(h.parentElement.classList.contains("abschnitt-leer"));
+    const knopf = el("button", { type: "button", klasse: "verweis" }, h.textContent.replace(/\s+/g, " ").trim());
+    if (leer) {
+      knopf.prepend(el("span", { klasse: "sprung-leer", "aria-hidden": "true", text: "○ " }));
+      knopf.setAttribute("aria-description", "keine Angabe");
+      knopf.dataset.schild = "keine Angabe";
+    }
+    knopf.addEventListener("click", () => { h.tabIndex = -1; h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); });
+    liste.append(el("li", {}, knopf));
+  }
+  kern.after(el("nav", { klasse: "blatt-sprung nicht-drucken", "aria-label": "Abschnitte dieses Datenblatts" }, liste));
+}
+
 /* ---------- Was jede Ansicht bekommt ---------- */
 
 function einrichten(wurzel, a) {
   $$("table", wurzel).forEach(tabelleEinrichten);       // jede Tabelle: sortieren, filtern, CSV
+  spaltenfilterEinrichten(wurzel);
+  blattEinrichten(wurzel);
   for (const h of $$(".hilfe", wurzel)) {       // das Hilfezeichen «?»: mit der Maus und mit Eingabe oder Leertaste
     const zeigen = () => { h.classList.toggle("offen"); h.dataset.text = h.getAttribute("title"); };
     h.addEventListener("click", zeigen);

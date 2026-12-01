@@ -289,8 +289,12 @@ td.zahl,th.zahl{text-align:right;font-variant-numeric:tabular-nums}
 th.nachweis,td.nachweis{font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
 td .marke{vertical-align:top}
 td time{white-space:nowrap}
-/* Liste der Indikatoren: Die Spalte «Wert» ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach wenigen Zeichen um */
-table[data-name="Indikatoren"] td:nth-child(3){min-width:28ch}
+/* Liste der Indikatoren: Die Spalte «Wert» (die vierte, seit die Bewertung vorn steht) ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach
+   wenigen Zeichen um */
+table[data-name="Indikatoren"] td:nth-child(4){min-width:28ch}
+/* Das weiche Trennzeichen im Kopf «Protokolleinträge» (seiten.indikatoren_seite) gilt nur auf Papier. Am Bildschirm ist es keine Trennstelle, und
+   die Liste steht genau wie vorher (am 01.12.2026 Bild für Bild verglichen) */
+table[data-name="Indikatoren"] th{hyphens:none}
 /* Liste der Fälle: Umbrechen darf der Titel, nicht der nächste Schritt und nicht die Köpfe */
 table[data-name="Fälle"] th,table[data-name="Fälle"] td:nth-child(4){white-space:nowrap}
 /* Suche: «Treffer» und «Auszug» sind roher Text aus Protokoll und Rohdaten, oft ohne Umbruchstelle (Prüfsumme, JSON in einer Zeile).
@@ -305,7 +309,8 @@ table[data-name="Suche"] td:nth-child(2){min-width:28ch}
    Bis zum 30.11.2026 war sie dort 3 px zu breit und rollte für sich seitlich */
 table[data-name="Belege"] td,table[data-name="Belege"] th{padding-right:var(--a-2)}
 /* Rohdaten: Eine Grösse bricht nur vor der Klammer um («1272 Bytes» / «(1.2 kB)»), nie zwischen Zahl und Einheit. Bis zum 30.11.2026 lief sie
-   in der schmalen Spalte über drei und vier Zeilen */
+   in der schmalen Spalte über drei und vier Zeilen. Ebenso Datum und Uhrzeit der Quelle neben einer Zeit: Sie brechen nie an ihren Bindestrichen um,
+   der Wert nur nach «Original:» und zwischen Datum und Uhrzeit (seiten.zeit_zusammen) */
 .zusammen{white-space:nowrap}
 /* Breite Tabellen rollen seitlich: die Abdeckung immer, unter 1100 px alle. Sonst rollt nur die Mitte, und der Tabellenkopf klebt oben */
 .tabelle-breit{overflow-x:visible}
@@ -467,6 +472,52 @@ dl.sitzung-felder{max-width:980px}
 .lauf-zeit{font-weight:400;color:var(--tinte-2);font-variant-numeric:tabular-nums}
 .meldung.lauf+.klein{margin-top:0}
 
+/* ---------- Datenblatt, Indikatoren, Rohdatei, Suche, Kernaussagen (Lieferung B, Schritt B2) ---------- */
+/* Datenblatt: der Wert gross in Festbreite, die Nummer klein davor, auf derselben Grundlinie. Ein langer Wert (Prüfsumme, Onion-Adresse) bricht notfalls um */
+h1.blatt-titel{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--a-3)}
+.blatt-nr{flex:none;font:600 var(--g-2)/var(--z-7) var(--mono);color:var(--tinte-2);white-space:nowrap}
+h1 .mono.blatt-wert{min-width:0;font-weight:600}
+/* Der Kern: Bewertung des Teams, was befragt wurde, welche Befunde den Indikator nennen. Drei Felder nebeneinander, in schmalen Fenstern untereinander */
+.blatt-kern{margin:0 0 var(--a-3);padding:var(--a-3) var(--a-4);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
+dl.kern{display:flex;flex-wrap:wrap;gap:var(--a-3) var(--a-6);margin:0}
+dl.kern>div{min-width:0}
+dl.kern dt{display:flex;align-items:center;gap:6px;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
+dl.kern dd{margin:var(--a-1) 0 0;font-size:var(--g-2);line-height:var(--z-2)}
+.kern-zahl{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+.kern-zeile{display:block;font-variant-numeric:tabular-nums}
+.kern-ergebnis{white-space:nowrap}
+.kern-zeile>.beleg+.beleg{margin-left:var(--a-1)}
+.blatt-kern>p.klein{margin:var(--a-2) 0 0;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+/* Sprungmarken (app.js, blattEinrichten): je Abschnitt ein leiser Knopf. «○» vor einem Abschnitt ohne Angabe */
+nav.blatt-sprung{margin:0 0 var(--a-4)}
+nav.blatt-sprung ul{display:flex;flex-wrap:wrap;gap:2px var(--a-1);margin:0;padding:0;list-style:none}
+nav.blatt-sprung li{margin:0}
+nav.blatt-sprung button.verweis{margin:0;padding:3px var(--a-2);font:500 var(--g-2)/var(--z-2) var(--schrift)}
+.sprung-leer{color:var(--gedaempft)}
+#mitte h2{scroll-margin-top:var(--a-4)}
+/* Ein Abschnitt ohne Angabe steht auf einer Zeile: links der Titel, daneben «keine Angabe.» und wer gefragt wurde. Der Wortlaut bleibt ganz da */
+.abschnitt-leer{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--a-4);margin:var(--a-4) 0 0;padding:var(--a-2) 0;border-top:1px solid var(--raster)}
+.abschnitt-leer>h2{flex:0 1 auto;min-width:200px;margin:0;color:var(--tinte-2)}
+.abschnitt-leer>p.keine{flex:1 1 320px;min-width:0;margin:0}
+.abschnitt-leer+.abschnitt-leer{margin-top:0}
+/* Filter nach einer Spalte (app.js, spaltenfilterEinrichten): Knöpfe mit der Zahl je Wert. Gedrückt heisst umgekehrt, wie jeder Filter */
+.spaltenfilter{display:flex;flex-wrap:wrap;gap:6px;margin:var(--a-3) 0 var(--a-2)}
+.filter-zahl{margin-left:2px;font-variant-numeric:tabular-nums;color:var(--gedaempft)}
+button[aria-pressed="true"] .filter-zahl{color:inherit}
+/* Rohdatei: die Prüfung als Zustandsmarke im Seitenkopf, der Kopf des Eintrags zugeklappt, dann sofort der Inhalt */
+p.roh-kennzeile{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-2)}
+details.rohkopf{margin:0 0 var(--a-2)}
+details.rohkopf>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
+details.rohkopf>dl.felder{margin-top:var(--a-2)}
+details.rohkopf+h2{margin-top:var(--a-4)}
+/* Fallübersicht: die Kernaussagen, je eine Zeile Text, darunter die Sicherheit als Art-Marke und die Verweise auf die Befunde */
+ul.kernaussagen-liste{margin:var(--a-2) 0 var(--a-2);padding:0;list-style:none;border-top:1px solid var(--raster)}
+ul.kernaussagen-liste>li{margin:0;padding:var(--a-2) 0;border-bottom:1px solid var(--raster)}
+p.ka-text{margin:0;max-width:72ch}
+p.ka-zeile{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-3);margin:var(--a-1) 0 0}
+.ka-verweise .beleg+.beleg{margin-left:var(--a-1)}
+section.kernaussagen>p.leer{text-align:left}
+
 /* ---------- Bewegung und Kontrastmodus ---------- */
 /* Auch die Punkte, die «läuft» anzeigen, und der Ladebalken stehen still: Sie sind ::before, und * allein erreicht sie nicht (bis zum 30.11.2026 pulsierten sie weiter) */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -531,6 +582,26 @@ dl.sitzung-felder{max-width:980px}
   table[data-name="Rohdaten"] td:nth-child(5) .mono{line-break:anywhere}
   /* Der Name des Werkzeugs ist kurz und steht auf einer Zeile. Bis zum 30.11.2026 brach er mitten im Wort um («abuseipdb_pr» / «uefen») */
   table[data-name="Rohdaten"] td:nth-child(3) .mono{white-space:nowrap}
+  /* Indikatoren auf Papier: sieben Spalten auf der Breite einer A4-Seite, in kleinerer Schrift. Der Wert verlangt hier nur 20 Zeichen Breite und bricht
+     um, Nummer und Bewertung nicht. Am 01.12.2026 war die Liste in der Druckansicht 834 px breit, 146 px breiter als die Seite */
+  table[data-name="Indikatoren"]{font-size:11px;line-height:15px}
+  table[data-name="Indikatoren"] td,table[data-name="Indikatoren"] th{padding-right:var(--a-2)}
+  table[data-name="Indikatoren"] td:nth-child(4){min-width:20ch}
+  table[data-name="Indikatoren"] td .mono{font-size:10px;line-height:14px}
+  table[data-name="Indikatoren"] td .marke{font-size:10px}
+  /* Mit jeder üblichen Schrift auf der Seite, auch wenn eine Bildlaufleiste 15 px nimmt. In der CI (DejaVu Sans statt Inter, Bildlaufleiste) war die
+     Liste nach dem Eintrag oben noch 691 px breit, Platz hatte sie 673 px: Rolle und Herkunft hielten je ihr längstes Wort ganz, und ein längeres
+     Wort aus einem echten Fall («Kryptowährungsdienstleistungsanbieter») hätte die Tabelle beliebig verbreitert. Jetzt sind beide Spalten mindestens 11.5em breit
+     (126 px): «Erpresserschreibens» und «Namensauflösungen», die längsten Wörter des Musterfalls, stehen darin auch in DejaVu Sans ganz. Nur ein
+     längeres Wort bricht um, wo es muss. Der Kopf «Protokolleinträge» trennt mit Trennstrich nach «Protokoll» (weiches Trennzeichen, oben am
+     Bildschirm ausgeschaltet): allein er machte die Spalte bis 126 px breit, ihre Zellen sind Zahlen. Gemessen am 01.12.2026, kleinste Breite der
+     Liste: DejaVu Sans 651 px, Inter 635 px, Liberation Sans 608 px */
+  table[data-name="Indikatoren"] th{hyphens:manual}
+  table[data-name="Indikatoren"] td:nth-child(5),table[data-name="Indikatoren"] td:nth-child(6){min-width:11.5em;overflow-wrap:anywhere}
+  /* Auf Papier darf die Zeit der Quelle wieder umbrechen: Die Seite ist schmaler als der Bildschirm, und eine Spalte, die sie zusammenhält, schiebt
+     die Tabelle über den Rand. Beim Bau am 01.12.2026 gemessen, als Datum und Uhrzeit noch in einem Stück standen: im Datenblatt I-07 des Musterfalls
+     die Tabelle «Einträge» 56 px über den Rand der Druckansicht */
+  .orig>.zusammen{white-space:normal}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
   .rapport-rahmen.seitlich{display:block}
