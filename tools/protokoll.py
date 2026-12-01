@@ -360,6 +360,10 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
         # Der abgebrochene Zug eines Subagenten (StopFailure mit seiner Kennung): In der Probe vom 01.12.2026 (Claude Code 2.1.333) kam
         # danach kein SubagentStop. Bei einem Subagenten im Hintergrund kommt das Ergebnis des Aufrufs (async_launched), bevor er abbricht
         fehlstopps = {str(z["agent_id"]): z for z in zeilen if z.get("ereignis") == "StopFailure" and z.get("agent_id") and z.get("abbruch")}
+        # Ein Auftrag, den Claude Code gestoppt hat: Kein Hook erfährt davon (Lauf 2 der Probe vom 01.12.2026, Claude Code 2.1.333). Die
+        # Oberfläche sieht es in der Ausgabe von Claude Code und hält es mit der Kennung des Auftrags fest (Nachtrag 2 zu Paket AA)
+        gestoppt = {str(z["tool_use_id"]): z for z in zeilen
+                    if z.get("ereignis") == "Oberflaeche" and isinstance(z.get("auftrag_ende"), dict) and z.get("tool_use_id")}
         effort_je: dict[str, list[str]] = {}
         eigene: list[dict] = []
         wartend: dict[str, list[dict]] = {}
@@ -433,13 +437,16 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
             fehlstopp = fehlstopps.get(str(a.get("agent_id") or "")) if a.get("agent_id") else None
             abbruch = (stop or {}).get("abbruch") or erg.get("abbruch") or (fehlstopp or {}).get("abbruch")
             asynchron = erg.get("status") == "async_launched"
+            ende = gestoppt.get(str(a.get("tool_use_id") or ""))
             # Claude Code ist ausgewichen: Geantwortet hat ein anderes Modell als verlangt (etwa weil das verlangte nicht freigeschaltet ist),
             # oder es wechselte mitten im Lauf
             a["abweichung"] = bool(verwendet and a.get("modell") and (a["modell"] not in verwendet or len(verwendet) > 1))
-            # «abgewiesen»: Claude Code hat den Start abgewiesen (Nutzungsguthaben), der Subagent hat nie gearbeitet
+            # «abgewiesen»: Claude Code hat den Start abgewiesen (Nutzungsguthaben), der Subagent hat nie gearbeitet. «gestoppt»: Claude Code
+            # hat ihn mitten in der Arbeit beendet, laut Oberfläche. Das geht «beendet» vor: Ein Ende, das ein Hook danach meldete, wäre der Stopp
             a.update({"verwendet": verwendet, "modell_beleg": beleg, "effort_verwendet": efforts, "abbruch": abbruch,
+                      "gestoppt": {**ende["auftrag_ende"], "zeit_utc": ende.get("zeit_utc")} if ende else None,
                       "ausgang": ("abgewiesen" if (abbruch or {}).get("art") == "guthaben" else "abgebrochen") if abbruch
-                      else "beendet" if stop or (a["abgeschlossen"] and not asynchron) else "offen"})
+                      else "gestoppt" if ende else "beendet" if stop or (a["abgeschlossen"] and not asynchron) else "offen"})
             if a.get("agent_id"):
                 agenten[str(a["agent_id"])] = {
                     "modell": verwendet[-1] if verwendet else a.get("modell"), "modell_art": "verwendet" if verwendet else "verlangt",
@@ -617,6 +624,15 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
                 ausgang = (f"<span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>⊘ nicht gestartet</span> "
                            f"{esc(modellwerkzeug.ARTEN['guthaben'])}. {esc(ab.get('grund') or modellwerkzeug.GUTHABEN_GRUND)}"
                            + (f" Meldung von Claude Code: «{esc(ab.get('meldung'))}»" if ab.get("meldung") else ""))
+            elif a["ausgang"] == "gestoppt":
+                g = a.get("gestoppt") or {}
+                status = f"Status laut Claude Code: {', '.join(g.get('status') or [])}. " if g.get("status") else ""
+                am = f"am {lokal(g.get('zeit_utc'))} " if g.get("zeit_utc") else ""
+                ausgang = (f"<span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>■ gestoppt</span> "
+                           + esc((f"Mit dem Anhalten der Ermittlung {am}gestoppt" if g.get("anlass") == "angehalten" else
+                                  f"Claude Code hat den Auftrag {am}gestoppt")
+                                 + f", bevor er fertig war. {status}Der Subagent hat seine Arbeit nicht abgeschlossen. "
+                                 "Festgehalten hat das die Oberfläche, die die Ausgabe von Claude Code las: Ein Hook erfährt davon nichts."))
             elif a["ausgang"] == "beendet":
                 ausgang = "<span class='marke'><span class='punkt' style='background:var(--gut)'></span>✓ beendet</span>"
             else:
@@ -640,7 +656,8 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
     # Derselbe Auftrag noch einmal auf demselben Modell, nach einem Abbruch seines vorigen Versuchs (der Hook verknüpft sie über vorher_nr):
     # nach einer Abweisung der Ausweg, wenn der Sachbearbeiter die Sitzung umgestellt hat (Skill ermittlung, «Modelle und Effort», Ziff. 6)
     wiederholt = {(a["sitzung"], a.get("vorher_nr")): a for a in mz["auftraege"] if a.get("vorher_nr") and not a.get("rueckfall")}
-    ausgang_wort = {"beendet": "beendet", "abgebrochen": "abgebrochen", "abgewiesen": "wieder abgewiesen", "offen": "ohne Ende im Protokoll"}
+    ausgang_wort = {"beendet": "beendet", "abgebrochen": "abgebrochen", "abgewiesen": "wieder abgewiesen", "gestoppt": "gestoppt",
+                    "offen": "ohne Ende im Protokoll"}
 
     def in_worten(a: dict) -> str:
         """Nach einer Abweisung wegen Nutzungsguthaben: was geschah, in Worten. Sonst nichts. «Auf dem Modell der Sitzung» steht nur,
@@ -653,7 +670,7 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
         auf = a["rueckfall"].get("auf")
         schluessel = (a["sitzung"], a.get("nr"))
         eingestellt, zuletzt = (mz.get("eingestellt_bei") or {}).get(schluessel), mz["haupt_bei"].get(schluessel)
-        gelaufen = a["ausgang"] in ("beendet", "abgebrochen")
+        gelaufen = a["ausgang"] in ("beendet", "abgebrochen", "gestoppt")
         if gleich(auf, eingestellt) or gleich(auf, zuletzt):
             folge = (f"Deshalb lief derselbe Auftrag auf dem Modell der Sitzung ({name(auf)})." if gelaufen
                      else f"Deshalb wurde derselbe Auftrag auf dem Modell der Sitzung ({name(auf)}) neu verlangt.")

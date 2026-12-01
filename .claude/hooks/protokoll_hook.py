@@ -520,6 +520,18 @@ def main() -> int:
         # Der Server der Oberfläche ruft dafür diesen Hook auf. So bleibt das Sitzungsprotokoll in einer Hand.
         eintrag.update({"agent": "sachbearbeiter", "weg": "Oberfläche", "schritt": kuerzen(str(ereignis.get("schritt") or "")),
                         "angabe": kuerzen(str(ereignis.get("angabe") or ""))})
+        ende = ereignis.get("auftrag_ende")
+        if isinstance(ende, dict):
+            # Claude Code hat einen Auftrag an einen Subagenten gestoppt, und kein Hook hat davon erfahren (gesehen am 01.12.2026 mit
+            # Claude Code 2.1.333: kein SubagentStop, kein StopFailure). Die Oberfläche sah es in der Ausgabe von Claude Code
+            # (task_updated, task_notification) und meldet es mit der Kennung des Auftrags: So nennt das Ermittlungsprotokoll den Ausgang
+            # beim Auftrag (Abschnitt 6). Gestoppt hat Claude Code, nicht der Sachbearbeiter
+            eintrag["agent"] = "Claude Code"
+            stati = [ende["status"]] if isinstance(ende.get("status"), str) else ende.get("status") if isinstance(ende.get("status"), list) else []
+            eintrag["auftrag_ende"] = {"status": [str(s)[:40] for s in stati if isinstance(s, str)][:4],
+                                       "anlass": "angehalten" if ende.get("anlass") == "angehalten" else "claude_code"}
+            if isinstance(ereignis.get("tool_use_id"), str):
+                eintrag["tool_use_id"] = ereignis["tool_use_id"][:120]
     if art in ("Elicitation", "ElicitationResult"):
         # Ein MCP-Server (Robin) stellt dem Sachbearbeiter selbst eine Frage, etwa nach dem Untersuchungsbereich. Frage und
         # Antwort gehören ins Protokoll: Die Antwort bestimmt, was der Server danach tut.

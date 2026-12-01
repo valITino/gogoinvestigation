@@ -1914,6 +1914,18 @@ def _():
     assert r.returncode == 0 and json.loads(r.stdout)["agent_model"] == "opus", r.stdout[:300]
     r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "naechstes", "erfunden", "--nach", fable], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 2 and "unbekannt" in r.stderr
+    # Nur der Eintrag einer Aufgabe, ohne Pipe: In Lauf 2 der echten Probe vom 01.12.2026 holte die Führung das Modell der Gegenprüfung mit
+    # «plan --analysten claude-opus-5-5 | python3 -c …», und der zusammengesetzte Befehl brauchte eine Zustimmung. Die Werte sind die der Probe
+    r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan", "--aufgabe", "gegenpruefer", "--analysten", opus],
+                       capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
+    eintrag = json.loads(r.stdout)
+    assert r.returncode == 0 and {k: eintrag[k] for k in ("aufgabe", "titel", "wer", "art", "modell", "name", "effort", "zugeteilt", "zugeteilter_effort", "rueckfall",
+                                                          "agent_model")} == \
+        {"aufgabe": "gegenpruefer", "titel": "Gegenprüfung", "wer": "gegenpruefer", "art": "agent", "modell": "claude-fable-5-2", "name": "Fable 5.2",
+         "effort": "xhigh", "zugeteilt": "claude-opus-5-5", "zugeteilter_effort": "xhigh", "rueckfall": True, "agent_model": "fable"}, r.stdout[:600]
+    assert eintrag == next(x for x in modellwerkzeug.plan(z, [fable, opus, sonnet], [opus]) if x["aufgabe"] == "gegenpruefer"), "derselbe Eintrag wie im ganzen Plan"
+    r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan", "--aufgabe", "erfunden"], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 2 and "unbekannt" in r.stderr and not r.stdout.strip(), (r.returncode, r.stdout[:200])
     # Wie unter Windows: Python schreibt in eine Pipe mit der Kodierung des Systems (cp1252), die den Pfeil «→» des Plans nicht kennt.
     # Das Werkzeug stellt seine Ausgabe selbst auf UTF-8 (am 30.11.2026 brach es in der CI unter Windows ohne Ausgabe ab)
     for befehl in (["plan"], ["naechstes", "blockchain-analyst", "--nach", fable], ["zeigen"]):
@@ -1930,7 +1942,9 @@ def _():
         "die Führung braucht den Plan ohne Rückfrage"
     skill = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
     for stueck in ("python3 tools/modelle.py plan", "python3 tools/modelle.py naechstes", "Modellwechsel:", "agent_effort", "--analysten",
-                   "wechsel_zeile", "There's an issue with the selected model", "Modell nicht verfügbar"):
+                   "wechsel_zeile", "There's an issue with the selected model", "Modell nicht verfügbar",
+                   "`python3 tools/modelle.py plan --aufgabe gegenpruefer --analysten <Modelle, auf denen die Analysten gearbeitet haben>`",
+                   "Filtere die Ausgabe nicht mit einer Pipe"):
         assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
     assert "kein Modell an" not in skill, "der alte Satz «Gib beim Start eines Subagenten kein Modell an» gilt nicht mehr"
     anleitung = " ".join(lesen(REPO / "CLAUDE.md").split())
@@ -12538,6 +12552,11 @@ def _():
     # Das Geheimnis steht nicht in der Umgebung der Sitzung, nicht in ihren Argumenten und nicht in der Konfiguration ihres MCP-Servers
     alles = json.dumps(merk, ensure_ascii=False)
     assert b.geheimnis not in alles and u["startcode"] not in alles and "CLAUDECODE" not in merk["umgebung"] and merk["umgebung"]["CLAUDE_PROJECT_DIR"] == str(PROJEKT)
+    # Aufträge im Hintergrund stoppt Claude Code nicht nach einer Frist (Lauf 2 der echten Probe vom 01.12.2026: nach 10 Minuten), es sei denn,
+    # der Sachbearbeiter hat die Frist selbst gesetzt. Lange Rückfragen dürfen warten
+    frist = os.environ.get(ui_sitzung.HINTERGRUND_FRIST, "").strip() or "0"
+    assert (merk["umgebung"].get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"), merk["umgebung"].get("MCP_TOOL_TIMEOUT")) == (frist, str((30 * 60 + 120) * 1000)), \
+        {k: merk["umgebung"].get(k) for k in ("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "MCP_TOOL_TIMEOUT")}
     assert set(merk["konfiguration"]["mcpServers"]) == {"oberflaeche"} and not ui_bedienung.innerhalb(Path(argv[argv.index("--mcp-config") + 1]))
     # Der «Agent» in der Sitzung hat versucht, sich selbst eine Freigabe zu erteilen, einen Beleg zu erfassen und seine Rückfrage selbst zu beantworten: abgewiesen
     assert merk["versuche"] == {"ohne": 403, "karte": 403, "anmelden": 403, "beleg": 403, "antworten": 403}, merk["versuche"]
@@ -12834,6 +12853,218 @@ def _():
     assert "--model" not in lesen(PROJEKT / "tools" / "ui" / "sitzung.py").replace('"--model", "--fallback-model"', "")
     skill = lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md")
     assert ui_sitzung.VORGABEN_KOPF.split(" (")[0] in skill and "keine Freigabe" in skill, "der Skill /ermittlung muss wissen, was Vorgaben aus der Oberfläche sind und was sie nicht dürfen"
+
+
+# Aus Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5, Befehl wie in der Oberfläche: claude -p "/ermittlung …"
+# --output-format stream-json --verbose). Die Werte stehen wörtlich so im Verlauf (stream-json), am Fehlerkanal und im Sitzungsprotokoll der Probe
+PROBE2_SITZUNG = "3df85556-84d1-49a3-9dd4-eaf62ca81609"
+PROBE2_FEHLERKANAL = ('Background tasks still running 10m after the last turn (subagent "Befunde PROBE-AA-01 (Opus)"); stopping them. '
+                      "Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.")
+PROBE2_LIMIT = ("Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model to continue. "
+                "(error type rate_limit, HTTP 429, request id {}, model sent to the API: claude-fable-5-2)")
+PROBE2_ASYNC = ("Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId "
+                "below, into a user-facing reply.)\nagentId: {}")
+
+
+@test("Oberfläche, Aufträge im Hintergrund (Lauf 2 der echten Probe vom 01.12.2026, Claude Code 2.1.333): Die Sitzung bekommt "
+      "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0, sonst stoppt Claude Code einen Subagenten 10 Minuten nach dem letzten Zug der Führung. "
+      "Einen eigenen Wert des Sachbearbeiters lässt sie stehen")
+def _():
+    f = ui_sitzung.HINTERGRUND_FRIST
+    # Die Variable, die Claude Code in seiner Meldung am Fehlerkanal nennt, und der Wert, mit dem es ohne Frist wartet (wörtlich aus Lauf 2)
+    assert f == "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" and f"Set {f}=0 to wait indefinitely." in PROBE2_FEHLERKANAL
+    basis = {"PATH": "/usr/bin", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "ANTHROPIC_API_KEY": "sk-test-0001"}
+    umg = ui_sitzung.sitzungs_umgebung(basis)
+    assert (umg[f], umg["MCP_TOOL_TIMEOUT"], umg["CLAUDE_PROJECT_DIR"]) == ("0", str((ui_sitzung.WARTEZEIT + 120) * 1000), str(PROJEKT)), umg
+    assert "CLAUDECODE" not in umg and "CLAUDE_CODE_ENTRYPOINT" not in umg and (umg["PATH"], umg["ANTHROPIC_API_KEY"]) == ("/usr/bin", "sk-test-0001")
+    assert f not in basis, "die Umgebung der Oberfläche selbst bleibt unverändert"
+    # Ein eigener Wert des Sachbearbeiters bleibt, auch eine Frist. Leer gilt als nicht gesetzt: Claude Code nähme sonst seine 10 Minuten
+    for eigen, erwartet in (("3600000", "3600000"), ("600000", "600000"), ("0", "0"), ("", "0"), ("  ", "0")):
+        assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == erwartet, (eigen, erwartet)
+    # Ohne Angabe gilt die Umgebung des Prozesses, wie beim Start der Sitzung
+    alt = os.environ.pop(f, None)
+    try:
+        assert ui_sitzung.sitzungs_umgebung()[f] == "0"
+        os.environ[f] = "1200000"
+        assert ui_sitzung.sitzungs_umgebung()[f] == "1200000"
+    finally:
+        os.environ.pop(f, None)
+        if alt is not None:
+            os.environ[f] = alt
+    # Der Start nimmt diese Umgebung. Was beim Programm ankommt, das Claude Code spielt, prüft der Test «Bedienung, Ermittlung und Chat»
+    quelltext = lesen(PROJEKT / "tools" / "ui" / "sitzung.py")
+    assert quelltext.count("umgebung = sitzungs_umgebung()") == 1 and "env=umgebung" in quelltext
+    readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
+    for text_, stueck in ((readme, "Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
+                          (readme, "Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert"),
+                          (doku, "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
+                          (doku, "Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt")):
+        assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+
+
+@test("Oberfläche und Ermittlungsprotokoll an Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Ein Auftrag, den Claude Code "
+      "stoppt oder abbricht, steht im Chat und bei «Wer arbeitet woran», ein Stopp auch im Sitzungsprotokoll und in Abschnitt 6. Ein Auftrag "
+      "im Hintergrund heisst nicht «abgeschlossen», bevor er es ist")
+def _():
+    from html import unescape as html_unescape
+    from tools.ui import formulare as ui_formulare
+    u = bedien_vorbereiten()
+    b, port = u["b"], u["port"]
+    opus = einrichten.MODELLE["opus"]
+    zt = protokollwerkzeug.zuteilung_laden()
+    fall = robin_fall("PROBE-AA-01").name
+    sid = PROBE2_SITZUNG
+    haupt = {"session_id": sid, "transcript_path": probe_verlauf("haupt-opus", opus)}
+    rf_fable, rf_opus, inf_fable, inf_opus = ("toolu_01Y8jMpFY2JUvUuZr4qi8V7Z", "toolu_0146a21yCZXjKAgZxruNNpcY", "toolu_01E8u5iWyjViVcLxwAxca3qZ",
+                                              "toolu_0139KdpDPGZ3SCJX5zPrYY6E")
+    auftrag_rf = {"description": "Befunde PROBE-AA-01 (Opus)", "subagent_type": "rapportfuehrer", "model": "opus", "effort": "xhigh", "run_in_background": False,
+                  "prompt": "Modellwechsel: Fable 5.2 → Opus 5.5. Grund: You've hit your Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent "
+                            "to the API: claude-fable-5-2)\n\nFall: PROBE-AA-01 (Probe des Arbeitsplatzes, erfundener Fall)."}
+    # Was der Sitzungs-Hook in Lauf 2 zum gestoppten rapportfuehrer sah: Start, Subagent, Ergebnis «async_launched» nach 120013 ms. Danach nichts
+    for e in ({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": rf_opus, "tool_input": auftrag_rf, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStart", "agent_type": "rapportfuehrer", "agent_id": "a879e7c2658f7fe57"},
+              {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": rf_opus, "tool_input": auftrag_rf, "duration_ms": 120013,
+               "tool_response": {"status": "async_launched", "agentId": "a879e7c2658f7fe57", "resolvedModel": opus}, "effort": {"level": "medium"}}):
+        assert hook("protokoll_hook.py", {**haupt, **e})[0] == 0, e
+    vorher = protokollwerkzeug.modelle_auswerten(jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl"))
+    assert [a["ausgang"] for a in vorher["auftraege"]] == ["offen"], "so stand es in Lauf 2: «ohne Ende im Protokoll»"
+
+    def agent(kennung: str, eingabe: dict, **mehr) -> dict:
+        return {"type": "assistant", "session_id": sid, "parent_tool_use_id": None, "message": {"model": opus, "content": [
+            {"type": "tool_use", "id": kennung, "name": "Agent", "input": eingabe}]}, **mehr}
+
+    def ergebnis(kennung: str, inhalt: object, **mehr) -> dict:
+        return {"type": "user", "session_id": sid, "parent_tool_use_id": None, "message": {"role": "user", "content": [
+            {"tool_use_id": kennung, "type": "tool_result", "content": inhalt, **({"is_error": True} if mehr.pop("fehler", False) else {})}]}, **mehr}
+
+    def system(art: str, **felder) -> dict:
+        return {"type": "system", "subtype": art, "session_id": sid, **felder}
+    fehler_rf, fehler_inf = PROBE2_LIMIT.format("req_011ChakNcG5SdhbqaF8pjZE5"), PROBE2_LIMIT.format("req_011Chak4m8d5igzfQihLRHy4")
+    s = ui_sitzung.Sitzung(b, fall, port)
+    for e in (
+            # infrastruktur-analyst auf Fable 5.2, im Hintergrund: gestartet, dann am Nutzungslimit gescheitert
+            agent(inf_fable, {"subagent_type": "infrastruktur-analyst", "model": "fable", "description": "Infrastruktur PROBE-AA-01", "run_in_background": True,
+                              "effort": "high"}),
+            system("task_started", task_id="a816770792aa00b90", run_id="0mx4h5wvi-64cfb859", tool_use_id=inf_fable, description="Infrastruktur PROBE-AA-01",
+                   subagent_type="infrastruktur-analyst", is_backgrounded=True, spawn_depth=1, task_type="local_agent"),
+            ergebnis(inf_fable, [{"type": "text", "text": PROBE2_ASYNC.format("a816770792aa00b90")}],
+                     tool_use_result={"isAsync": True, "status": "async_launched", "agentId": "a816770792aa00b90", "description": "Infrastruktur PROBE-AA-01",
+                                      "resolvedModel": "claude-fable-5-2"}),
+            system("task_updated", task_id="a816770792aa00b90", run_id="0mx4h5wvi-64cfb859", patch={"status": "failed", "end_time": 1796116121554, "error": fehler_inf}),
+            system("task_notification", task_id="a816770792aa00b90", run_id="0mx4h5wvi-64cfb859", tool_use_id=inf_fable, status="failed", summary=fehler_inf),
+            # derselbe Auftrag auf Opus 5.5, im Hintergrund: gestartet, fertig
+            agent(inf_opus, {"subagent_type": "infrastruktur-analyst", "model": "opus", "description": "Infrastruktur PROBE-AA-01 (Opus)",
+                             "run_in_background": True, "effort": "xhigh"}),
+            system("task_started", task_id="a35d0f4d23124abe0", run_id="0mx4h6ft5-1b797493", tool_use_id=inf_opus, description="Infrastruktur PROBE-AA-01 (Opus)",
+                   subagent_type="infrastruktur-analyst", is_backgrounded=True, spawn_depth=1, task_type="local_agent"),
+            ergebnis(inf_opus, [{"type": "text", "text": PROBE2_ASYNC.format("a35d0f4d23124abe0")}],
+                     tool_use_result={"isAsync": True, "status": "async_launched", "agentId": "a35d0f4d23124abe0", "description": "Infrastruktur PROBE-AA-01 (Opus)",
+                                      "resolvedModel": opus}),
+            system("task_updated", task_id="a35d0f4d23124abe0", run_id="0mx4h6ft5-1b797493", patch={"status": "completed", "end_time": 1796116248594}),
+            system("task_notification", task_id="a35d0f4d23124abe0", run_id="0mx4h6ft5-1b797493", tool_use_id=inf_opus, status="completed",
+                   summary="**BEFUNDMELDUNG Infrastruktur-Analyst · Fall PROBE-AA-01**"),
+            # rapportfuehrer auf Fable 5.2, im Vordergrund: am Nutzungslimit gescheitert. Die Meldungen kommen vor dem Ergebnis des Aufrufs
+            agent(rf_fable, {"subagent_type": "rapportfuehrer", "model": None, "description": "Befunde PROBE-AA-01", "run_in_background": False, "effort": "high"}),
+            system("task_started", task_id="a53d6988de4d46e3e", run_id="0mx4hb3ps-038125a0", tool_use_id=rf_fable, description="Befunde PROBE-AA-01",
+                   subagent_type="rapportfuehrer", is_backgrounded=False, spawn_depth=1, task_type="local_agent"),
+            system("task_updated", task_id="a53d6988de4d46e3e", run_id="0mx4hb3ps-038125a0", patch={"status": "failed", "end_time": 1796116363642, "error": fehler_rf}),
+            system("task_notification", task_id="a53d6988de4d46e3e", run_id="0mx4hb3ps-038125a0", tool_use_id=rf_fable, status="failed", summary=fehler_rf),
+            ergebnis(rf_fable, fehler_rf, fehler=True, tool_use_result=f"Error: {fehler_rf}"),
+            # rapportfuehrer auf Opus 5.5, im Vordergrund. Nach etwa zwei Minuten verschiebt ihn Claude Code selbst in den Hintergrund
+            agent(rf_opus, auftrag_rf),
+            system("task_started", task_id="a879e7c2658f7fe57", run_id="0mx4hbc9d-02363275", tool_use_id=rf_opus, description="Befunde PROBE-AA-01 (Opus)",
+                   subagent_type="rapportfuehrer", is_backgrounded=False, spawn_depth=1, task_type="local_agent"),
+            {"type": "assistant", "session_id": sid, "parent_tool_use_id": rf_opus, "message": {"model": opus, "content": [
+                {"type": "tool_use", "id": "toolu_rf_lesen", "name": "Read", "input": {"file_path": f"faelle/{fall}/fall.json"}}]}},
+            system("task_updated", task_id="a879e7c2658f7fe57", run_id="0mx4hbc9d-02363275", patch={"is_backgrounded": True}),
+            ergebnis(rf_opus, [{"type": "text", "text": PROBE2_ASYNC.format("a879e7c2658f7fe57")}],
+                     tool_use_result={"isAsync": True, "status": "async_launched", "agentId": "a879e7c2658f7fe57", "description": "Befunde PROBE-AA-01 (Opus)",
+                                      "resolvedModel": opus}),
+            # Ein Befehl im Hintergrund ist kein Auftrag an einen Subagenten (nicht aus der Probe: Claude Code führt auch solche als Aufgabe)
+            system("task_started", task_id="b-befehl-1", tool_use_id="toolu_befehl", description="sleep", task_type="local_bash"),
+            system("task_updated", task_id="b-befehl-1", patch={"status": "failed", "error": "exit 1"}),
+            # 10 Minuten nach dem letzten Zug der Führung: gestoppt
+            system("task_updated", task_id="a879e7c2658f7fe57", run_id="0mx4hbc9d-02363275", patch={"status": "killed", "end_time": 1796117106072}),
+            system("task_notification", task_id="a879e7c2658f7fe57", run_id="0mx4hbc9d-02363275", tool_use_id=rf_opus, status="stopped",
+                   summary="Befunde PROBE-AA-01 (Opus)"),
+            {"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "num_turns": 16,
+             "result": "Die Neustarts auf Opus 5.5 laufen. Ich warte auf die beiden Befundmeldungen."}):
+        s.ereignis(e)
+    verlauf = [(z["wer"], z["art"], z["text"]) for z in s.verlauf]
+    gestoppt_ = ("Claude Code hat den Auftrag «Befunde PROBE-AA-01 (Opus)» gestoppt, bevor er fertig war (Status laut Claude Code: killed, stopped). Der "
+                 "Subagent hat seine Arbeit nicht abgeschlossen, und seine Rückmeldung an die Ermittlung fehlt. Einen Grund nennt Claude Code, wenn "
+                 "überhaupt, am Fehlerkanal (Fehlerprotokoll).")
+    im_hintergrund = "arbeitet im Hintergrund weiter. Claude Code meldet, wenn der Auftrag zu Ende ist."
+    erwartet = [("hauptsitzung", "auftrag", "beauftragt infrastruktur-analyst: Infrastruktur PROBE-AA-01"),
+                ("infrastruktur-analyst", "auftrag", im_hintergrund),
+                ("infrastruktur-analyst", "fehler", f"Claude Code hat den Auftrag «Infrastruktur PROBE-AA-01» abgebrochen (Status laut Claude Code: failed): {fehler_inf}"),
+                ("hauptsitzung", "auftrag", "beauftragt infrastruktur-analyst: Infrastruktur PROBE-AA-01 (Opus)"),
+                ("infrastruktur-analyst", "auftrag", im_hintergrund),
+                ("infrastruktur-analyst", "auftrag", "hat seinen Auftrag abgeschlossen."),
+                ("hauptsitzung", "auftrag", "beauftragt rapportfuehrer: Befunde PROBE-AA-01"),
+                ("rapportfuehrer", "fehler", f"Claude Code hat den Auftrag «Befunde PROBE-AA-01» abgebrochen (Status laut Claude Code: failed): {fehler_rf}"),
+                ("hauptsitzung", "auftrag", "beauftragt rapportfuehrer: Befunde PROBE-AA-01 (Opus)"),
+                ("rapportfuehrer", "schritt", f"Datei lesen: faelle/{fall}/fall.json"),
+                ("rapportfuehrer", "auftrag", im_hintergrund),
+                ("rapportfuehrer", "fehler", gestoppt_),
+                ("hauptsitzung", "claude", "Die Neustarts auf Opus 5.5 laufen. Ich warte auf die beiden Befundmeldungen."),
+                ("oberfläche", "oberflaeche", "Der Auftrag ist zu Ende.")]
+    assert verlauf == erwartet, "\n".join(map(str, verlauf))
+    assert all(z.get("wichtig") for z in s.verlauf if z["art"] == "fehler"), "ein Stopp und ein Abbruch sind hervorgehoben"
+    # «Wer arbeitet woran»: Der Stopp bleibt stehen, auch nach dem Ende der Sitzung
+    stand_ = s.als_dict()
+    assert {w["name"]: w["stand"] for w in stand_["wer"]} == {"hauptsitzung": "fertig", "infrastruktur-analyst": "fertig", "rapportfuehrer": "gestoppt"}, stand_["wer"]
+    assert "gestoppt" in Seite(ui_formulare.wer_tafel(stand_)).text
+    # Im Sitzungsprotokoll steht der Stopp genau einmal, mit der Kennung des Auftrags, von «Claude Code», über die Oberfläche
+    zeilen = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl")
+    stopps = [z for z in zeilen if z.get("ereignis") == "Oberflaeche" and z.get("schritt") == "Auftrag gestoppt"]
+    assert len(stopps) == 1 and (stopps[0]["agent"], stopps[0]["weg"], stopps[0]["tool_use_id"], stopps[0]["auftrag_ende"], stopps[0]["fall"]) == \
+        ("Claude Code", "Oberfläche", rf_opus, {"status": ["killed"], "anlass": "claude_code"}, fall), stopps
+    assert stopps[0]["angabe"] == "rapportfuehrer: Auftrag «Befunde PROBE-AA-01 (Opus)» (Status laut Claude Code: killed)", stopps[0]["angabe"]
+    assert not [z for z in zeilen if z.get("auftrag_ende") and z.get("tool_use_id") != rf_opus], "einen Abbruch hält der Hook selbst fest, die Oberfläche nicht"
+    # Abschnitt 6: «gestoppt» statt «ohne Ende im Protokoll»
+    mz = protokollwerkzeug.modelle_auswerten(zeilen)
+    (a,) = mz["auftraege"]
+    assert (a["tool_use_id"], a["ausgang"], a["gestoppt"]["status"], a["gestoppt"]["anlass"]) == (rf_opus, "gestoppt", ["killed"], "claude_code"), a
+    text = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(mz, zt, zeilen))).split())
+    assert re.search(r"■ gestoppt Claude Code hat den Auftrag am \d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d gestoppt, bevor er fertig war\. Status laut Claude Code: "
+                     r"killed\. Der Subagent hat seine Arbeit nicht abgeschlossen\. Festgehalten hat das die Oberfläche", text) and "ohne Ende im Protokoll" not in text, text[-1500:]
+    # Abschnitt 5: der Schritt, durch Claude Code, über die Oberfläche
+    assert protokollwerkzeug.main([fall]) in (0, 1)
+    seite_ = lesen(PROJEKT / "faelle" / fall / "rapport" / "Ermittlungsprotokoll.html")
+    fuenf = html_unescape(seite_[seite_.find("<h2>5 "):seite_.find("<h2>6 ")])
+    zeile_ = [r for r in re.findall(r"<tr>.*?</tr>", fuenf, re.S) if "Oberfläche: Auftrag gestoppt" in r]
+    assert len(zeile_) == 1 and "<td>Claude Code</td>" in zeile_[0] and "über die Oberfläche" in zeile_[0], zeile_ or fuenf[-1500:]
+
+    # Ohne Meldungen zu den Aufgaben (älteres Claude Code): Ein Fehler des Aufrufs heisst nicht «abgeschlossen»
+    alt = ui_sitzung.Sitzung(b, fall, port)
+    for e in (agent("toolu_alt1", {"subagent_type": "infrastruktur-analyst", "description": "Server klaeren"}), ergebnis("toolu_alt1", fehler_inf, fehler=True),
+              agent("toolu_alt2", {"subagent_type": "malware-url-analyst", "description": "Link pruefen"}), ergebnis("toolu_alt2", "fertig")):
+        alt.ereignis(e)
+    assert [(z["wer"], z["art"], z["text"]) for z in alt.verlauf if z["art"] != "auftrag" or not z["text"].startswith("beauftragt")] == \
+        [("infrastruktur-analyst", "fehler", f"Der Auftrag endete mit einem Fehler: {fehler_inf}"), ("malware-url-analyst", "auftrag", "hat seinen Auftrag abgeschlossen.")], alt.verlauf
+    # Hält der Sachbearbeiter die Ermittlung an, ist ein gestoppter Auftrag kein Stopp von Claude Code
+    sid2 = "probe2-anhalten"
+    for e in ({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "toolu_an1", "tool_input": auftrag_rf},):
+        assert hook("protokoll_hook.py", {**haupt, "session_id": sid2, **e})[0] == 0
+    an = ui_sitzung.Sitzung(b, fall, port)
+    an.gewollt_beendet = True
+    for e in ({**agent("toolu_an1", auftrag_rf), "session_id": sid2}, system("task_started", task_id="t-an1", tool_use_id="toolu_an1", subagent_type="rapportfuehrer",
+              description="Befunde PROBE-AA-01 (Opus)", task_type="local_agent", session_id=sid2),
+              system("task_updated", task_id="t-an1", patch={"status": "killed"}, session_id=sid2)):
+        an.ereignis(e)
+    assert an.verlauf[-1]["art"] == "oberflaeche" and an.verlauf[-1]["text"] == \
+        "Mit dem Anhalten der Ermittlung endete auch der Auftrag «Befunde PROBE-AA-01 (Opus)» (Status laut Claude Code: killed).", an.verlauf[-1]
+    assert an.wer["rapportfuehrer"]["stand"] == "angehalten"
+    zeilen2 = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid2}.jsonl")
+    assert [z["auftrag_ende"] for z in zeilen2 if z.get("auftrag_ende")] == [{"status": ["killed"], "anlass": "angehalten"}], zeilen2
+    text2 = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(protokollwerkzeug.modelle_auswerten(zeilen2), zt, zeilen2))).split())
+    assert re.search(r"■ gestoppt Mit dem Anhalten der Ermittlung am [0-9.: ]+ gestoppt, bevor er fertig war\.", text2), text2[-800:]
+    # Doku
+    readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
+    for text_, stueck in ((readme, "«■ gestoppt»"), (doku, "«Claude Code hat den Auftrag … gestoppt, bevor er fertig war»"),
+                          (doku, "«arbeitet im Hintergrund weiter»")):
+        assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
 
 
 @test("Bedienung, Rückfragen in Worten: Eine Frage der Ermittlung lässt sich beantworten. Eine Zustimmung sagt, was geschieht und warum. Wendet Claude Code die Erlaubt-Liste nicht an, "

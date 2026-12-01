@@ -664,6 +664,21 @@ hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Ge
 - **Meldungen zu den Dokumenten.** Meldet die Ermittlung eine geschützte Angabe, die noch im Klartext dasteht
   (`arbeitsstand/klartext.json`), zeigt die Ansicht die Stellen: Dokument, Zeile und Art der Angabe, nie die Angabe
   selbst. Von dort führt ein Knopf zu den Akten, wo sich das Dokument nachbessern lässt (siehe «Dokument nachbessern»).
+- **Aufträge an Subagenten.** «beauftragt …» steht, wenn die Führung einen Analysten beauftragt. Arbeitet er im
+  Hintergrund weiter (so gestartet, oder Claude Code hat ihn dorthin verschoben), steht «arbeitet im Hintergrund
+  weiter», und «hat seinen Auftrag abgeschlossen» erst, wenn Claude Code das Ende meldet. Bis zum 01.12.2026 hiess schon
+  der Start im Hintergrund «abgeschlossen», ebenso ein Aufruf, der mit einem Fehler endete. Stoppt Claude Code einen
+  Auftrag oder bricht er ab, steht das hervorgehoben im Verlauf, in Worten: «Claude Code hat den Auftrag … gestoppt,
+  bevor er fertig war» oder «Claude Code hat den Auftrag … abgebrochen: …» mit der Meldung von Claude Code, dazu der
+  Status, den Claude Code nennt (`killed`, `stopped`, `failed`). Bei «Wer arbeitet woran» steht der Analyst dann auf
+  «gestoppt» oder «abgebrochen», auch nach dem Ende der Sitzung. Einen Stopp hält die Oberfläche zudem im
+  Sitzungsprotokoll fest («Auftrag gestoppt», durch «Claude Code», mit der Kennung des Auftrags): Kein Hook erfährt
+  davon, und das Ermittlungsprotokoll nennt ihn in Abschnitt 6 «■ gestoppt» statt «ohne Ende im Protokoll». Einen
+  Abbruch hält der Hook selbst fest. Endet ein Auftrag, weil der Sachbearbeiter die Ermittlung anhält, heisst es «Mit
+  dem Anhalten der Ermittlung endete auch der Auftrag …». Die Oberfläche liest dafür die Ereignisse `task_started`,
+  `task_updated` und `task_notification` aus der Ausgabe von Claude Code, wie sie Lauf 2 der Probe von Paket AA zeigte
+  (Claude Code 2.1.333, 01.12.2026). Was Claude Code als Befehl im Hintergrund führt, ist kein Auftrag und erscheint
+  so nicht.
 - **Am Ende.** Hat die Ermittlung Befunde und einen Rapport hinterlassen, erzeugt die Oberfläche Ermittlungsprotokoll,
   PDF und Datenblätter und bietet «Ergebnisse ansehen» an.
 
@@ -1187,6 +1202,13 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Und ein Subagent mit `model: "fable"` startete auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief: Die Abweisung
   kam in diesem Konto nicht, stattdessen beendete ihn das Nutzungslimit, und der Fehler des Agent-Werkzeugs nannte
   das Modell, das an die API ging. Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen.
+  Lauf 2 (01.12.2026, `/ermittlung` an einem erfundenen Fall mit demselben Befehl, am Terminal, Hauptsitzung auf
+  Opus 5.5) zeigte den Rückfall über zwei Stufen für beide Analysten und den `rapportfuehrer`: Mythos 5.2 ist hier nicht
+  freigeschaltet, also verlangte die Führung gleich Fable 5.2; Fable 5.2 war am Nutzungslimit, also startete sie
+  denselben Auftrag auf Opus 5.5 neu. Die erste Zeile jedes Neustarts nannte den Grund («Modellwechsel: Fable 5.2 →
+  Opus 5.5. Grund: You've hit your Fable limit · …»), und Abschnitt 6 des Ermittlungsprotokolls zeigte beide Stufen je
+  Auftrag. Derselbe Lauf zeigte, dass Claude Code einen Subagenten im Hintergrund nach 10 Minuten stoppt (siehe
+  «Aufträge im Hintergrund»).
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.
@@ -1211,6 +1233,19 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
 - **Anhalten und fortsetzen.** Anhalten beendet den Prozess. Claude Code bricht dabei den laufenden Schritt ab. Was bis
   dahin abgefragt wurde, steht im Protokoll. Fortsetzen nimmt dieselbe Sitzung wieder auf (`--resume`) und gibt ihr
   den Auftrag weiterzumachen.
+- **Aufträge im Hintergrund.** Im Skriptbetrieb stoppt Claude Code einen Subagenten, der im Hintergrund arbeitet,
+  10 Minuten nach dem letzten Zug der Führung. Gesehen am 01.12.2026 in Lauf 2 der Probe von Paket AA (Claude Code
+  2.1.333, derselbe Befehl wie hier, am Terminal): Claude Code verschob den `rapportfuehrer` nach etwa zwei Minuten
+  selbst in den Hintergrund, die Führung beendete ihren Zug, und zehn Minuten danach stoppte Claude Code ihn mitten in
+  der Arbeit, mit der Meldung «Background tasks still running 10m after the last turn (…); stopping them. Set
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Eine Ermittlung aus der Oberfläche hätte so jeden
+  Subagenten verloren, der länger als 10 Minuten nach dem letzten Zug der Führung arbeitet. Deshalb setzt die Oberfläche
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung der Sitzung: Sie wartet, bis ihre Aufträge fertig sind, wie
+  eine Sitzung am Terminal, die offen bleibt, bis der Sachbearbeiter sie beendet. Hier beendet er sie mit «Anhalten».
+  Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt: Er kommt von dort wie Schlüssel und
+  Anmeldung, und wer ihn setzt, will diese Grenze. Ein leerer Wert gilt als nicht gesetzt. Dass die Sitzung mit 0
+  wartet, ist im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an einem echten Lauf nicht
+  gesehen. Stoppt Claude Code trotzdem einen Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 
@@ -1302,8 +1337,11 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
 ## Grenzen
 
 - **Die Steuerung von Claude Code ist nur gegen ein Programm geprüft, das Claude Code spielt.** Mit dem echten Claude
-  Code ist weder die Form seiner JSON-Ausgabe noch der Weg der Rückfrage gesehen, und keine Ermittlung ist je aus der
-  Oberfläche gelaufen. Dasselbe gilt für den Chat: dass Vorgaben nach der Fall-ID beim Skill ankommen, dass `--resume`
+  Code ist der Weg der Rückfrage nicht gesehen, und keine Ermittlung ist je aus der Oberfläche gelaufen. Die
+  JSON-Ausgabe desselben Befehls ist seit Lauf 2 der Probe von Paket AA gesehen (01.12.2026, am Terminal): Ihr sind die
+  Ereignisse zu Aufträgen entnommen, die die Oberfläche seither liest (`task_started`, `task_updated`,
+  `task_notification`, das Ergebnis `async_launched`). Ob die Oberfläche jedes übrige Ereignis so liest, wie es dort
+  steht, ist nicht im Einzelnen geprüft. Dasselbe gilt für den Chat: dass Vorgaben nach der Fall-ID beim Skill ankommen, dass `--resume`
   mit einer Nachricht die Sitzung fortsetzt und dass die Erlaubt-Regeln für die Arbeitsdateien eines Falls greifen.
   Schalter, Antwortform der Rückfrage und die Meldung der MCP-Server beim Start folgen der Dokumentation (gelesen am
   16.11.2026). Nicht nachgelesen ist, ob die Variable `MCP_TOOL_TIMEOUT` eine Rückfrage wirklich 30 Minuten warten

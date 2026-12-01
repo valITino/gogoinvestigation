@@ -224,10 +224,11 @@ class Bedienung:
         return bool(geheimnis) and hmac.compare_digest(str(geheimnis).encode(), self.geheimnis.encode())
 
     # ---- Sitzungsprotokoll: Der Hook schreibt es, wie für jede Sitzung von Claude Code
-    def vermerken(self, fall: str, schritt: str, angabe: str = "", sitzung: str | None = None) -> None:
-        # Je Fall ein eigenes Sitzungsprotokoll der Oberfläche: Im Ermittlungsprotokoll eines Falls stehen so nur seine eigenen Schritte
-        ereignis = {"hook_event_name": "Oberflaeche", "session_id": sitzung or f"{self.sitzung}-{fall}", "cwd": str(PROJEKT), "fall": fall, "schritt": schritt,
-                    "angabe": angabe}
+    def vermerken(self, fall: str, schritt: str, angabe: str = "", sitzung: str | None = None, **weiteres) -> None:
+        # Je Fall ein eigenes Sitzungsprotokoll der Oberfläche: Im Ermittlungsprotokoll eines Falls stehen so nur seine eigenen Schritte.
+        # `weiteres`: Angaben, die der Hook für einen bestimmten Schritt liest (ein gestoppter Auftrag: tool_use_id und auftrag_ende)
+        ereignis = {**weiteres, "hook_event_name": "Oberflaeche", "session_id": sitzung or f"{self.sitzung}-{fall}", "cwd": str(PROJEKT), "fall": fall,
+                    "schritt": schritt, "angabe": angabe}
         subprocess.run([python(), "-X", "utf8", str(PROJEKT / ".claude" / "hooks" / "protokoll_hook.py")], input=json.dumps(ereignis, ensure_ascii=False),
                        cwd=str(PROJEKT), env=umgebung(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
 

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Modell und Effort je Aufgabe der Ermittlung: Zuteilung, Plan und Rückfall.
 
-    python3 tools/modelle.py plan [--analysten M,M]
+    python3 tools/modelle.py plan [--analysten M,M] [--aufgabe <Aufgabe>]
         Plan für alle Aufgaben, als JSON: welches Modell und welcher Effort, und was die Führung beim Start eines
         Subagenten mitgibt (agent_model, agent_effort, bei einem Wechsel wechsel_zeile). Ein Modell, das an diesem
         Arbeitsplatz nicht freigeschaltet ist oder sich im Aufruf nicht angeben lässt, wird übersprungen und mit Grund genannt.
+        Mit --aufgabe nur der Eintrag dieser Aufgabe (etwa gegenpruefer), ohne Pipe und Filter: In Lauf 2 der Probe vom
+        01.12.2026 holte die Führung ihn mit «plan … | python3 -c …», und dieser zusammengesetzte Befehl brauchte eine
+        Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.
     python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
         Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.
         Jede Stufe wird höchstens einmal versucht. Ohne weiteres Modell: "modell": null.
@@ -549,6 +552,7 @@ def main(argv: list[str]) -> int:
     unter = p.add_subparsers(dest="befehl", required=True)
     pl = unter.add_parser("plan")
     pl.add_argument("--analysten", default="")
+    pl.add_argument("--aufgabe", default="", help="nur der Eintrag dieser Aufgabe, etwa gegenpruefer")
     n = unter.add_parser("naechstes")
     n.add_argument("aufgabe")
     n.add_argument("--nach", required=True)
@@ -560,8 +564,14 @@ def main(argv: list[str]) -> int:
     z = laden()
     liste = freigeschaltet()
     if a.befehl == "plan":
-        print(json.dumps({"reihe": z["reihe"], "freigeschaltet": liste or "alle", "plan": plan(z, liste, _liste(a.analysten) or None)},
-                         ensure_ascii=False, indent=1))
+        eintraege = plan(z, liste, _liste(a.analysten) or None)
+        if a.aufgabe.strip():
+            if a.aufgabe.strip() not in z["aufgaben"]:
+                print(f"FEHLER: Aufgabe {a.aufgabe.strip()} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
+                return 2
+            print(json.dumps(next(p for p in eintraege if p["aufgabe"] == a.aufgabe.strip()), ensure_ascii=False, indent=1))
+        else:
+            print(json.dumps({"reihe": z["reihe"], "freigeschaltet": liste or "alle", "plan": eintraege}, ensure_ascii=False, indent=1))
     elif a.befehl == "naechstes":
         if a.aufgabe not in z["aufgaben"]:
             print(f"FEHLER: Aufgabe {a.aufgabe} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
