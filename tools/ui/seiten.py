@@ -226,7 +226,8 @@ def rohdatei_inhalt(roh: daten.Rohdatei, fall_id: str, kurz: bool = False) -> st
     """Die Rohdatei selbst: JSON als Baum, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle."""
     adresse = f"/fall/{quote(fall_id)}/datei/{quote(roh.name)}"
     if roh.form == "bild":
-        return f'<figure><img class="rohbild" src="{esc(adresse)}" alt="Bild aus den Rohdaten: {esc(roh.name)}"><figcaption>{esc(roh.name)}</figcaption></figure>'
+        return (f'<figure><img class="rohbild" src="{esc(adresse)}" alt="Bild aus den Rohdaten: {esc(roh.name)}">'
+                f'<figcaption><span class="mono">{esc(roh.name)}</span></figcaption></figure>')       # der Pfad in der Fallakte, in Festbreite
     if roh.form == "json" and not kurz:
         zaehler = [0]
         aus = baum_html(ds.baum(roh.inhalt), zaehler)
@@ -615,9 +616,36 @@ QUELLE_STAND = {      # Stand einer Quelle -> (Merkmal für den Filter, Farbe, M
     "läuft ohne Schlüssel, gedrosselt": ("bereit", "warnung", "✓ bereit, gedrosselt"), "nicht eingerichtet": ("fehlt", "leer", "○ Schlüssel fehlt")}
 
 
+# Pfade und Befehle im Fliesstext (Bauplan 5.3: Festbreite für Pfade). Ein Pfad beginnt mit /, ~/, ./, ../ oder einem Laufwerk wie C:\ und reicht bis vor
+# das nächste Leerzeichen, ohne Satzzeichen am Ende. Davor steht kein Buchstabe, keine Ziffer, kein /, \, < und kein Doppelpunkt: «und/oder», «1/2»,
+# «</b>» und eine Adresse wie https://… sind keine Pfade. Ein Befehl ist «python3 tools/<Datei>», mit höchstens einem Wort dahinter
+_PFAD_ODER_BEFEHL = re.compile(r"(?P<befehl>\bpython3? tools/[\w./-]*\w(?: (?:--)?[a-z][\w-]*)?)"
+                               r"|(?P<pfad>(?<![\w/:\\<])(?:~/|\.{1,2}/|/|[A-Za-z]:\\)[^\s'\"<>()]*[^\s'\"<>().,:;])")
+
+
+def pfade_fest(text: str) -> str:
+    """`text` als HTML, jeder Pfad darin in Festbreite (<span class="mono pfad">), ein Befehl als <code class="zusammen"> (bricht nicht um). Nur
+    Darstellung: Der Wortlaut bleibt Zeichen für Zeichen, alles andere ist maskierter Text. Ein Pfad mit Leerzeichen steht nur bis zum ersten in
+    Festbreite. Bis zum 01.12.2026 standen die Pfade der Sicherung, der Ablage und des Projektordners auf «Arbeitsplatz» und der Befehl zu den
+    Massenlisten auf «Quellen» in der Schrift des Textes"""
+    aus, stelle = [], 0
+    for m in _PFAD_ODER_BEFEHL.finditer(text):
+        teil = (f'<code class="zusammen">{esc(m.group())}</code>' if m.group("befehl") else f'<span class="mono pfad">{esc(m.group())}</span>')
+        aus.append(esc(text[stelle:m.start()]) + teil)
+        stelle = m.end()
+    return "".join(aus) + esc(text[stelle:])
+
+
+def quelle_kennung(name: str) -> str:
+    """Ein Stück einer id aus dem Namen einer Quelle («Bitcoin (mempool.space)» wird «bitcoin--mempool-space-»)."""
+    return "".join(z if z.isalnum() else "-" for z in name.lower())
+
+
 def quellen_seite(knoepfe=None, verwalten=None, hinweis: str = "") -> str:
     """Die Quellen dieses Arbeitsplatzes: je Quelle eine Zeile mit Stand, Zweck und Einzelheiten, darüber Zahlen und ein Filter.
-    Von Schlüsseln steht hier nur der Name der Variablen und ob einer eingetragen ist, nie ein Wert.
+    Von Schlüsseln steht hier nur der Name der Variablen und ob einer eingetragen ist, nie ein Wert. Beides steht unter «Einzelheiten und
+    Schlüssel» (Bauplan 8.2): Die Zeile selbst nennt Name, Stand und, bedienbar, die Knöpfe. Bis zum 01.12.2026 stand der Name der Variablen
+    in jeder Zeile. Was ein Knopf der Zeile zurückmeldet, steht unter der Zeile (data-ergebnis, wie «PDF erzeugen» auf «Ergebnisse»).
     `knoepfe`, `verwalten`: was die bedienbare Oberfläche je Quelle dazusetzt (tools/ui/formulare.py). Ohne sie liest die Seite nur."""
     quellen = daten.quellen()
     merkmal = {q["name"]: QUELLE_STAND[q["stand"]][0] for q in quellen}
@@ -626,21 +654,24 @@ def quellen_seite(knoepfe=None, verwalten=None, hinweis: str = "") -> str:
         (f"{zahl['bereit']} <span class='klein'>von {len(quellen)}</span>", "Quellen bereit", f"{sum(1 for q in quellen if not q['schluessel'])} brauchen keinen Schlüssel"),
         (str(zahl["fehlt"]), "nicht eingerichtet", "der Schlüssel fehlt, jede Quelle ist für sich freiwillig"), (str(zahl["aus"]), "ausgeschaltet", "das Gateway fragt sie nicht")))
     eintraege = []
+    if knoepfe:
+        from tools.ui import formulare      # erst hier: formulare.py lädt seiten.py
     for q in quellen:
         _m, farbe, marke = QUELLE_STAND[q["stand"]]
-        schluessel = (f'<span class="quelle-schluessel"><span class="mono">{esc(q["schluessel"])}</span> '
-                      + ("aus der Umgebung des Terminals" if q["aus_umgebung"] else "eingetragen" if q["gesetzt"] else "nicht eingetragen") + "</span>"
-                      if q["schluessel"] else '<span class="quelle-schluessel">kein Schlüssel nötig</span>')
+        schluessel = (f'<span class="mono">{esc(q["schluessel"])}</span> '
+                      + ("aus der Umgebung des Terminals" if q["aus_umgebung"] else "eingetragen" if q["gesetzt"] else "nicht eingetragen")
+                      if q["schluessel"] else "kein Schlüssel nötig")
         # Ohne eigenes Werkzeug zum Abfragen fragt ein gebündeltes die Quelle. Das steht auch da, wenn es für sie ein Werkzeug gibt,
         # das nur den Stand des Kontingents liest (ipapi.is, Etherscan): Sonst sähe es aus, als wäre das ihr einziges Werkzeug
         from gateway.quellen import abfrage_werkzeuge
-        angaben = [("Werkzeuge", f'<span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if abfrage_werkzeuge(q["werkzeuge"]) else
+        angaben = [("Schlüssel", schluessel),
+                   ("Werkzeuge", f'<span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if abfrage_werkzeuge(q["werkzeuge"]) else
                     "über ein gebündeltes Werkzeug (ip_einordnung oder die Blockchain-Werkzeuge)"
                     + (f', den Stand des Kontingents liest <span class="mono">{esc(", ".join(q["werkzeuge"]))}</span>' if q["werkzeuge"] else ""))]
         if q["freigabe"]:
             angaben.append(("Freigabe nötig", esc(", ".join(f"{w}: Freigabe {f}" for w, f in q["freigabe"].items()))))
         if q["hinweis"]:
-            angaben.append(("Hinweis", esc(q["hinweis"])))
+            angaben.append(("Hinweis", pfade_fest(q["hinweis"])))
         if q["woher"]:
             angaben.append(("Schlüssel bekommen", f'<span class="mono">{esc(q["woher"])}</span>'))
         if q["ohne_schalter"]:
@@ -648,10 +679,10 @@ def quellen_seite(knoepfe=None, verwalten=None, hinweis: str = "") -> str:
         eintraege.append(
             f'<li class="quelle s-{merkmal[q["name"]]}" data-stand="{merkmal[q["name"]]}" data-name="{esc(q["name"])}" '
             f'data-suche="{esc(" ".join([q["name"], q["schluessel"], *q["werkzeuge"]]).lower())}">'
-            f'<div class="quelle-kopf"><h3>{esc(q["name"])}</h3><span class="marke z-{farbe}">{marke}</span>{schluessel}'
-            + (f'<div class="quelle-knoepfe">{knoepfe(q)}</div>' if knoepfe else "") + "</div>"
+            f'<div class="quelle-kopf"><h3>{esc(q["name"])}</h3><span class="marke z-{farbe}">{marke}</span>'
+            + (f'<div class="quelle-knoepfe">{knoepfe(q)}</div>' + formulare.ergebnis_feld("ergebnis-quelle-" + quelle_kennung(q["name"])) if knoepfe else "") + "</div>"
             f'<p class="quelle-zweck">{esc(q["zweck"])}</p>'
-            f'<details class="quelle-mehr"><summary>{"Einzelheiten und Schlüssel" if verwalten and q["schluessel"] else "Einzelheiten"}</summary>'
+            f'<details class="quelle-mehr"><summary>{"Einzelheiten und Schlüssel" if q["schluessel"] else "Einzelheiten"}</summary>'
             '<dl class="felder">' + "".join(f"<dt>{esc(name)}</dt><dd>{wert}</dd>" for name, wert in angaben) + "</dl>"
             + (verwalten(q) if verwalten else "") + "</details></li>")
     return ("<h1>Quellen</h1><p class='unter'>Was das Gateway befragen kann und ob die Quelle an diesem Arbeitsplatz eingerichtet ist. "
@@ -1551,3 +1582,45 @@ def spur_daten(fall: daten.Fall, ab: int) -> dict:
 
 def begriffe() -> str:
     return tabelle(["Begriff", "In einfachen Worten"], [[esc(k), esc(v)] for k, v in sorted(blaetter.BEGRIFFE.items())], "Begriffe", klasse="schlicht")
+
+
+# Die Zeichen der Zustände, eine Tabelle für die ganze Oberfläche (Bauplan 5.6): Zeichen, Bedeutung, die Wörter, die es trägt, und wie es aussieht
+# (Klasse der Marke und ein Beispiel). Dieselbe Tabelle steht in docs/OBERFLAECHE.md unter «Begriffe und Zeichen». «·» steht als Zelle der
+# Abdeckung da, «läuft» hat kein Schriftzeichen: Die Marke zeichnet einen Punkt
+ZEICHEN = (
+    ("✓", "in Ordnung, erfüllt", "bereit, erteilt, erfüllt, erledigt, abgeschlossen, unversehrt, passt zur Kette, entspricht dem Stand, "
+                                  "nicht auf der Sperrliste, Unauffällig", (("z-gut", "✓ erfüllt"),)),
+    ("●", "Treffer. Im Rapport als «●●○» die Sicherheit (fest, aus dem Generator)", "Treffer", (("z-gut", "● Treffer"),)),
+    ("○", "nichts da. Als Ergebnis: kein Treffer (gefüllt, grau). Als «noch nicht»: gestrichelter Umriss",
+     "kein Treffer; nicht erteilt, offen, Schlüssel fehlt, nicht begonnen, ohne Akten, nicht abgeschlossen", (("z-neutral", "○ kein Treffer"), ("z-leer", "○ nicht erteilt"))),
+    ("✕", "Fehlschlag, Mangel", "Fehlschlag, Personendaten, nicht geprüft, Kette gebrochen, abgebrochen", (("z-kritisch", "✕ Fehlschlag"),)),
+    ("⊘", "nicht ausgeführt", "abgelehnt, nicht ausgeführt, auf der Sperrliste (rot)", (("z-warnung", "⊘ abgelehnt"), ("z-kritisch", "⊘ auf der Sperrliste"))),
+    ("!", "braucht dich, Achtung", "wartet auf dich, Hinweis, Risiko übernommen, übersteuert, veraltet. Fest aus dem Generator: Bösartig (rot)",
+     (("z-warnung", "! wartet auf dich"), ("z-boesartig", "! Bösartig"))),
+    ("~", "Verdächtig (fest, aus dem Generator)", "Verdächtig", (("z-verdaechtig", "~ Verdächtig"),)),
+    ("?", "nicht feststellbar", "Unbekannt, Stand nicht feststellbar", (("z-unbekannt", "? Unbekannt"),)),
+    ("–", "geht nicht", "nicht lesbar, Quelle nicht eingerichtet", (("z-leer", "– nicht lesbar"),)),
+    ("·", "nicht abgefragt", "nicht abgefragt (Zelle der Abdeckung)", (("zelle", "·"),)),
+    ("⏻", "ausgeschaltet", "ausgeschaltet", (("z-leer", "⏻ ausgeschaltet"),)),
+    ("‖", "steht still, lässt sich fortsetzen", "angehalten", (("z-neutral", "‖ angehalten"),)),
+    ("", "läuft. Kein Schriftzeichen: ein gezeichneter Punkt, der pulsiert (bei reduzierter Bewegung steht er still)", "läuft", (("z-laeuft", "läuft"),)),
+)
+
+
+def zeichen_tabelle() -> str:
+    """Die Tabelle der Zeichen (ZEICHEN): je Zeile das Zeichen, so wie es in der Oberfläche aussieht, Bedeutung und Wörter dazu."""
+    def beispiel(klasse: str, text: str) -> str:
+        if klasse == "zelle":
+            return f'<span class="zelle z-leer" aria-hidden="true">{esc(text)}</span> <span class="klein">nicht abgefragt</span>'
+        return f'<span class="marke {klasse}">{esc(text)}</span>'
+    zeilen = [[f'<span class="zeichen-gross">{esc(z)}</span>' if z else '<span class="klein">(Punkt)</span>', esc(bedeutung), esc(woerter),
+               " ".join(beispiel(k, t) for k, t in formen)] for z, bedeutung, woerter, formen in ZEICHEN]
+    return tabelle(["Zeichen", "Bedeutung", "Wörter dazu", "So sieht es aus"], zeilen, "Zeichen", klasse="schlicht")
+
+
+def begriffe_seite() -> str:
+    """Die Ansicht «Begriffe und Zeichen» (#/begriffe, Bauplan 2.3 und 10.2 Nr. 6): die Begriffe der Oberfläche in einfachen Worten und die
+    Tabelle der Zeichen. Von jeder Ansicht aus über die Kopfzeile erreichbar. Die Begriffe stehen weiter auch auf «Quellen»."""
+    return ("<h1>Begriffe und Zeichen</h1><p class='unter'>Was die Wörter und Zeichen der Oberfläche bedeuten. Ein Zustand steht immer als Zeichen "
+            "und Wort da, nie als Farbe allein.</p>"
+            "<h2>Begriffe</h2>" + begriffe() + "<h2>Zeichen</h2>" + zeichen_tabelle())

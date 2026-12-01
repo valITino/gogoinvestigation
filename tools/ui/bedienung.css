@@ -103,6 +103,11 @@ form.suche input{width:240px;padding-left:30px;font-size:var(--g-2)}
 .fach-zahl{color:var(--tinte-2);font-variant-numeric:tabular-nums}
 .fach-neu{font-size:var(--g-1);color:var(--gedaempft)}
 .fach-zahl:empty,.fach-neu:empty{display:none}
+/* «Begriffe» (Schritt B4): zuletzt in der Kopfzeile, ein Verweis wie die Stufen des Pfads. Ist man dort, steht er in Tinte und fett (aria-current) */
+a.kopf-begriffe{flex:none;display:inline-flex;align-items:center;min-height:28px;padding:0 var(--a-1);font-size:var(--g-2);line-height:var(--z-2);
+  color:var(--tinte-2);text-decoration:none;white-space:nowrap}
+a.kopf-begriffe:hover{color:var(--tinte);text-decoration:underline}
+a.kopf-begriffe[aria-current]{color:var(--tinte);font-weight:600}
 #leiste p.auskunft{display:flex;align-items:center;gap:var(--a-2);margin:0;padding:6px var(--a-6);border-top:1px solid var(--raster);background:var(--neutral-hell);
   font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte)}
 #leiste p.auskunft.fehler{background:var(--kritisch-hell);color:var(--kritisch-text)}
@@ -129,6 +134,9 @@ p.rueckweg a:hover{color:var(--tinte);text-decoration:underline}
 #hinweis details.mehr>summary{color:var(--tinte-2)}
 #hinweis details.mehr pre.rohtext{max-height:40vh}
 #hinweis>.meldung>button{flex:none;min-width:28px;padding:3px;color:var(--tinte-2)}
+/* Eine Meldung mit dem nächsten Schritt («Testabfrage starten» nach «Schlüssel eintragen»): ein Knopf im zweiten Rang, die Meldung bleibt stehen */
+#hinweis .meldung-handlung{margin:var(--a-2) 0 2px}
+#hinweis .meldung-handlung button{min-height:28px;padding:3px 10px;font-size:var(--g-2)}
 #hinweis>.meldung-mehr{align-self:center;margin:0;padding:2px var(--a-3);border-radius:var(--r-rund);background:var(--erhoben);box-shadow:var(--schatten-1);
   font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 @keyframes meldung-ein{from{opacity:0;transform:translateY(-8px)}}
@@ -136,6 +144,9 @@ p.rueckweg a:hover{color:var(--tinte);text-decoration:underline}
 /* ---------- Tabellen: Kennungen in Zellen brechen nicht um. Ein Wert aus einer Quelle steht auf einer Zeile, ein langer ist in der Mitte
    gekürzt (app.js, kuerzen): Die Mitte steht weiter im Dokument, nur ohne Grösse. Filter, Sortieren, CSV und Kopieren nehmen den ganzen Wert ---------- */
 @media screen{td .mono,td code,td.kennung,td .kennung{white-space:nowrap;overflow-wrap:normal}}
+/* Ein Pfad im Text einer Zelle (seiten.pfade_fest, etwa im Plan «Arbeitsplatz löschen») ist keine Kennung: Er steht in Festbreite und darf umbrechen.
+   Am 01.12.2026 gesehen: In einer Zeile gehalten, liess der Pfad des Projektordners die Tabelle bei 700 px seitlich rollen */
+@media screen{td .mono.pfad{white-space:normal;overflow-wrap:anywhere}}
 /* Bleibt eine Tabelle trotzdem breiter als die Mitte, rollt sie für sich seitlich, und ihre erste Spalte bleibt stehen (app.js, tabellenBreite).
    Ein Ziel mit Fokus rollt der Browser nur in die Hülle, nicht neben die stehende Spalte: Links bleibt deshalb ihre Breite frei (--erste-spalte,
    vom Skript gemessen), dazu 8 px für den Rahmen. Steht das Ziel schon in der Hülle, rollt der Browser gar nicht: Das übernimmt app.js
@@ -245,6 +256,10 @@ ul.freigaben li .klein{display:block;margin-top:2px;font-size:var(--g-1);line-he
   /* Kopfzeile in zwei Zeilen: Menü und Pfad, darunter Suche und Knöpfe */
   .kopfzeile{flex-wrap:wrap;padding:6px 16px}
   .pfad{flex:1 0 calc(100% - 104px)}
+  /* «Begriffe» bleibt in der ersten Zeile, rechts vom Pfad: Suche und Knöpfe stehen darunter */
+  .kopfzeile:has(>a.kopf-begriffe) .pfad{flex-basis:calc(100% - 184px)}
+  a.kopf-begriffe{order:1}
+  form.suche,.fachknopf{order:2}
   form.suche{flex:1 1 140px}
   form.suche input{width:100%}
   #leiste p.auskunft{padding-left:16px;padding-right:16px}
@@ -593,8 +608,24 @@ details.gefahrenbereich h3{margin:var(--a-3) 0 var(--a-1)}
 details.gefahrenbereich ul{margin:var(--a-1) 0 var(--a-2);padding-left:22px}
 details.gefahrenbereich li{margin:3px 0;overflow-wrap:anywhere}
 
+/* Arbeitsplatz (Schritt B4): «Dieses Fenster» als Feldliste, «Am Terminal» zugeklappt, der Gefahrenbereich als ein Block mit rotem Rand. Darin stehen
+   «Arbeitsplatz löschen» und «Vollständig deinstallieren», je eingeklappt wie bisher */
+dl.fenster-felder{max-width:880px}
+dl.fenster-felder dd>.banner{margin:var(--a-2) 0 0}
+dl.fenster-felder [data-modus]>svg.sym,dl.fenster-felder [data-modus]>span.sym{display:inline-block;margin-right:6px;vertical-align:-3px}
+details.am-terminal{max-width:104ch}
+details.am-terminal>p{margin:var(--a-1) 0 var(--a-2)}
+section.gefahrzone{max-width:880px;margin:var(--a-6) 0 0;padding:0 var(--a-4) var(--a-2);border:1px solid var(--kritisch);border-radius:var(--r-2)}
+section.gefahrzone>h2{margin-top:var(--a-4);color:var(--kritisch-text)}
+section.gefahrzone details.gefahrenbereich{margin-bottom:var(--a-3)}
+section.gefahrzone>p.klein{margin-bottom:var(--a-1)}
+
 /* ---------- Fehlerprotokoll und Seite «Quellen»: Zahlen, Filter, Liste ---------- */
-.kacheln.fehler-zahlen{max-width:640px}
+/* Fehlerprotokoll: die drei Zahlen in einer Zeile (bis zum 01.12.2026 drei Kacheln) */
+p.fehler-zahlen{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 0;margin:var(--a-2) 0 var(--a-3);color:var(--tinte-2)}
+p.fehler-zahlen b{font-weight:650;color:var(--tinte);font-variant-numeric:tabular-nums}
+p.fehler-zahlen .z-kritisch b{color:var(--kritisch-text)}
+p.fehler-zahlen .trenner{padding:0 var(--a-2);color:var(--gedaempft)}
 .kacheln.quellen-zahlen{max-width:760px}
 .quellen-zahlen .wert .klein{font-size:var(--g-3);font-weight:400}
 .knopfzeile.fehler-knoepfe{align-items:center;margin:var(--a-3) 0 var(--a-2)}
@@ -630,13 +661,18 @@ ul.quellenliste>li.s-aus{background:var(--flaeche-2)}
 ul.quellenliste>li.s-aus h3,ul.quellenliste>li.s-aus .quelle-zweck{color:var(--tinte-2)}
 .quelle-kopf{display:flex;flex-wrap:wrap;gap:6px var(--a-3);align-items:center}
 .quelle-kopf h3{margin:0;padding:0;border:0;font-size:var(--g-3);line-height:var(--z-3)}
-.quelle-schluessel{font-size:var(--g-1);line-height:var(--z-1);color:var(--tinte-2)}
 .quelle-knoepfe{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end;margin-left:auto}
 .quelle-knoepfe form.aktion.klein-form,.quelle-knoepfe .knoepfe{margin:0}
 .quelle-knoepfe .knoepfe button,.quelle-knoepfe>button{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
 ul.quellenliste>li.s-fehlt .quelle-knoepfe>button{font-weight:600}
-.quelle-knoepfe .ergebnis{max-width:440px;font-size:var(--g-2);line-height:var(--z-2);text-align:left}
-.quelle-knoepfe .ergebnis .banner,.quelle-knoepfe .ergebnis .meldung{margin:6px 0 0}
+/* Was ein Knopf der Zeile zurückmeldet (Testabfrage, Kontingent, Schalter), steht unter der Zeile (data-ergebnis), wie «PDF erzeugen» auf
+   «Ergebnisse»: «Läuft …» und das Ergebnis rechtsbündig unter den Knöpfen, ein Fehler als Banner über die Breite. Name, Stand und Knöpfe bleiben,
+   wo sie sind. Bis zum 01.12.2026 stand es im Formular und schob «Testabfrage» nach links, bei 700 px alle Knöpfe eine Zeile tiefer */
+.quelle-kopf>.ergebnis{flex-basis:100%;min-width:0;font-size:var(--g-2);line-height:var(--z-2);text-align:right}
+.quelle-kopf>.ergebnis>*{margin:0}
+.quelle-kopf>.ergebnis>.banner{margin-top:2px;text-align:left}
+/* «! eingetragen, noch nicht getestet»: das Skript setzt die Marke, bis in diesem Fenster eine Testabfrage gelang */
+.quelle-kopf .marke[data-ungetestet]{flex:none}
 p.quelle-zweck{max-width:110ch;margin:var(--a-1) 0 2px;font-size:var(--g-2);line-height:var(--z-2)}
 details.quelle-mehr{margin-top:2px;font-size:var(--g-2);line-height:var(--z-2)}
 details.quelle-mehr>summary{color:var(--tinte-2)}
@@ -671,7 +707,7 @@ p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
   .lage-satz{margin:var(--a-1) 0 0;overflow:visible;white-space:normal}
   .fallzeile>.knopf{display:none}
   #nav,#leiste,#rand,#spur,#hinweis,.schild,#rueckfrage-ebene,.dialog-ebene,.sprung,form.aktion,form.aktion.klein-form,.auswahlleiste,.ablegen,.listenfilter,.fehler-filter,
-  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich,p.tabellenfuss{display:none}
+  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich,p.tabellenfuss,.quelle-kopf>.ergebnis,a.kopf-begriffe{display:none}
   #mitte[aria-busy=true]::before{display:none}
   #mitte[data-klartext]{border-top:0}
   #mitte[data-klartext] .klartext-band{position:static}

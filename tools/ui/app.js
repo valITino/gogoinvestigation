@@ -23,6 +23,9 @@ const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, s
   rueckfrage: "", rueckfrageKennung: "", rueckfrageTimer: null,      // das HTML des Rückfrage-Fensters und die Kennung der Rückfrage darin
   fehler: { zahl: 0, gesehen: 0, lauf: "", gemeldet: 0 },      // Fehlerprotokoll: Fehler in diesem Lauf, wie viele davon schon gesehen sind, was dieses Fenster selbst gemeldet hat
   quellen: { filter: "", suche: "", offen: new Set() },        // Seite «Quellen»: Filter, Suche und was aufgeklappt ist, bleiben über ein Speichern hinweg
+  // Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht mit Erfolg getestet wurde. Nur Namen von Quellen, nie ein Schlüssel, und nur in
+  // dieser Variablen: nicht im Speicher des Browsers. Lädt das Fenster neu (F5), ist die Liste leer
+  ungetestet: new Set(),
   kopf: { html: "", lage: null, nav: null, titel: "", timer: null },      // was …/kopf zuletzt geliefert hat: Fallband, Lage, Angaben für die Leiste
   ort: { fall: null },        // der Fall, den Leiste und Pfad zeigen: der offene, oder der, zu dem ein Dokument auf dem Bildschirm «Pseudonymisieren» gehört
   fach: "", fachNeu: 0,       // das Fach rechts: zu (leer), «spur» oder «chat», und wie viele Einträge der Arbeitsspur seit dem Schliessen dazukamen
@@ -191,8 +194,9 @@ function meldungSchliessen(m) {
   meldungenZeigen();
 }
 
-function hinweisZeigen(text, art = "erfolg", daten = null) {
-  // `art`: «erfolg» oder «fehler». `daten`: die Antwort des Servers, wenn die Ansicht gleich neu lädt und das Formular mit seiner Ausgabe verschwindet
+function hinweisZeigen(text, art = "erfolg", daten = null, knopf = null) {
+  // `art`: «erfolg» oder «fehler». `daten`: die Antwort des Servers, wenn die Ansicht gleich neu lädt und das Formular mit seiner Ausgabe verschwindet.
+  // `knopf`: der nächste Schritt als Knopf in der Meldung ({text, tun}). Eine solche Meldung bleibt stehen, bis der Knopf oder «×» sie schliesst
   const fehler = art === "fehler";
   const gleich = meldungen.find(m => m.text === text && m.art === art);
   if (gleich) return;        // dieselbe Meldung steht schon da
@@ -206,8 +210,13 @@ function hinweisZeigen(text, art = "erfolg", daten = null) {
   if (daten && daten.dateinamen) mehr.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
   const einzelheiten = mehr.childElementCount > 1;
   if (einzelheiten) inhalt.append(mehr);
+  if (knopf) {
+    const k = el("button", { type: "button", "data-testabfrage": "", text: knopf.text });
+    k.addEventListener("click", () => { meldungSchliessen(m); knopf.tun(); });
+    inhalt.append(el("div", { klasse: "meldung-handlung" }, k));
+  }
   m.knoten = el("div", { klasse: "meldung " + (fehler ? "fehler" : "erfolg"), ...(fehler ? { role: "alert" } : {}) }, inhalt, zu);
-  m.frist = fehler || einzelheiten ? 0 : 8000;
+  m.frist = fehler || einzelheiten || knopf ? 0 : 8000;
   meldungen.push(m);
   meldungenZeigen();
 }
@@ -291,16 +300,23 @@ async function formularSenden(form) {
     if (daten.abgeschaltet) return abgeschaltet(daten);
     ergebnisZeigen(feld, daten);
     if (aktion === "zurueckfuehren") klartextZeigen(daten);
+    // Seite «Quellen»: Ein eingetragener Schlüssel gilt als «noch nicht getestet», bis in diesem Fenster eine Testabfrage gelang (quellenEinrichten)
+    const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";
+    if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);
+    else if (aktion === "quelle_schluessel" && angaben.entfernen) zustand.ungetestet.delete(angaben.quelle);
+    else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);
     const gelungen = (daten.aufgenommen !== false || daten.angelegt === true) && daten.gelungen !== false && daten.uebernommen !== false;
     const danach = gelungen ? (form.dataset.danach || "") : "";
     if (gelungen && bereich && (form.classList.contains("mit-auswahl") || form.classList.contains("aufnehmen"))) delete zustand.auswahl[auswahlName(bereich)];
-    // Die Ansicht lädt gleich neu oder wechselt: Was das Formular gemeldet hat, steht dann oben, samt Ausgabe und Ort der Zuordnungstabelle
-    if (danach && daten.meldung && danach !== "rueckfrage") hinweisZeigen(daten.meldung, "erfolg", daten);
+    // Die Ansicht lädt gleich neu oder wechselt: Was das Formular gemeldet hat, steht dann oben, samt Ausgabe und Ort der Zuordnungstabelle.
+    // Nach «Schlüssel eintragen» erst nach dem Neuladen, mit dem Knopf «Testabfrage starten» (schluesselGemeldet)
+    if (danach && daten.meldung && danach !== "rueckfrage" && !neuerSchluessel) hinweisZeigen(daten.meldung, "erfolg", daten);
     if (danach === "fall" && daten.fall) location.hash = weg("fall", daten.fall, daten.bleibt ? "akten" : "ermittlung");
     else if (danach === "weiter") await naechstesDokument(daten.ziel || "");
     else if (danach === "rueckfrage") rueckfragenHolen();
     else if (danach === "neu-laden") { form.reset(); await laden(); }      // was abgeschickt ist, kommt nach dem Neuladen nicht wieder (getipptLesen)
     else if (danach.startsWith("#/")) { if (aktion === "pseudo_verwerfen") zustand.warteschlange = null; if (location.hash === danach) await laden(); else location.hash = danach; }
+    if (neuerSchluessel) schluesselGemeldet(neuerSchluessel, daten);
     if (aktion.startsWith("ermittlung_")) chatHolen();
     if (zustand.fall) kopfLaden(zustand.fall).catch(() => {});
   } catch (e) {
@@ -1176,6 +1192,10 @@ function quellenEinrichten(wurzel) {
     mehr.addEventListener("toggle", () => { if (mehr.open) merk.offen.add(li.dataset.name); else merk.offen.delete(li.dataset.name); });
     const oeffnen = $("[data-schluessel-oeffnen]", li), feld = $("input[name=wert]", li);
     if (oeffnen && feld) oeffnen.addEventListener("click", () => { mehr.open = true; feld.focus(); feld.scrollIntoView({ block: "nearest" }); });
+    // Ein Schlüssel, in diesem Fenster eingetragen und noch nicht mit Erfolg getestet: Zeichen und Wort neben dem Stand (Bauplan 8.2)
+    if (zustand.ungetestet.has(li.dataset.name) && li.dataset.stand !== "fehlt") {
+      $(".quelle-kopf > .marke", li).after(el("span", { klasse: "marke z-warnung", "data-ungetestet": "" }, "! eingetragen, noch nicht getestet"));
+    }
   }
   const filtern = () => {
     const q = suche.value.trim().toLocaleLowerCase("de-CH");
@@ -1192,6 +1212,43 @@ function quellenEinrichten(wurzel) {
   suche.addEventListener("input", () => { merk.suche = suche.value; filtern(); });
   for (const k of knoepfe) k.addEventListener("click", () => { merk.filter = k.dataset.quellenFilter; filtern(); });
   filtern();
+}
+
+function fensterModus(wurzel) {
+  // Seite «Arbeitsplatz», Block «Dieses Fenster»: Der Server weiss nur, dass die Oberfläche bedienbar ist. Hat dieses Fenster das Geheimnis des Starts
+  // nicht, kann es nichts ändern: Das steht dann an der Stelle des Modus, wie in der Zeile unter der Kopfzeile
+  const ort = $('[data-modus="bedienbar"]', wurzel);
+  if (!ort || bedienbar()) return;
+  ort.dataset.modus = "fenster-liest";
+  ort.replaceChildren(symbol("schloss"), el("b", { text: "Dieses Fenster liest nur" }), ": " + OHNE_GEHEIMNIS.replace(/^Dieses Fenster kann nur lesen\. /, ""));
+}
+
+function quelleTestForm(name) {
+  // Das Formular «Testabfrage» einer Quelle auf der Seite (nicht «Kontingent»), oder null, wenn es für sie keine gibt
+  const li = $$("#mitte li.quelle").find(x => x.dataset.name === name);
+  return li ? $$('form[data-aktion="quelle_testen"]', li).find(f => !$('input[name="kontingent"]', f)) || null : null;
+}
+
+function quelleGetestet(name) {
+  // Eine Testabfrage gelang: Die Quelle ist nicht mehr «noch nicht getestet», die Marke geht sofort, ohne Neuladen
+  zustand.ungetestet.delete(name);
+  const li = $$("#mitte li.quelle").find(x => x.dataset.name === name);
+  if (li) for (const m of $$("[data-ungetestet]", li)) m.remove();
+}
+
+function schluesselGemeldet(name, daten) {
+  // Nach «Schlüssel eintragen»: Die Meldung bleibt stehen und trägt den nächsten Schritt, «Testabfrage starten» (Bauplan 8.2). Der Knopf schickt das
+  // Formular «Testabfrage» der Zeile ab, wie ein Klick darauf: mit seiner Rückfrage, wenn sie ein knappes Kontingent kostet, und der Rückmeldung unter
+  // der Zeile. Gibt es für die Quelle keine Testabfrage (oder ist sie ausgeschaltet), steht die Meldung ohne Knopf da
+  const form = quelleTestForm(name);
+  hinweisZeigen(daten.meldung, "erfolg", daten, form ? { text: "Testabfrage starten", tun: () => {
+    const jetzt = quelleTestForm(name);      // die Seite kann inzwischen neu geladen sein
+    if (!jetzt) return;
+    const knopf = $("button[type=submit]", jetzt);
+    jetzt.closest("li.quelle").scrollIntoView({ block: "nearest" });
+    knopf.focus();
+    formularSenden(jetzt);
+  } } : null);
 }
 
 function fehlerMelden(meldung, einzelheiten) {
@@ -1228,7 +1285,7 @@ function adresse() {
   return { fall: null, ansicht: teile[0] || "faelle", arg: "" };
 }
 
-const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext"].includes(a.ansicht);
+const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext", "begriffe"].includes(a.ansicht);
 
 function darstellungBauen() {
   // System, Hell, Dunkel: drei verbundene Knöpfe, genau einer gilt. «System» heisst: kein Merkmal am Dokument und kein Eintrag im Speicher
@@ -1335,7 +1392,8 @@ function pfadStufen(a) {
   const fall = a.ansicht === "klartext" ? zustand.ort.fall : a.fall, stufen = [["Fälle", "#/"]];
   if (!fall) {
     if (a.ansicht === "klartext") return stufen.concat([["Neuer Fall", "#/neu"], ["Pseudonymisieren", ""]]);
-    return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]]) : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll" }[a.ansicht] || "Fälle", ""]];
+    return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]])
+      : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll", begriffe: "Begriffe und Zeichen" }[a.ansicht] || "Fälle", ""]];
   }
   const zu = (...teile) => weg("fall", fall, ...teile), name = (ORTE[a.ansicht] || ["", ""])[1];
   stufen.push([fall, zu(), "fall"]);
@@ -1395,10 +1453,13 @@ function leisteBauen(a) {
       zeile.append(suche, fachKnopf("spur", "Arbeitsspur"));
       if (chat) zeile.append(fachKnopf("chat", "Chat"));
     }
+    zeile.append(el("a", { klasse: "kopf-begriffe", href: "#/begriffe", text: "Begriffe" }));      // von jeder Ansicht aus (Bauplan 3.3, Punkt 6)
     leiste.replaceChildren(zeile);
     if (auskunft) leiste.append(el("p", { klasse: "auskunft" + (zustand.anmeldefehler ? " fehler" : ""), role: "note" }, ...(zustand.anmeldefehler ? [] : [symbol("schloss")]), auskunft));
   }
   pfadZeigen(a);
+  const begriffe = $("#leiste a.kopf-begriffe");
+  if (begriffe) { if (a.ansicht === "begriffe") begriffe.setAttribute("aria-current", "page"); else begriffe.removeAttribute("aria-current"); }
   fachKnoepfe();
 }
 
@@ -1704,7 +1765,8 @@ async function laden() {
     if (lauf !== zustand.lauf) return;          // inzwischen wurde eine andere Ansicht verlangt
     zustand.ansicht = a.ansicht;
     const pfad = a.fall ? `/api/fall/${encodeURIComponent(a.fall)}/${encodeURIComponent(a.ansicht)}`
-      + (a.arg && a.ansicht !== "rapport" ? "/" + a.arg.split("/").map(encodeURIComponent).join("/") : "") : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : "faelle"}`;
+      + (a.arg && a.ansicht !== "rapport" ? "/" + a.arg.split("/").map(encodeURIComponent).join("/") : "")
+      : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : a.ansicht === "begriffe" ? "begriffe" : "faelle"}`;
     // Was echte Angaben zeigen kann, gibt der Server nur gegen das Geheimnis heraus: den Bildschirm der Pseudonymisierung, den Akten-Eingang
     // und das Fehlerprotokoll (bereinigt, aber Namen erkennt die Bereinigung nicht)
     const daten = a.ansicht === "klartext" ? await senden("/api/klartext/pseudo", { vorgang: a.arg })
@@ -1731,6 +1793,7 @@ async function laden() {
     bedienungEinrichten(mitte);
     fehlerEinrichten(mitte, daten);
     quellenEinrichten(mitte);
+    fensterModus(mitte);
     getipptSetzen(mitte, getippt);
     rueckwegZeigen(a, mitte);
     leisteBauen(a);

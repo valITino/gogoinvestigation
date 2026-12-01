@@ -31,14 +31,15 @@ from tools._html import STIL
 from tools.ui import bedienung as bedienung_modul, daten, fehlerbuch, formulare, paket, seiten, sitzung as sitzung_modul
 
 ORT = Path(__file__).resolve().parent
+# Das Zeichen im Reiter des Browsers (favicon.svg) kommt wie Skript und Stil vom eigenen Server: Die CSP erlaubt Bilder nur von hier (img-src 'self')
 STATISCH = {"/app.js": ("app.js", "text/javascript; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
-            "/bedienung.css": ("bedienung.css", "text/css; charset=utf-8")}
+            "/bedienung.css": ("bedienung.css", "text/css; charset=utf-8"), "/favicon.svg": ("favicon.svg", "image/svg+xml")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 CSP_DOKUMENT = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; base-uri 'none'; form-action 'none'"
 SEITE = """<!DOCTYPE html>
 <html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OSINT-Arbeitsplatz</title><link rel="stylesheet" href="/basis.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/bedienung.css"></head>
+<title>OSINT-Arbeitsplatz</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/basis.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/bedienung.css"></head>
 <body><a class="sprung" href="#mitte">Zum Inhalt</a>
 <div id="rahmen">
 <nav id="nav" aria-label="Navigation"></nav>
@@ -433,6 +434,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
         if weg == ["quellen"]:
             return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe(),
                               "quellen": seiten.quellen_kurz()})       # die Zahl am Eintrag «Quellen»: nach einem neuen Schlüssel gleich wieder richtig
+        if weg == ["begriffe"]:         # Begriffe und Zeichen: liest nur, auch im Modus «nur lesen»
+            return self.json({"titel": "Begriffe und Zeichen", "html": seiten.begriffe_seite()})
         if weg == ["bedienung"]:        # ob sich die Oberfläche bedienen lässt, und wer hier antwortet. Das Geheimnis steht hier nie
             from tools import dienste
             # Prozess und Projekt: Daran prüft «tools/dienste.py aus», dass hinter einem Merker wirklich diese Oberfläche steht

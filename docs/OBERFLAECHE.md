@@ -50,13 +50,14 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 | Bereich | Inhalt |
 |---|---|
 | Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
-| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». In schmalen Fenstern steht vorne der Knopf «Menü». Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». Ganz rechts, in jeder Ansicht, der Verweis «Begriffe» (`#/begriffe`, siehe «Begriffe und Zeichen»). In schmalen Fenstern steht vorne der Knopf «Menü»; unter 760 px bleibt «Begriffe» in der ersten Zeile neben dem Pfad. Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
+| Reiter des Browsers | Das Zeichen der Oberfläche (Favicon, das kleine Bild im Reiter): ein blaues Quadrat mit weissem Fadenkreuz, in den Farben der Oberfläche, ohne Schrift. Es kommt als `favicon.svg` vom eigenen Server, wie Skript und Stil: Die Content-Security-Policy (die Regel, von wo die Seite etwas laden darf) erlaubt Bilder nur von dort (`img-src 'self'`) und musste dafür nicht gelockert werden. Seit dem 01.12.2026. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
 | Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
 | Links unten: Fassung | Am Fuss der Leiste steht, welche Fassung des Arbeitsplatzes auf dem Rechner liegt («Arbeitsplatz: Fassung vom 20.11.2026 (ac08af8)»). Beim Start fragt die Oberfläche einmal beim Git-Server nach, ob im Repository eine neuere liegt. Wenn ja, steht dort der Hinweis mit dem Weg: `git pull`, dann die Einrichtung. Die Anfrage geht direkt hinaus, wie `git pull`, nicht über `OSINT_PROXY`. Abstellen: `OSINT_STAND_PRUEFEN=0` in `.env`. |
 | Rechts: Fach | Zwei Reiter, «Arbeitsspur» und «Chat». Das Fach ist zu, bis man es über die Kopfzeile öffnet, und es öffnet sich nie von selbst. Offen oder zu gilt für dieses Browserfenster. Ab 1280 px Breite steht es neben der Mitte, in schmaleren Fenstern liegt es als Lade über ihr. |
-| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund. Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
+| Fach: Arbeitsspur | Das Abfrageprotokoll, laufend nachgeführt: alle drei Sekunden, solange das Fach offen ist, die Ansicht «Ermittlung» offen ist oder die Ermittlung läuft, sonst alle zehn. Je Eintrag zwei Zeilen: oben Zeichen, Quelle und Ziel, unten der Beleg, die Zeit und, wenn nicht passiv, wie gefragt wurde: aktiv, über Tor (Robin), «Robin, lokal» (im Container, nichts ging hinaus), lokale Liste, Auswertung, von Hand. Was nicht ausgeführt wurde, trägt «⊘» und den Grund, in Gelb wie überall sonst, auch «abgelehnt» (bis zum 01.12.2026 stand es hier rot). Filter: Abfragen, «kein Treffer», Fehlschläge, Auswertungen, Freigaben. Darunter Zahl der Einträge, Stand der Protokollkette, die erteilten Freigaben und der Weg «Alle Belege». |
 | Fach: Chat | Nur bedienbar: der Chat mit der Ermittlung. In der Ansicht «Ermittlung» steht er gross in der Mitte, und das Fach hat dann keinen Reiter «Chat». Im Fach wird nicht gestartet: Gibt es weder eine Sitzung noch eine frühere, steht dort «Die Ermittlung ist nicht gestartet.» und der Weg «Zur Ermittlung». Im Fach ist nie ein Knopf gefüllt. |
 | Über allem: Rückfrage | Nur bedienbar: Braucht Claude Code eine Zustimmung, erscheint ein Fenster, in jeder Ansicht. Der Fokus bleibt darin (Tab, Umschalt+Tab). `Esc` blendet es aus wie «Erst nachsehen» und beantwortet nichts. |
 | Oben über der Mitte: Meldungen | Was eine Handlung meldet, steht oben über der Mitte und schiebt nichts. Ein Erfolg geht nach acht Sekunden. Trägt er Einzelheiten (die Ausgabe eines Werkzeugs, den Ort der Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird. Höchstens drei stehen übereinander. |
@@ -117,7 +118,8 @@ auf demselben Rechner läuft:
 | `#/fall/<Fall-ID>/freigaben` | Die drei Freigaben: erteilt oder nicht, durch wen, wann, auf welcher Grundlage. Bedienbar: erteilen, den Untersuchungsbereich ändern, entziehen |
 | `#/neu`, `#/fall/<Fall-ID>/ermittlung`, `…/bedienen`, `…/zurueck` | Bedienung, siehe dort |
 | `#/quellen` | Verzeichnis der Quellen und Begriffe |
-| `#/arbeitsplatz` | Was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» |
+| `#/arbeitsplatz` | Dieses Fenster (Modus, Fassung), was zum Arbeitsplatz gehört und gerade läuft. Bedienbar: dazu «Alles abschalten» und der Gefahrenbereich |
+| `#/begriffe` | Begriffe und Zeichen: was die Wörter und Zeichen der Oberfläche bedeuten. Auch im Modus «nur lesen» |
 
 Jede Tabelle lässt sich sortieren (Klick auf die Spaltenüberschrift) und als CSV ausgeben. Ab neun Zeilen steht über ihr
 ein Feld zum Filtern mit dem Zähler und dem Knopf «CSV», kleinere Tabellen haben nur ein leises «CSV» an ihrem Fuss.
@@ -346,6 +348,31 @@ Was im Eingang des Falls liegt: jedes Dokument mit dem Stand der PII-Prüfung (g
 Zeit der Prüfung («12.11.2026 08:56», Sekunden und Original im Schild) und der Grösse. Im Modus «nur lesen» ist das alles.
 Bedienbar steht darüber die Leiste mit den Schritten für die Auswahl und darunter «Weitere Akten aufnehmen» mit dem
 Akten-Eingang, siehe «Bedienung».
+
+### 8. Begriffe und Zeichen
+
+Die Ansicht `#/begriffe` (Verweis «Begriffe» rechts in der Kopfzeile, in jeder Ansicht, auch im Modus «nur lesen») erklärt
+die Wörter und Zeichen der Oberfläche in einfachen Worten. Sie hat zwei Tabellen: **Begriffe** (dieselbe Tabelle steht weiter
+unter «Quellen») und **Zeichen**. Ein Zustand steht in der Oberfläche immer als Zeichen und Wort da, nie als Farbe allein.
+Jedes Zeichen hat eine Bedeutung, und kein Zeichen bedeutet zweierlei. Die Form trennt, was dasselbe Zeichen trägt: eine
+Pille ohne Rand sagt etwas (Zustand), mit gestricheltem Umriss heisst sie «noch nicht». In der Ansicht steht neben jedem
+Zeichen, wie es aussieht:
+
+| Zeichen | Bedeutung | Wörter dazu | Form |
+|---|---|---|---|
+| ✓ | in Ordnung, erfüllt | bereit, erteilt, erfüllt, erledigt, abgeschlossen, unversehrt, passt zur Kette, entspricht dem Stand, nicht auf der Sperrliste, Unauffällig | Pille, grün |
+| ● | Treffer. Im Rapport als «●●○» die Sicherheit (fest, aus dem Generator) | Treffer | Pille, grün |
+| ○ | nichts da. Als Ergebnis: kein Treffer (gefüllt, grau). Als «noch nicht»: gestrichelter Umriss | kein Treffer; nicht erteilt, offen, Schlüssel fehlt, nicht begonnen, ohne Akten, nicht abgeschlossen | Pille, grau gefüllt oder gestrichelt |
+| ✕ | Fehlschlag, Mangel | Fehlschlag, Personendaten, nicht geprüft, Kette gebrochen, abgebrochen | Pille, rot |
+| ⊘ | nicht ausgeführt | abgelehnt, nicht ausgeführt, auf der Sperrliste (rot) | Pille, gelb (Sperrliste rot) |
+| ! | braucht dich, Achtung | wartet auf dich, Hinweis, Risiko übernommen, übersteuert, veraltet. Fest aus dem Generator: Bösartig (rot) | Pille, gelb (Bösartig rot) |
+| ~ | Verdächtig (fest, aus dem Generator) | Verdächtig | Pille, gelb |
+| ? | nicht feststellbar | Unbekannt, Stand nicht feststellbar | Pille, grau |
+| – | geht nicht | nicht lesbar, Quelle nicht eingerichtet | gestrichelt |
+| · | nicht abgefragt | nicht abgefragt (Zelle der Abdeckung) | Zelle |
+| ⏻ | ausgeschaltet | ausgeschaltet | gestrichelt |
+| ‖ | steht still, lässt sich fortsetzen | angehalten | Pille, grau |
+| (Punkt) | läuft. Kein Schriftzeichen: ein gezeichneter Punkt, der pulsiert (bei reduzierter Bewegung steht er still) | läuft | Pille, grau, Punkt grün |
 
 ## Darsteller: Wie aus einer Rohantwort eine Ansicht wird
 
@@ -922,8 +949,10 @@ keinem Sitzungsprotokoll, ihr Ergebnis steht in `.env`.
 
 Die Seite **«Quellen»** zeigt jede Quelle des Gateways mit ihrem Stand: bereit, bereit und gedrosselt, Schlüssel fehlt
 oder ausgeschaltet. Darüber stehen drei Zahlen, eine Suche (Name der Quelle, Variable oder Werkzeug) und ein Filter
-nach Stand. Unter «Einzelheiten» stehen je Quelle ihre Werkzeuge, nötige Freigaben, Hinweise und woher der Schlüssel
-kommt. Im Modus «nur lesen» ist das alles.
+nach Stand. Die Zeile einer Quelle nennt ihren Namen, den Stand und, bedienbar, die Knöpfe. Unter «Einzelheiten und
+Schlüssel» (bei einer Quelle ohne Schlüssel «Einzelheiten») stehen je Quelle zuerst der Name der Variablen und ob ein
+Schlüssel eingetragen ist (bis zum 01.12.2026 stand das in jeder Zeile), dann ihre Werkzeuge, nötige Freigaben, Hinweise
+und woher der Schlüssel kommt. Im Modus «nur lesen» ist das alles.
 
 Bedienbar kommt dazu:
 
@@ -935,6 +964,19 @@ Bedienbar kommt dazu:
 | **Testabfrage** | Eine harmlose Abfrage mit einem öffentlich bekannten Wert, über das Gateway und in der Fallakte `SELBSTTEST`, wie `tools/pruefen.py --live`. Sie zeigt, ob der Schlüssel gilt. Jede Testabfrage geht hinaus, nie aus dem Fall-Cache. Wo der Anbieter das Kontingent nennt, liest die Testabfrage nur diesen Stand (VirusTotal, Spur, urlscan.io, ipapi.is, Etherscan): Sie kostet dann nichts oder einen Credit. Kostet sie spürbar Kontingent (Chainabuse: einer der laut Anbieter 10 Aufrufe im Monat), fragt die Oberfläche vorher nach. |
 | **Kontingent** | Bei Shodan und urlscan.io ein eigener Knopf neben der Testabfrage: Er liest Paket und Rest des Schlüssels, ohne etwas zu verbrauchen. Was jeder Schlüssel kann und kostet, steht in [QUELLEN.md, «Schlüssel und Kontingente»](QUELLEN.md#schlüssel-und-kontingente). |
 | **Ausschalten, einschalten** | Trägt die Quelle in `OSINT_QUELLEN_AUS` ein oder nimmt sie heraus. Ihr Schlüssel bleibt stehen. |
+
+**Nach dem Eintragen.** Die Meldung oben («Der Schlüssel für VirusTotal ist eingetragen …») bleibt stehen, bis sie
+jemand schliesst, und trägt den Knopf **«Testabfrage starten»**: Er schickt die Testabfrage der Zeile ab wie ein Klick
+darauf, mit ihrer Rückfrage, wenn sie ein knappes Kontingent kostet. Bis in diesem Browserfenster eine Testabfrage dieser
+Quelle gelingt, steht in ihrer Zeile neben dem Stand **«! eingetragen, noch nicht getestet»**. Gemerkt wird dafür nur der
+Name der Quelle, nie der Schlüssel, und nur im Skript des Fensters, nicht im Speicher des Browsers: Lädt das Fenster neu
+(F5), ist die Marke weg. Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet («Läuft … seit 0:12», das
+Ergebnis, ein Fehler), steht unter der Zeile; Name, Stand und Knöpfe bleiben, wo sie sind (wie «PDF erzeugen» auf
+«Ergebnisse»). Die Rückfrage vor einer knappen Testabfrage hat die Frage als Titel («Die Testabfrage bei Chainabuse
+ausführen?»), darunter, was sie kostet.
+
+**Läuft eine Ermittlung**, die diese Oberfläche gestartet hat, steht oben die Auskunft «Eine laufende Ermittlung nutzt
+einen neuen Schlüssel erst nach ihrem nächsten Start.» (siehe «Ab wann es gilt»).
 
 **Was für Schlüssel gilt**
 
@@ -990,10 +1032,19 @@ steht auf dem Schritt. Ebenso blau fragen «Freigabe erteilen» und «Übernehme
 
 ### Arbeitsplatz: alles abschalten
 
-Die Seite «Arbeitsplatz» zeigt, was zum Arbeitsplatz gehört und gerade läuft: die Oberfläche, laufende Ermittlungen,
-Web-Check, Robin und Tor, wenn der Arbeitsplatz es als Proxy nutzt. Im Modus «nur lesen» ist das alles.
+Die Seite «Arbeitsplatz» hat vier Blöcke, in dieser Reihenfolge (seit dem 01.12.2026):
 
-Bedienbar steht darunter der Knopf **«Alles abschalten»**. Nach einer Rückfrage geschieht in dieser Reihenfolge:
+| Block | Was darin steht |
+|---|---|
+| **Dieses Fenster** | Der Modus: «bedienbar» (dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern), «Dieses Fenster liest nur» (die Oberfläche ist bedienbar, aber dieses Fenster hat das Geheimnis des Starts nicht) oder «nur lesen». Die Fassung des Arbeitsplatzes, wie am Fuss der Leiste, mit dem Hinweis, wenn im Repository eine neuere liegt. Darunter «Schutz dieser Oberfläche». |
+| **Was läuft** | Die Oberfläche, laufende Ermittlungen, Web-Check, Robin und Tor, wenn der Arbeitsplatz es als Proxy nutzt. |
+| **Alles abschalten** | Bedienbar der Knopf. Die Befehle für das Terminal stehen zugeklappt unter «Am Terminal». |
+| **Gefahrenbereich** | Ein Block mit rotem Rand: «Arbeitsplatz löschen» und «Vollständig deinstallieren», je eingeklappt wie bisher. Auch hier stehen die Befehle unter «Am Terminal». Pfade (Sicherung, Ablage, Projektordner) stehen in Festbreite. |
+
+Im Modus «nur lesen» zeigt die Seite dieselben Blöcke ohne Knöpfe und sagt, wo es geht: in der bedienbaren Oberfläche
+oder am Terminal.
+
+Bedienbar steht unter «Alles abschalten» der Knopf **«Alles abschalten»**. Nach einer Rückfrage geschieht in dieser Reihenfolge:
 
 1. Jede laufende Ermittlung wird angehalten. Im Sitzungsprotokoll ihres Falls steht «Ermittlung angehalten» mit dem
    Grund. Sie lässt sich später fortsetzen.
@@ -1173,7 +1224,8 @@ geklappt» ebenfalls.
 
 **Die Seite**
 
-- Drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen.
+- Eine Zeile mit drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen. Gibt es
+  Fehler in diesem Lauf, steht ihre Zahl rot mit «✕» (bis zum 01.12.2026 drei Kacheln).
 - **Alles kopieren** legt das ganze Protokoll als Text in die Zwischenablage. **Als Datei speichern** gibt denselben
   Text als Datei, mit Datum und Zeit im Namen (`fehlerprotokoll-20261119-141022.txt`). Der Text beginnt mit einem Kopf:
   Datum, System, Version von Python, ob Claude Code bereit ist, was die Bereiche bedeuten und wie bereinigt wurde. So

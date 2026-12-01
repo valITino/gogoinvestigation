@@ -5000,7 +5000,8 @@ def _():
 
     def knoepfe(name: str) -> str:
         return ui_formulare.quellen_knoepfe({"name": name, "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False, "aus": False})
-    assert 'data-frage="Die Testabfrage bei Chainabuse kostet einen der laut Anbieter 10 Aufrufe im Monat. Trotzdem ausführen?"' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
+    # Die Frage steht vorn und wird so der Titel des Fensters (Schritt B4, Bauplan 6.6). Bis zum 01.12.2026 stand sie am Ende («… Trotzdem ausführen?»)
+    assert 'data-frage="Die Testabfrage bei Chainabuse ausführen? Sie kostet einen der laut Anbieter 10 Aufrufe im Monat."' in knoepfe("Chainabuse"), knoepfe("Chainabuse")
     assert "data-frage" not in knoepfe("AbuseIPDB") and ">Kontingent<" not in knoepfe("AbuseIPDB")
     assert ">Kontingent<" in knoepfe("Shodan") and ">Kontingent<" in knoepfe("urlscan.io") and ">Kontingent<" not in knoepfe("VirusTotal"), knoepfe("Shodan")
 
@@ -9971,8 +9972,8 @@ def _():
     try:
         gezaehlt = 0
         for weg, typ in (("/", "text/html"), ("/basis.css", "text/css"), ("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/bedienung.css", "text/css"),
-                         ("/api/faelle", "application/json"), ("/api/quellen", "application/json"), ("/api/neu", "application/json"), ("/api/bedienung", "application/json"),
-                         ("/api/rueckfragen", "application/json")):
+                         ("/favicon.svg", "image/svg+xml"), ("/api/faelle", "application/json"), ("/api/quellen", "application/json"), ("/api/neu", "application/json"),
+                         ("/api/bedienung", "application/json"), ("/api/rueckfragen", "application/json"), ("/api/begriffe", "application/json")):
             status, kopf, inhalt = holen(weg)
             assert status == 200 and kopf["content-type"].startswith(typ) and inhalt, f"{weg}: {status} {kopf.get('content-type')}"
             assert "default-src 'none'" in kopf["content-security-policy"] and kopf["x-content-type-options"] == "nosniff" and kopf["cache-control"] == "no-store", weg
@@ -11094,6 +11095,196 @@ def _():
     doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
     for stueck in ("Zuerst Akten hineinziehen", "Wo die Dateien liegen", "Getipptes bleibt", "Entscheide verwerfen", "nicht mehr entfernen"):
         assert stueck in doku, f"docs/OBERFLAECHE.md nennt «{stueck}» nicht"
+
+
+@test("Oberfläche, Quellen, Arbeitsplatz, Fehlerprotokoll, Begriffe und Favicon (Bauplan 8.2, Schritt B4): der Name der Variablen unter «Einzelheiten und "
+      "Schlüssel», die Rückmeldung der Knöpfe unter der Zeile, die Auskunft bei laufender Ermittlung, die Frage als Titel vor einer knappen Testabfrage; "
+      "Arbeitsplatz in den Blöcken «Dieses Fenster», «Was läuft», «Alles abschalten» und Gefahrenbereich, Befehle unter «Am Terminal», Pfade in Festbreite; "
+      "die Zahlen des Fehlerprotokolls in einer Zeile; #/begriffe mit den Tabellen «Begriffe» und «Zeichen» (wie in der Doku) über einen lesenden Weg; "
+      "ein eigenes Favicon ohne Schrift unter unveränderter CSP; «abgelehnt» in der Arbeitsspur gelb")
+def _():
+    import types
+    import xml.etree.ElementTree as ET
+    from tools import dienste, loeschen
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+
+    def zeilen_von(html_: str) -> dict[str, str]:
+        """Je Quelle ihr Listenpunkt, ab den Merkmalen bis vor </li>."""
+        return {m.group(1): teil.split("</li>")[0] for teil in html_.split('<li class="quelle ')[1:] if (m := re.search(r'data-name="([^"]+)"', teil.split(">", 1)[0]))}
+
+    class Sitzung:
+        def __init__(self, laeuft: bool):
+            self._laeuft = laeuft
+
+        def laeuft(self) -> bool:
+            return self._laeuft
+    ruhig = types.SimpleNamespace(ermittlungen={"FALL-A": Sitzung(False)}, ablage=Path("/ablage"))
+    laufend = types.SimpleNamespace(ermittlungen={"FALL-A": Sitzung(False), "FALL-B": Sitzung(True)}, ablage=Path("/ablage"))
+    auskunft = "Eine laufende Ermittlung nutzt einen neuen Schlüssel erst nach ihrem nächsten Start."
+    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY", "SHODAN_API_KEY")}
+    try:
+        # ---- 1. Quellen: Die Zeile nennt Name, Stand und Knöpfe. Der Name der Variablen steht unter «Einzelheiten und Schlüssel», in beiden Modi
+        for modus, html_ in (("bedienbar", ui_formulare.quellen_seite(ruhig)), ("nur lesen", ui_formulare.quellen_seite(None))):
+            zeilen = zeilen_von(html_)
+            assert len(zeilen) == len(ui_daten.quellen()) and all('data-stand="' in z.split(">", 1)[0] for z in zeilen.values()), modus
+            for q in ui_daten.quellen():
+                z = zeilen[q["name"]]
+                kopf_, mehr = z.split('<p class="quelle-zweck">')[0], z.split('<details class="quelle-mehr">')[1]
+                if q["schluessel"]:
+                    assert q["schluessel"] not in kopf_ and f'<summary>Einzelheiten und Schlüssel</summary><dl class="felder"><dt>Schlüssel</dt><dd><span class="mono">{q["schluessel"]}</span> ' in mehr, \
+                        (modus, q["name"], kopf_[-300:], mehr[:200])
+                else:
+                    assert "<summary>Einzelheiten</summary><dl class=\"felder\"><dt>Schlüssel</dt><dd>kein Schlüssel nötig</dd>" in mehr and "kein Schlüssel nötig" not in kopf_, (modus, q["name"])
+            # die ersten drei Zahlen bleiben die Kacheln der Seite
+            assert len(re.findall(r'<div class="wert">', html_)) >= 3 and html_.index('<div class="wert">') < html_.index('<ul class="quellenliste"'), modus
+        # Jedes Formular in den Knöpfen einer Zeile meldet sich im Feld unter der Zeile (data-ergebnis): Es steht in der Zeile nach den Knöpfen, je Quelle eines
+        bedienbar_ = ui_formulare.quellen_seite(ruhig)
+        felder_ = re.findall(r'<div class="ergebnis" id="(ergebnis-quelle-[^"]+)" aria-live="polite"></div>', bedienbar_)
+        assert len(felder_) == len(set(felder_)) == len(ui_daten.quellen()), "je Quelle ein Feld mit eigener id"
+        formen_ = 0
+        for name, z in zeilen_von(bedienbar_).items():
+            knoepfe_ = z.split('<div class="quelle-knoepfe">', 1)[1].split('<div class="ergebnis"', 1)[0]
+            feld_ = "ergebnis-quelle-" + ui_seiten.quelle_kennung(name)
+            assert f'</div><div class="ergebnis" id="{feld_}" aria-live="polite"></div></div><p class="quelle-zweck">' in z, (name, z[:600])
+            for form_ in re.findall(r"<form [^>]*>", knoepfe_):
+                formen_ += 1
+                assert f'data-ergebnis="{feld_}"' in form_, (name, form_)
+            assert '<div class="ergebnis"' not in knoepfe_, f"{name}: ein Formular hat noch sein eigenes Feld zwischen den Knöpfen"
+        assert formen_ > 20, formen_
+        assert "<form" not in ui_formulare.quellen_seite(None) and 'class="ergebnis"' not in ui_formulare.quellen_seite(None), "im Modus «nur lesen» weder Knopf noch Feld"
+        # Die Auskunft, wenn eine Ermittlung läuft, die diese Oberfläche gestartet hat. Sonst und im Modus «nur lesen» nicht
+        assert auskunft in Seite(ui_formulare.quellen_seite(laufend)).text and auskunft not in Seite(bedienbar_).text and auskunft not in Seite(ui_formulare.quellen_seite(None)).text
+        assert f'<p class="banner auskunft" data-laufend>{auskunft}</p>' in ui_formulare.quellen_seite(laufend)
+        # Die Rückfrage vor einer knappen Testabfrage: Die Frage steht vorn und wird so der Titel des Fensters (app.js, fragen: die erste Frage bis 110 Zeichen)
+        frage_ = ui_formulare.quellen_knoepfe({"name": "Chainabuse", "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False,
+                                                "aus": False}).split('data-frage="', 1)[1].split('"', 1)[0]
+        titel_ = re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", html_unescape(frage_))
+        assert titel_ and titel_.group(1) == "Die Testabfrage bei Chainabuse ausführen?" and "10 Aufrufe im Monat" in titel_.group(2), frage_
+        # Das Skript: «noch nicht getestet» nur als Name der Quelle in einer Variablen, die Meldung nach dem Eintragen mit dem Knopf, sie bleibt stehen
+        js = lesen(PROJEKT / "tools" / "ui" / "app.js")
+        for stueck in ("ungetestet: new Set(),", 'const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";',
+                       "if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);", 'else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);',
+                       'hinweisZeigen(daten.meldung, "erfolg", daten, form ? { text: "Testabfrage starten", tun: () => {', "m.frist = fehler || einzelheiten || knopf ? 0 : 8000;",
+                       '"! eingetragen, noch nicht getestet"', "if (neuerSchluessel) schluesselGemeldet(neuerSchluessel, daten);"):
+            assert stueck in js, f"app.js: {stueck} fehlt"
+        assert len(re.findall(r"zustand\.ungetestet\.add\(", js)) == 1, "in die Liste kommt nur der Name, den der Server für den eingetragenen Schlüssel zurückgibt"
+        # ---- 2. Arbeitsplatz: vier Blöcke in dieser Reihenfolge, der Gefahrenbereich zuletzt um beide Abschnitte, Befehle unter «Am Terminal»
+        echt = dienste.stand
+        try:
+            dienste.stand = lambda mit_oberflaeche=True: {"docker": {"installiert": True, "laeuft": True, "vor": []}, "webcheck": "laeuft", "robin": [], "robin_ablage": None,
+                                                          "tor": {"gehoert": False, "laeuft": False}, "oberflaechen": None}
+            for modus, b_ in (("bedienbar", ruhig), ("nur lesen", None)):
+                text = ui_formulare.arbeitsplatz_seite(b_)
+                koepfe = [html_unescape(h) for h in re.findall(r"<h2>(.*?)</h2>", text)]
+                assert koepfe == ["Dieses Fenster", "Was läuft", "Alles abschalten", "Arbeitsplatz löschen", "Vollständig deinstallieren"], (modus, koepfe)
+                zone = text[text.index('<section class="gefahrzone" aria-label="Gefahrenbereich">'):]
+                assert zone.index("<h2>Arbeitsplatz löschen</h2>") < zone.index("<h2>Vollständig deinstallieren</h2>") and zone.endswith("</section>"), modus
+                assert "<h3>Schutz dieser Oberfläche</h3>" in text and "Adressen aus dem Fall sind nie anklickbar" in text, modus
+                assert re.search(r"<dt>Modus</dt><dd><span data-modus=\"" + ("bedienbar" if b_ else "lesen") + r'">', text) and "<dt>Fassung</dt><dd>" in text, modus
+                # Jeder Befehl, den die Seite selbst nennt, steht zugeklappt unter «Am Terminal»
+                terminal = "".join(re.findall(r'<details class="mehr am-terminal"><summary>Am Terminal</summary>(.*?)</details>', text, re.S))
+                ohne = re.sub(r'<details class="mehr am-terminal">.*?</details>', "", text, flags=re.S)
+                # (im Modus «nur lesen» nennt der Modus selbst, wie die Oberfläche bedienbar startet: der Satz, der auf jeder Seite «nur lesen» steht)
+                for befehl_ in ("tools/dienste.py aus", "tools/dienste.py ein", "tools/loeschen.py alles", "tools/loeschen.py deinstallieren",
+                                "tools/oberflaeche.py</code>" if b_ else "tools/loeschen.py</code>"):
+                    assert befehl_ in terminal and befehl_ not in ohne, (modus, befehl_)
+                assert text.count('<details class="mehr am-terminal">') == 3, (modus, text.count('<details class="mehr am-terminal">'))
+            # Pfade in Festbreite (Bauplan 5.3), der Wortlaut bleibt Zeichen für Zeichen
+            text = ui_formulare.arbeitsplatz_seite(types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4"))
+            sicherung = html_escape(str(Path.home() / loeschen.SICHERUNG))
+            assert text.count(sicherung) >= 2 and text.count(sicherung) == text.count(f'<span class="mono pfad">{sicherung}</span>'), "jede Nennung der Sicherung in Festbreite"
+            assert text.count(f'<span class="mono pfad">{html_escape(str(PROJEKT.parent / "ablage-b4"))}</span>') >= 2, "die Ablage in Festbreite"
+        finally:
+            dienste.stand = echt
+        z_ = ui_formulare.pfade_fest
+        assert z_("/tmp/a/OSINT-Sicherung (Archiv mit Prüfsummen)") == '<span class="mono pfad">/tmp/a/OSINT-Sicherung</span> (Archiv mit Prüfsummen)'
+        assert z_("/x/pb: wird entfernt") == '<span class="mono pfad">/x/pb</span>: wird entfernt' and z_("(~/a/.claude/projects)") == '(<span class="mono pfad">~/a/.claude/projects</span>)'
+        assert z_(r"C:\Users\a\OSINT-Ablage.") == r'<span class="mono pfad">C:\Users\a\OSINT-Ablage</span>.'
+        for kein_pfad in ("und/oder", "1/2 der Fälle", "https://example.com/a", "Ein- und Ausschalten", "a / b", "Fehlschlag/abgelehnt"):
+            assert z_(kein_pfad) == html_escape(kein_pfad), kein_pfad
+        assert z_("<b>/x</b>") == '&lt;b&gt;<span class="mono pfad">/x</span>&lt;/b&gt;', "alles andere bleibt maskierter Text"
+        assert z_("lädt einmal: python3 tools/listen.py laden") == 'lädt einmal: <code class="zusammen">python3 tools/listen.py laden</code>', "ein Befehl als Befehl"
+        # Wo Pfade und Befehle bis dahin in der Schrift des Textes standen: der Hinweis einer Quelle, die Lokalen Listen, die Unterschrift eines Bilds
+        hinweise_ = [q for q in ui_daten.quellen() if "tools/listen.py" in q["hinweis"]]
+        assert hinweise_ and all('<code class="zusammen">python3 tools/listen.py laden</code>' in zeilen_von(bedienbar_)[q["name"]] for q in hinweise_), [q["name"] for q in hinweise_]
+        assert "<figcaption><span class=\"mono\">" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
+        # Vor «von Hand» steht ein Pfad in Festbreite, dahinter gehört er zu einem Befehl
+        assert ui_formulare.befehle_zusammen("bleibt: /tmp/s. Von Hand: rm -rf /tmp/s") == \
+            'bleibt: <span class="mono pfad">/tmp/s</span>. Von Hand: rm <span class="zusammen">-rf</span> /tmp/s'
+        # ---- 3. Fehlerprotokoll: drei Zahlen in einer Zeile, keine Kacheln mehr. Fehler in diesem Lauf mit Zeichen und Farbe
+        from tools.ui import fehlerbuch as ui_fehlerbuch
+        with tempfile.TemporaryDirectory(prefix="b4-fehler-", dir=PROJEKT.parent) as ordner_:
+            buch = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261201-091500")
+            leer_ = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
+            buch.eintragen("Oberfläche", "fehler", "Probe")
+            buch.eintragen("Aktion", "hinweis", "Probe 2")
+            voll_ = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
+        for html_, rot in ((leer_, False), (voll_, True)):
+            zeile_ = re.search(r'<p class="fehler-zahlen">(.*?)</p>', html_).group(1)
+            assert "kachel" not in html_ and Seite(zeile_).text.replace("\n", "") == (("✕ 1" if rot else "0") + " Fehler in diesem Lauf · " + ("1" if rot else "0")
+                                                                                        + " Hinweise in diesem Lauf · 0 Einträge aus früheren Läufen"), Seite(zeile_).text
+            assert ('<span class="fehler-zahl z-kritisch"><b>✕ 1</b> Fehler in diesem Lauf</span>' in zeile_) == rot
+        # ---- 4. Begriffe und Zeichen: über einen lesenden Weg, auch im Modus «nur lesen». Die Tabelle der Zeichen steht gleich in der Doku
+        server = ui_server.starten(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def anfrage_(weg: str) -> tuple[int, dict, bytes]:
+            c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+            try:
+                c.request("GET", weg, headers={"Host": f"127.0.0.1:{server.server_address[1]}"})
+                r = c.getresponse()
+                return r.status, {k.lower(): w for k, w in r.getheaders()}, r.read()
+            finally:
+                c.close()
+        try:
+            status, kopf, inhalt = anfrage_("/api/begriffe")
+            seite_ = json.loads(inhalt)
+            assert status == 200 and seite_["titel"] == "Begriffe und Zeichen" and seite_["html"] == ui_seiten.begriffe_seite(), (status, seite_.get("titel"))
+            status, kopf, svg_ = anfrage_("/favicon.svg")
+            assert status == 200 and kopf["content-type"] == "image/svg+xml" and svg_ == (REPO / "tools" / "ui" / "favicon.svg").read_bytes() and "nosniff" in kopf["x-content-type-options"]
+        finally:
+            server.shutdown()
+            server.server_close()
+        b_html = seite_["html"]
+        assert not verstoesse(b_html, "x") and '<table class="schlicht" data-name="Begriffe">' in b_html and '<table class="schlicht" data-name="Zeichen">' in b_html
+        assert b_html.index("<h2>Begriffe</h2>") < b_html.index("<h2>Zeichen</h2>") and all(html_escape(v) in b_html for v in ui_blaetter.BEGRIFFE.values())
+        doku = lesen(REPO / "docs" / "OBERFLAECHE.md")
+        assert len(ui_seiten.ZEICHEN) == 13 and [z for z, *_ in ui_seiten.ZEICHEN][:12] == ["✓", "●", "○", "✕", "⊘", "!", "~", "?", "–", "·", "⏻", "‖"]
+        for zeichen, bedeutung, woerter, formen in ui_seiten.ZEICHEN:
+            assert f"| {zeichen or '(Punkt)'} | {bedeutung} | {woerter} |" in doku, f"docs/OBERFLAECHE.md: die Zeile zu «{zeichen or 'läuft'}» weicht ab"
+            assert html_escape(bedeutung) in b_html and html_escape(woerter) in b_html
+            for klasse, beispiel in formen:
+                assert (f'<span class="marke {klasse}">{html_escape(beispiel)}</span>' if klasse != "zelle" else '<span class="zelle z-leer" aria-hidden="true">·</span>') in b_html, (zeichen, klasse)
+                if klasse != "zelle":
+                    assert beispiel.startswith(zeichen), (zeichen, beispiel)
+        assert "### 8. Begriffe und Zeichen" in doku and "| `#/begriffe` |" in doku and "favicon.svg" in doku
+        # Das Skript: die Adresse ist bekannt, holt /api/begriffe, der Verweis steht in der Kopfzeile jeder Ansicht. Die Selbstprüfung ruft beide Wege ab
+        assert '"klartext", "begriffe"].includes(a.ansicht)' in js and 'a.ansicht === "begriffe" ? "begriffe" : "faelle"' in js and \
+            'zeile.append(el("a", { klasse: "kopf-begriffe", href: "#/begriffe", text: "Begriffe" }));' in js
+        start = lesen(PROJEKT / "tools" / "oberflaeche.py")
+        assert '"/api/begriffe"' in start and '"/favicon.svg"' in start
+        # ---- 5. Favicon: vom eigenen Server, schlicht, ohne Schrift, in den Farben der Oberfläche. Die CSP ist dieselbe wie vorher, Bilder nur von hier
+        assert ui_server.STATISCH["/favicon.svg"] == ("favicon.svg", "image/svg+xml") and '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in ui_server.SEITE
+        assert ui_server.CSP == ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-src 'self'; "
+                                 "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"), "die CSP ist unverändert und erlaubt das Favicon (img-src 'self')"
+        bild = ET.fromstring(svg_.decode("utf-8"))
+        namen_ = {e.tag.split("}")[-1] for e in bild.iter()}
+        assert bild.tag.endswith("svg") and namen_ <= {"svg", "rect", "g", "circle", "path"}, namen_
+        attribute_ = [(k, v) for e in bild.iter() for k, v in e.attrib.items()]
+        assert not [k for k, _ in attribute_ if k.lower().startswith("on") or "href" in k.lower() or k == "style"], attribute_
+        farben = {v.lower() for k, v in attribute_ if k in ("fill", "stroke") and v != "none"}
+        stil_ = lesen(PROJEKT / "tools" / "ui" / "app.css")
+        assert farben == {"#1d5fd0", "#ffffff"} and "--serie:#1d5fd0;" in stil_ and "--auf-serie:#ffffff;" in stil_, farben
+        assert not re.findall(r"https?://(?!www\.w3\.org/2000/svg)", svg_.decode("utf-8")), "keine Adresse nach aussen"
+        # ---- 6. «abgelehnt» in der Arbeitsspur gelb wie überall sonst (Bauplan 10.2 Nr. 9). Das Zeichen bleibt
+        assert ui_daten.SPUR_ZEICHEN["abgelehnt"] == ("⊘", "warnung") == ui_daten.SPUR_ZEICHEN["nicht_ausgefuehrt"]
+        e_ = next(e for e in u["fall"].spur()["eintraege"] if e["id"] == u["ids"]["abgelehnt"])
+        assert (e_["zeichen"], e_["farbe"]) == ("⊘", "warnung"), e_
+    finally:
+        for n, w in alt.items():
+            if w is not None:
+                os.environ[n] = w
 
 
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")
@@ -17821,6 +18012,177 @@ def _():
                 assert werten("document.activeElement.textContent") == ("Entfernen" if gefahr else "Abbrechen"), gefahr
                 werten("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")
                 assert werten("[window.ANTWORT, document.querySelectorAll('.dialog').length]") == [False, 0], gefahr
+        finally:
+            b.schliessen()
+
+
+@test("Oberfläche im Browser, «Quellen» und «Arbeitsplatz» (Schritt B4): Die Rückmeldung einer Testabfrage («Läuft …», ein Fehler) steht unter der Zeile, "
+      "die Knöpfe bleiben, wo sie sind (1440 und 700 px). Nach «Schlüssel eintragen» bleibt die Meldung stehen und trägt «Testabfrage starten», die Zeile "
+      "«! eingetragen, noch nicht getestet», bis eine Testabfrage gelingt, auch über das Neuladen. Ein Fenster ohne Geheimnis sagt im Block «Dieses Fenster», "
+      "dass es nur liest. Ein Pfad in einer Zelle bricht um, statt die Tabelle breiter zu machen (700 px). In Chromium, wo einer da ist; Gegenproben mit der "
+      "Rückmeldung im Formular (wie bis zum 01.12.2026), ohne das Ende der Marke und mit einem Pfad ohne Umbruch")
+def _():
+    import types
+    from tools.ui import formulare as ui_formulare
+    app = lesen(REPO / "tools" / "ui" / "app.js")
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen. `senden` sendet nichts (window.SENDEN), `laden` setzt die Seite neu ein,
+    # die der Test vorgibt (window.NEU), und richtet sie ein wie das Skript: So steht die Seite nach «Schlüssel eintragen» neu da
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"),
+                       'const zustand = { auswahl: {}, quellen: { filter: "", suche: "", offen: new Set() }, ungetestet: new Set(), bedienung: false, geheimnis: "" };',
+                       "const bedienbar = () => Boolean(zustand.bedienung && zustand.geheimnis);", "const senden = () => window.SENDEN();",
+                       "const laden = async () => { const m = document.getElementById('mitte'); m.innerHTML = window.NEU; quellenEinrichten(m); fensterModus(m); };",
+                       stueck(r"^const SYMBOLE = \{.*?\n\};\n"), stueck(r"^function symbol\(.*?\n}\n"), stueck(r"^const meldungen = \[\];$"),
+                       stueck(r"^function meldungenZeigen\(.*?\n}\n"), stueck(r"^function meldungSchliessen\(.*?\n}\n"), stueck(r"^function hinweisZeigen\(.*?\n}\n"),
+                       stueck(r"^const auswahlName = .*?$"), stueck(r"^function ergebnisZeigen\(.*?\n}\n"), stueck(r"^function laufZeigen\(.*?\n}\n"),
+                       stueck(r"^async function formularSenden\(.*?\n}\n"), stueck(r"^function quellenEinrichten\(.*?\n}\n"), stueck(r"^function fensterModus\(.*?\n}\n"),
+                       stueck(r"^function quelleTestForm\(.*?\n}\n"), stueck(r"^function quelleGetestet\(.*?\n}\n"), stueck(r"^function schluesselGemeldet\(.*?\n}\n"),
+                       stueck(r"^const OHNE_GEHEIMNIS = .*?$")])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    ui_vorbereiten()
+    stellvertreter = types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4")
+    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY",)}
+    try:
+        ohne_html = ui_formulare.quellen_seite(stellvertreter)
+        os.environ["VIRUSTOTAL_API_KEY"] = "-".join(("ERFUNDEN", "B4", "0001"))       # erfunden: Die Seite nennt nie einen Wert, nur den Namen der Variablen
+        mit_html = ui_formulare.quellen_seite(stellvertreter)
+    finally:
+        os.environ.pop("VIRUSTOTAL_API_KEY", None)
+        os.environ.update({n: w for n, w in alt.items() if w is not None})
+    assert "ERFUNDEN" not in mit_html and 'data-name="VirusTotal"' in mit_html
+    platz_html = ui_formulare.MODUS_BEDIENBAR
+    seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
+    for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
+                         ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
+        seite_html = seite_html.replace(f'<link rel="stylesheet" href="/{name}">', f"<style>{inhalt}</style>")
+    assert seite_html.count("<style>") == 3 and "<script" not in seite_html
+    # Lage einer Zeile relativ zu ihrer oberen linken Ecke: der Kopf (Name und Stand), die Knöpfe, sichtbare Rückmeldungen, die Marken
+    lage_js = ("(name) => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === name); const o = li.getBoundingClientRect(); "
+               "const r = (e) => { const b = e.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top].map(Math.round); }; "
+               "return { name: r(li.querySelector('.quelle-kopf h3')), knoepfe: [...li.querySelectorAll('.quelle-knoepfe button')].map(r), "
+               "feld: [...li.querySelectorAll('.ergebnis')].filter(e => e.textContent.trim()).map(r), text: li.textContent, "
+               "marken: [...li.querySelectorAll('.quelle-kopf .marke')].map(m => m.textContent.trim()) }; }")
+
+    def unter_der_zeile(ruhe: dict, jetzt: dict) -> str:
+        if jetzt["name"] != ruhe["name"]:
+            return f"der Name hat sich verschoben: {ruhe['name']} -> {jetzt['name']}"
+        if jetzt["knoepfe"] != ruhe["knoepfe"]:
+            return f"die Knöpfe haben sich verschoben: {ruhe['knoepfe']} -> {jetzt['knoepfe']}"
+        if len(jetzt["feld"]) != 1:
+            return f"nicht genau eine Rückmeldung zu sehen: {jetzt['feld']}"
+        unten = max(k[3] for k in jetzt["knoepfe"] + [jetzt["name"]])
+        return "" if jetzt["feld"][0][1] >= unten else f"die Rückmeldung beginnt bei y {jetzt['feld'][0][1]}, über dem unteren Rand der Knöpfe ({unten})"
+    with tempfile.TemporaryDirectory(prefix="b4-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        b = Chromium(browser, Path(profil))
+        try:
+            try:
+                b.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return          # startet hier nicht ohne Fenster: Es bleiben die Prüfungen im Test zu Schritt B4
+            ziel = b.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = b.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = b.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+
+            def laden(breite: int, inhalt: str, ersatz: str = "") -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
+                werten("window.B4 = (() => {\n" + teile + "\n" + ersatz + "\nquellenEinrichten(document.getElementById('mitte'));\n"
+                       "return { formularSenden, fensterModus, zustand, meldungen, laden };\n})(); true")
+
+            def lage(name: str) -> dict:
+                return werten(f"({lage_js})({json.dumps(name)})")
+
+            def testabfrage(name: str, wie: str) -> None:
+                antwort = {"lauf": "() => new Promise(() => {})", "fehler": f"() => Promise.reject(new Error({json.dumps(name + ': HTTP 401: Die Quelle nimmt den Schlüssel nicht an.')}))",
+                           "gut": "() => Promise.resolve({ gelungen: true, beleg: 'P-0007', kurz: '', meldung: " + json.dumps(name + " antwortet (ok, P-0007 in der Fallakte SELBSTTEST).") + " })"}[wie]
+                werten(f"(async () => {{ window.SENDEN = {antwort}; const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === {json.dumps(name)}); "
+                       "const f = [...li.querySelectorAll('form[data-aktion=\"quelle_testen\"]')].find(x => !x.querySelector('input[name=\"kontingent\"]')); "
+                       "B4.formularSenden(f); await new Promise(r => setTimeout(r, 150)); return true; })()")
+            # 1. Die Rückmeldung einer Testabfrage unter der Zeile (Shodan InternetDB braucht keinen Schlüssel und hat zwei Knöpfe)
+            for breite in (1440, 700):
+                laden(breite, ohne_html)
+                ruhe = lage("Shodan InternetDB")
+                assert len(ruhe["knoepfe"]) == 2 and not ruhe["feld"], (breite, ruhe)
+                testabfrage("Shodan InternetDB", "lauf")
+                lauf = lage("Shodan InternetDB")
+                assert "Läuft … seit 0:0" in lauf["text"] and not unter_der_zeile(ruhe, lauf), (breite, unter_der_zeile(ruhe, lauf))
+                laden(breite, ohne_html)
+                testabfrage("Shodan InternetDB", "fehler")
+                fehler = lage("Shodan InternetDB")
+                assert "HTTP 401" in fehler["text"] and not unter_der_zeile(ruhe, fehler), (breite, unter_der_zeile(ruhe, fehler))
+            # Gegenprobe: Steht die Rückmeldung wie bis zum 01.12.2026 im Formular, verschieben sich die Knöpfe, und der Test sieht es
+            laden(700, ohne_html)
+            ruhe = lage("Shodan InternetDB")
+            werten("(() => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'Shodan InternetDB'); "
+                   "const f = li.querySelector('form[data-aktion=\"quelle_testen\"]'), feld = document.getElementById(f.dataset.ergebnis); delete f.dataset.ergebnis; f.append(feld); "
+                   "window.SENDEN = () => new Promise(() => {}); B4.formularSenden(f); })(); true")
+            alt_ = lage("Shodan InternetDB")
+            assert "Läuft … seit 0:0" in alt_["text"] and unter_der_zeile(ruhe, alt_), ("Gegenprobe: Mit der Rückmeldung im Formular verschieben sich die Knöpfe", alt_)
+
+            # 2. «Schlüssel eintragen» bei VirusTotal: Danach liefert «laden» die Seite mit eingetragenem Schlüssel
+            def eintragen(ersatz: str = "") -> None:
+                laden(1440, ohne_html, ersatz)
+                werten("window.NEU = " + json.dumps(mit_html) + "; true")
+                assert lage("VirusTotal")["marken"] == ["○ Schlüssel fehlt"]
+                werten("(async () => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'VirusTotal'); "
+                       "li.querySelector('input[name=\"wert\"]').value = 'erfunden-nur-im-test'; "
+                       "window.SENDEN = () => Promise.resolve({ quelle: 'VirusTotal', meldung: 'Der Schlüssel für VirusTotal ist eingetragen (VIRUSTOTAL_API_KEY). Ob er gilt, zeigt die Testabfrage.' }); "
+                       "await B4.formularSenden(li.querySelector('form[data-aktion=\"quelle_schluessel\"]')); return true; })()")
+            eintragen()
+            nach = lage("VirusTotal")
+            assert nach["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], nach["marken"]
+            meldung = werten("(() => { const m = document.querySelectorAll('#hinweis .meldung'); return { zahl: m.length, text: m.length ? m[0].textContent : '', "
+                             "knopf: [...document.querySelectorAll('#hinweis .meldung button[data-testabfrage]')].map(k => k.textContent), frist: B4.meldungen.map(x => [x.frist, x.zeit]) }; })()")
+            assert meldung["zahl"] == 1 and "Der Schlüssel für VirusTotal ist eingetragen" in meldung["text"] and meldung["knopf"] == ["Testabfrage starten"] \
+                and meldung["frist"] == [[0, None]], ("die Meldung bleibt stehen und trägt den nächsten Schritt", meldung)
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"] and "erfunden-nur-im-test" not in json.dumps(werten("[...B4.zustand.ungetestet]")), "nur der Name der Quelle"
+            # «Testabfrage starten» schickt die Testabfrage der Zeile ab. Sie scheitert: Die Marke bleibt, der Fehler steht unter der Zeile
+            werten("window.SENDEN = () => Promise.reject(new Error('VirusTotal: HTTP 401: Die Quelle nimmt den Schlüssel nicht an.')); "
+                   "document.querySelector('#hinweis .meldung button[data-testabfrage]').click(); true")
+            werten("new Promise(r => setTimeout(() => r(true), 150))")
+            gescheitert = lage("VirusTotal")
+            assert werten("document.querySelectorAll('#hinweis .meldung').length") == 0 and "HTTP 401" in gescheitert["text"] \
+                and gescheitert["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], gescheitert
+            # Die nächste gelingt: Die Marke geht sofort und kommt nach dem Neuladen nicht wieder
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("[...B4.zustand.ungetestet]") == []
+            werten("(async () => { await B4.laden(); return true; })()")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "nach dem Neuladen bleibt die Marke weg"
+            # Gegenprobe: Ohne das Ende der Marke bliebe sie nach einer gelungenen Testabfrage stehen
+            eintragen("quelleGetestet = () => {};")
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], "Gegenprobe: Ohne quelleGetestet bleibt die Marke"
+
+            # 3. «Dieses Fenster» auf «Arbeitsplatz»: Ohne das Geheimnis des Starts liest es nur, mit ihm bleibt «bedienbar»
+            for geheimnis, erwartet in (("", "Dieses Fenster liest nur: Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat."),
+                                        ("x", "bedienbar: Dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern.")):
+                laden(1440, f"<dl class='felder fenster-felder'><dt>Modus</dt><dd>{platz_html}</dd></dl>")
+                werten(f"B4.zustand.bedienung = true; B4.zustand.geheimnis = {json.dumps(geheimnis)}; B4.fensterModus(document.getElementById('mitte')); true")
+                assert werten("document.querySelector('#mitte [data-modus]').textContent") == erwartet, geheimnis
+
+            # 4. Ein Pfad im Text einer Zelle steht in Festbreite und darf umbrechen: Die Tabelle bleibt bei 700 px so breit wie die Mitte. Gegenprobe:
+            # in einer Zeile gehalten wie eine Kennung, wird sie breiter (so beim Bau am 01.12.2026 mit dem Pfad des Projektordners gesehen)
+            plan_html = ("<div data-ohne-leiste>" + ui_seiten.tabelle(["Was", "Was geschieht"], [["Projektordner", ui_seiten.pfade_fest(
+                "/tmp/" + "/".join(["ordner-mit-langem-namen"] * 6) + "/pb: wird am Schluss entfernt, mit Code, Einstellungen und Python-Umgebung")]],
+                "Was gelöscht wird") + "</div>")
+            breiten = "(() => { const t = document.querySelector('#mitte table'), m = document.getElementById('mitte'); return [Math.round(t.getBoundingClientRect().width), m.clientWidth - 32]; })()"
+            laden(700, plan_html)
+            tabelle_, mitte_ = werten(breiten)
+            assert '<span class="mono pfad">' in plan_html and tabelle_ <= mitte_, (tabelle_, mitte_)
+            werten("document.head.append(Object.assign(document.createElement('style'), { textContent: 'td .mono.pfad{white-space:nowrap;overflow-wrap:normal}' })); true")
+            tabelle_, mitte_ = werten(breiten)
+            assert tabelle_ > mitte_, ("Gegenprobe: Ein Pfad ohne Umbruch macht die Tabelle breiter als die Mitte", tabelle_, mitte_)
         finally:
             b.schliessen()
 

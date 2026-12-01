@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 218 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 220 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -696,16 +696,18 @@ python3 tools/oberflaeche.py MUSTER-2026-001     # öffnet gleich diesen Fall
 
 Ein Befehl, auf Linux, macOS und Windows. Dahinter steht ein kleiner Server in Python, der nur die
 Standardbibliothek braucht: kein Bauschritt, kein zusätzliches Paket, kein Internet. Beenden mit Strg+C, oder mit
-«Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor),
-und hält mit einem Knopf alles an. Eingeklappt darunter steht «Arbeitsplatz löschen»: Es entfernt den Arbeitsplatz von diesem
-Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
+«Alles abschalten» auf der Seite «Arbeitsplatz»: Sie zeigt, ob dieses Fenster ändern darf und welche Fassung auf dem
+Rechner liegt, was läuft (Oberfläche, Ermittlung, Web-Check, Robin, Tor), und hält mit einem Knopf alles an. Befehle für
+das Terminal stehen dort zugeklappt unter «Am Terminal». Im Gefahrenbereich darunter steht eingeklappt «Arbeitsplatz
+löschen»: Es entfernt den Arbeitsplatz von diesem Rechner, nachdem Fallakten, Sitzungsprotokolle und Fall-DB gesichert sind. Danach «Vollständig deinstallieren»: dazu, was die
 Einrichtung im System installiert hat und was Claude Code zu diesem Ordner führt. Siehe [Abschalten und einschalten](#einrichten),
 «Alles löschen» und «Vollständig deinstallieren» gleich danach.
 
 ![Fallübersicht mit Kennzahlen, Schritten und Arbeitsspur](docs/bilder/oberflaeche-uebersicht.png)
 
 Links die Leiste in drei festen Gruppen: oben die Fälle, dazwischen der offene Fall (Ablauf, dann Nachschlagen), unten
-Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall und den Knöpfen zum Fach,
+Quellen, Arbeitsplatz und die Darstellung. Oben die Kopfzeile mit dem Pfad, der Suche im Fall, den Knöpfen zum Fach und,
+in jeder Ansicht, dem Verweis «Begriffe» (`#/begriffe`: was die Wörter und Zeichen der Oberfläche bedeuten),
 darunter das Fallband: wie der Fall steht, ein Satz zur Lage und ein Knopf zum nächsten Schritt, aufgeklappt mit
 Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet: die Arbeitsspur (das Abfrageprotokoll,
 laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
@@ -1638,7 +1640,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 218 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 220 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2646,6 +2648,48 @@ PowerShell 7:
   knappen Testabfrage auf «Quellen» («… Trotzdem ausführen?») heisst weiter «Bitte bestätigen»: «Quellen» gehört zu Schritt
   B4, und ein Selbsttest erwartet ihren Wortlaut. Die Zeile über dem Dokument sagt bei einem Kandidaten weiter «1
   Kandidaten offen» (gesehen, vor B3, nicht behoben). Firefox, Safari, ein Bildschirmleser, Windows und macOS.
+- Lieferung B, Schritt B4 des Bauplans (gebaut am 01.12.2026): «Quellen», «Arbeitsplatz», «Fehlerprotokoll», die neue Ansicht
+  «Begriffe und Zeichen» und das Favicon. Auf «Quellen» nennt die Zeile einer Quelle Name, Stand und Knöpfe; der Name der
+  Variablen steht unter «Einzelheiten und Schlüssel». Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet, steht
+  unter der Zeile (wie «PDF erzeugen» in B1). Nach «Schlüssel eintragen» bleibt die Meldung stehen und trägt «Testabfrage
+  starten», die Zeile zeigt «! eingetragen, noch nicht getestet», bis in diesem Fenster eine Testabfrage gelingt (gemerkt wird
+  nur der Name der Quelle, im Skript, nicht im Speicher des Browsers). Läuft eine Ermittlung, sagt eine Auskunft, dass sie einen
+  neuen Schlüssel erst nach ihrem nächsten Start nutzt. Die Rückfrage vor der knappen Testabfrage hat die Frage als Titel
+  («Die Testabfrage bei Chainabuse ausführen?»). «Arbeitsplatz» steht in vier Blöcken: «Dieses Fenster» (Modus, Fassung,
+  Schutz dieser Oberfläche), «Was läuft», «Alles abschalten», dann der Gefahrenbereich mit «Arbeitsplatz löschen» und
+  «Vollständig deinstallieren». Befehle stehen dort zugeklappt unter «Am Terminal», Pfade in Festbreite, ebenso der Befehl zu
+  den Massenlisten auf «Quellen» und der Pfad unter einem Bild im Beleg. Das Fehlerprotokoll nennt seine drei Zahlen in einer
+  Zeile. `#/begriffe` zeigt die Begriffe und die Tabelle der Zeichen (über den lesenden Weg `GET /api/begriffe`, auch im Modus
+  «nur lesen»), der Verweis «Begriffe» steht rechts in der Kopfzeile jeder Ansicht. Das Favicon ist ein blaues Quadrat mit
+  weissem Fadenkreuz (`tools/ui/favicon.svg`, vom eigenen Server). «abgelehnt» steht in der Arbeitsspur gelb wie überall. Zwei
+  Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Antworten aus `tools/ui/formulare.py` mit Attrappen, vom Browser an die Stelle der lesenden gesetzt, `senden`
+  ersetzt, jede Anfrage ausser GET und HEAD abgebrochen): 220 Selbsttests bestanden. 26 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot. Bilder vorher und nachher von «Quellen», «Arbeitsplatz» und «Fehlerprotokoll» (lesend und
+  bedienbar), der Fallübersicht (Kopfzeile) und nachher von «Begriffe und Zeichen», hell und dunkel, bei 1440 und 700 px, dazu
+  der Druck. Vorher schob «Läuft …» in der Zeile von Shodan InternetDB «Testabfrage» bei 1440 px von x 904 nach 799, ein
+  Fehler nach 561; bei 700 px rutschten beide Knöpfe eine Zeile tiefer. Nachher bleiben die Knöpfe bei 1440 und 700 px an
+  ihrer Stelle, die Rückmeldung steht darunter. Die Meldung nach dem Eintragen war vorher nach 9 s weg, nachher steht sie mit
+  «Testabfrage starten»; nach einer gescheiterten Testabfrage bleibt die Marke, nach einer gelungenen geht sie, auch über
+  `laden()`. Mit den Pfaden in Festbreite rollte die Tabelle «Was gelöscht wird» bei 700 px seitlich, weil ein Pfad in einer
+  Zelle nicht umbrach (im Bild gesehen); jetzt bricht er um, die Tabelle bleibt in der Breite der Seite. Messung bei 1440 und
+  700 px in je 232 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als
+  eine Zeile. Mit Tab durch «Quellen», «Arbeitsplatz», «Fehlerprotokoll» und «Begriffe und Zeichen», hell und dunkel, lesend
+  (86 Ziele bei 1440 px, 62 bei 700 px) und bedienbar mit laufender Testabfrage, Marke und Meldung (532 Ziele in den vier
+  Kombinationen): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter nichts. 200 %: kein Querüberlauf. Das
+  Favicon lädt unter der unveränderten CSP (`img-src 'self'`), ein Bild aus `data:` bleibt gesperrt. Pfade im Fliesstext in
+  228 lesenden Ansichten und den Attrappen gesucht: Ausser den behobenen stehen nur noch ein Pfad aus einem Befund des
+  Musterfalls («/gate.php», Wortlaut der Akte), ein Pfad in einer Meldung des Fehlerprotokolls und Pfade hinter «Von Hand» in
+  Befehlen in der Schrift des Textes. Der Musterfall blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: Eingetragen und getestet wurde nichts, nachgestellt mit `senden` und
+  Attrappen. Das Favicon im Reiter eines Browsers mit Fenster (Chromium ohne Fenster zeigt keinen Reiter), in Firefox und
+  Safari. Die Fassung im Block «Dieses Fenster» mit einem echten Git-Stand: Die Wegwerf-Kopie hat keinen und zeigt
+  «? nicht feststellbar». Ein Pfad mit Leerzeichen (Benutzerordner unter Windows) steht nur bis zum ersten Leerzeichen in
+  Festbreite. Reduzierte Bewegung ist für diesen Schritt nicht eigens gemessen (die Meldung nutzt dieselbe Bewegung wie
+  bisher). Die Bilder `docs/bilder/oberflaeche-*.png` der bedienbaren Oberfläche sind nicht neu. Ein Bildschirmleser, Windows
+  und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da
+  sind).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
