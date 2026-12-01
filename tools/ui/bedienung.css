@@ -281,9 +281,16 @@ form.aktion.klein-form .ergebnis:empty{display:none}
 .ergebnis:empty{display:none}
 .ergebnis .meldung{margin:var(--a-2) 0;font-weight:600}
 .ergebnis .banner{margin:var(--a-2) 0 0}
-/* Gefüllt ist der Schritt, der weiterführt: aufnehmen, übernehmen, die empfohlene Antwort auf eine Rückfrage */
-form.uebernehmen .knoepfe button,form.aufnehmen .knoepfe button,.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:transparent;color:var(--auf-serie)}
-form.uebernehmen .knoepfe button:hover,form.aufnehmen .knoepfe button:hover,.rueckfrage form.haupt-form .knoepfe button:hover{background:var(--serie-stark)}
+/* Gefüllt ist die empfohlene Antwort auf eine Rückfrage. Aufnehmen und Übernehmen tragen die Klasse «haupt» vom Server, und nur dann, wenn sie der
+   nächste Schritt sind (formulare.formular, haupt). Bis zum 01.12.2026 füllte sie diese Regel immer, auch ohne bereite Datei und neben dem Knopf
+   des Fallbands */
+.rueckfrage form.haupt-form .knoepfe button{background:var(--serie);border-color:transparent;color:var(--auf-serie)}
+.rueckfrage form.haupt-form .knoepfe button:hover{background:var(--serie-stark)}
+/* Ein Formular, das schon dasteht, sich aber noch nicht benutzen lässt: Felder und Knopf halb deckend, daneben der Grund in Worten (Bauplan 6.1) */
+fieldset.gesperrt-felder{min-width:0;margin:0;padding:0;border:0}
+fieldset.gesperrt-felder:disabled{opacity:.5}
+form[data-gesperrt] .knoepfe{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-3)}
+.gesperrt-grund{color:var(--tinte-2)}
 form.still .knoepfe button{font-weight:500}
 label.knopf:focus-within{outline:2px solid var(--serie-text);outline-offset:2px}
 label.trotzdem{display:block;margin:var(--a-2) 0 2px}
@@ -311,6 +318,8 @@ section.teil:first-of-type>h2{margin-top:var(--a-3)}
 @media (max-width:759px){.einstieg ol{grid-template-columns:minmax(0,1fr)}}
 
 /* ---------- Akten-Eingang ---------- */
+/* «Neuer Fall»: die drei Schritte als Kennzeile, der erreichte in Tinte und 600 (Bauplan 8.2) */
+p.neu-schritte .neu-schritt[aria-current]{color:var(--tinte);font-weight:600}
 .ablegen{margin:var(--a-3) 0;padding:var(--a-4);border:1px dashed var(--rand-bedien);border-radius:var(--r-2);text-align:center}
 .ablegen.gross{padding:var(--a-5) var(--a-4)}
 /* Blau: Hier löst das Loslassen etwas aus */
@@ -326,6 +335,13 @@ ul.hochladen-stand .meldung{font-weight:600}
 .auswahlleiste{position:sticky;top:var(--kleb-oben,0px);z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:var(--a-2) 0 2px;padding:6px 0;background:var(--flaeche)}
 .auswahlleiste .trenner{width:1px;height:20px;margin:0 var(--a-1);background:var(--achse)}
 .auswahlleiste select{max-width:220px}
+.auswahlleiste form.aktion.klein-form,.auswahlleiste form.aktion .knoepfe{margin:0}
+/* «Im Fall»: Ein Knopf der Leiste klappt das Feld mit den Angaben seines Schritts auf. Aufgeklappt trägt er Tinte wie ein gedrückter Knopf, nicht Blau */
+.auswahlleiste button[aria-expanded="true"]{border-color:var(--tinte);background:var(--auswahl)}
+.handlung-feld{max-width:720px;margin:var(--a-2) 0 var(--a-3);padding:var(--a-1) var(--a-4) 0;border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
+.handlung-feld>h3{margin:var(--a-3) 0 var(--a-1)}
+.handlung-feld>p.klein{max-width:90ch;margin:0}
+.handlung-feld form.aktion{margin:var(--a-2) 0 var(--a-3)}
 /* Über dieser Tabelle klebt schon die Leiste der Auswahl: Ihr Kopf bleibt an seinem Ort */
 table.auswahltabelle th{position:static}
 table.auswahltabelle th:first-child,table.auswahltabelle td:first-child{width:30px;text-align:center}
@@ -348,6 +364,12 @@ details.risiko[open]>summary{margin-bottom:6px}
 p.vorgabe{max-width:110ch;margin:var(--a-2) 0 var(--a-3);padding:6px var(--a-3);border-left:3px solid var(--achse);font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
 .klartext{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:var(--a-5);align-items:start}
 .klartext-rand{position:sticky;top:0;max-height:calc(100vh - 150px);padding-right:var(--a-1);overflow:auto;--kleb-oben:0px}
+/* «Übernehmen» und «Abbrechen» kleben am Fuss der rechten Spalte, die Rückmeldung darunter. Die Höhe der Spalte führt app.js (randHoehe) so nach,
+   dass ihr Fuss im Bild bleibt */
+.klartext-fuss{position:sticky;bottom:0;z-index:1;margin:var(--a-4) 0 0;padding:var(--a-3) 0 var(--a-2);border-top:1px solid var(--achse);background:var(--flaeche)}
+.klartext-fuss>.knopfzeile{align-items:center;margin:0}
+.klartext-fuss form.aktion.klein-form,.klartext-fuss form.aktion .knoepfe{margin:0}
+.klartext-fuss>.ergebnis{max-height:30vh;overflow:auto}
 pre.dokument{margin:var(--a-2) 0;padding:var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2);
   font:var(--g-2)/21px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 mark.fund{padding:0 2px;border-radius:var(--r-1);color:inherit}
@@ -653,6 +675,10 @@ p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
   #mitte[aria-busy=true]::before{display:none}
   #mitte[data-klartext]{border-top:0}
   #mitte[data-klartext] .klartext-band{position:static}
+  /* Die rechte Spalte von «Pseudonymisieren» steht auf Papier ganz da. Bis zum 01.12.2026 endete sie auch im Druck bei ihrer Höhe am Bildschirm */
+  .klartext-rand,#mitte[data-klartext] .klartext-rand{position:static;max-height:none!important;overflow:visible}
+  .klartext{display:block}
+  .klartext-fuss,.handlung-feld{display:none}
   /* Papier rollt nicht: Ein gekürzter Wert steht ganz da. Kennungen in Zellen umbrechen dürfen sie wie vor diesem Umbau (die Regel ohne Umbruch gilt
      nur am Bildschirm), sonst liefen sie über den Rand */
   .kurz-mitte{font-size:inherit}

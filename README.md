@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 216 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 218 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1638,7 +1638,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 216 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 218 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2566,6 +2566,43 @@ PowerShell 7:
   **Nicht geprüft:** eine Fall-ID in Kleinbuchstaben: Sie wird nicht als Kennung erkannt und kann weiter umbrechen. Der
   Block «Kernaussagen» mit Belegen im Browser: Im Musterfall nennt keine Kernaussage Belege, geprüft ist das HTML.
   Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI).
+- Lieferung B, Schritt B3 des Bauplans (gebaut am 01.12.2026): «Neuer Fall», «Akten», der Bildschirm «Pseudonymisieren»,
+  «Getipptes bleibt» und drei neue Rückfragen. «Neuer Fall» nennt unter dem Titel die drei Schritte («1 Akten hineinziehen ·
+  2 Prüfen und nachbessern · 3 Fall anlegen», der erreichte dunkel und fett). «Fall anlegen» steht von Anfang an da, gesperrt
+  mit dem Grund «Zuerst Akten hineinziehen», und ist erst gefüllt, wenn eine Datei bereit ist. Die Zeile zur Ablage steht
+  zugeklappt unter «Wo die Dateien liegen». «Akten» zeigt zuerst «Im Fall» mit einer Leiste über der Tabelle wie im
+  Akten-Eingang (dieselben Formulare, je in einem Feld, das ihr Knopf aufklappt), danach «Weitere Akten aufnehmen». Die
+  Zeit der Prüfung steht als «12.11.2026 08:56», Sekunden und Original im Schild. «Übernehmen» ist der gefüllte Knopf und
+  klebt mit «Abbrechen» am Fuss der rechten Spalte, die ihren Rollstand über das Neuladen behält. Lädt dieselbe Ansicht neu,
+  stehen Getipptes, Auswahlfelder, Haken und Aufgeklapptes wieder da, gemerkt nur im Skript, nie im Speicher des Browsers,
+  nie aus Passwortfeldern oder verborgenen Feldern. Neu fragen «Beleg erfassen», «Verschieben» im Eingang des Falls und
+  «Abbrechen» beim Pseudonymisieren nach («Freigabe entziehen» fragte schon seit Lieferung A). Im Fenster stehen rechts
+  «Abbrechen», dann der Schritt. Zwei Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Antworten aus `tools/ui/formulare.py` mit Attrappen und erfundenen Angaben, vom Browser an die Stelle der
+  lesenden gesetzt, «Pseudonymisieren» dabei unter `#/neu`, jede Anfrage ausser GET und HEAD abgebrochen): 218
+  Selbsttests bestanden. 27 Gegenproben, in jeder eine Korrektur zurückgenommen: jede macht mindestens einen der zwei Tests
+  rot, ohne Rücknahme sind beide grün. Bilder vorher und nachher von «Neuer Fall» (leer, mit Dateien, nur mit gesperrten),
+  «Akten» (mit und ohne Akten-Eingang), «Pseudonymisieren», «Bedienen» und den Rückfragen, hell und dunkel, bei 1440 und
+  700 px, dazu der Druck. Vorher: Auf «Akten» waren zwei Knöpfe gefüllt («Rapport lesen» im Fallband und «In den Fall …
+  aufnehmen»), nachher einer. «Übernehmen» lag bei 1440 × 900 in der rechten Spalte bei y 2846 (700 px: y 3727), nachher
+  bei y 844 bis 876 (700 px: 784 bis 816), auch mit gerollter Spalte. Das Fenster zu «Entfernen» im Eingang hiess «Bitte
+  bestätigen» und hatte «Entfernen» links von «Abbrechen»; nachher ist die Frage der Titel, «Abbrechen» steht links und hat
+  bei Gefahr den Fokus. «Getipptes bleibt» und der Rollstand (rechte Spalte 333 px, Mitte 120 px) nach `laden()` derselben
+  Adresse nachgesehen, Speicher des Browsers und Cookies blieben leer. Messung bei 1440 und 700 px in je 231 Ansichten:
+  kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch alle Ziele, hell und dunkel:
+  lesend «Neuer Fall», «Akten», «Bedienen», «Freigaben» (77 Ziele bei 1440 px, 32 bei 700 px), bedienbar «Neuer Fall» leer
+  und voll, «Akten» mit offenem Feld «Entfernen» und «Pseudonymisieren» (195 bei 1440 px, 164 bei 700 px): Jedes hat
+  einen sichtbaren Rahmen, steht im Fenster und liegt unter nichts. Druck: «Neuer Fall», «Akten» und «Pseudonymisieren»
+  in der Breite einer A4-Seite (688 px), ohne Formulare. Dabei behoben: Im Druck von «Pseudonymisieren» endete die rechte
+  Spalte bei ihrer Höhe am Bildschirm (7 von 12 Kandidaten, «Angaben und Platzhalter» fehlte); jetzt steht sie ganz da,
+  unter dem Dokument. Im Banner «nur lesen» brach der Befehl bei 1440 px nach «python3» um. In der Tabelle «Angaben und
+  Platzhalter» war ein leerer Knopf zum Sortieren (0 px breit) ein Ziel der Tabulatortaste, schon vor diesem Schritt.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: Hochladen, Absenden und das Neuladen nach einer echten Handlung
+  (nachgestellt mit `laden()` und Attrappen, abgeschickt wurde nichts), «Pseudonymisieren» unter seiner eigenen Adresse
+  (sie holt ihren Inhalt per POST). Die 14 Bilder der bedienbaren Oberfläche (Bauplan 10.2 Nr. 1) zeigen weiter den Stand
+  vor dem Umbau. Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der Test
+  in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da sind).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
