@@ -195,7 +195,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     if argv[0].startswith("-"):
-        # Eine Option ist kein Zielordner. Bis zum 30.11.2026 legte «--help» einen Ordner dieses Namens an
+        # Eine Option ist kein Zielordner. Vor Paket AA legte «--help» einen Ordner dieses Namens an
         if argv[0] in ("-h", "--help"):
             print(__doc__)
             return 0

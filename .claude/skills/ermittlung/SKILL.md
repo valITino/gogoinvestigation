@@ -56,7 +56,10 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
    Auftrags, unverändert: So steht der Grund des Wechsels im Sitzungsprotokoll.
 3. **Abbruch: Nutzungslimit erreicht oder Modell nicht verfügbar.** Antwortet ein Subagent nur mit einer Meldung von Claude Code
    wie «You've hit your … limit … Switch to another model», «You're out of usage credits» oder «There's an issue with the
-   selected model (…). It may not exist or you may not have access to it.», hat er seinen Auftrag nicht erledigt. Dann führst du aus:
+   selected model (…). It may not exist or you may not have access to it.», hat er seinen Auftrag nicht erledigt. Dasselbe
+   gilt, wenn der Aufruf des Agent-Werkzeugs mit einem Fehler endet, der eine solche Meldung enthält, etwa «Agent terminated
+   early due to an API error: You've hit your Fable limit · … (error type rate_limit, HTTP 429, …, model sent to the API:
+   claude-fable-5-2)». Das Modell des abgebrochenen Laufs ist dann das aus «model sent to the API». Dann führst du aus:
    `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell des abgebrochenen Laufs> [--versucht <frühere Modelle>]`.
    Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** neu, mit `model` aus `agent_model` und `effort` aus
    `agent_effort`, und schreibst als erste Zeile des Auftrags:
@@ -96,7 +99,8 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
      ist: Der Rückfall gilt nur für diesen einen Auftrag.
 
 Das Sitzungsprotokoll hält zu jedem Auftrag fest, welches Modell und welcher Effort verlangt waren, womit der Subagent laut
-Claude Code tatsächlich gearbeitet hat, und jeden Wechsel mit Grund. Dafür tust du nichts ausser den Schritten oben.
+Claude Code tatsächlich gearbeitet hat (nach einem Abbruch: welches Modell an die API ging), und jeden Wechsel mit Grund.
+Dafür tust du nichts ausser den Schritten oben.
 
 ## Phase 0: Fall bereitstellen
 

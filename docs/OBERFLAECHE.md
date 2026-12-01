@@ -1177,6 +1177,13 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Terminal fort: im Projektordner `claude`, dann `/ermittlung <Fall-ID>`. Die Führung nimmt auf, was schon vorliegt
   (Skill `ermittlung`, Phase 0, Ziff. 6). Am Terminal hat Claude Code ein Fenster und fragt laut Programm nach, statt
   abzuweisen (an einem echten Konto nicht geprüft). Sonst kommt der Auftrag als Lücke in den Rapport.
+  Eine Probe mit dem echten Claude Code 2.1.333 im selben Betrieb (`claude -p`, am Terminal, nicht über die
+  Oberfläche, 01.12.2026) zeigte zweierlei. Claude Code nennt beim Start der Sitzung kein Modell: Abschnitt 6 des
+  Ermittlungsprotokolls nennt dann das Modell aus der Einstellung des Projekts als «verlangt (Einstellung des
+  Projekts)» und nach einem Abbruch die Modellfamilie aus der Meldung als «laut Meldung», beides nie als «verwendet».
+  Und ein Subagent mit `model: "fable"` startete auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief: Die Abweisung
+  kam in diesem Konto nicht, stattdessen beendete ihn das Nutzungslimit, und der Fehler des Agent-Werkzeugs nannte
+  das Modell, das an die API ging. Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen.
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.

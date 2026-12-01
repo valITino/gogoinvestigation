@@ -32,6 +32,11 @@ Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundst
     einem claude.ai-Konto nach. Ohne Fenster für die Rückfrage (etwa in der Oberfläche) weist es den Start ab: «This model
     bills usage credits, and claude.ai asks about them only for this chat's own model. …» (Fehlerart
     subagent_model_bills_credits_unasked). Deshalb startet die Führung den Auftrag einmal auf dem Modell der Sitzung neu.
+  - Gesehen am 01.12.2026 mit dem echten Claude Code 2.1.333 (Skriptbetrieb): Endet ein Subagent an einem Fehler der
+    Schnittstelle (etwa am Nutzungslimit), endet der Aufruf des Agent-Werkzeugs mit dem Fehler «Agent terminated early due
+    to an API error: … (error type rate_limit, HTTP 429, request id …, model sent to the API: claude-fable-5-2)». Das Modell
+    darin ist der Beleg, womit der Subagent bis zum Abbruch lief (gesendet_aus_fehler). Die Abweisung wegen
+    Nutzungsguthaben kam in diesem Konto nicht: Claude Code startete den Subagenten auf Fable 5.2, die Sitzung lief auf Opus 5.5.
 
 Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
 """
@@ -66,7 +71,7 @@ LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage 
 # to it.» und, bei Bedrock, Vertex oder Foundry, «The model … is not available on your … deployment.»
 NICHT_VERFUEGBAR_TEXT = re.compile(r"There['’]s an issue with the selected model|The model [^\n]{1,120}? is not available on your [^.\n]{0,40}deployment")
 # Claude Code weist den Start eines Subagenten ab, dessen Modell Nutzungsguthaben abrechnet und nicht das Modell der Sitzung ist,
-# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.332 gelesen am 30.11.2026 (Fehlerart subagent_model_bills_credits_unasked,
+# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.332 gelesen am 01.12.2026 (Fehlerart subagent_model_bills_credits_unasked,
 # Ort subagent_launch): «This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent
 # on the chat's model instead, or ask the person to switch this chat to that model first.» Gezählt wird der erste Satz oder die
 # Fehlerart, nicht das Wort «credits»: Ein Bericht, der Guthaben erwähnt, ist keine Abweisung.
@@ -74,6 +79,13 @@ GUTHABEN_TEXT = re.compile(r"This model bills usage credits\b.{0,80}?only for th
 GUTHABEN_GRUND = ("Das verlangte Modell rechnet Nutzungsguthaben ab und ist nicht das Modell der Sitzung. Dafür fragt Claude Code den Menschen; "
                   "ohne Fenster für diese Rückfrage (etwa in der Oberfläche) weist es den Start ab. Der Subagent hat nicht gearbeitet.")
 KURZ = 600
+# Der Fehler des Agent-Werkzeugs, wenn ein Subagent an einem Fehler der Schnittstelle endet. Gesehen am 01.12.2026 mit Claude Code
+# 2.1.333: «Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model
+# to continue. (error type rate_limit, HTTP 429, request id req_…, model sent to the API: claude-fable-5-2)». Laut Programm steht der
+# letzte Teil nur da, wenn die Schnittstelle einen Status oder eine Kennung der Anfrage meldete. Gezählt wird das Modell nur in diesem
+# Fehler, nie in einer Antwort: Ein Subagent, der den Satz zitiert, belegt kein Modell.
+API_FEHLER_TEXT = re.compile(r"Agent terminated early due to an API error\b")
+GESENDET_TEXT = re.compile(r"\bmodel sent to the API: (claude-[A-Za-z0-9._-]+(?:\[[^\]\s]{1,20}\])?)\)")
 # Fehlerarten, die Claude Code im Ereignis StopFailure nennt (Hauptsitzung), auf die Arten dieses Arbeitsplatzes abgebildet
 STOP_ARTEN = {"rate_limit": "nutzungslimit", "billing_error": "nutzungslimit", "overloaded": "ueberlastet",
               "model_not_found": "nicht_verfuegbar", "server_error": "fehler", "unknown": "fehler"}
@@ -116,7 +128,7 @@ def kennung(z: dict, angabe: object) -> str | None:
     """Die Modell-ID zu einem Modell, wie die Führung es nennt: als Kennung (auch mit einem Zusatz wie «[1m]»), als Kürzel
     oder als Name («Fable 5.2», «Claude Fable 5.2»). Ein unbekanntes Modell bleibt, wie es genannt ist (ohne Zusatz).
     tools/modelle.py naechstes und plan lesen damit jede Angabe zu Modellen (--nach, --versucht, --analysten, --sitzung):
-    Bis zum 30.11.2026 galt «Fable 5.2» oder «claude-fable-5-2[1m]» als anderes Modell als claude-fable-5-2, und der Rückfall
+    Vor Paket AA galt «Fable 5.2» oder «claude-fable-5-2[1m]» als anderes Modell als claude-fable-5-2, und der Rückfall
     konnte das abgebrochene Modell ein zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen."""
     if not isinstance(angabe, str) or not angabe.strip():
         return None
@@ -402,6 +414,29 @@ def abbruch_aus_text(text: object, abweisung: bool = True) -> dict | None:
         return {"art": "guthaben", "meldung": " ".join(text.split())[:300], "grund": GUTHABEN_GRUND}
     art = "nutzungslimit" if LIMIT_TEXT.search(text) else "nicht_verfuegbar" if NICHT_VERFUEGBAR_TEXT.search(text) else None
     return {"art": art, "meldung": " ".join(text.split())[:300]} if art else None
+
+
+def gesendet_aus_fehler(text: object) -> str | None:
+    """Das Modell, das laut dem Fehler des Agent-Werkzeugs an die API ging («… model sent to the API: claude-fable-5-2)»). Nur im Fehler
+    «Agent terminated early due to an API error: …», sonst nichts. Das ist ein Beleg, womit der Subagent bis zum Abbruch lief."""
+    if not isinstance(text, str) or not API_FEHLER_TEXT.search(text):
+        return None
+    m = GESENDET_TEXT.search(text)
+    return m.group(1)[:120] if m else None
+
+
+def familie_aus_meldung(z: dict, text: object) -> str | None:
+    """Die Modellfamilie, die eine Meldung von Claude Code zum Nutzungslimit nennt: «You've hit your Fable limit · …» ergibt «Fable».
+    Nur das erste Wort eines Namens der Zuteilung zählt (Mythos, Fable, Opus, Sonnet): «your session limit» oder «your monthly spend
+    limit» nennen kein Modell. Das ist eine Angabe «laut Meldung», schwächer als «verwendet»: Sie nennt eine Familie, keine Kennung,
+    und kein Modell hat geantwortet (die Meldung trägt das Modell «<synthetic>», gesehen am 01.12.2026 mit Claude Code 2.1.333)."""
+    if not isinstance(text, str) or not LIMIT_TEXT.search(text):
+        return None
+    familien = {str(d.get("name") or "").split(" ")[0] for d in (z.get("modelle") or {}).values()} - {""}
+    for m in re.finditer(r"\byour ([A-Z][A-Za-z]{1,30})(?: [0-9.]{1,6})? limit\b", text):
+        if m.group(1) in familien:
+            return m.group(1)
+    return None
 
 
 def _art_der_fehlerzeile(e: dict) -> str:

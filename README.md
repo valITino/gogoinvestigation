@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 218 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 220 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1168,7 +1168,11 @@ danach):
   («Modellwechsel: …», vom Plan als `wechsel_zeile` vorgegeben) nennt den Grund.
 - *Das Nutzungslimit des Modells ist erreicht, oder das Modell ist nicht verfügbar.* Dann endet der Subagent mit der
   Meldung von Claude Code («You've hit your … limit … Switch to another model to continue.» oder «There's an issue
-  with the selected model (…). It may not exist or you may not have access to it.»). Die Führung fragt
+  with the selected model (…). It may not exist or you may not have access to it.»). Oder der Aufruf des
+  Agent-Werkzeugs endet mit einem Fehler, der diese Meldung enthält, so gesehen am 01.12.2026 mit Claude Code 2.1.333:
+  «Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to
+  another model to continue. (error type rate_limit, HTTP 429, request id …, model sent to the API: claude-fable-5-2)».
+  Die Führung fragt
   `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell>` und startet denselben Auftrag mit dem nächsten Modell
   neu, jede Stufe einmal. Die erste Zeile des neuen Auftrags nennt den Grund. Ist die Reihe erschöpft, kommt die
   Aufgabe als Lücke in den Rapport.
@@ -1189,7 +1193,7 @@ kommt als Lücke in den Rapport. Läuft die Gegenprüfung so auf dem Grundmodell
 Mythos 5.2), ist sie nicht unabhängig, und Protokoll und Übergabe sagen das. Die Zuteilung selbst bleibt unverändert.
 Jede Angabe zu einem Modell (`--nach`, `--versucht`, `--analysten`, `--sitzung`, auch bei `plan --analysten`) nimmt
 das Werkzeug als Kennung (`claude-fable-5-2`, auch mit einem Zusatz wie `[1m]`), als Kürzel (`fable`) oder als Name
-(«Fable 5.2»): Bis zum 30.11.2026 galt nur die Kennung, und eine andere Schreibweise konnte das abgewiesene Modell ein
+(«Fable 5.2»): Vor Paket AA galt nur die Kennung, und eine andere Schreibweise konnte das abgewiesene Modell ein
 zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen. Abschnitt 6 des Ermittlungsprotokolls
 schreibt «auf dem Modell der Sitzung» nur, wenn das Protokoll dieses Modell zu der Zeit belegt (beim Start der Sitzung,
 mit `/model` oder als das, auf dem sie zuletzt arbeitete), und nennt einen Neustart nach Umstellung der Sitzung.
@@ -1250,6 +1254,14 @@ unter «durch» (etwa «infrastruktur-analyst · Mythos 5.2, Effort high»), die
 ist, heisst «verlangt». Hat Claude Code zu einem Schritt der Hauptsitzung kein Modell gemeldet (etwa zu einem Aufruf,
 der abgelehnt wurde), steht das Modell, auf dem die Sitzung damals stand, als «abgeleitet» da: das zuletzt belegte,
 nach einem Wechsel mit `/model` das neue. Die Oberfläche nennt es in einem Satz unter «Protokoll der Sitzung».
+Zwei schwächere Angaben ergänzen das, seit einer Probe mit dem echten Claude Code am 01.12.2026: Nennt Claude Code beim
+Start kein Modell (so im Skriptbetrieb mit `claude -p`) oder ein anderes als die Einstellung des Projekts, steht das
+Modell aus `.claude/settings.json` als «verlangt (Einstellung des Projekts)» da. Nennt die Meldung eines Abbruchs eine
+Modellfamilie («You've hit your Fable limit»), steht sie als «laut Meldung» da. Beide sind nie «verwendet» und nie
+Grundlage von «abgeleitet»: Die Einstellung lässt sich mit `--model` oder `/model` übersteuern, und die Meldung nennt
+keine genaue Kennung. Belegt Claude Code ein anderes Modell, gilt der Beleg. Endet ein Subagent an einem Fehler der
+Schnittstelle, nennt der Fehler des Agent-Werkzeugs das Modell, das an die API ging («model sent to the API»):
+Abschnitt 6 zeigt es als «verwendet», mit diesem Beleg.
 
 **Was Claude Code dazu kann** (geprüft an Claude Code 2.1.332 am 30.11.2026, im Programm und in Verläufen dieses
 Rechners):
@@ -1280,6 +1292,16 @@ Rechners):
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
   Agent-Werkzeugs nennt `resolvedModel`. Im Verlauf steht je Antwort `message.model`, `requestedModel`, `effort` und
   `perTurnEffort`, ein Abbruch als Zeile mit `isApiErrorMessage`, `error: rate_limit` und `apiError: usage_limit_reached`.
+- Gesehen am 01.12.2026 mit dem echten Claude Code 2.1.333 im Skriptbetrieb (`claude -p`, erfundener Fall bzw. kein
+  Fall, keine Abfrage nach aussen): `SessionStart` und `StopFailure` kommen im Betrieb an, `SessionStart` ohne `model`.
+  Das Agent-Werkzeug schickt das verlangte Modell an die API (`model: "fable"` ergab `claude-fable-5-2`). Endet ein
+  Subagent am Nutzungslimit, erreicht der Abbruch die Führung als Fehler des Agent-Werkzeugs («Agent terminated early
+  due to an API error: … model sent to the API: claude-fable-5-2)»). `StopFailure` kommt dann auch für den Subagenten,
+  mit seiner `agent_id`, aber mit dem Verlauf der Hauptsitzung unter `transcript_path` (`agent_transcript_path` bekommt
+  laut Programm nur `SubagentStop`). Bis zum Nachtrag zu Paket AA hielt der Sitzungs-Hook dort deshalb das Modell der
+  Hauptsitzung fest; jetzt nur ein Modell aus dem Verlauf des Subagenten, und das Modell aus «model sent to the API»
+  beim Auftrag. Die Abweisung «This model bills usage credits …» kam in diesem Konto nicht: Claude Code startete den
+  Subagenten auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief, und das Nutzungslimit beendete ihn.
 
 **Das Ermittlungsprotokoll hat sieben Abschnitte:** Aufträge des Sachbearbeiters, Abfragen bei externen Quellen
 (Gateway, Belege `P-…`), Abfragen über weitere Werkzeuge (Robin und von Hand Erfasstes, Belege `X-…`), Aufrufe, die
@@ -1664,7 +1686,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 218 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 220 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2401,7 +2423,12 @@ PowerShell 7:
   Werkzeuge. Der Test ruft `plan`, `naechstes` und `zeigen` zusätzlich mit dieser Kodierung auf, auch unter Linux.
   **Gesehen** (Linux, Prüfumgebung, Kodierung cp1252 nachgestellt): ohne die Korrektur Abbruch und Test rot, mit ihr grün.
   **Nicht geprüft:** Windows selbst (dort läuft die CI).
-- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 30.11.2026. Sechs Selbsttests gelten dem: die
+  *Nachtrag nach einer Probe mit dem echten Claude Code 2.1.333 (01.12.2026, siehe Paket AA):* **Gesehen** im
+  Skriptbetrieb (`claude -p`): die Hook-Ereignisse `SessionStart` (ohne `model`) und `StopFailure` (auch für einen
+  Subagenten) und das Feld `effort` in echten Hook-Eingaben (`medium` bei der Hauptsitzung auf Opus 5.5, `high` beim
+  Subagenten und bei `/ermittlung`). **Weiter nicht gesehen:** eine Ermittlung mit dem echten Claude Code, die Modell
+  und Effort mitgibt und einen Rückfall nach einem Nutzungslimit ausführt (folgt), Mythos 5.2, Windows und macOS.
+- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 01.12.2026. Sechs Selbsttests gelten dem: die
   Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
   Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.332 wörtlich, in Hüllen,
   wie sie ein Fehler des Agent-Werkzeugs haben kann, und die Fehlerart allein; kein Treffer für einen Bericht mit dem Wort
@@ -2420,7 +2447,7 @@ PowerShell 7:
   Sitzung» nur mit Beleg, sonst das belegte Modell oder «nicht belegt»; «lief» nur, wenn der Neustart lief; ein Neustart
   nach Umstellung der Sitzung ist keine Lücke). In 37 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
   mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall ist unverändert.
-  **Gesehen** (30.11.2026, Linux, Prüfumgebung): 218 von 218 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 218 von 218 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
   (`git status` leer), Abschnitt 6 für gestellte Abweisungen als Text (Neustart auf einem anderen Modell als dem der
   Sitzung, Neustart nach Umstellung der Sitzung), die Ausgabe von `naechstes --sitzung` für die Gegenprüfung (Fable 5.2,
   «nicht unabhängig», auch mit `--analysten fable`), für `--nach "Fable 5.2" --sitzung fable` (kein Ersatz, die Angabe
@@ -2434,6 +2461,33 @@ PowerShell 7:
   Sitzung), welche Modelle ausser Fable die Liste des Anbieters führt, ob eine Nachricht «/model …» in der Oberfläche
   die Sitzung umstellt, eine Ermittlung mit dem echten Claude Code, die diesen Rückfall ausführt, Windows und macOS
   (dort laufen die Selbsttests in der CI).
+  *Nachtrag nach einer Probe mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, Skriptbetrieb mit
+  `claude -p`, erfundener Fall bzw. kein Fall, keine Abfrage nach aussen; in diesem Konto war Fable 5.2 am
+  Nutzungslimit).* Lauf 1: `/ermittlung` mit der Hauptsitzung auf dem Modell des Projekts. Der erste Zug endete sofort
+  mit «You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model to continue.» (Antwort mit dem
+  Modell `<synthetic>`, Fehler `rate_limit`). Ein Minimaltest: Hauptsitzung auf Opus 5.5 (`--model opus`), ein Aufruf
+  des Agent-Werkzeugs für den `infrastruktur-analyst` mit `model: "fable"`. Er endete mit dem Fehler «Agent terminated
+  early due to an API error: You've hit your Fable limit · … (error type rate_limit, HTTP 429, request id …, model sent
+  to the API: claude-fable-5-2)». **Gesehen:** `SessionStart` und `StopFailure` kommen im Betrieb an, `SessionStart`
+  ohne `model`; das Agent-Werkzeug schickt das verlangte Modell an die API (`fable` ergab `claude-fable-5-2`); der
+  Abbruch am Nutzungslimit erreicht die Führung als Fehler des Werkzeugs. Daraus vier Korrekturen: Der Sitzungs-Hook
+  hielt beim `StopFailure` des Subagenten das Modell der Hauptsitzung fest (Opus 5.5, an die API ging Fable 5.2); jetzt
+  nur ein Modell aus dessen eigenem Verlauf, und ältere Einträge dieser Art zählen im Ermittlungsprotokoll nicht. Das
+  Modell aus «model sent to the API» steht beim Auftrag und in Abschnitt 6 als «verwendet» mit diesem Beleg, der
+  Abbruch gehört zum Auftrag (auch über das `StopFailure` des Subagenten), und Abschnitt 5 nennt ihn «Zug des
+  Subagenten abgebrochen». Ohne Modell beim Start zeigte Abschnitt 6 «–» und «nicht belegt», obwohl die Meldung
+  «your Fable limit» nennt; jetzt stehen dort «verlangt: Fable 5.2 (Einstellung des Projekts)» und «laut Meldung:
+  Fable», beide nie «verwendet» und nie Grundlage von «abgeleitet» (belegt Claude Code ein anderes Modell, gilt der
+  Beleg). Skill `ermittlung` (Ziff. 3) und `CLAUDE.md` nennen den Fehler des Werkzeugs und die Abweisung wegen
+  Nutzungsguthaben. Zwei neue Selbsttests gelten dem, gebaut aus den Einträgen dieser Probe (Werte wörtlich), und
+  einer von Paket AA prüft jetzt auch `CLAUDE.md`. In 30 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
+  mindestens einen dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 220 von 220 Selbsttests bestanden, der Musterfall nach dem
+  Neubau bytegleich (`git status` leer). **Nicht gesehen:** die Abweisung «This model bills usage credits …» an einem
+  echten Konto (in diesem Konto kam stattdessen das Nutzungslimit: Claude Code startete den Subagenten auf Fable 5.2,
+  obwohl die Sitzung auf Opus 5.5 lief; ob die Schaltung `tengu_humming_mountain` aus war oder eine andere Bedingung
+  fehlte, zeigt der Lauf nicht), ein Rückfall über mehrere Stufen in einer ganzen Ermittlung (folgt in einem zweiten
+  Lauf mit der Hauptsitzung auf Opus 5.5), Mythos 5.2, Windows und macOS.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

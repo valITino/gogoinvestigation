@@ -103,8 +103,12 @@ def modell_aus(transkript: object) -> str | None:
 # sie mitgab, sonst gilt der Kopf der Agentendatei. Die Antwort des Agent-Werkzeugs nennt resolvedModel und, nach einem Wechsel
 # mitten im Lauf, modelsUsed. Der Verlauf des Subagenten (SubagentStop) nennt je Antwort das Modell, das geantwortet hat, und den
 # Effort. StopFailure meldet, weshalb ein Zug der Hauptsitzung abbrach (etwa rate_limit).
-# Was der Hook nicht belegen kann, schreibt er nicht als «verwendet»: Verlangtes steht unter «auftrag», Belegtes unter «verlauf»,
-# «auftrag_ergebnis» und «effort».
+# Gesehen am 01.12.2026 mit dem echten Claude Code 2.1.333 (Skriptbetrieb): SessionStart ohne model, StopFailure auch für einen
+# Subagenten (mit agent_id, transcript_path aber der Verlauf der Hauptsitzung), und der Fehler des Agent-Werkzeugs nennt nach einem
+# Abbruch das Modell, das an die API ging («model sent to the API: …»).
+# Was der Hook nicht belegen kann, schreibt er nicht als «verwendet»: Verlangtes steht unter «auftrag» und «modell_einstellung»,
+# Belegtes unter «verlauf», «auftrag_ergebnis» und «effort», die Modellfamilie aus der Meldung eines Abbruchs unter
+# «abbruch.modell_laut_meldung».
 
 def effort_aus(ereignis: dict) -> str | None:
     wert = ereignis.get("effort")
@@ -185,6 +189,11 @@ def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
             aus["modelle"] = [m for m in antwort["modelsUsed"] if isinstance(m, str)][:10]
         inhalt = antwort.get("content")
     gearbeitet = bool(aus.get("agent_id")) or aus.get("status") in ("completed", "async_launched")
+    # Endete der Subagent an einem Fehler der Schnittstelle, nennt der Fehler des Werkzeugs das Modell, das an die API ging. Nur der
+    # Fehler zählt, nie die Antwort eines Subagenten (gesehen am 01.12.2026 mit Claude Code 2.1.333, siehe tools/modelle.py)
+    gesendet = modelle.gesendet_aus_fehler(fehler_text(fehler))
+    if gesendet:
+        aus["modell_gesendet"] = gesendet
     abbruch = modelle.abbruch_aus_text(text_aus(inhalt), abweisung=not gearbeitet) or modelle.abbruch_aus_text(fehler_text(fehler))
     if abbruch:
         aus["abbruch"] = abbruch
@@ -193,7 +202,9 @@ def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
 
 def _abbruch_nach(frueher: dict, bisher: list[dict]) -> dict | None:
     """Endete der Auftrag ``frueher`` mit einem Abbruch? Gesucht wird in den Einträgen danach: im Ergebnis des Aufrufs und beim Ende
-    seines Subagenten (über dessen Kennung, sonst über die Art des Subagenten)."""
+    seines Subagenten (über dessen Kennung, sonst über die Art des Subagenten), auch beim abgebrochenen Zug des Subagenten
+    (StopFailure mit seiner Kennung): Bei einem Subagenten im Hintergrund kommt das Ergebnis des Aufrufs (async_launched), bevor er
+    abbricht."""
     nr, typ = frueher.get("nr") or 0, (frueher.get("auftrag") or {}).get("aufgabe")
     agent_id = None
     for z in bisher:
@@ -205,7 +216,7 @@ def _abbruch_nach(frueher: dict, bisher: list[dict]) -> dict | None:
                 return ergebnis["abbruch"]
             agent_id = ergebnis.get("agent_id") or agent_id
     for z in bisher:
-        if (z.get("nr") or 0) > nr and z.get("ereignis") == "SubagentStop" and z.get("abbruch") and \
+        if (z.get("nr") or 0) > nr and z.get("ereignis") in ("SubagentStop", "StopFailure") and z.get("abbruch") and \
                 (z.get("agent_id") == agent_id if agent_id else z.get("agent") == typ):
             return z["abbruch"]
     return None
@@ -468,12 +479,30 @@ def main() -> int:
         modell = None
         if isinstance(ereignis.get("model"), str):
             eintrag["modell_start"] = ereignis["model"][:120]
+        # Im Skriptbetrieb (claude -p) nennt Claude Code hier kein Modell (gesehen am 01.12.2026 mit Claude Code 2.1.333). Festgehalten
+        # wird deshalb auch, was die Einstellung des Projekts verlangt. Das ist nur «verlangt»: --model, /model oder eine andere
+        # Einstellung übersteuern es (in derselben Probe lief die Sitzung mit --model opus auf Opus 5.5, die Einstellung nennt Fable 5.2)
+        einstellung = modelle.einstellungen(PROJEKT / ".claude" / "settings.json").get("model")
+        if isinstance(einstellung, str) and einstellung.strip():
+            eintrag["modell_einstellung"] = einstellung.strip()[:120]
         eintrag["anlass"] = str(ereignis.get("source") or "")[:40]
-    elif art == "StopFailure":        # ein Zug der Hauptsitzung brach ab, etwa weil das Kontingent des Modells erschöpft ist
-        modell = modell_aus(ereignis.get("transcript_path"))
+    elif art == "StopFailure":        # ein Zug brach ab, etwa weil das Kontingent des Modells erschöpft ist (Hauptsitzung oder Subagent)
+        # Bei einem Subagenten zählt nur sein eigener Verlauf. transcript_path ist auch dann der Verlauf der Hauptsitzung, und
+        # agent_transcript_path bekommt laut Programm nur SubagentStop (Claude Code 2.1.333, gelesen am 01.12.2026). Vor dem Nachtrag zu
+        # Paket AA stand hier das Modell der Hauptsitzung beim Abbruch eines Subagenten (gesehen in der Probe vom 01.12.2026: Opus 5.5,
+        # an die API ging Fable 5.2). Das Modell des Subagenten belegt dann der Fehler des Agent-Werkzeugs (auftrag_ergebnis)
+        if ereignis.get("agent_id"):
+            modell = modell_aus(ereignis.get("agent_transcript_path"))
+            if modell:
+                eintrag["modell_quelle"] = "Verlauf des Subagenten"
+        else:
+            modell = modell_aus(ereignis.get("transcript_path"))
         fehler = str(ereignis.get("error") or "unknown")[:60]
         text = " ".join(str(ereignis.get("error_details") or ereignis.get("last_assistant_message") or "").split())[:300]
         eintrag["abbruch"] = {"art": modelle.STOP_ARTEN.get(fehler, "fehler"), "fehler": fehler, "meldung": text}
+        familie = modelle.familie_aus_meldung(zuteilung(), text)
+        if familie:     # «You've hit your Fable limit»: eine Angabe «laut Meldung», nie «verwendet»
+            eintrag["abbruch"]["modell_laut_meldung"] = familie
     elif ereignis.get("tool_name") and not ereignis.get("agent_id") and art not in VORAB:
         modell = modell_aus(ereignis.get("transcript_path"))        # Schritt der Hauptsitzung
     else:
