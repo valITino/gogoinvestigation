@@ -70,8 +70,8 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
    Abbruch abgelegt war, übernimmst du.
 4. **Gegenprüfung.** Bevor du den `gegenpruefer` startest, holst du sein Modell mit
    `python3 tools/modelle.py plan --aufgabe gegenpruefer --analysten <Modelle, auf denen die Analysten gearbeitet haben>`.
-   Das gibt nur seinen Eintrag aus. Filtere die Ausgabe nicht mit einer Pipe (`| python3 -c …`, `| grep …`): Ein
-   zusammengesetzter Befehl braucht eine Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter. Weicht sein Modell
+   Das gibt nur seinen Eintrag aus. Filtere die Ausgabe nicht mit einer Pipe: Ein Filter mit `python3 -c` braucht eine
+   Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter. Weicht sein Modell
    von der Zuteilung ab (etwa Fable 5.2, weil die Analysten auf Opus 5.5 liefen), nennt der Eintrag dazu eine `wechsel_zeile` mit dem Grund
    «gleiches Grundmodell wie die Analysten»: Sie ist die erste Zeile seines Auftrags. Nennt sein Eintrag `"unabhaengig": false`,
    steht kein Modell mit anderem Grundmodell bereit, und die Gegenprüfung ist nicht unabhängig: Das sagst du in der Übergabe.

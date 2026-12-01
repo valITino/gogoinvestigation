@@ -1314,14 +1314,19 @@ Rechners):
   Subagenten auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief, und das Nutzungslimit beendete ihn.
 - Gesehen am 01.12.2026 in Lauf 2 mit dem echten Claude Code 2.1.333: `/ermittlung` an einem erfundenen Fall, Hauptsitzung
   auf Opus 5.5, gestartet wie in der Oberfläche (`claude -p "/ermittlung …" --output-format stream-json --verbose`). In
-  diesem Konto war Fable 5.2 am Nutzungslimit, Mythos 5.2 ist hier nicht freigeschaltet. Der Rückfall lief über zwei
-  Stufen, für beide Analysten und den `rapportfuehrer`: Die Analysten verlangte die Führung nach dem Plan gleich auf
-  Fable 5.2 (erste Zeile «Modellwechsel: Mythos 5.2 → Fable 5.2. Grund: Mythos 5.2: an diesem Arbeitsplatz nicht
-  freigeschaltet (availableModels)»), jeder Start auf Fable 5.2 endete am Nutzungslimit, und die Führung startete
-  denselben Auftrag nach `naechstes … --nach claude-fable-5-2` auf Opus 5.5 (`xhigh`) neu (erste Zeile «Modellwechsel:
-  Fable 5.2 → Opus 5.5. Grund: You've hit your Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent
-  to the API: claude-fable-5-2)»). Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe mit ihrem Grund, das Modell
-  des abgebrochenen Laufs «laut Fehlermeldung des Agent-Werkzeugs («model sent to the API»)».
+  diesem Konto war Fable 5.2 am Nutzungslimit, Mythos 5.2 ist hier nicht freigeschaltet. Bei beiden Analysten lief der
+  Rückfall über zwei Stufen: Die Führung verlangte sie nach dem Plan gleich auf Fable 5.2 (erste Zeile «Modellwechsel:
+  Mythos 5.2 → Fable 5.2. Grund: Mythos 5.2: an diesem Arbeitsplatz nicht freigeschaltet (availableModels)»), jeder
+  Start auf Fable 5.2 endete am Nutzungslimit, und die Führung startete denselben Auftrag nach `naechstes … --nach
+  claude-fable-5-2` auf Opus 5.5 (`xhigh`) neu (erste Zeile «Modellwechsel: Fable 5.2 → Opus 5.5. Grund: You've hit your
+  Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent to the API: claude-fable-5-2). Vorher: Mythos
+  5.2 an diesem Arbeitsplatz nicht freigeschaltet.»). Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe:
+  Sein erster Aufruf trug kein Modell (Fable 5.2 aus dem Kopf der Agentendatei) und keine Zeile «Modellwechsel:», er
+  endete am Nutzungslimit, und der Neustart auf Opus 5.5 begann mit «Modellwechsel: Fable 5.2 → Opus 5.5. Grund: You've
+  hit your Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent to the API: claude-fable-5-2)».
+  Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe mit ihrem Grund (je Analyst zwei Rückfälle, beim
+  `rapportfuehrer` einen), das Modell seines abgebrochenen Laufs «laut Fehlermeldung des Agent-Werkzeugs («model sent to
+  the API»)».
 - Gesehen in demselben Lauf: Den `rapportfuehrer`, den die Führung im Vordergrund startete (`run_in_background:
   false`), verschob Claude Code nach etwa zwei Minuten selbst in den Hintergrund (im Strom `task_updated` mit
   `is_backgrounded: true`, das Ergebnis des Aufrufs meldete `async_launched` nach 120013 ms). Die Führung beendete
@@ -1334,10 +1339,25 @@ Rechners):
   `StopFailure`): Abschnitt 6 nannte den Auftrag «ohne Ende im Protokoll», und die Oberfläche las diese Ereignisse
   nicht. Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung: Sie wartet
   dann, bis ihre Aufträge fertig sind, wie eine Sitzung am Terminal, die offen bleibt, bis ihr sie beendet. In der
-  Oberfläche beendet ihr sie mit «Anhalten». Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert: Er
-  kommt aus seiner Umgebung wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze. Stoppt oder bricht
-  Claude Code einen Auftrag trotzdem ab, steht das im Chat und bei «Wer arbeitet woran», ein Stopp auch im
-  Sitzungsprotokoll und in Abschnitt 6 als «■ gestoppt» (siehe `docs/OBERFLAECHE.md`, «Ermittlung und Chat»).
+  Oberfläche beendet ihr sie mit «Anhalten». Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn
+  er aus Ziffern besteht (Millisekunden): Er kommt aus seiner Umgebung wie Schlüssel und Anmeldung, und wer ihn setzt,
+  will diese Grenze. Einen anderen Wert behandelt die Oberfläche wie einen fehlenden und setzt 0. Claude Code liest die
+  Variable als ganze Zahl ab 0 (`NM=N.int({min:0})`): «-1» oder «unendlich» verwirft es und nimmt wieder seine 10 Minuten,
+  «6h» liest es als 6 Millisekunden. Stoppt oder bricht Claude Code einen Auftrag trotzdem ab, steht das im Chat und bei
+  «Wer arbeitet woran», ein Stopp auch im Sitzungsprotokoll und in Abschnitt 6 als «■ gestoppt» (siehe
+  `docs/OBERFLAECHE.md`, «Ermittlung und Chat»).
+- Im Programm gelesen (2.1.333, 01.12.2026), nicht gesehen: Mit 0 ist auch die Erkennung aus, dass niemand mehr die
+  Ausgabe liest. Nach dem Leser fragt Claude Code nur über `function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}`,
+  und daran hängt auch der Stopp mit der Meldung «Nothing reads the output any more; stopping background tasks … Set
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Er greift ohnehin nur, solange kein Subagent im
+  Hintergrund arbeitet. Folge: Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, `kill -9`), hält er die
+  Sitzung nicht mehr an, und Claude Code stoppt sie auch nicht. Es bleibt eine verwaiste Sitzung, die unbeobachtet
+  weiterarbeitet, bis sie von selbst endet: Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen
+  neuen Zug (gesehen in Lauf 2), und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Was
+  sie tut, steht im Protokoll des Falls. Mit einem Wert über 0 hörte Claude Code dort auf, die Führung zu wecken,
+  sobald kein Subagent mehr arbeitet, und stoppte Subagenten nach der Frist. Ob 0 bleibt oder ein hoher endlicher Wert
+  gilt (etwa einige Stunden), ist ein Entscheid des Eigentümers; bis dahin gilt 0. Ein geordnetes Ende (Strg+C,
+  `tools/dienste.py aus`, Beenden über die Oberfläche) hält die Sitzung an wie bisher.
 
 **Das Ermittlungsprotokoll hat sieben Abschnitte:** Aufträge des Sachbearbeiters, Abfragen bei externen Quellen
 (Gateway, Belege `P-…`), Abfragen über weitere Werkzeuge (Robin und von Hand Erfasstes, Belege `X-…`), Aufrufe, die
@@ -1664,7 +1684,8 @@ Was ihr wissen müsst:
 | In der Oberfläche fragt Claude Code bei jedem Werkzeug nach, auch bei `fall_status` | Claude Code wendet die Erlaubt-Liste des Projekts nicht an: Es vertraut dem Projektordner noch nicht | Ermittlung anhalten, im Terminal im Projektordner einmal `claude` starten, die Frage nach dem Ordner mit Ja bestätigen, `/exit`, in der Oberfläche fortsetzen. Für die laufende Ermittlung: im Fenster «Erlauben und nicht mehr fragen» |
 | Der Chat nimmt eine Nachricht nicht an: «sieht nach Personendaten aus» | Die PII-Prüfung sperrt jede Rufnummer und jedes Konto, sie sieht nicht, wem die Angabe gehört | Gehört sie zur Täterseite: «Trotzdem senden». Gehört sie zu Geschädigten: den Platzhalter verwenden |
 | Die Ermittlung meldet eine Angabe im Klartext | Im Dokument steht noch eine geschützte Angabe | Unter «Akten»: Dokument wählen, «Gewählte nachbessern», auf dem lokalen Bildschirm ersetzen, wieder aufnehmen |
-| Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das sonst 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche hebt diese Frist auf (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`), ausser die Variable ist in eurer Umgebung selbst gesetzt. Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen, die Oberfläche neu starten |
+| Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das sonst 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche hebt diese Frist auf (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`), ausser die Variable ist in eurer Umgebung selbst mit einer Zahl gesetzt (nur Ziffern, Millisekunden). Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen (Millisekunden, nur Ziffern), die Oberfläche neu starten |
+| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Eine verwaiste Sitzung: Die Oberfläche konnte sie nicht mehr anhalten, und mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` merkt Claude Code nicht, dass niemand mehr liest (im Programm gelesen, nicht gesehen). Sie arbeitet weiter, bis sie von selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls |
 | In der Oberfläche steht «abgebrochen», «Das hat nicht geklappt» oder eine Zahl neben «Fehlerprotokoll» | Eine Ermittlung, eine Ansicht oder ein Werkzeug ist gescheitert | Seite «Fehlerprotokoll» öffnen: Der Eintrag nennt Zeit, Bereich und Wortlaut. Für eine Rückfrage: «Alles kopieren» oder «Als Datei speichern», vor dem Weitergeben durchsehen |
 | Ein Werkzeug meldet «… ist an diesem Arbeitsplatz ausgeschaltet», oder `pruefen.py` führt eine Quelle als «ausgeschaltet» | Die Quelle steht in `OSINT_QUELLEN_AUS` | Oberfläche, Seite «Quellen»: «Einschalten». Es gilt für Ermittlungen, die danach starten oder fortgesetzt werden |
 | Auf der Seite «Quellen» fehlt bei einer Quelle das Feld für den Schlüssel, es steht «aus der Umgebung des Terminals» | Der Schlüssel ist im Terminal als Umgebungsvariable gesetzt und gilt vor `.env` | Die Variable im Terminal entfernen und die Oberfläche neu starten, oder den Schlüssel dort ändern, wo er gesetzt wird |
@@ -2551,31 +2572,51 @@ PowerShell 7:
   *Nachtrag 2 nach Lauf 2 mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, Skriptbetrieb wie in der
   Oberfläche, Hauptsitzung auf Opus 5.5, erfundener Fall).* **Gesehen** in Verlauf, Fehlerkanal, Sitzungsprotokoll und
   Ermittlungsprotokoll des Laufs: der Rückfall über zwei Stufen (Mythos 5.2 nicht freigeschaltet, dann Fable 5.2 am
-  Nutzungslimit) für beide Analysten und den `rapportfuehrer`, mit der ersten Zeile jedes Neustarts und beiden Stufen
-  in Abschnitt 6; das selbsttätige Verschieben des `rapportfuehrer` in den Hintergrund nach etwa zwei Minuten; sein
+  Nutzungslimit) bei beiden Analysten und über eine Stufe (Fable 5.2 am Nutzungslimit) beim `rapportfuehrer`, dessen
+  Zuteilung Fable 5.2 ist, mit der ersten Zeile jedes Neustarts und jeder Stufe in Abschnitt 6; das selbsttätige
+  Verschieben des `rapportfuehrer` in den Hintergrund nach etwa zwei Minuten; sein
   Stopp zehn Minuten nach dem letzten Zug der Führung, mitten in der Arbeit, ohne Spur im Sitzungsprotokoll (Abschnitt
   6: «ohne Ende im Protokoll»). Einzelheiten unter «Modelle und Effort», «Was Claude Code dazu kann». Daraus drei
   Korrekturen. Die Oberfläche setzt `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung; ein eigener
-  Wert des Sachbearbeiters bleibt. Sie liest die Meldungen von Claude Code zu Aufträgen (`task_started`, `task_updated`,
+  Wert des Sachbearbeiters bleibt, wenn er aus Ziffern besteht. Sie liest die Meldungen von Claude Code zu Aufträgen (`task_started`, `task_updated`,
   `task_notification`): Ein gestoppter oder abgebrochener Auftrag steht im Chat in Worten und bei «Wer arbeitet woran»,
   ein Auftrag im Hintergrund heisst «arbeitet im Hintergrund weiter» statt «hat seinen Auftrag abgeschlossen» (so stand
   es bis dahin, auch beim `rapportfuehrer` zehn Minuten vor seinem Stopp), und ein Fehler des Aufrufs heisst nicht mehr
   «abgeschlossen». Einen Stopp hält die Oberfläche im Sitzungsprotokoll fest, mit der Kennung des Auftrags: Abschnitt 6
   nennt ihn «■ gestoppt», Abschnitt 5 «Oberfläche: Auftrag gestoppt», durch «Claude Code». Und `tools/modelle.py plan
   --aufgabe <Aufgabe>` gibt nur den Eintrag einer Aufgabe aus; der Skill `ermittlung` nennt diesen Aufruf für die
-  Gegenprüfung (in Lauf 2 holte die Führung den Eintrag mit einer Pipe in `python3 -c`, und der zusammengesetzte Befehl
-  brauchte eine Zustimmung, in der Oberfläche wäre das eine Rückfrage). Zwei neue Selbsttests gelten dem, gebaut aus
-  den Werten des Laufs (wörtlich), zwei bestehende sind erweitert (die Umgebung beim Start, `plan --aufgabe`). In 18
+  Gegenprüfung (in Lauf 2 holte die Führung den Eintrag mit einer Pipe in `python3 -c`, und dieser Teil des Befehls
+  brauchte eine Zustimmung, in der Oberfläche wäre das eine Rückfrage; dieselbe Pipe in `grep` danach nicht). Zwei
+  neue Selbsttests gelten dem, gebaut aus den Werten des Laufs (wörtlich), zwei bestehende sind erweitert (die
+  Umgebung beim Start, `plan --aufgabe`). In 18
   Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte
   Stand blieb grün.
   **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der Musterfall nach dem Neubau
   bytegleich (`git status` leer); im Programm von Claude Code 2.1.333 `era()`, `n9n=600000`, die Bedingung `V>0` vor
   dem Stopp und die Meldung am Fehlerkanal. Eine zweite Meldung dort («Nothing reads the output any more; stopping
-  background tasks») gilt, wenn niemand die Ausgabe mehr liest; sie hängt nicht an dieser Frist, und in der Oberfläche
-  liest der Server die Ausgabe, solange die Sitzung läuft. **Nicht gesehen:** eine Sitzung mit
+  background tasks») gilt, wenn niemand die Ausgabe mehr liest; auch sie hängt an der Frist (`IGs()`, nur bei
+  `era()>0`). **Nicht gesehen:** eine Sitzung mit
   `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` am echten Claude Code (dass sie dann wartet, ist im Programm gelesen); wie
   die Oberfläche einen Stopp im echten Betrieb liest (nachgespielt mit den Ereignissen des Laufs); Gegenprüfung und
   Rapport in einem echten Lauf (folgt in Lauf 3, die Hauptsitzung trägt ihn nach); Mythos 5.2, Windows und macOS.
+  *Nachgebessert nach einer Prüfung von Nachtrag 2 (01.12.2026):* Vier Mängel waren gemeldet, jeder ist am Programm
+  2.1.333 und an den Belegen von Lauf 2 nachgeprüft, alle stimmten. Hier stand, die Meldung «Nothing reads the output any
+  more» hänge nicht an der Frist. Laut Programm hängt sie daran (`function IGs(){return era()>0&&…}`), und mit 0
+  erkennt Claude Code einen verschwundenen Leser nicht mehr: Endet der Server der Oberfläche ohne geordnetes Ende, bleibt
+  eine verwaiste Sitzung (Folge und offener Entscheid unter «Was Claude Code dazu kann», Störungstabelle). Hier und in
+  `docs/OBERFLAECHE.md` stand der Rückfall über zwei Stufen auch für den `rapportfuehrer`; er hatte eine (Abschnitt 6
+  von Lauf 2, sein erster Aufruf ohne Modell und ohne Zeile «Modellwechsel:»). Ein eigener Wert der Frist, den Claude Code
+  nicht lesen kann (etwa «-1» oder «unendlich»), blieb stehen, und Claude Code nahm wieder seine 10 Minuten; jetzt gilt
+  ein eigener Wert nur aus Ziffern, sonst setzt die Oberfläche 0. Und der Skill `ermittlung` begründete den Verzicht auf
+  die Pipe zu weit: Abgewiesen wurde in Lauf 2 nur der Teil mit `python3 -c` (`subcommandResults`), die Pipe in `grep`
+  lief ohne Rückfrage. Kein neuer Selbsttest: drei bestehende sind erweitert (die Umgebung der Sitzung mit Werten, die
+  Claude Code verwirft, und die Doku dazu; die Doku des Rückfalls in Lauf 2; der Skill). In 11 Gegenproben war je eine
+  Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der Musterfall nach dem Neubau
+  bytegleich; im Programm von Claude Code 2.1.333 `IGs()`, die Abfrage des Lesers und `hostGoneAt` nur über `IGs()`,
+  der Leser der Zahl (`NM=N.int({min:0})`, `parseInt`); in den Belegen von Lauf 2 Abschnitt 6 mit einer Stufe beim
+  `rapportfuehrer`, die Abweisung nur von `python3 -c` und nach dem Ende eines Auftrags im Hintergrund einen neuen Zug
+  der Führung. **Nicht gesehen:** eine verwaiste Sitzung nach einem Absturz der Oberfläche (nur im Programm gelesen).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

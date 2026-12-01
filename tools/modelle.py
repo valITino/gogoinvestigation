@@ -6,7 +6,7 @@
         Subagenten mitgibt (agent_model, agent_effort, bei einem Wechsel wechsel_zeile). Ein Modell, das an diesem
         Arbeitsplatz nicht freigeschaltet ist oder sich im Aufruf nicht angeben lässt, wird übersprungen und mit Grund genannt.
         Mit --aufgabe nur der Eintrag dieser Aufgabe (etwa gegenpruefer), ohne Pipe und Filter: In Lauf 2 der Probe vom
-        01.12.2026 holte die Führung ihn mit «plan … | python3 -c …», und dieser zusammengesetzte Befehl brauchte eine
+        01.12.2026 holte die Führung ihn mit «plan … | python3 -c …», und der Teil «python3 -c …» brauchte eine
         Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.
     python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
         Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.

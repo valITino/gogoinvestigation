@@ -1915,7 +1915,8 @@ def _():
     r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "naechstes", "erfunden", "--nach", fable], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 2 and "unbekannt" in r.stderr
     # Nur der Eintrag einer Aufgabe, ohne Pipe: In Lauf 2 der echten Probe vom 01.12.2026 holte die Führung das Modell der Gegenprüfung mit
-    # «plan --analysten claude-opus-5-5 | python3 -c …», und der zusammengesetzte Befehl brauchte eine Zustimmung. Die Werte sind die der Probe
+    # «plan --analysten claude-opus-5-5 | python3 -c …», und der Teil «python3 -c …» brauchte eine Zustimmung (dieselbe Pipe in «grep -A22 …»
+    # danach nicht). Die Werte sind die der Probe
     r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "plan", "--aufgabe", "gegenpruefer", "--analysten", opus],
                        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
     eintrag = json.loads(r.stdout)
@@ -1944,9 +1945,12 @@ def _():
     for stueck in ("python3 tools/modelle.py plan", "python3 tools/modelle.py naechstes", "Modellwechsel:", "agent_effort", "--analysten",
                    "wechsel_zeile", "There's an issue with the selected model", "Modell nicht verfügbar",
                    "`python3 tools/modelle.py plan --aufgabe gegenpruefer --analysten <Modelle, auf denen die Analysten gearbeitet haben>`",
-                   "Filtere die Ausgabe nicht mit einer Pipe"):
+                   "Filtere die Ausgabe nicht mit einer Pipe", "Ein Filter mit `python3 -c` braucht eine Zustimmung"):
         assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
     assert "kein Modell an" not in skill, "der alte Satz «Gib beim Start eines Subagenten kein Modell an» gilt nicht mehr"
+    # Abgewiesen wurde in Lauf 2 nur der Teil mit python3 -c (permission_denied, decision_reason_type subcommandResults, wörtlich: «This Bash
+    # command contains multiple operations. The following part requires approval: python3 -c …»); «… | grep -A22 …» lief ohne Rückfrage
+    assert "Ein zusammengesetzter Befehl braucht eine Zustimmung" not in skill, "nicht jede Pipe brauchte in Lauf 2 eine Zustimmung"
     anleitung = " ".join(lesen(REPO / "CLAUDE.md").split())
     assert "nicht freigeschaltet, verlangt sie gleich das nächste freigeschaltete" in anleitung and "Modell nicht verfügbar ist, startet sie" in anleitung
 
@@ -12868,7 +12872,7 @@ PROBE2_ASYNC = ("Async agent launched successfully. (This tool result is interna
 
 @test("Oberfläche, Aufträge im Hintergrund (Lauf 2 der echten Probe vom 01.12.2026, Claude Code 2.1.333): Die Sitzung bekommt "
       "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0, sonst stoppt Claude Code einen Subagenten 10 Minuten nach dem letzten Zug der Führung. "
-      "Einen eigenen Wert des Sachbearbeiters lässt sie stehen")
+      "Einen eigenen Wert des Sachbearbeiters aus Ziffern lässt sie stehen, einen, den Claude Code verwirft, nicht")
 def _():
     f = ui_sitzung.HINTERGRUND_FRIST
     # Die Variable, die Claude Code in seiner Meldung am Fehlerkanal nennt, und der Wert, mit dem es ohne Frist wartet (wörtlich aus Lauf 2)
@@ -12879,14 +12883,21 @@ def _():
     assert "CLAUDECODE" not in umg and "CLAUDE_CODE_ENTRYPOINT" not in umg and (umg["PATH"], umg["ANTHROPIC_API_KEY"]) == ("/usr/bin", "sk-test-0001")
     assert f not in basis, "die Umgebung der Oberfläche selbst bleibt unverändert"
     # Ein eigener Wert des Sachbearbeiters bleibt, auch eine Frist. Leer gilt als nicht gesetzt: Claude Code nähme sonst seine 10 Minuten
-    for eigen, erwartet in (("3600000", "3600000"), ("600000", "600000"), ("0", "0"), ("", "0"), ("  ", "0")):
+    for eigen, erwartet in (("3600000", "3600000"), ("600000", "600000"), ("0", "0"), (" 3600000 ", " 3600000 "), ("", "0"), ("  ", "0")):
         assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == erwartet, (eigen, erwartet)
+    # Ein Wert, den Claude Code nicht als Zahl ab 0 liest, gilt ebenso als nicht gesetzt. Im Programm 2.1.333 (gelesen am 01.12.2026):
+    # CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM, NM=N.int({min:0}), und im Leser «if(!Number.isFinite(i))return;if(e?.min!==void 0&&i<e.min)
+    # return;». Aus «-1» und «unendlich» wird so undefined, und era() nimmt wieder n9n=600000. «6h» läse parseInt als 6 Millisekunden
+    for eigen in ("-1", "unendlich", "6h", "1e7", "+600000", "٣٦٠٠٠٠٠"):
+        assert ui_sitzung.sitzungs_umgebung({**basis, f: eigen})[f] == "0", eigen
     # Ohne Angabe gilt die Umgebung des Prozesses, wie beim Start der Sitzung
     alt = os.environ.pop(f, None)
     try:
         assert ui_sitzung.sitzungs_umgebung()[f] == "0"
         os.environ[f] = "1200000"
         assert ui_sitzung.sitzungs_umgebung()[f] == "1200000"
+        os.environ[f] = "-1"
+        assert ui_sitzung.sitzungs_umgebung()[f] == "0"
     finally:
         os.environ.pop(f, None)
         if alt is not None:
@@ -12894,12 +12905,20 @@ def _():
     # Der Start nimmt diese Umgebung. Was beim Programm ankommt, das Claude Code spielt, prüft der Test «Bedienung, Ermittlung und Chat»
     quelltext = lesen(PROJEKT / "tools" / "ui" / "sitzung.py")
     assert quelltext.count("umgebung = sitzungs_umgebung()") == 1 and "env=umgebung" in quelltext
+    # Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest. Im Programm 2.1.333 (gelesen am 01.12.2026) wörtlich:
+    leser = 'function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}'
+    assert leser in quelltext, "der Kommentar beim Setzen der Frist nennt, was 0 sonst noch abschaltet"
     readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
     for text_, stueck in ((readme, "Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
-                          (readme, "Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert"),
+                          (readme, "Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht"),
+                          (readme, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest"), (readme, leser),
+                          (readme, "verwaiste Sitzung"),
                           (doku, "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`"),
-                          (doku, "Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt")):
+                          (doku, "Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern besteht"),
+                          (doku, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest")):
         assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    # Bis zur Prüfung von Nachtrag 2 stand im README das Gegenteil: Die Meldung «Nothing reads the output any more» hänge nicht an dieser Frist
+    assert "hängt nicht an dieser Frist" not in readme and "sie hängt nicht an dieser Frist" not in doku
 
 
 @test("Oberfläche und Ermittlungsprotokoll an Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Ein Auftrag, den Claude Code "
@@ -13065,6 +13084,12 @@ def _():
     for text_, stueck in ((readme, "«■ gestoppt»"), (doku, "«Claude Code hat den Auftrag … gestoppt, bevor er fertig war»"),
                           (doku, "«arbeitet im Hintergrund weiter»")):
         assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    # Der Rückfall in Lauf 2: zwei Stufen bei beiden Analysten, eine beim rapportfuehrer. Sein erster Aufruf trug kein Modell (Fable 5.2 aus dem
+    # Kopf der Agentendatei, so oben: "model": None) und keine Zeile «Modellwechsel:»; den Neustart begann diese Zeile ohne «Vorher: Mythos 5.2 …»
+    assert not auftrag_rf["prompt"].startswith("Modellwechsel: Mythos") and "Vorher: Mythos" not in auftrag_rf["prompt"]
+    for text_ in (readme, doku):
+        assert "für beide Analysten und den `rapportfuehrer`" not in text_, "der rapportfuehrer hatte in Lauf 2 eine Stufe, nicht zwei"
+        assert "Bei beiden Analysten lief der Rückfall über zwei Stufen" in text_ and "Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe" in text_
 
 
 @test("Bedienung, Rückfragen in Worten: Eine Frage der Ermittlung lässt sich beantworten. Eine Zustimmung sagt, was geschieht und warum. Wendet Claude Code die Erlaubt-Liste nicht an, "

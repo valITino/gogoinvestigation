@@ -1203,12 +1203,13 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   kam in diesem Konto nicht, stattdessen beendete ihn das Nutzungslimit, und der Fehler des Agent-Werkzeugs nannte
   das Modell, das an die API ging. Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen.
   Lauf 2 (01.12.2026, `/ermittlung` an einem erfundenen Fall mit demselben Befehl, am Terminal, Hauptsitzung auf
-  Opus 5.5) zeigte den Rückfall über zwei Stufen für beide Analysten und den `rapportfuehrer`: Mythos 5.2 ist hier nicht
+  Opus 5.5) zeigte den Rückfall. Bei beiden Analysten lief der Rückfall über zwei Stufen: Mythos 5.2 ist hier nicht
   freigeschaltet, also verlangte die Führung gleich Fable 5.2; Fable 5.2 war am Nutzungslimit, also startete sie
-  denselben Auftrag auf Opus 5.5 neu. Die erste Zeile jedes Neustarts nannte den Grund («Modellwechsel: Fable 5.2 →
-  Opus 5.5. Grund: You've hit your Fable limit · …»), und Abschnitt 6 des Ermittlungsprotokolls zeigte beide Stufen je
-  Auftrag. Derselbe Lauf zeigte, dass Claude Code einen Subagenten im Hintergrund nach 10 Minuten stoppt (siehe
-  «Aufträge im Hintergrund»).
+  denselben Auftrag auf Opus 5.5 neu. Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe: Fable 5.2 am
+  Nutzungslimit, dann Opus 5.5. Die erste Zeile jedes Neustarts nannte den Grund («Modellwechsel: Fable 5.2 → Opus 5.5.
+  Grund: You've hit your Fable limit · …», bei den Analysten mit «Vorher: Mythos 5.2 an diesem Arbeitsplatz nicht
+  freigeschaltet.»), und Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe. Derselbe Lauf zeigte, dass Claude
+  Code einen Subagenten im Hintergrund nach 10 Minuten stoppt (siehe «Aufträge im Hintergrund»).
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.
@@ -1242,10 +1243,20 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Subagenten verloren, der länger als 10 Minuten nach dem letzten Zug der Führung arbeitet. Deshalb setzt die Oberfläche
   `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung der Sitzung: Sie wartet, bis ihre Aufträge fertig sind, wie
   eine Sitzung am Terminal, die offen bleibt, bis der Sachbearbeiter sie beendet. Hier beendet er sie mit «Anhalten».
-  Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt: Er kommt von dort wie Schlüssel und
-  Anmeldung, und wer ihn setzt, will diese Grenze. Ein leerer Wert gilt als nicht gesetzt. Dass die Sitzung mit 0
-  wartet, ist im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an einem echten Lauf nicht
-  gesehen. Stoppt Claude Code trotzdem einen Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
+  Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern besteht
+  (Millisekunden): Er kommt von dort wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze. Ein leerer oder
+  anderer Wert gilt als nicht gesetzt: Claude Code liest die Variable als ganze Zahl ab 0, verwirft etwa «-1» oder
+  «unendlich» und nähme dann wieder seine 10 Minuten. Dass die Sitzung mit 0 wartet, ist im Programm gelesen (`era()`,
+  die Frist greift nur bei einem Wert über 0), an einem echten Lauf nicht gesehen. Stoppt Claude Code trotzdem einen
+  Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
+  Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest: Danach fragt Claude Code nur bei einem Wert über
+  0 (im Programm `IGs()`), und daran hängt auch der Stopp mit der Meldung «Nothing reads the output any more; stopping
+  background tasks». Endet der Server der Oberfläche geordnet (Strg+C, `tools/dienste.py aus`, Beenden über die
+  Oberfläche), hält er die Sitzung an. Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet
+  unbeobachtet weiter, bis sie von selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil
+  `rueckfrage.py` die Oberfläche nicht erreicht. Mit einem Wert über 0 hörte Claude Code dann auf, sobald kein Subagent
+  mehr arbeitet. Das ist im Programm gelesen, nicht gesehen. Ob 0 bleibt oder ein hoher endlicher Wert gilt (etwa
+  einige Stunden), entscheidet der Eigentümer; bis dahin gilt 0.
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 
