@@ -277,6 +277,10 @@ def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> tup
                   f"({', '.join(belege)}). Stammt die Angabe aus dem Eingangsdokument, die Fundstelle nennen."] if belege and fremd else [])
     if not genannt and not BEZUG_WORT.search(text):
         if not belege and (fremd or BEZUG_ZWEIFEL.search(text)):
+            if not falldb.eingeschaltet():      # kein Abgleich möglich: Der Rat, die Auswertung zu zitieren, liefe ins Leere
+                return [], [f"{wo}: spricht von einem anderen Verfahren oder Fall{' (' + ', '.join(fremd) + ')' if fremd else ''}. Die "
+                            "Fall-DB ist ausgeschaltet, ein Abgleich mit anderen Fällen ist nicht möglich: Stammt die Angabe aus dem "
+                            "Eingangsdokument, die Fundstelle nennen, sonst streichen."]
             return [], [f"{wo}: spricht von einem anderen Verfahren oder Fall{' (' + ', '.join(fremd) + ')' if fremd else ''}. Stammt das aus "
                         "der Fall-DB, gehört die Auswertung von fall_bezuege oder fall_suche unter 'belege'. Stammt es aus dem "
                         "Eingangsdokument, die Fundstelle nennen."]
@@ -1221,7 +1225,7 @@ def main(argv: list[str]) -> int:
           + (" (ENTWURF)" if entwurf and maengel else ""))
     print(f"Indikatorliste:  faelle/{fall_id}/rapport/indikatoren.csv")
     if not fall.get("muster") and not falldb.eingeschaltet():       # ausgeschaltet: nicht aufnehmen, und es sagen
-        print(f"Fall-DB:         ausgeschaltet ({falldb.EINSTELLUNG}=aus). Der Fall wurde nicht aufgenommen. {falldb.EINSCHALTEN} "
+        print(f"Fall-DB:         ausgeschaltet ({falldb.EINSTELLUNG}=aus). Der Fall wurde nicht aufgenommen. {falldb.einschalten()} "
               f"Danach aufnehmen: {plattform.PY} tools/db.py aufnehmen {fall_id}")
     elif not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
         try:

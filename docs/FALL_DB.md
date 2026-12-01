@@ -203,7 +203,7 @@ Fall»). Sie liest nur:
   und ob er mit FTS5 sucht (Volltext, die Suchfunktion von SQLite) oder mit dem Rückfall. Dateien, die nicht lesbar sind, stehen
   mit Namen da.
 - **Fälle in der Fall-DB**: Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Zeit der Aufnahme, ob der Rapport geprüft oder ein
-  Entwurf war, Zahl der Indikatoren. Die zuletzt aufgenommenen 500, die übrigen findet die Suche. Ein Klick auf eine Zeile zeigt
+  Entwurf war, Zahl der Indikatoren. Die zuletzt aufgenommenen 500, die übrigen findet die Suche. Ein Klick auf die Fall-ID zeigt
   die Bezüge des Falls.
 - **Wert suchen**: ein Wert, auf Wunsch mit Typ (wie `tools/db.py suchen`). Ein Platzhalter wird nicht gesucht: Die Seite sagt es.
   Ebenso eine interne Adresse.
@@ -234,11 +234,18 @@ oder Fall-ID, Zahl der Treffer, Ergebnis (`ok` oder `abgelehnt` mit Grund). Beis
 ```
 {"zeit": "2026-12-01T10:15:07+01:00", "art": "suche", "weg": "Oberfläche", "typ": null, "wert": "203.0.113.45", "treffer": 3, "ergebnis": "ok"}
 {"zeit": "2026-12-01T10:16:40+01:00", "art": "bezuege", "weg": "Oberfläche", "fall": "2026-0117", "treffer": 4, "ergebnis": "ok"}
+{"zeit": "2026-12-01T10:17:02+01:00", "art": "bezuege", "weg": "Oberfläche", "fall": "[Platzhalter]", "treffer": 0, "ergebnis": "abgelehnt", "grund": "ungültige Fall-ID"}
 ```
 
-Nie darin: ein Platzhalter (er steht als «[Platzhalter]» da), das Geheimnis der Oberfläche und der Wert eines Schlüssels (beide nur
-mit ihrem Namen, etwa «‹SHODAN_API_KEY›», wenn jemand einen Schlüssel ins Suchfeld kopiert hat), eine Eingabe, die keine Fall-ID
-ist (sie steht als «(keine gültige Fall-ID)» da). Die Übersicht allein ist kein Zugriff auf einen Wert und kommt nicht hinein. Die
+Der Grund einer Absage steht nur als eines dieser Kennwörter da: «Platzhalter», «ungültige Fall-ID», «unbekannter Typ», «interne
+Adresse», «zu lang», «unbekannter Fall», «keine vergleichbaren Indikatoren», «Index nicht lesbar», «anderer Grund». Die Meldung auf
+der Seite wiederholt die Eingabe («Ungültige Fall-ID '…'»), das Protokoll nie. Bis zum 01.12.2026 stand dort der Wortlaut der
+Meldung, und mit ihm ein Platzhalter oder eine ungültige Eingabe (Befund der Gegenprüfung).
+
+Nie darin: ein Platzhalter (er steht als «[Platzhalter]» da, auch wenn er die Form einer Fall-ID hat wie `HEIMATORT_01`), das
+Geheimnis der Oberfläche und der Wert eines Schlüssels (beide nur mit ihrem Namen, etwa «‹SHODAN_API_KEY›», wenn jemand einen
+Schlüssel ins Suchfeld kopiert hat), eine Eingabe, die keine Fall-ID ist (sie steht als «(keine gültige Fall-ID)» da), ein
+unbekannter Typ (er steht als «(unbekannt)» da). Die Übersicht allein ist kein Zugriff auf einen Wert und kommt nicht hinein. Die
 Datei gehört zur Fall-DB: «Alles löschen» und «Vollständig deinstallieren» sichern und löschen sie mit `db/`. Wer die Fall-DB am
 Terminal befragt (`tools/db.py suchen`, `bezuege`), kommt nicht hinein, ebenso wenig das Gateway: Dessen Abgleiche stehen mit Beleg
 im Protokoll der Fallakte. Ob das Zugriffsprotokoll so bleibt, wie lange es aufbewahrt wird und ob auch das Terminal hineinschreibt,
@@ -273,13 +280,18 @@ JSON-Dateien neu.
 Die Prüfregeln von `tools/rapport.py` zu Bezügen gelten weiter: Ein Befund, der in Worten einen Bezug zu einem anderen Fall nennt,
 braucht den Beleg eines Abgleichs, ebenso einer, der eine Fall-ID aus einem Abgleich der Fallakte nennt. Ausgeschaltet kennt die
 Regel nur die Fall-IDs aus den Abgleichen der Fallakte. Eine Fall-ID, die nur `db/` kennt, ergibt deshalb einen Hinweis statt eines
-Mangels («Stammt die Angabe aus dem Eingangsdokument, die Fundstelle nennen»): Woher sollte sie sonst stammen, wenn kein Abgleich
-möglich war?
+Mangels: Er sagt, dass die Fall-DB ausgeschaltet und kein Abgleich möglich ist, und verlangt die Fundstelle im Eingangsdokument oder
+das Streichen der Angabe. Woher sollte sie sonst stammen, wenn kein Abgleich möglich war? Eingeschaltet ergibt dieselbe Fall-ID einen
+Mangel. Ob es ausgeschaltet ebenfalls ein Mangel sein soll, entscheidet der Eigentümer (Abschnitt «Offene Entscheide»).
 
-Wann der Schalter wirkt: Das Gateway liest `.env` beim Start. Für eine Ermittlung gilt er also ab ihrem nächsten Start oder
-Fortsetzen, wie die Schalter der Quellen. `tools/rapport.py`, `tools/db.py` und die Oberfläche lesen ihn bei jedem Aufruf. Der
-Musterfall zeigt den Abgleich immer, auch bei ausgeschalteter Fall-DB: Er hat seine eigene, vorübergehende Fall-DB und berührt `db/`
-nie. Die Selbsttests laufen ohne den Schalter des Arbeitsplatzes.
+Wann der Schalter wirkt: Das Gateway übernimmt `.env` beim Start in seine Umgebung und liest den Schalter danach nur noch dort. Für
+eine Ermittlung gilt er also ab ihrem nächsten Start oder Fortsetzen, wie die Schalter der Quellen, in beide Richtungen. Bis zum
+01.12.2026 las das Gateway `.env` bei jedem Aufruf nach, wenn der Schalter beim Start fehlte: Ein später gesetztes «aus» wirkte dann
+sofort, ein später entferntes erst nach dem Neustart (Befund der Gegenprüfung). `tools/rapport.py`, `tools/db.py` und die Oberfläche
+lesen ihn bei jedem Aufruf. Wie jede Einstellung gilt ein Schalter in der Umgebung des Terminals vor `.env`: Steht dort
+`OSINT_FALL_DB=aus`, ändert ein Eintrag in `.env` nichts. Die Oberfläche und `tools/db.py` sagen das und nennen den Weg über das
+Terminal. Der Musterfall zeigt den Abgleich immer, auch bei ausgeschalteter Fall-DB: Er hat seine eigene, vorübergehende Fall-DB und
+berührt `db/` nie. Die Selbsttests laufen ohne den Schalter des Arbeitsplatzes.
 
 Die Einrichtung (`./setup.sh`, Menü «Einstellungen ändern») bietet den Schalter nicht an: Sie bietet auch keinen der anderen Schalter
 an (`OSINT_SCHUTZ`, `OSINT_QUELLEN_AUS`, `OSINT_STAND_PRUEFEN`), nur Modelle, Schlüssel, Proxy und Dienste. Gesetzt wird er in
@@ -355,3 +367,10 @@ Nicht umgesetzt, weil sie dem Eigentümer gehören:
    wie lange es aufbewahrt wird (dieselbe Frist wie die Fall-DB liegt nahe), ob beim Herausnehmen eines Falls seine Zeilen
    mitgehen, ob auch `tools/db.py suchen` und `bezuege` am Terminal hineinschreiben, und ob der Name des Sachbearbeiters dazukommt
    (die Oberfläche kennt ihn heute nicht).
+4. **Prüfregel bei ausgeschalteter Fall-DB.** Umgesetzt: Nennt ein Befund ohne Beleg die Fall-ID eines anderen Falls, die kein
+   Abgleich der Fallakte zeigt, ergibt das einen Hinweis (Fundstelle nennen oder streichen), keinen Mangel. Eingeschaltet ist es ein
+   Mangel, wenn `db/` die Fall-ID kennt. Ausgeschaltet liest die Regel `db/` nicht und kann eine Fall-ID aus der Fall-DB nicht von
+   einer aus dem Eingangsdokument unterscheiden. Die Alternative: ausgeschaltet jede fremde Fall-ID ohne Beleg als Mangel. Dann
+   hielte auch eine Fall-ID aus dem Eingangsdokument den Rapport auf, strenger als eingeschaltet, und ein Befund hat kein Feld für
+   die Fundstelle, an dem die Regel sie erkennen könnte. Empfehlung: beim Hinweis bleiben. Über das Gateway kommt ausgeschaltet keine
+   Fall-ID herein, `db/` und `tools/db.py` sind Agenten verboten, und Fall-IDs aus älteren Abgleichen der Fallakte bleiben ein Mangel.

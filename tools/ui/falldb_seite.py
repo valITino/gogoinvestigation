@@ -122,21 +122,36 @@ def lesen_hinweis() -> str:
     return KOPF + f'<p class="banner auskunft">{esc(OHNE_GEHEIMNIS)}</p>'
 
 
+WANN = ("Eine Ermittlung nutzt den Schalter ab ihrem nächsten Start oder Fortsetzen: Das Gateway liest ihn beim Start, wie die Schalter der "
+        "Quellen. Rapport, Terminal und diese Seite lesen ihn bei jedem Aufruf.")
+
+
+def _einschalten_html(s: dict) -> str:
+    """Wie man die Fall-DB einschaltet. Steht der Schalter in der Umgebung des Terminals, aus dem die Oberfläche gestartet wurde, gilt er vor
+    .env: Dann hilft ein Eintrag in .env nichts, und die Seite sagt das, wie die Seite «Quellen» bei einem Schlüssel aus der Umgebung."""
+    an, aus = _zusammen(falldb.EINSTELLUNG + "=an"), _zusammen(falldb.EINSTELLUNG + "=aus")
+    if s.get("herkunft") == "Umgebung":
+        return ("<h2>Einschalten</h2><p>Der Schalter steht in der Umgebung des Terminals, aus dem diese Oberfläche gestartet wurde, und gilt "
+                f'dort vor der Schlüsseldatei <span class="mono pfad">.env</span>: Ein Eintrag in .env ändert nichts. Die Variable '
+                f"{_zusammen(falldb.EINSTELLUNG)} im Terminal entfernen oder {an} setzen, dann die Oberfläche aus diesem Terminal neu starten. "
+                f"{esc(WANN)}</p>")
+    return ("<h2>Einschalten</h2><p>In der Schlüsseldatei <span class=\"mono pfad\">.env</span> im Projektordner die Zeile "
+            f"{aus} entfernen oder {an} setzen, dann diese Seite neu laden. {esc(WANN)}</p>")
+
+
 def aus_html() -> str:
     """Die Seite bei ausgeschalteter Fall-DB: der Zustand, was das heisst, wie man sie einschaltet. Gelesen wird nichts unter db/."""
     s = falldb.schalter()
     wie = f"{falldb.EINSTELLUNG}={s['wert']}"
     py = plattform.PY
     return ("<h2>Stand</h2><dl class='felder'><dt>Schalter</dt><dd>" + _marke("z-leer", "⏻ ausgeschaltet") + f' <span class="mono">{esc(wie)}</span>'
-            + (' <span class="klein">(ein Wert, der weder an noch aus heisst, gilt als aus)</span>' if s["unbekannt"] else "") + "</dd></dl>"
+            + (' <span class="klein">(ein Wert, der weder an noch aus heisst, gilt als aus)</span>' if s["unbekannt"] else "")
+            + (' <span class="klein">(aus der Umgebung des Terminals)</span>' if s.get("herkunft") == "Umgebung" else "") + "</dd></dl>"
             '<p class="banner auskunft">Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet. Solange sie aus ist, nimmt der Rapport keinen Fall auf, '
             'die Ermittlung gleicht nicht mit anderen Fällen ab, und diese Seite liest nichts unter <span class="mono pfad">db/</span>. Was dort schon '
             "liegt, bleibt liegen. Im "
             "Abschnitt «Bezüge zu anderen Fällen» des Rapports steht dann «Fall-DB ausgeschaltet».</p>"
-            "<h2>Einschalten</h2><p>In der Schlüsseldatei <span class=\"mono pfad\">.env</span> im Projektordner die Zeile "
-            f"{_zusammen(falldb.EINSTELLUNG + '=aus')} entfernen oder {_zusammen(falldb.EINSTELLUNG + '=an')} setzen, dann diese Seite neu laden. "
-            "Eine Ermittlung nutzt den Schalter ab ihrem nächsten Start oder Fortsetzen. Rapport, Terminal und diese Seite lesen ihn bei jedem "
-            "Aufruf.</p>"
+            + _einschalten_html(s)
             + am_terminal("<p class='klein'>Auch ausgeschaltet geht am Terminal: "
                           f"{_zusammen(py + ' tools/db.py stand')} (sagt «aus») und {_zusammen(py + ' tools/db.py entfernen <Fall-ID>')}: einen "
                           "Fall herausnehmen. Daten entfernen ist immer erlaubt.</p>"))
@@ -164,10 +179,16 @@ def stand_html(s: dict) -> str:
     return html_
 
 
-def suche_form(wert: str = "", typ: str = "") -> str:
+def _ueberschrift(text: str, mit_ergebnis: bool) -> str:
+    """Die Überschrift eines Formulars. Gedruckt wird das Formular nie (bedienung.css): Ohne Ergebnis darunter stünde die Überschrift
+    im Druck allein da, deshalb druckt sie dann auch nicht. Bis zum 01.12.2026 stand sie dort ohne Inhalt (Befund der Gegenprüfung)."""
+    return f'<h2>{esc(text)}</h2>' if mit_ergebnis else f'<h2 class="nicht-drucken">{esc(text)}</h2>'
+
+
+def suche_form(wert: str = "", typ: str = "", mit_ergebnis: bool = False) -> str:
     """Das Formular «Wert suchen». Es ändert nichts: Das Skript setzt die Adresse #/falldb/suche/<Wert>[/<Typ>], die Seite holt das Ergebnis."""
     optionen = [("", "automatisch erkennen")] + [(t, TYP_NAME.get(t, t)) for t in falldb.TYPEN]
-    return ('<h2>Wert suchen</h2><form class="falldb-form" role="search" data-falldb="suche">'
+    return (_ueberschrift("Wert suchen", mit_ergebnis) + '<form class="falldb-form" role="search" data-falldb="suche">'
             '<div class="feld breit"><label for="falldb-wert">Wert: IP-Adresse, Domain, URL, Hash, Wallet, Konto …</label>'
             f'<input id="falldb-wert" name="wert" type="search" value="{esc(wert)}" maxlength="{WERT_LAENGE}" required autocomplete="off" spellcheck="false"></div>'
             '<div class="feld"><label for="falldb-typ">Typ <span class="klein">(freiwillig)</span></label><select id="falldb-typ" name="typ">'
@@ -177,8 +198,8 @@ def suche_form(wert: str = "", typ: str = "") -> str:
             "etwas anderes. Ab drei Zeichen findet die Suche auch Werte, die den Suchtext enthalten.</p>")
 
 
-def bezuege_form(fall: str = "") -> str:
-    return ('<h2>Bezüge eines Falls</h2><form class="falldb-form" data-falldb="bezuege">'
+def bezuege_form(fall: str = "", mit_ergebnis: bool = False) -> str:
+    return (_ueberschrift("Bezüge eines Falls", mit_ergebnis) + '<form class="falldb-form" data-falldb="bezuege">'
             '<div class="feld"><label for="falldb-fall">Fall-ID</label>'
             f'<input id="falldb-fall" name="fall" type="text" value="{esc(fall)}" maxlength="64" required autocomplete="off" spellcheck="false"></div>'
             '<div class="knoepfe"><button type="submit">Bezüge zeigen</button></div></form>'
@@ -198,24 +219,24 @@ def _bezug_tabelle(liste: list[dict], name: str, mit_hier: bool) -> str:
 
 def suche_ergebnis(wert: str, typ: str, geheimnis: str) -> str:
     """Sucht und hält den Zugriff fest. Ein Platzhalter, eine interne Adresse oder ein unbekannter Typ wird nicht gesucht: Die Seite sagt
-    es, und das Zugriffsprotokoll hält die Absage fest (den Platzhalter nur als «[Platzhalter]»)."""
+    es, und das Zugriffsprotokoll hält die Absage fest (den Platzhalter nur als «[Platzhalter]», den Grund nur als Kennwort: Die Meldung auf
+    der Seite wiederholt die Eingabe, das Protokoll nie)."""
     text = " ".join(str(wert or "").split())
     if not text:
         return '<p class="banner auskunft">Bitte einen Wert eingeben.</p>'
-    typ_log = typ if typ in falldb.TYPEN else ("(unbekannt)" if typ else None)
     if len(text) > WERT_LAENGE:
-        falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ_log, ergebnis="abgelehnt", grund="zu lang")
+        falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ or None, ergebnis="abgelehnt", grund="zu lang")
         return f'<p class="banner">Nicht gesucht: Der Wert ist länger als {WERT_LAENGE} Zeichen.</p>'
     try:
         r = dbwerkzeug.suchen(text, typ or None)
     except falldb.Ausgeschaltet:
         raise
     except falldb.Fehler as e:
-        grund = "Platzhalter" if falldb.platzhalter(text) else _geheimnisse_weg(str(e), geheimnis)
-        falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ_log, ergebnis="abgelehnt", grund=grund)
+        falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ or None, ergebnis="abgelehnt",
+                                  grund=e.grund or "anderer Grund")
         return f'<p class="banner" data-falldb-absage>Nicht gesucht: {esc(e)}</p>'
     treffer = r["treffer"]
-    falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ_log, treffer=len(treffer))
+    falldb.zugriff_festhalten("suche", wert=_geheimnisse_weg(text, geheimnis), typ=typ or None, treffer=len(treffer))
     z = r["zahlen"]
     als = ", ".join(TYP_NAME.get(t, t) for t in r["typen"]) or "Volltext"
     kopf = (f'<p data-falldb-ergebnis>Gesucht: <span class="mono">{esc(r["eingabe"])}</span> als {esc(als)}. '
@@ -229,7 +250,7 @@ def suche_ergebnis(wert: str, typ: str, geheimnis: str) -> str:
 
 def bezuege_ergebnis(fall: str, geheimnis: str = "") -> str:
     """Die Bezüge eines Falls zu allen anderen (tools/db.py bezuege), mit Eintrag im Zugriffsprotokoll. Eine Eingabe, die einen Schlüssel
-    enthält, ist danach keine gültige Fall-ID mehr und steht so im Protokoll."""
+    enthält, ist danach keine gültige Fall-ID mehr und steht so im Protokoll. Der Grund einer Absage steht dort nur als Kennwort."""
     fall = str(fall or "").strip()
     if not fall:
         return '<p class="banner auskunft">Bitte eine Fall-ID eingeben.</p>'
@@ -238,8 +259,7 @@ def bezuege_ergebnis(fall: str, geheimnis: str = "") -> str:
     except falldb.Ausgeschaltet:
         raise
     except falldb.Fehler as e:
-        falldb.zugriff_festhalten("bezuege", fall=_geheimnisse_weg(fall, geheimnis), ergebnis="abgelehnt",
-                                  grund=_geheimnisse_weg(str(e), geheimnis))
+        falldb.zugriff_festhalten("bezuege", fall=_geheimnisse_weg(fall, geheimnis), ergebnis="abgelehnt", grund=e.grund or "anderer Grund")
         return f'<p class="banner" data-falldb-absage>Keine Bezüge abgerufen: {esc(e)}</p>'
     liste = r["bezuege"]
     falldb.zugriff_festhalten("bezuege", fall=r["fall"], treffer=len(liste))
@@ -256,7 +276,7 @@ def bezuege_ergebnis(fall: str, geheimnis: str = "") -> str:
 
 
 def liste_html(s: dict) -> str:
-    """Die Fälle in der Fall-DB, die zuletzt aufgenommenen zuerst. Jede Zeile führt zu den Bezügen ihres Falls."""
+    """Die Fälle in der Fall-DB, die zuletzt aufgenommenen zuerst. Die Fall-ID jeder Zeile ist ein Verweis auf die Bezüge ihres Falls."""
     if not s.get("bereit"):
         return ""
     faelle = dbwerkzeug.uebersicht()
@@ -269,7 +289,7 @@ def liste_html(s: dict) -> str:
               for f in faelle[:LISTE_GRENZE]]
     mehr = (f'<p class="klein">Gezeigt sind die {LISTE_GRENZE} zuletzt aufgenommenen von {len(faelle)} Fällen. Die übrigen findet die Suche nach '
             "einem ihrer Werte oder die Fall-ID oben.</p>" if len(faelle) > LISTE_GRENZE else "")
-    return ('<h2>Fälle in der Fall-DB</h2><p class="klein">Ein Klick auf eine Zeile zeigt die Bezüge dieses Falls zu allen anderen. Platzhalter '
+    return ('<h2>Fälle in der Fall-DB</h2><p class="klein">Ein Klick auf die Fall-ID zeigt die Bezüge dieses Falls zu allen anderen. Platzhalter '
             "in Titeln stehen als «[Platzhalter]» da: Ausserhalb ihres Falls stehen sie für nichts.</p>"
             + ohne_csv(tabelle(["Fall-ID", "Titel", "Aufgenommen", "Rapport", "Indikatoren"], zeilen, "Fälle in der Fall-DB")) + mehr)
 
@@ -314,5 +334,6 @@ def seite(angaben: dict, geheimnis: str = "") -> dict:
         return {"titel": TITEL, "html": KOPF + aus_html()}
     titel = (f"Suche · {TITEL}" if art == "suche" else f"Bezüge · {fall.strip()} · {TITEL}" if art == "bezuege" and fall.strip() else TITEL)
     return {"titel": titel,
-            "html": (KOPF + stand_html(s) + suche_form(wert if art == "suche" else "", typ if art == "suche" else "") + ergebnis_suche
-                     + bezuege_form(fall if art == "bezuege" else "") + ergebnis_bezuege + liste_html(s) + terminal_html() + zugriffe_html())}
+            "html": (KOPF + stand_html(s) + suche_form(wert if art == "suche" else "", typ if art == "suche" else "", bool(ergebnis_suche))
+                     + ergebnis_suche + bezuege_form(fall if art == "bezuege" else "", bool(ergebnis_bezuege)) + ergebnis_bezuege + liste_html(s)
+                     + terminal_html() + zugriffe_html())}

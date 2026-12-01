@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 223 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 224 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1456,14 +1456,18 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   Suche nach einem Wert und die Bezüge eines Falls, nur lesend. Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export bleiben am
   Terminal. Im Modus «nur lesen» gibt es die Seite nicht (der Weg antwortet mit 403): So startet ein Agent die Oberfläche, und
   die Fall-DB befragt er nur über das Gateway, mit Beleg. Jede Suche und jeder Abruf von Bezügen kommt als Zeile in das
-  Zugriffsprotokoll `db/zugriffe.jsonl` (Zeit, Art, Typ, gesuchter Wert oder Fall-ID, Zahl der Treffer), nie ein Platzhalter und
-  nie ein Geheimnis. Es geht mit «Alles löschen» und «Vollständig deinstallieren» wie der Rest von `db/`.
+  Zugriffsprotokoll `db/zugriffe.jsonl` (Zeit, Art, Typ, gesuchter Wert oder Fall-ID, Zahl der Treffer, bei einer Absage der Grund
+  als festes Kennwort), nie ein Platzhalter und nie ein Geheimnis. Es geht mit «Alles löschen» und «Vollständig deinstallieren»
+  wie der Rest von `db/`.
 - **Ausschalten.** `OSINT_FALL_DB=aus` in `.env`: Dann nimmt der Rapport keinen Fall auf und sagt es, `fall_bezuege` und
   `fall_suche` führen nichts aus und sagen weshalb (ohne Eintrag im Protokoll), `fall_status` nennt «aus», der Rapport sagt im
   Abschnitt «Bezüge zu anderen Fällen» «Fall-DB ausgeschaltet», `tools/db.py stand` sagt «aus», und die Oberfläche zeigt, wie
   man sie einschaltet. Was unter `db/` liegt, bleibt liegen und wird nicht gelesen. Herausnehmen geht weiter. Kein Abgleich ist
-  dann kein Mangel der Ermittlung. Offen für den Eigentümer: eine Frist, nach der Fälle aus der Fall-DB fallen, die UUID der
-  eigenen Organisation im MISP-Export, Aufbewahrung und Umfang des Zugriffsprotokolls ([docs/FALL_DB.md](docs/FALL_DB.md)).
+  dann kein Mangel der Ermittlung. Eine Ermittlung nimmt den Schalter, wie er bei ihrem Start stand (wie die Schalter der
+  Quellen), Rapport, `tools/db.py` und Oberfläche lesen ihn bei jedem Aufruf. Steht er in der Umgebung des Terminals, gilt er
+  vor `.env`. Offen für den Eigentümer: eine Frist, nach der Fälle aus der Fall-DB fallen, die UUID der eigenen Organisation im
+  MISP-Export, Aufbewahrung und Umfang des Zugriffsprotokolls, die Prüfregel zu Fall-IDs bei ausgeschalteter Fall-DB
+  ([docs/FALL_DB.md](docs/FALL_DB.md)).
 
 ## Quellen
 
@@ -1659,7 +1663,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 223 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 224 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2845,6 +2849,35 @@ PowerShell 7:
   der nächste Start oder das Fortsetzen. Das Gateway über echtes MCP-stdio mit `OSINT_FALL_DB=aus` in `.env` (geprüft sind die
   Funktionen im selben Prozess). Ein echtes Claude Code, das den Fall «aus» nach den Skills behandelt. Ein Bildschirmleser,
   Firefox und Safari, Windows und macOS.
+- Paket AB, Nachbesserung (01.12.2026) nach einer unabhängigen Prüfung mit fünf Mängeln. Vier stimmten und sind behoben,
+  der fünfte ist ein Entscheid für den Eigentümer. (1) Das Zugriffsprotokoll hielt bei einer Absage den Wortlaut der Meldung
+  als Grund fest, und der wiederholte die Eingabe, etwa «Ungültige Fall-ID '[ORG_01]'.». Ein Platzhalter in der Form einer
+  Fall-ID (`HEIMATORT_01`) stand sogar als Fall-ID darin. Jetzt steht der Grund nur als festes Kennwort da, ein Platzhalter
+  in jeder Form als «[Platzhalter]», ein unbekannter Typ als «(unbekannt)». (2) Die Seite versprach «Ein Klick auf eine
+  Zeile», Verweis ist nur die Fall-ID: Text berichtigt. (3) Das Gateway las `.env` bei jedem Aufruf nach, wenn der Schalter
+  beim Start fehlte: Ein später gesetztes «aus» wirkte sofort, ein später entferntes erst nach dem Neustart. Jetzt nimmt es
+  den Schalter, wie er beim Start stand, wie die Schalter der Quellen. Steht er in der Umgebung des Terminals, sagen
+  Oberfläche, `tools/db.py` und Rapport, dass ein Eintrag in `.env` dann nichts ändert. (4) Im Druck standen «Wert suchen»
+  und «Bezüge eines Falls» ohne Inhalt da: Die Überschrift druckt jetzt nur mit einem Ergebnis darunter. (5) Bei
+  ausgeschalteter Fall-DB ergibt eine fremde Fall-ID ohne Beleg weiter einen Hinweis statt eines Mangels (Entscheid in
+  [docs/FALL_DB.md](docs/FALL_DB.md)). Der Hinweis riet aber zur Auswertung von `fall_bezuege`, die es dann nicht gibt: Er
+  verlangt jetzt die Fundstelle oder das Streichen. Ein neuer Selbsttest (wann der Schalter wirkt, woher er kommt), zwei
+  erweitert.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster; die bedienbare Seite als Antworten aus
+  `tools/ui/falldb_seite.py` mit erfundenen Fällen, vom Browser eingesetzt, im Modus «nur lesen», jede Anfrage ausser GET und
+  HEAD abgebrochen): 224 Selbsttests bestanden, ebenso im vollen Chromium mit den Schriften der CI und in
+  `tools/pruefen.py`. 13 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne Rücknahme alle Tests grün. Eine
+  eigene Probe mit erfundenen Fällen: vorher stand im Zugriffsprotokoll «Fall HEIMATORT_01 gibt es weder …» und
+  «Unbekannter Typ '[PERSON_02]' …», nachher nur Kennwörter. Bilder vorher (1440 px) und nachher (1440 und 700 px), hell und
+  dunkel: 16 Zustände der Seite, dazu drei Druckbilder (nur der Stand, Suche, Bezüge). Im Druck vorher in allen sechs
+  Druckbildern eine Überschrift ohne Inhalt, nachher in keinem. Nachher in den 64 gemessenen Ansichten kein Querüberlauf,
+  keine Kennung über zwei Zeilen, kein gefüllter Knopf, kein CSV, jede Marke mit Zeichen, mit Tab 1'364 Ziele mit Rahmen,
+  im Fenster, unter nichts. `tools/oberflaeche.py --selbstpruefung`: 25 Seiten, die Fall-DB sagt im Modus «nur lesen» ab.
+  Der Musterfall blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst (wie im Eintrag davor). Das Gateway über echtes MCP-stdio mit einem
+  Wechsel des Schalters während einer Sitzung: geprüft ist ein eigener Prozess, der `gateway.kern` lädt wie das Gateway. Der
+  Druckdialog selbst (das Druckbild kommt aus der Emulation der Druckmedien). Ein echtes Claude Code, Windows und macOS,
+  Firefox, Safari, ein Bildschirmleser.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

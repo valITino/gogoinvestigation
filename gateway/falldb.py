@@ -75,7 +75,12 @@ _UNBEKANNT = "unbekannt"
 
 
 class Fehler(Exception):
-    """Etwas, das dem Menschen oder dem Agenten gesagt werden muss. Geändert ist dann nichts."""
+    """Etwas, das dem Menschen oder dem Agenten gesagt werden muss. Geändert ist dann nichts. ``grund`` ist ein festes Kennwort
+    (ZUGRIFF_GRUENDE) für das Zugriffsprotokoll: Der Text der Meldung wiederholt oft die Eingabe, das Kennwort nie."""
+
+    def __init__(self, text: str = "", grund: str = "") -> None:
+        super().__init__(text)
+        self.grund = grund
 
 
 class Ausgeschaltet(Fehler):
@@ -87,18 +92,27 @@ class Ausgeschaltet(Fehler):
 EINSTELLUNG = "OSINT_FALL_DB"       # in der Schlüsseldatei .env. Ohne Eintrag ist die Fall-DB an
 _AN = {"an", "ein", "ja", "1", "true", "on"}
 _AUS = {"aus", "nein", "0", "false", "off"}
+# Wo der Schalter gelesen wird. Werkzeuge, Rapport und Oberfläche lesen ihn bei jedem Aufruf: zuerst die Umgebung, dann .env. Das
+# Gateway hat .env beim Start in seine Umgebung übernommen (kern._env_laden) und setzt danach NUR_UMGEBUNG: Dort gilt der Stand vom
+# Start, wie bei den Schaltern der Quellen (OSINT_QUELLEN_AUS). Bis zum 01.12.2026 las auch das Gateway .env bei jedem Aufruf nach,
+# wenn der Schalter beim Start fehlte: Ein später gesetztes «aus» wirkte dann sofort, ein später entferntes erst nach dem Neustart.
+NUR_UMGEBUNG = False
 
 
 def schalter() -> dict:
-    """Der Stand des Schalters: {"an": bool, "wert": wie er dasteht, "unbekannt": ein Wert, der weder an noch aus heisst}.
+    """Der Stand des Schalters: {"an": bool, "wert": wie er dasteht, "unbekannt": ein Wert, der weder an noch aus heisst,
+    "herkunft": «Umgebung» (in der Umgebung dieses Prozesses gesetzt, gilt vor .env), «.env», «Start» (im Gateway: Umgebung und .env
+    vom Start, nicht mehr zu unterscheiden) oder «» (ohne Eintrag)}.
     Ohne Eintrag ist die Fall-DB an. Ein Wert, den diese Liste nicht kennt, gilt als aus: Wer ihn setzt, wollte die Vorgabe ändern,
-    und im Zweifel wird nichts über Fälle hinweg verglichen. Gelesen wird bei jedem Aufruf (Umgebung vor .env, plattform.einstellung):
-    Das Gateway liest .env beim Start in seine Umgebung, ein Wechsel gilt dort also ab dem nächsten Start einer Ermittlung."""
-    wert = plattform.einstellung(EINSTELLUNG, "").strip()
+    und im Zweifel wird nichts über Fälle hinweg verglichen. Gelesen wird bei jedem Aufruf. Im Gateway (NUR_UMGEBUNG) nur in der
+    Umgebung, in der .env vom Start steht: Ein Wechsel gilt dort ab dem nächsten Start oder Fortsetzen einer Ermittlung."""
+    umgebung = os.environ.get(EINSTELLUNG, "").strip()
+    wert = umgebung if umgebung or NUR_UMGEBUNG else plattform.einstellung(EINSTELLUNG, "").strip()
+    herkunft = "" if not wert else "Start" if NUR_UMGEBUNG else "Umgebung" if umgebung else ".env"
     klein = wert.casefold()
     if not klein or klein in _AN:
-        return {"an": True, "wert": wert, "unbekannt": False}
-    return {"an": False, "wert": wert, "unbekannt": klein not in _AUS}
+        return {"an": True, "wert": wert, "unbekannt": False, "herkunft": herkunft}
+    return {"an": False, "wert": wert, "unbekannt": klein not in _AUS, "herkunft": herkunft}
 
 
 def eingeschaltet() -> bool:
@@ -107,6 +121,14 @@ def eingeschaltet() -> bool:
 
 EINSCHALTEN = (f"Einschalten: in der Schlüsseldatei .env die Zeile {EINSTELLUNG}=aus entfernen oder {EINSTELLUNG}=an setzen. Das gilt für "
                "Ermittlungen, die danach starten oder fortgesetzt werden.")
+EINSCHALTEN_UMGEBUNG = (f"Einschalten: {EINSTELLUNG} ist in der Umgebung des Terminals gesetzt und gilt dort vor der Schlüsseldatei .env, ein "
+                        f"Eintrag in .env ändert also nichts. Die Variable im Terminal entfernen oder {EINSTELLUNG}=an setzen, dann die "
+                        "Oberfläche oder die Ermittlung aus diesem Terminal neu starten.")
+
+
+def einschalten() -> str:
+    """Wie man die Fall-DB einschaltet: in .env, oder, wenn der Schalter in der Umgebung des Terminals steht, dort."""
+    return EINSCHALTEN_UMGEBUNG if schalter()["herkunft"] == "Umgebung" else EINSCHALTEN
 
 
 def aus_meldung() -> str:
@@ -114,7 +136,7 @@ def aus_meldung() -> str:
     s = schalter()
     wie = f"{EINSTELLUNG}={s['wert']}" + (" (ein unbekannter Wert gilt als aus)" if s["unbekannt"] else "")
     return (f"Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet ({wie}). Es wird nichts aufgenommen, gesucht oder verglichen, und was "
-            "schon unter db/ liegt, wird nicht gelesen. " + EINSCHALTEN)
+            "schon unter db/ liegt, wird nicht gelesen. " + einschalten())
 
 
 def _verlangt_an() -> None:
@@ -152,7 +174,7 @@ def _jetzt() -> str:
 
 def fall_id_pruefen(fall_id: str) -> str:
     if not akte.FALL_RE.match(fall_id or ""):
-        raise Fehler(f"Ungültige Fall-ID '{fall_id}'.")
+        raise Fehler(f"Ungültige Fall-ID '{fall_id}'.", "ungültige Fall-ID")
     return fall_id
 
 
@@ -843,7 +865,8 @@ def _index():
                 neu_aufbauen()
             c = sqlite3.connect(str(_indexdatei()))
     except (sqlite3.Error, OSError) as e:
-        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen") from e
+        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen",
+                     "Index nicht lesbar") from e
     if c is None:
         yield None
         return
@@ -851,7 +874,8 @@ def _index():
     try:
         yield c
     except sqlite3.Error as e:
-        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen") from e
+        raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen",
+                     "Index nicht lesbar") from e
     finally:
         c.close()
 
@@ -988,13 +1012,13 @@ def bezuege_fall(fall_id: str) -> dict:
     except FileNotFoundError:
         eintrag = eintrag_lesen(fall_id)        # die Fallakte gibt es nicht mehr: dann so, wie der Fall in der Fall-DB steht
         if not eintrag:
-            raise Fehler(f"Fall {fall_id} gibt es weder als Fallakte noch in der Fall-DB.") from None
+            raise Fehler(f"Fall {fall_id} gibt es weder als Fallakte noch in der Fall-DB.", "unbekannter Fall") from None
         eigene, ausgelassen = eintrag["indikatoren"], eintrag.get("ausgelassen") or {}
     else:
         eigene, ausgelassen = indikatoren_des_falls(fall_id)
     if not eigene:
         raise Fehler(f"Fall {fall_id} hat noch keine Indikatoren, die sich vergleichen lassen (arbeitsstand/indikatoren.json oder befunde.json). "
-                     "Zuerst die Indikatoren ziehen (Skill ioc-extraktion).")
+                     "Zuerst die Indikatoren ziehen (Skill ioc-extraktion).", "keine vergleichbaren Indikatoren")
     liste = bezuege(eigene, ohne=fall_id)
     s = stand(ohne=fall_id)
     return {"fall": fall_id, "verglichen": [{"id": x["id"], "typ": x["typ"], "wert": x["wert"], "normal": x["normal"]} for x in eigene],
@@ -1042,14 +1066,15 @@ def typ_erkennen(wert: str) -> list[str]:
 def als_indikatoren(wert: str, typ: str | None = None) -> list[dict]:
     """Ein einzelner Wert als Indikator(en) in der Form der Fall-DB, für die Suche. Ein Platzhalter wird nie gesucht."""
     if platzhalter(wert):
-        raise Fehler("Das ist ein Platzhalter aus der Pseudonymisierung. Platzhalter werden nie gesucht und nie über Fälle hinweg verglichen.")
+        raise Fehler("Das ist ein Platzhalter aus der Pseudonymisierung. Platzhalter werden nie gesucht und nie über Fälle hinweg verglichen.",
+                     "Platzhalter")
     typen = [typ] if typ else typ_erkennen(wert)
     if typ and typ not in TYPEN:
-        raise Fehler(f"Unbekannter Typ '{typ}'. Möglich: {', '.join(TYPEN)}.")
+        raise Fehler(f"Unbekannter Typ '{typ}'. Möglich: {', '.join(TYPEN)}.", "unbekannter Typ")
     eigene, ausgelassen = vergleichbar([{"id": "", "typ": t, "wert": wert} for t in typen])
     if not eigene and "intern" in ausgelassen:
         raise Fehler("Das ist eine interne oder reservierte Adresse. Sie kommt in jedem Haus wieder vor und wird nicht über Fälle hinweg "
-                     "verglichen.")
+                     "verglichen.", "interne Adresse")
     return eigene
 
 
@@ -1091,6 +1116,11 @@ def suchen(wert: str, typ: str | None = None, *, ohne: str | None = None, vollte
 ZUGRIFFE = "zugriffe.jsonl"
 ZUGRIFF_ARTEN = ("suche", "bezuege")
 ZUGRIFF_LAENGE = 300        # so viele Zeichen eines gesuchten Werts stehen höchstens im Protokoll
+# Der Grund einer Absage steht nur als eines dieser Kennwörter im Protokoll, nie als Text einer Meldung: Der wiederholt oft die Eingabe
+# («Ungültige Fall-ID '[ORG_01]'.»), und die steht schon geprüft unter «wert» oder «fall». Bis zum 01.12.2026 stand dort der Text der
+# Meldung, samt Platzhalter oder ungültiger Fall-ID im Wortlaut (Befund der Gegenprüfung).
+ZUGRIFF_GRUENDE = ("Platzhalter", "ungültige Fall-ID", "unbekannter Typ", "interne Adresse", "zu lang", "unbekannter Fall",
+                   "keine vergleichbaren Indikatoren", "Index nicht lesbar", "anderer Grund")
 
 
 def zugriffsprotokoll() -> Path:
@@ -1102,19 +1132,21 @@ def zugriff_festhalten(art: str, *, wert: str | None = None, typ: str | None = N
                        ergebnis: str = "ok", grund: str = "", weg: str = "Oberfläche") -> dict:
     """Hält eine Suche (``wert``, ``typ``) oder einen Abruf von Bezügen (``fall``) als Zeile im Zugriffsprotokoll fest: Zeit, Art, Weg,
     Typ, gesuchter Wert oder Fall-ID, Zahl der Treffer, Ergebnis («ok» oder «abgelehnt» mit Grund). Ein Platzhalter steht als
-    «[Platzhalter]» da, nie selbst. Ein Geheimnis (Schlüssel, das Geheimnis der Oberfläche) hat der Aufrufer vorher ersetzt: Er kennt es.
-    Gibt die Zeile zurück."""
+    «[Platzhalter]» da, nie selbst, auch nicht als Fall-ID (HEIMATORT_01 hätte die Form einer Fall-ID). ``grund`` ist ein Kennwort aus
+    ZUGRIFF_GRUENDE (Fehler.grund), jeder andere Text wird zu «anderer Grund». Ein Geheimnis (Schlüssel, das Geheimnis der Oberfläche)
+    im gesuchten Wert hat der Aufrufer vorher ersetzt: Er kennt es. Gibt die Zeile zurück."""
     if art not in ZUGRIFF_ARTEN:
         raise ValueError(f"unbekannte Art eines Zugriffs: {art}")
     zeile: dict[str, Any] = {"zeit": _jetzt(), "art": art, "weg": weg}
     if art == "suche":
         text = " ".join(str(wert or "").split())
-        zeile.update(typ=typ or None, wert=VERDECKT if platzhalter(text) else text[:ZUGRIFF_LAENGE] + ("…" if len(text) > ZUGRIFF_LAENGE else ""))
+        zeile.update(typ=typ if typ in TYPEN else "(unbekannt)" if typ else None,
+                     wert=VERDECKT if platzhalter(text) else text[:ZUGRIFF_LAENGE] + ("…" if len(text) > ZUGRIFF_LAENGE else ""))
     else:
-        zeile["fall"] = fall if akte.FALL_RE.match(str(fall or "")) else VERDECKT if platzhalter(fall) else "(keine gültige Fall-ID)"
+        zeile["fall"] = VERDECKT if platzhalter(fall) else fall if akte.FALL_RE.match(str(fall or "")) else "(keine gültige Fall-ID)"
     zeile.update(treffer=int(treffer), ergebnis=ergebnis)
     if grund:
-        zeile["grund"] = " ".join(str(grund).split())[:200]
+        zeile["grund"] = grund if grund in ZUGRIFF_GRUENDE else "anderer Grund"
     ort().mkdir(parents=True, exist_ok=True)
     with plattform.dateisperre(zugriffsprotokoll()):
         plattform.zeile_anhaengen(zugriffsprotokoll(), json.dumps(zeile, ensure_ascii=False))

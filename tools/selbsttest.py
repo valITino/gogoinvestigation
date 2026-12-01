@@ -19464,6 +19464,21 @@ def nichts_gelesen(ordner: Path):
             setattr(falldb, name, fn)
 
 
+def falldb_gedruckt_leer(html_: str) -> list[str]:
+    """Die Überschriften (h2) der Ansicht «Fall-DB», die im Druck ohne Inhalt dastünden. Im Druck fallen die Formulare der Seite weg
+    (form.falldb-form in bedienung.css) und alles mit der Klasse nicht-drucken (app.css)."""
+    ohne = re.sub(r'<form class="falldb-form".*?</form>', "", html_, flags=re.S)
+    teile = re.split(r"(<h2[^>]*>.*?</h2>)", ohne, flags=re.S)
+    leer = []
+    for i in range(1, len(teile), 2):
+        if "nicht-drucken" in teile[i]:
+            continue
+        rest = re.sub(r"""<(\w+)[^>]*class=["'][^"']*nicht-drucken[^"']*["'][^>]*>.*?</\1>""", "", teile[i + 1], flags=re.S)
+        if not re.sub(r"<[^>]+>", "", rest).strip():
+            leer.append(re.sub(r"<[^>]+>", "", teile[i]))
+    return leer
+
+
 def db_abdruck(ordner: Path) -> dict:
     return {str(p.relative_to(ordner)): (p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(ordner.rglob("*")) if p.is_file()}
 
@@ -19597,6 +19612,9 @@ def _():
             # Eine Fall-ID, die nur die Fall-DB kennt: Die Regel liest db/ nicht und meldet sie als Hinweis (Fundstelle nennen oder Beleg)
             maengel, hinweise = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBA-A-0001 vor.")))
             assert not [m for m in maengel if "DBA-A-0001" in m] and any("DBA-A-0001" in h and "Fundstelle" in h for h in hinweise), (maengel, hinweise)
+            # Der Hinweis rät nicht zu einem Abgleich, den es ausgeschaltet nicht gibt: Fundstelle nennen oder streichen
+            hinweis = next(h for h in hinweise if "DBA-A-0001" in h)
+            assert "Fall-DB ist ausgeschaltet" in hinweis and "sonst streichen" in hinweis and "unter 'belege'" not in hinweis, hinweis
         assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
         # Erzeugen: nicht aufgenommen, und die Ausgabe sagt es
         fallwerkzeug.schreiben(pfad_b / "befunde.json", befunde_mit(befund("Die IP-Adresse ist im Eingangsdokument genannt.")))
@@ -19681,8 +19699,9 @@ def falldb_leiste_im_browser(app: str) -> None:
 
 @test("Oberfläche, Fall-DB: Nur die bedienbare Oberfläche zeigt sie, und nur dem Fenster mit dem Geheimnis (POST). Im Modus «nur lesen» sagt ihr Weg mit "
       "403 ab, die Leiste hat keinen Eintrag, und keine lesende Ansicht zeigt Werte der Fall-DB. Stand, Fälle, Suche (ein Platzhalter wird nicht gesucht) "
-      "und Bezüge, Werte als Text, ohne CSV. Jede Suche und jeder Abruf von Bezügen steht im Zugriffsprotokoll db/zugriffe.jsonl, nie ein Geheimnis, und "
-      "es geht mit «Alles löschen». Ausgeschaltet: «⏻ ausgeschaltet», wie man sie einschaltet, nichts gelesen. Die Leiste in Chromium, wo einer da ist")
+      "und Bezüge, Werte als Text, ohne CSV, Verweis nur auf der Fall-ID, im Druck keine Überschrift ohne Inhalt. Jede Suche und jeder Abruf von "
+      "Bezügen steht im Zugriffsprotokoll db/zugriffe.jsonl, nie ein Geheimnis oder Platzhalter, der Grund einer Absage nur als Kennwort, und es geht "
+      "mit «Alles löschen». Ausgeschaltet: «⏻ ausgeschaltet», wie man sie einschaltet, nichts gelesen. Die Leiste in Chromium, wo einer da ist")
 def _():
     from gateway import falldb
     from tools import loeschen
@@ -19737,6 +19756,9 @@ def _():
             assert h.count("<table") == h.count("data-ohne-csv") >= 1 and 'href="#/falldb/bezuege/DBO-A-0001"' in h and 'class="haupt"' not in h
             assert all(f"tools/db.py {befehl}" in h for befehl in ("aufnehmen", "entfernen", "neu-aufbauen", "misp")) and "Am Terminal" in h
             assert not protokoll.exists(), "die Übersicht allein ist kein Zugriff auf einen Wert"
+            # Verweis ist nur die Fall-ID, und so sagt es die Seite. Im Druck steht keine Überschrift ohne Inhalt (die Formulare fallen weg)
+            assert "Ein Klick auf die Fall-ID zeigt" in h and "Klick auf eine Zeile" not in h and h.count("<a ") == h.count('<a class="fallid"'), h[:600]
+            assert falldb_gedruckt_leer(h) == [], falldb_gedruckt_leer(h)
             # 4. Suche: Treffer mit Stärke, anderem Fall und Wert dort, im Zugriffsprotokoll mit Zeit, Art, Typ, Wert, Zahl der Treffer
             d = post({"art": "suche", "wert": "203.0.113.140"})
             assert d["titel"] == "Suche · Fall-DB" and "data-falldb-ergebnis" in d["html"] and "DBO-A-0001" in d["html"] and ">stark<" in d["html"]
@@ -19744,6 +19766,8 @@ def _():
             zeilen = jsonl_lesen(protokoll)
             assert [(z["art"], z["typ"], z["wert"], z["treffer"], z["ergebnis"], z["weg"]) for z in zeilen] == [("suche", None, "203.0.113.140", 1, "ok", "Oberfläche")], zeilen
             assert set(zeilen[0]) == {"zeit", "art", "weg", "typ", "wert", "treffer", "ergebnis"} and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", zeilen[0]["zeit"]), zeilen[0]
+            # Mit Ergebnis druckt die Überschrift der Suche, die der Bezüge (ohne Ergebnis) nicht
+            assert "<h2>Wert suchen</h2>" in d["html"] and '<h2 class="nicht-drucken">Bezüge eines Falls</h2>' in d["html"] and falldb_gedruckt_leer(d["html"]) == []
             d = post({"art": "suche", "wert": "Gruppe", "typ": "gruppe"})
             assert "Gruppe" in d["html"] and "<script>" not in d["html"] and "&lt;script&gt;" in d["html"] and not verstoesse(d["html"], "x")
             assert jsonl_lesen(protokoll)[-1]["typ"] == "gruppe"
@@ -19779,6 +19803,26 @@ def _():
             # Das Geheimnis selbst sieht zufällig aus und kann wie ein Platzhalter wirken (dann steht «[Platzhalter]» da): Die Ersetzung allein geprüft
             assert falldb_seite._geheimnisse_weg("a " + b.geheimnis + " b", b.geheimnis) == "a ‹Geheimnis der Oberfläche› b"
             assert len(jsonl_lesen(protokoll)) == 8 and all(z["art"] in ("suche", "bezuege") for z in jsonl_lesen(protokoll))
+            # 7b. Der Grund einer Absage steht nur als Kennwort da, nie im Wortlaut der Meldung: Der wiederholt die Eingabe. Kein Platzhalter in
+            # irgendeiner Form (auch einer, der die Form einer Fall-ID hat), kein unbekannter Typ aus der Adresse, keine ungültige Eingabe
+            for fall_, grund in (("[ORG_01]", "ungültige Fall-ID"), ("%5BPERSON_01%5D", "ungültige Fall-ID"), ("HEIMATORT_01 x", "ungültige Fall-ID"),
+                                 ("HEIMATORT_01", "unbekannter Fall")):
+                d = post({"art": "bezuege", "fall": fall_})
+                assert "data-falldb-absage" in d["html"] and "<h2>Bezüge eines Falls</h2>" in d["html"] and falldb_gedruckt_leer(d["html"]) == [], fall_
+                z = jsonl_lesen(protokoll)[-1]
+                assert (z["fall"], z["ergebnis"], z["grund"]) == ("[Platzhalter]", "abgelehnt", grund), (fall_, z)
+            d = post({"art": "suche", "wert": "203.0.113.140", "typ": "[PERSON_02]"})
+            assert "data-falldb-absage" in d["html"] and "Unbekannter Typ" in d["html"], "die Seite selbst sagt, was nicht stimmt"
+            z = jsonl_lesen(protokoll)[-1]
+            assert (z["typ"], z["wert"], z["ergebnis"], z["grund"]) == ("(unbekannt)", "203.0.113.140", "abgelehnt", "unbekannter Typ"), z
+            text = lesen(protokoll)
+            for verboten in ("ORG_01", "PERSON_01", "PERSON_02", "HEIMATORT", "%5B", "etc/passwd", "Ungültige", "Unbekannter", "Möglich:"):
+                assert verboten not in text, (verboten, text[-900:])
+            assert all(z["grund"] in falldb.ZUGRIFF_GRUENDE for z in jsonl_lesen(protokoll) if "grund" in z), jsonl_lesen(protokoll)
+            # Ein anderer Text als ein Kennwort kommt so nie hinein, auch nicht von einem künftigen Aufrufer
+            assert falldb.zugriff_festhalten("bezuege", fall="[ORG_01]", ergebnis="abgelehnt", grund="Ungültige Fall-ID '[ORG_01]'.")["grund"] == "anderer Grund"
+            assert falldb.zugriff_festhalten("suche", wert="x", typ="[PERSON_03]", ergebnis="abgelehnt", grund="Platzhalter")["typ"] == "(unbekannt)"
+            assert "ORG_01" not in lesen(protokoll) and "PERSON_03" not in lesen(protokoll)
             # 8. Ausgeschaltet: der Zustand, wie man sie einschaltet, nichts gelesen, nichts ins Zugriffsprotokoll
             vorher = lesen(protokoll)
             with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
@@ -19804,6 +19848,91 @@ def _():
         for server_ in (bedienbar, lesend):
             server_.shutdown()
             server_.server_close()
+
+
+SCHALTER_PROBE = r'''
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+datei = Path(os.environ["OSINT_PROJEKT"]) / ".env"
+vorher, nachher = sys.argv[2], sys.argv[3]
+from gateway import falldb
+erg = {}
+datei.write_text(vorher, encoding="utf-8")
+erg["werkzeug_vorher"] = falldb.eingeschaltet()
+datei.write_text(nachher, encoding="utf-8")
+erg["werkzeug_nachher"] = falldb.eingeschaltet()
+datei.write_text(vorher, encoding="utf-8")
+from gateway import kern            # so startet das Gateway: Es übernimmt .env in seine Umgebung
+erg["gateway_vorher"] = falldb.eingeschaltet()
+datei.write_text(nachher, encoding="utf-8")
+erg["gateway_nachher"] = falldb.eingeschaltet()
+erg["gateway_herkunft"] = falldb.schalter()["herkunft"]
+print(json.dumps(erg))
+'''
+
+
+@test("Fall-DB, Schalter OSINT_FALL_DB: Das Gateway nimmt ihn, wie er beim Start stand, wie die Schalter der Quellen (ein- und ausschalten gilt ab dem "
+      "nächsten Start). Werkzeuge, Rapport und Oberfläche lesen ihn bei jedem Aufruf. Steht er in der Umgebung des Terminals, gilt er vor .env: "
+      "Oberfläche und tools/db.py sagen dann, wie man ihn dort einschaltet, sonst nennen sie .env")
+def _():
+    from gateway import falldb
+    from tools.ui import falldb_seite
+    umgebung = {k: v for k, v in os.environ.items() if k != falldb.EINSTELLUNG}
+    with tempfile.TemporaryDirectory(prefix="ab-schalter-") as ort_:
+        umgebung.update(OSINT_PROJEKT=ort_, OSINT_DB=str(Path(ort_) / "db"), PYTHONIOENCODING="utf-8")
+
+        def probe(vorher: str, nachher: str) -> dict:
+            r = subprocess.run([sys.executable, "-c", SCHALTER_PROBE, str(PROJEKT), vorher, nachher], capture_output=True, text=True, encoding="utf-8",
+                               env=umgebung, timeout=120, stdin=subprocess.DEVNULL)
+            assert r.returncode == 0, r.stderr[-1500:]
+            return json.loads(r.stdout.strip().splitlines()[-1])
+        # Beim Start ohne Eintrag, danach «aus»: Werkzeuge sofort aus, das Gateway bis zum nächsten Start an
+        assert probe("", "OSINT_FALL_DB=aus\n") == {"werkzeug_vorher": True, "werkzeug_nachher": False, "gateway_vorher": True, "gateway_nachher": True,
+                                                    "gateway_herkunft": ""}
+        # Beim Start «aus», danach entfernt: Werkzeuge sofort an, das Gateway bis zum nächsten Start aus
+        assert probe("OSINT_FALL_DB=aus\n", "# OSINT_FALL_DB=aus\n") == {"werkzeug_vorher": False, "werkzeug_nachher": True, "gateway_vorher": False,
+                                                                         "gateway_nachher": False, "gateway_herkunft": "Start"}
+
+        # tools/db.py am Terminal: Steht «aus» in .env, nennt die Meldung .env. Steht es in der Umgebung, sagt sie, dass .env dann nichts ändert
+        def db_stand(**mehr: str) -> str:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "stand"], capture_output=True, text=True, encoding="utf-8",
+                               env={**umgebung, **mehr}, timeout=120, stdin=subprocess.DEVNULL)
+            return r.stdout + r.stderr
+        (Path(ort_) / ".env").write_text("OSINT_FALL_DB=aus\n", encoding="utf-8")
+        text = db_stand()
+        assert "Fall-DB: aus" in text and "in der Schlüsseldatei .env die Zeile OSINT_FALL_DB=aus entfernen" in text and "Umgebung des Terminals" not in text, text
+        (Path(ort_) / ".env").write_text("", encoding="utf-8")
+        text = db_stand(OSINT_FALL_DB="aus")
+        assert "Fall-DB: aus" in text and "Umgebung des Terminals" in text and "ändert also nichts" in text, text
+    # Die Seite «Fall-DB» (die Oberfläche lädt kein Gateway und liest den Schalter bei jedem Aufruf): aus der Umgebung oder aus .env
+    env_datei = Path(os.environ.get("OSINT_PROJEKT") or PROJEKT) / ".env"
+    alt_datei = env_datei.read_bytes() if env_datei.is_file() else None
+    alt_modus = falldb.NUR_UMGEBUNG
+    falldb.NUR_UMGEBUNG = False
+    try:
+        with falldb_schalter("aus"):
+            s = falldb.schalter()
+            seite = falldb_seite.seite({})["html"]
+        assert (s["an"], s["herkunft"]) == (False, "Umgebung"), s
+        assert "⏻ ausgeschaltet" in seite and "Umgebung des Terminals, aus dem diese Oberfläche gestartet wurde" in seite and "neu starten" in seite, seite
+        assert "dann diese Seite neu laden" not in seite and "OSINT_FALL_DB=an" in seite and falldb_seite.WANN in seite
+        with falldb_schalter(None):
+            env_datei.write_text("OSINT_FALL_DB=aus\n", encoding="utf-8")
+            s = falldb.schalter()
+            seite = falldb_seite.seite({})["html"]
+            env_datei.write_text("", encoding="utf-8")
+            assert falldb.eingeschaltet(), "die Oberfläche liest .env bei jedem Aufruf"
+        assert (s["an"], s["herkunft"]) == (False, ".env"), s
+        assert "dann diese Seite neu laden" in seite and "Umgebung des Terminals" not in seite and falldb_seite.WANN in seite, seite
+    finally:
+        falldb.NUR_UMGEBUNG = alt_modus
+        if alt_datei is None:
+            env_datei.unlink(missing_ok=True)
+        else:
+            env_datei.write_bytes(alt_datei)
+    # Im Prozess der Selbsttests ist das Gateway geladen: Dort gilt die Umgebung allein, wie im Gateway
+    assert falldb.NUR_UMGEBUNG is True and "falldb.NUR_UMGEBUNG = True" in lesen(PROJEKT / "gateway" / "kern.py")
 
 
 # --------------------------------------------------------------------------- Ausgabe

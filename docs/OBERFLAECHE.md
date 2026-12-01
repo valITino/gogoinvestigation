@@ -1221,22 +1221,25 @@ Die Fall-DB ist das Gedächtnis des Arbeitsplatzes: die technischen Indikatoren 
 | Stand | Zahl der Fälle und Indikatoren, zuletzt aufgenommen, Zustand des Index («✓ bereit», mit FTS5 oder dem Rückfall), Dateien, die nicht lesbar sind |
 | Wert suchen | ein Wert, auf Wunsch mit Typ. Die Treffer wie im Rapport: Stärke und Art des Bezugs, der andere Fall (Fall-ID, Titel, Aufnahme), Wert und Bewertung dort. Ein Platzhalter wird nicht gesucht, die Seite sagt es |
 | Bezüge eines Falls | eine Fall-ID. Die Bezüge seiner Indikatoren zu allen anderen Fällen |
-| Fälle in der Fall-DB | Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Aufnahme, Rapport «✓ geprüft» oder «! Entwurf», Zahl der Indikatoren. Ein Klick auf eine Zeile zeigt ihre Bezüge |
+| Fälle in der Fall-DB | Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Aufnahme, Rapport «✓ geprüft» oder «! Entwurf», Zahl der Indikatoren. Ein Klick auf die Fall-ID zeigt die Bezüge des Falls |
 | Am Terminal | die Befehle für Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export: Diese Schritte gibt es nur dort |
 
 Die zwei Formulare ändern nichts: Sie setzen die Adresse (`#/falldb/suche/<Wert>[/<Typ>]`, `#/falldb/bezuege/<Fall-ID>`), und
 die Seite holt das Ergebnis. Werte aus der Fall-DB stehen als Text da, nie als HTML und nie als Verweis, Kennungen auf einer Zeile,
-Werte und Fall-IDs in Festbreite. Die Tabellen bieten kein CSV an.
+Werte und Fall-IDs in Festbreite. Die Tabellen bieten kein CSV an. Im Druck fallen die Formulare weg und mit ihnen ihre
+Überschrift, wenn darunter kein Ergebnis steht.
 
 - **Nur bedienbar.** Im Modus «nur lesen» gibt es die Seite nicht: kein Eintrag in der Leiste, und `GET /api/falldb` antwortet mit
   403 «Die Fall-DB zeigt nur die bedienbare Oberfläche.». So startet ein Agent die Oberfläche, und die Fall-DB befragt er nur über
   das Gateway, mit Beleg. Bedienbar gibt der Server den Inhalt nur per POST und gegen das Geheimnis heraus (`POST /api/falldb`).
   Ein zweites Fenster ohne das Geheimnis sieht nur, wo die Fall-DB zu sehen ist.
 - **Zugriffsprotokoll.** Jede Suche und jeder Abruf von Bezügen kommt als Zeile nach `db/zugriffe.jsonl`: Zeit, Art, Typ,
-  gesuchter Wert oder Fall-ID, Zahl der Treffer, Ergebnis. Nie ein Platzhalter, nie ein Geheimnis. «Alles löschen» und
-  «Vollständig deinstallieren» sichern und löschen es mit `db/`.
+  gesuchter Wert oder Fall-ID, Zahl der Treffer, Ergebnis, bei einer Absage der Grund als festes Kennwort (etwa «ungültige
+  Fall-ID»), nie der Wortlaut der Meldung. Nie ein Platzhalter, nie ein Geheimnis. «Alles löschen» und «Vollständig
+  deinstallieren» sichern und löschen es mit `db/`.
 - **Ausgeschaltet** (`OSINT_FALL_DB=aus` in `.env`): Die Seite zeigt «⏻ ausgeschaltet», was das heisst und wie man die Fall-DB
-  einschaltet, und liest nichts unter `db/`.
+  einschaltet, und liest nichts unter `db/`. Steht der Schalter in der Umgebung des Terminals, aus dem die Oberfläche gestartet
+  wurde, gilt er vor `.env`: Dann sagt die Seite das und nennt den Weg über das Terminal.
 
 ### Fehlerprotokoll
 
