@@ -25,6 +25,13 @@ Ein Bezug sagt, dass ein Wert auch in einem anderen Fall vorkam. Er sagt nicht, 
 Einen Dienst im Hintergrund gibt es nicht: Aufnehmen und Suchen laufen sofort, in dem Prozess, der sie braucht (Gateway,
 Rapport, Werkzeug). Ist der Index älter als die JSON-Dateien, fehlt er oder ist er beschädigt, baut ihn der nächste
 Zugriff neu auf.
+
+Ausschalten (Einstellung OSINT_FALL_DB=aus): Dann nimmt niemand einen Fall auf, niemand sucht oder vergleicht, und was schon
+unter db/ liegt, bleibt liegen und wird nicht gelesen (``Ausgeschaltet``). Nur das Entfernen eines Falls geht weiter: Daten
+entfernen ist immer erlaubt.
+
+    db/zugriffe.jsonl          das Zugriffsprotokoll der Oberfläche: je Suche und je Abruf von Bezügen eine Zeile mit Zeit, Art,
+                               Typ, gesuchtem Wert oder Fall-ID und Zahl der Treffer (``zugriff_festhalten``). Nie ein Geheimnis.
 """
 from __future__ import annotations
 
@@ -69,6 +76,50 @@ _UNBEKANNT = "unbekannt"
 
 class Fehler(Exception):
     """Etwas, das dem Menschen oder dem Agenten gesagt werden muss. Geändert ist dann nichts."""
+
+
+class Ausgeschaltet(Fehler):
+    """Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet (OSINT_FALL_DB=aus). Es wurde nichts gelesen und nichts geschrieben."""
+
+
+# --------------------------------------------------------------------------- Schalter
+
+EINSTELLUNG = "OSINT_FALL_DB"       # in der Schlüsseldatei .env. Ohne Eintrag ist die Fall-DB an
+_AN = {"an", "ein", "ja", "1", "true", "on"}
+_AUS = {"aus", "nein", "0", "false", "off"}
+
+
+def schalter() -> dict:
+    """Der Stand des Schalters: {"an": bool, "wert": wie er dasteht, "unbekannt": ein Wert, der weder an noch aus heisst}.
+    Ohne Eintrag ist die Fall-DB an. Ein Wert, den diese Liste nicht kennt, gilt als aus: Wer ihn setzt, wollte die Vorgabe ändern,
+    und im Zweifel wird nichts über Fälle hinweg verglichen. Gelesen wird bei jedem Aufruf (Umgebung vor .env, plattform.einstellung):
+    Das Gateway liest .env beim Start in seine Umgebung, ein Wechsel gilt dort also ab dem nächsten Start einer Ermittlung."""
+    wert = plattform.einstellung(EINSTELLUNG, "").strip()
+    klein = wert.casefold()
+    if not klein or klein in _AN:
+        return {"an": True, "wert": wert, "unbekannt": False}
+    return {"an": False, "wert": wert, "unbekannt": klein not in _AUS}
+
+
+def eingeschaltet() -> bool:
+    return schalter()["an"]
+
+
+EINSCHALTEN = (f"Einschalten: in der Schlüsseldatei .env die Zeile {EINSTELLUNG}=aus entfernen oder {EINSTELLUNG}=an setzen. Das gilt für "
+               "Ermittlungen, die danach starten oder fortgesetzt werden.")
+
+
+def aus_meldung() -> str:
+    """Was ein Werkzeug sagt, das bei ausgeschalteter Fall-DB nichts tut. Für Mensch und Agent gleich."""
+    s = schalter()
+    wie = f"{EINSTELLUNG}={s['wert']}" + (" (ein unbekannter Wert gilt als aus)" if s["unbekannt"] else "")
+    return (f"Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet ({wie}). Es wird nichts aufgenommen, gesucht oder verglichen, und was "
+            "schon unter db/ liegt, wird nicht gelesen. " + EINSCHALTEN)
+
+
+def _verlangt_an() -> None:
+    if not eingeschaltet():
+        raise Ausgeschaltet(aus_meldung())
 
 
 # --------------------------------------------------------------------------- Ort
@@ -572,7 +623,8 @@ def _json_schreiben(datei: Path, daten: dict) -> None:
 
 def eintrag_schreiben(eintrag: dict) -> dict:
     """Legt einen Eintrag ab (ersetzt einen früheren desselben Falls) und bringt den Index auf den Stand: nur diesen Fall, wenn
-    der Index vorher aktuell war, sonst ganz neu."""
+    der Index vorher aktuell war, sonst ganz neu. Bei ausgeschalteter Fall-DB: Ausgeschaltet, es wird nichts geschrieben."""
+    _verlangt_an()
     eintrag_pruefen(eintrag)
     with _sperre():
         aktuell = _index_aktuell()
@@ -585,7 +637,8 @@ def eintrag_schreiben(eintrag: dict) -> dict:
 
 def aufnehmen(fall_id: str, *, rapport: str = "geprueft", zeit: str | None = None) -> dict:
     """Nimmt einen Fall in die Fall-DB auf oder bringt ihn auf den Stand. Gibt zurück: Fall, Zahl der Indikatoren, was ausgelassen
-    ist (Zahlen je Grund), ob er neu ist."""
+    ist (Zahlen je Grund), ob er neu ist. Bei ausgeschalteter Fall-DB: Ausgeschaltet, bevor die Fallakte gelesen wird."""
+    _verlangt_an()
     neu = not (_quellordner() / f"{fall_id_pruefen(fall_id)}.json").is_file()
     e = eintrag_schreiben(eintrag_bauen(fall_id, rapport=rapport, zeit=zeit))
     return {"fall": fall_id, "indikatoren": len(e["indikatoren"]), "ausgelassen": e["ausgelassen"], "neu": neu, "aufgenommen": e["aufgenommen"]}
@@ -598,11 +651,21 @@ def misp_ablage(fall_id: str) -> Path:
 
 def entfernen(fall_id: str) -> bool:
     """Nimmt einen Fall aus der Fall-DB, samt seinem MISP-Ereignis unter db/misp/ (ein Export an einem selbst gewählten Ort bleibt).
-    Die Fallakte bleibt, wie sie ist. True, wenn er drin war."""
+    Die Fallakte bleibt, wie sie ist. True, wenn er drin war.
+    Das geht auch bei ausgeschalteter Fall-DB: Daten entfernen ist immer erlaubt. Dann werden die übrigen Fälle nicht gelesen. Statt den
+    Index nachzuführen, fällt er weg (er enthielte den Fall noch). Nach dem Einschalten baut ihn der nächste Zugriff aus den JSON-Dateien neu."""
     datei = _quellordner() / f"{fall_id_pruefen(fall_id)}.json"
     export = misp_ablage(fall_id)
     export_da = export.is_file()
     export.unlink(missing_ok=True)
+    if not eingeschaltet():
+        if not datei.is_file():
+            return export_da
+        with _sperre():
+            datei.unlink(missing_ok=True)
+            for rest in (_indexdatei(), _indexdatei().with_name(_indexdatei().name + ".neu")):
+                rest.unlink(missing_ok=True)
+        return True
     if not datei.is_file() and not _indexdatei().is_file():
         return export_da
     with _sperre():
@@ -626,6 +689,12 @@ def faelle() -> list[str]:
     """Die Fall-IDs in der Fall-DB, nach den JSON-Dateien."""
     ordner = _quellordner()
     return sorted(p.stem for p in ordner.glob("*.json") if akte.FALL_RE.match(p.stem)) if ordner.is_dir() else []
+
+
+def drin(fall_id: str) -> bool:
+    """Steht dieser Fall in der Fall-DB? Sieht nur nach, ob seine Datei da ist, und liest sie nicht: Das geht auch bei ausgeschalteter
+    Fall-DB (tools/db.py entfernen)."""
+    return (_quellordner() / f"{fall_id_pruefen(fall_id)}.json").is_file()
 
 
 # --------------------------------------------------------------------------- Index
@@ -751,6 +820,7 @@ def _nachfuehren(fall_id: str, e: dict | None, roh: bytes) -> bool:
 
 def neu_aufbauen() -> dict:
     """Baut den Index aus den JSON-Dateien neu. Gibt zurück: Zahl der Fälle und Indikatoren, unlesbare Dateien, ob mit Volltext."""
+    _verlangt_an()
     with _sperre():
         return _neu_aufbauen()
 
@@ -763,7 +833,9 @@ def _meta(c: sqlite3.Connection) -> dict[str, str]:
 def _index():
     """Eine Verbindung zum Index, der auf dem Stand der JSON-Dateien ist. Fehlt er, ist er veraltet oder beschädigt, wird er
     vorher neu aufgebaut. Gibt None, wenn die Fall-DB keinen Fall enthält (dann gibt es nichts zu vergleichen). Lässt er sich weder
-    lesen noch neu aufbauen (kein Platz, keine Rechte, ein Ordner, wo die Datei liegen sollte), kommt Fehler mit dem Grund."""
+    lesen noch neu aufbauen (kein Platz, keine Rechte, ein Ordner, wo die Datei liegen sollte), kommt Fehler mit dem Grund. Bei
+    ausgeschalteter Fall-DB kommt Ausgeschaltet, bevor etwas unter db/ gelesen wird."""
+    _verlangt_an()
     try:
         c = None
         if faelle():
@@ -786,7 +858,10 @@ def _index():
 
 def stand(ohne: str | None = None) -> dict:
     """Der Stand der Fall-DB, für fall_status, Rapport und Oberfläche: bereit, Zahl der Fälle (und der anderen, ohne ``ohne``),
-    Zahl der Indikatoren, wann zuletzt aufgenommen, ob mit Volltext. Ändert nichts, ausser einen veralteten Index neu zu bauen."""
+    Zahl der Indikatoren, wann zuletzt aufgenommen, ob mit Volltext. Ändert nichts, ausser einen veralteten Index neu zu bauen.
+    Bei ausgeschalteter Fall-DB: {"bereit": False, "aus": True, "grund": …}, ohne etwas unter db/ zu lesen."""
+    if not eingeschaltet():
+        return {"bereit": False, "aus": True, "grund": aus_meldung()}
     try:
         with _index() as c:
             if c is None:
@@ -801,6 +876,18 @@ def stand(ohne: str | None = None) -> dict:
     return {"bereit": True, "faelle": len(zeilen), "andere_faelle": len(andere), "indikatoren": n,
             "zuletzt_aufgenommen": max((z["aufgenommen"] for z in andere), default=None), "volltext": m.get("volltext") == "fts5",
             "unlesbar": [f for f in (m.get("unlesbar") or "").split(",") if f]}
+
+
+def uebersicht() -> list[dict]:
+    """Die Fälle im Index, die zuletzt aufgenommenen zuerst: Fall-ID, Titel (Platzhalter verdeckt), Eröffnung, Aufnahme, ob der Rapport
+    geprüft oder ein Entwurf war, Zahl der Indikatoren. Für die Ansicht «Fall-DB» der Oberfläche. Liest aus dem Index, nicht jede Datei."""
+    with _index() as c:
+        if c is None:
+            return []
+        zeilen = c.execute("SELECT fall_id, titel, eroeffnet, aufgenommen, rapport, indikatoren FROM faelle "
+                           "ORDER BY aufgenommen DESC, fall_id").fetchall()
+    return [{"fall": z["fall_id"], "titel": verdeckt(z["titel"]), "eroeffnet": z["eroeffnet"], "aufgenommen": z["aufgenommen"],
+             "rapport": z["rapport"], "indikatoren": z["indikatoren"]} for z in zeilen]
 
 
 def abbild() -> dict:
@@ -892,8 +979,10 @@ def zahlen(liste: list[dict]) -> dict[str, int]:
 
 def bezuege_fall(fall_id: str) -> dict:
     """Die Bezüge eines Falls, wie seine Fallakte jetzt ist, zu allen anderen Fällen der Fall-DB. Für das Gateway (fall_bezuege),
-    die Oberfläche und tools/db.py. Wirft Fehler, wenn der Fall noch keine vergleichbaren Indikatoren hat."""
+    die Oberfläche und tools/db.py. Wirft Fehler, wenn der Fall noch keine vergleichbaren Indikatoren hat, Ausgeschaltet bei
+    ausgeschalteter Fall-DB."""
     fall_id_pruefen(fall_id)
+    _verlangt_an()
     try:
         akte.fall_daten(fall_id)
     except FileNotFoundError:
@@ -969,7 +1058,8 @@ def suchen(wert: str, typ: str | None = None, *, ohne: str | None = None, vollte
 
     Zurück kommen die Bezüge wie bei ``bezuege`` (gleicher Wert, abgeleitet, Netz) und, mit ``volltext`` und ab drei Zeichen,
     die Indikatoren, deren Wert den Suchtext enthält (Art «enthält den Suchtext»). Die Rolle eines Treffers steht mit
-    verdeckten Platzhaltern da."""
+    verdeckten Platzhaltern da. Bei ausgeschalteter Fall-DB: Ausgeschaltet, auch für einen Platzhalter."""
+    _verlangt_an()
     text = " ".join(str(wert or "").split())
     eigene = als_indikatoren(text, typ)
     liste = bezuege(eigene, ohne=ohne)
@@ -994,6 +1084,50 @@ def suchen(wert: str, typ: str | None = None, *, ohne: str | None = None, vollte
                                      "dort": {**_dort(z, faelle_), "rolle": verdeckt(z["rolle"])}})
     return {"eingabe": text, "typen": [x["typ"] for x in eigene], "treffer": liste + enthaelt, "zahlen": zahlen(liste),
             "volltext": len(enthaelt)}
+
+
+# --------------------------------------------------------------------------- Zugriffsprotokoll
+
+ZUGRIFFE = "zugriffe.jsonl"
+ZUGRIFF_ARTEN = ("suche", "bezuege")
+ZUGRIFF_LAENGE = 300        # so viele Zeichen eines gesuchten Werts stehen höchstens im Protokoll
+
+
+def zugriffsprotokoll() -> Path:
+    """db/zugriffe.jsonl: Es liegt in der Fall-DB und geht mit ihr (Sicherung und Löschen über tools/loeschen.py, das db/ ganz erfasst)."""
+    return ort() / ZUGRIFFE
+
+
+def zugriff_festhalten(art: str, *, wert: str | None = None, typ: str | None = None, fall: str | None = None, treffer: int = 0,
+                       ergebnis: str = "ok", grund: str = "", weg: str = "Oberfläche") -> dict:
+    """Hält eine Suche (``wert``, ``typ``) oder einen Abruf von Bezügen (``fall``) als Zeile im Zugriffsprotokoll fest: Zeit, Art, Weg,
+    Typ, gesuchter Wert oder Fall-ID, Zahl der Treffer, Ergebnis («ok» oder «abgelehnt» mit Grund). Ein Platzhalter steht als
+    «[Platzhalter]» da, nie selbst. Ein Geheimnis (Schlüssel, das Geheimnis der Oberfläche) hat der Aufrufer vorher ersetzt: Er kennt es.
+    Gibt die Zeile zurück."""
+    if art not in ZUGRIFF_ARTEN:
+        raise ValueError(f"unbekannte Art eines Zugriffs: {art}")
+    zeile: dict[str, Any] = {"zeit": _jetzt(), "art": art, "weg": weg}
+    if art == "suche":
+        text = " ".join(str(wert or "").split())
+        zeile.update(typ=typ or None, wert=VERDECKT if platzhalter(text) else text[:ZUGRIFF_LAENGE] + ("…" if len(text) > ZUGRIFF_LAENGE else ""))
+    else:
+        zeile["fall"] = fall if akte.FALL_RE.match(str(fall or "")) else VERDECKT if platzhalter(fall) else "(keine gültige Fall-ID)"
+    zeile.update(treffer=int(treffer), ergebnis=ergebnis)
+    if grund:
+        zeile["grund"] = " ".join(str(grund).split())[:200]
+    ort().mkdir(parents=True, exist_ok=True)
+    with plattform.dateisperre(zugriffsprotokoll()):
+        plattform.zeile_anhaengen(zugriffsprotokoll(), json.dumps(zeile, ensure_ascii=False))
+    return zeile
+
+
+def zugriffe_zahl() -> int:
+    """Wie viele Zeilen das Zugriffsprotokoll hat (0, wenn es fehlt)."""
+    try:
+        with open(zugriffsprotokoll(), "rb") as f:
+            return sum(1 for z in f if z.strip())
+    except OSError:
+        return 0
 
 
 # --------------------------------------------------------------------------- Export im MISP-Format
@@ -1053,7 +1187,9 @@ def _unix(zeit: str) -> str:
 def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", org_uuid: str = "") -> dict:
     """Der Fall als MISP-Ereignis (MISP core format, JSON): je Indikator ein Attribut. Verteilung «nur eigene Organisation»
     (0), TLP als Tag. to_ids nur für Indikatoren mit der Bewertung «bösartig». Der Kommentar nennt Fall, Indikator und Belege.
-    Grundlage ist der Eintrag des Falls in der Fall-DB: Was dort nicht steht (Platzhalter, Geschädigtenseite), geht nie hinaus."""
+    Grundlage ist der Eintrag des Falls in der Fall-DB: Was dort nicht steht (Platzhalter, Geschädigtenseite), geht nie hinaus.
+    Bei ausgeschalteter Fall-DB: Ausgeschaltet, der Eintrag wird nicht gelesen."""
+    _verlangt_an()
     e = eintrag_lesen(fall_id)
     if not e:
         raise Fehler(f"Fall {fall_id} steht nicht in der Fall-DB. Er kommt hinein, sobald sein Rapport erzeugt ist, oder mit: tools/db.py aufnehmen {fall_id}")

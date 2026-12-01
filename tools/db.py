@@ -15,8 +15,11 @@ Werte mit einem Platzhalter ([PERSON_01] …) kommen nie hinein und werden nie v
 
 tools/rapport.py nimmt jeden Fall auf, sobald sein Rapport erzeugt ist. Das Gateway gleicht mit fall_bezuege und fall_suche ab,
 mit Beleg im Protokoll der Fallakte. Dieses Werkzeug ist für den Sachbearbeiter: Agenten ist es in den Einstellungen verboten,
-sie gleichen nur über das Gateway ab. Die Funktionen unten geben Daten zurück, ohne zu drucken: Eine Ansicht der Oberfläche
-kann sie direkt verwenden (stand, suchen, bezuege, misp, aufnehmen, neu_aufbauen).
+sie gleichen nur über das Gateway ab. Die Funktionen unten geben Daten zurück, ohne zu drucken: Die Ansicht «Fall-DB» der
+bedienbaren Oberfläche verwendet sie (tools/ui/falldb_seite.py: stand, suchen, bezuege, uebersicht).
+
+Ausgeschaltet (OSINT_FALL_DB=aus in .env): «stand» sagt «aus», aufnehmen, suchen, bezuege, neu-aufbauen und misp tun nichts und sagen
+weshalb. Was unter db/ liegt, bleibt liegen und wird nicht gelesen. «entfernen» geht weiter: Daten entfernen ist immer erlaubt.
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ suchen = falldb.suchen                  # (Wert, Typ=None) -> {"eingabe", "typen
 bezuege = falldb.bezuege_fall           # (Fall-ID) -> {"fall", "verglichen", "ausgelassen", "fall_db", "zahlen", "bezuege": [...]}
 misp = falldb.misp_ereignis             # (Fall-ID, tlp=…) -> {"Event": {...}}
 liste = falldb.faelle                   # () -> [Fall-ID, …]
+uebersicht = falldb.uebersicht          # () -> [{"fall", "titel" (Platzhalter verdeckt), "eroeffnet", "aufgenommen", "rapport", "indikatoren"}, …]
 
 
 def entfernen(fall_id: str) -> bool:
@@ -63,6 +67,10 @@ def _zeile(b: dict) -> str:
 
 def cmd_stand(_: argparse.Namespace) -> int:
     s = falldb.stand()
+    if s.get("aus"):        # ausgeschaltet: nichts unter db/ lesen, nur sagen, wie es steht
+        print(f"Fall-DB: aus. {s['grund']}\n  Was unter {falldb.ort()} liegt, bleibt liegen. Einen Fall herausnehmen geht weiter: "
+              f"{plattform.PY} tools/db.py entfernen <Fall-ID>")
+        return 0
     if not s.get("bereit"):
         print(f"Fall-DB nicht bereit: {s.get('grund')}")
         return 1
@@ -85,7 +93,7 @@ def cmd_aufnehmen(a: argparse.Namespace) -> int:
 
 
 def cmd_entfernen(a: argparse.Namespace) -> int:
-    if a.fall not in falldb.faelle():
+    if not falldb.drin(a.fall):         # sieht nur nach, ob die Datei da ist: geht auch bei ausgeschalteter Fall-DB
         print(f"Fall {a.fall} steht nicht in der Fall-DB.")
         return 1
     if not plattform.terminal(sys.stdin, sys.stdout):
@@ -169,6 +177,9 @@ def main() -> int:
     a = p.parse_args()
     try:
         return a.func(a)
+    except falldb.Ausgeschaltet as e:       # aufnehmen, suchen, bezuege, neu-aufbauen, misp: nichts getan, mit dem Weg zum Einschalten
+        print(f"NICHT AUSGEFÜHRT: {e}", file=sys.stderr)
+        return 2
     except Fehler as e:
         print(f"FEHLER: {e}", file=sys.stderr)
         return 2

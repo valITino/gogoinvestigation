@@ -46,7 +46,8 @@ if "OSINT_SELBSTTEST" not in os.environ:
     venv = plattform.venv_python(ECHT)
     python = str(venv) if venv.is_file() else sys.executable
     umgebung = {k: v for k, v in os.environ.items()
-                if not k.endswith(("_API_KEY", "_TOKEN")) and k not in ("OSINT_PROXY", "OSINT_PYTHON", "OSINT_ZEITZONE", "OSINT_SCHUTZ", "OSINT_STAND_PRUEFEN", "OSINT_DEBUG")}
+                if not k.endswith(("_API_KEY", "_TOKEN")) and k not in ("OSINT_PROXY", "OSINT_PYTHON", "OSINT_ZEITZONE", "OSINT_SCHUTZ", "OSINT_STAND_PRUEFEN", "OSINT_DEBUG",
+                                                                     "OSINT_FALL_DB")}
     # Ohne Eingabe: Mehrere Tests prüfen, dass ein Werkzeug ohne Terminal ablehnt. Wer die Selbsttests selbst an einem Terminal
     # startet, bekäme sonst dessen Eingabe vererbt: Vier Tests scheiterten dort, und einer wartete auf eine Bestätigung.
     code = subprocess.run([python, str(tmp / "tools" / "selbsttest.py")], stdin=subprocess.DEVNULL,
@@ -12106,16 +12107,43 @@ def _():
         plattform.wsl, oberflaeche_start._programm, oberflaeche_start.subprocess, webbrowser.open = echt
 
 
-@test("Bedienung, Akten-Eingang: Dateien, Ordner, ZIP und E-Mail. Jede Datei wird gelesen und geprüft, in den Fall kommt nur die Textfassung dessen, was die PII-Prüfung besteht")
-def _():
+@contextlib.contextmanager
+def eigener_zwischenordner():
+    """Ein eigener Ordner für Zwischendateien, nur für einen Test: Die Oberfläche legt ihre Zwischenablage (osint-oberflaeche-*) dort an, nicht im
+    Ordner für Zwischendateien des Systems. Bis zum 01.12.2026 verglich der Test «Bedienung, Akten-Eingang» diesen gemeinsamen Ordner vor und
+    nach dem Test: Legte gleichzeitig ein anderer Oberflächenserver dort einen Ordner an (ein zweiter Lauf der Selbsttests, eine Oberfläche im
+    Betrieb), wurde er rot, ohne dass hier etwas liegen blieb (gesehen beim Bau von Schritt B4). Gibt (eigener Ordner, Ordner des Systems, Liste
+    der Zwischenablagen, die die Oberfläche in diesem Test angelegt hat) zurück."""
+    system = Path(tempfile.gettempdir())
+    eigen = Path(tempfile.mkdtemp(prefix="osint-selbsttest-zwischen-")).resolve()
+    vorher, echt = tempfile.tempdir, ui_bedienung.Zwischenablage.__enter__
+    benutzt: list[Path] = []
+
+    def merken(self) -> Path:
+        ordner = echt(self)
+        benutzt.append(Path(ordner))
+        return ordner
+    tempfile.tempdir, ui_bedienung.Zwischenablage.__enter__ = str(eigen), merken
+    try:
+        yield eigen, system, benutzt
+    finally:
+        tempfile.tempdir, ui_bedienung.Zwischenablage.__enter__ = vorher, echt
+        shutil.rmtree(eigen, ignore_errors=True)
+
+
+def akten_eingang_pruefen(eigen: Path, system: Path, benutzt: list[Path]) -> None:
+    """Der Test «Bedienung, Akten-Eingang» (unten). Zwischendateien legt die Oberfläche dabei in `eigen` an (eigener_zwischenordner)."""
     u = bedien_vorbereiten()
     b, port, aktion, hochladen, korbseite = u["b"], u["port"], u["aktion"], u["hochladen"], u["korbseite"]
-    zwischen_vorher = sorted(p.name for p in Path(tempfile.gettempdir()).glob("osint-oberflaeche-*"))
     # Telefon und Konto stehen im Abschnitt der Geschädigten: Dort sperrt die Prüfung nach der Vorgabe
     unsauber = GESCHWAERZT + "\nGeschädigte/-r\nTelefon: 079 123 45 67\nKonto: IBAN CH93 0076 2011 6238 5295 7\n"
     # Einzelne Dateien, auch aus einem Ordner. Jede wird sofort gelesen und geprüft, in einen Fall kommt noch nichts
     status, antwort = hochladen("", "Fall 2026/rapport geschwärzt.txt", GESCHWAERZT)
     assert status == 200 and antwort["neu"] == 1, antwort
+    # Wie ein anderer Oberflächenserver zur gleichen Zeit: ein Ordner osint-oberflaeche-* im Ordner für Zwischendateien des Systems. Er
+    # gehört nicht zu diesem Test und darf ihn nicht rot machen (bis zum 01.12.2026 tat er es)
+    fremd = Path(tempfile.mkdtemp(prefix="osint-oberflaeche-", dir=str(system)))
+    u["fremd_zwischen"] = fremd
     erster = antwort["eintraege"][0]
     assert (erster["name"], erster["ordner"], erster["stand"], erster["rolle"], erster["platzhalter"]) == ("rapport geschwärzt.txt", "Fall 2026", "sauber", "rapport", 2), erster
     notiz = hochladen("", "notiz.txt", unsauber)[1]["eintraege"][0]
@@ -12297,7 +12325,20 @@ def _():
     assert "Fall löschen" in Seite(json.loads(ui_anfrage(port, "/api/fall/BEDIEN-0001/bedienen")[2])["html"]).text
     faelle_html = json.loads(ui_anfrage(port, "/api/faelle")[2])["html"]
     assert any(t == "a" and a.get("href") == "#/neu" for t, a in Seite(faelle_html).elemente) and not verstoesse(faelle_html, "x")
-    assert sorted(p.name for p in Path(tempfile.gettempdir()).glob("osint-oberflaeche-*")) == zwischen_vorher, "eine Zwischendatei blieb liegen"
+    # Die Oberfläche hat ihre Zwischenablage im eigenen Ordner angelegt (beim Aufnehmen in den Fall), und keine blieb liegen
+    assert benutzt and all(p.resolve().parent == eigen for p in benutzt), f"Zwischenablagen ausserhalb des eigenen Ordners: {benutzt}"
+    assert not [p.name for p in eigen.glob("osint-oberflaeche-*")], "eine Zwischendatei blieb liegen"
+
+
+@test("Bedienung, Akten-Eingang: Dateien, Ordner, ZIP und E-Mail. Jede Datei wird gelesen und geprüft, in den Fall kommt nur die Textfassung dessen, was die PII-Prüfung besteht")
+def _():
+    with eigener_zwischenordner() as (eigen, system, benutzt):
+        try:
+            akten_eingang_pruefen(eigen, system, benutzt)
+        finally:
+            fremd = BEDIEN.pop("fremd_zwischen", None)
+            if fremd:
+                shutil.rmtree(fremd, ignore_errors=True)
 
 
 @test("Bedienung, nochmals pseudonymisieren: lokaler Bildschirm, Entscheide, Ergebnis in PII-Prüfung und Fall. Platzhalter von anderer Hand bleiben, Klartext und Zuordnung bleiben ausserhalb des Projekts")
@@ -19360,6 +19401,409 @@ def _():
     html_alt = fuenf.replace(f" (fall_bezuege): {abgleich[-1]}.", "")
     assert html_alt != fuenf and not all(re.search(rf"\b{abgleich[-1]}\b", a) for a in
                                          re.findall(r"<td class='mono'>Agent</td><td class='klein'>([^<]*?) · rapportfuehrer: verlangt", html_alt))
+
+
+# --------------------------------------------------------------------------- Paket AB: Schalter OSINT_FALL_DB und die Fall-DB in der Oberfläche
+
+@contextlib.contextmanager
+def falldb_schalter(wert: str | None):
+    """OSINT_FALL_DB für die Dauer eines Blocks. None: ohne Eintrag (dann ist die Fall-DB an)."""
+    alt = os.environ.pop("OSINT_FALL_DB", None)
+    if wert is not None:
+        os.environ["OSINT_FALL_DB"] = wert
+    try:
+        yield
+    finally:
+        os.environ.pop("OSINT_FALL_DB", None)
+        if alt is not None:
+            os.environ["OSINT_FALL_DB"] = alt
+
+
+@contextlib.contextmanager
+def nichts_gelesen(ordner: Path):
+    """Hält fest, was während des Blocks unter `ordner` geöffnet, aufgelistet oder als Datenbank verbunden wird (open, os.open, os.scandir,
+    os.listdir, sqlite3.connect). Dazu halten die Funktionen der Fall-DB, die Einträge oder den Index lesen, jeden Aufruf fest und scheitern.
+    Gibt die Liste der Zugriffe zurück: Bei ausgeschalteter Fall-DB muss sie leer bleiben."""
+    import builtins
+    import sqlite3
+    from gateway import falldb
+    wurzel = ordner.resolve()
+    zugriffe: list[str] = []
+
+    def unter(p) -> bool:
+        if isinstance(p, int):
+            return False
+        try:
+            return Path(os.fsdecode(p)).resolve().is_relative_to(wurzel)
+        except (TypeError, ValueError, OSError):
+            return False
+
+    def wache(name: str, fn):
+        def huelle(p=".", *a, **k):
+            if unter(p):
+                zugriffe.append(f"{name} {p}")
+            return fn(p, *a, **k)
+        return huelle
+
+    def verboten(name: str):
+        def huelle(*_a, **_k):
+            zugriffe.append(f"falldb.{name}")
+            raise AssertionError(f"falldb.{name} bei ausgeschalteter Fall-DB")
+        return huelle
+    echt = (builtins.open, io.open, os.open, os.scandir, os.listdir, sqlite3.connect)
+    gesperrt = {n: getattr(falldb, n) for n in ("faelle", "_lesen", "eintrag_lesen", "_index_aktuell", "_neu_aufbauen", "_fingerabdruck", "_nachfuehren")}
+    builtins.open, io.open, os.open = wache("open", echt[0]), wache("open", echt[1]), wache("os.open", echt[2])
+    os.scandir, os.listdir, sqlite3.connect = wache("scandir", echt[3]), wache("listdir", echt[4]), wache("sqlite3", echt[5])
+    for name in gesperrt:
+        setattr(falldb, name, verboten(name))
+    try:
+        yield zugriffe
+    finally:
+        builtins.open, io.open, os.open, os.scandir, os.listdir, sqlite3.connect = echt
+        for name, fn in gesperrt.items():
+            setattr(falldb, name, fn)
+
+
+def db_abdruck(ordner: Path) -> dict:
+    return {str(p.relative_to(ordner)): (p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(ordner.rglob("*")) if p.is_file()}
+
+
+@test("Fall-DB, Schalter OSINT_FALL_DB=aus: Nichts wird aufgenommen, gesucht oder verglichen, und unter db/ wird nichts gelesen. fall_bezuege und "
+      "fall_suche führen nichts aus und sagen weshalb (wie bei einer ausgeschalteten Quelle, ohne Eintrag im Protokoll), fall_status nennt «aus», "
+      "tools/db.py stand sagt «aus», aufnehmen und suchen verweigern mit Hinweis, entfernen geht weiter. Ein unbekannter Wert gilt als aus, ohne "
+      "Eintrag ist sie an. Die Vorlage der Schlüsseldatei erklärt den Schalter, die Selbsttests und der Musterfall laufen mit eingeschalteter Fall-DB")
+def _():
+    from gateway import falldb, quellen_falldb, server as gateway_server
+    for wert, an in ((None, True), ("", True), ("an", True), ("ja", True), ("aus", False), ("AUS", False), (" aus ", False), ("0", False), ("nein", False),
+                     ("vielleicht", False)):
+        with falldb_schalter(wert):
+            assert falldb.eingeschaltet() is an, (wert, falldb.schalter())
+    with falldb_schalter("vielleicht"):
+        assert falldb.schalter()["unbekannt"] and "unbekannter Wert gilt als aus" in falldb.aus_meldung()
+    zweck = "Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"
+    with eigene_falldb("schalter") as ordner:
+        db_fall("DBS-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45"}, {"id": "I-02", "typ": "domain", "wert": "schalter-probe.example"}],
+                titel="Früherer Fall zu [ORG_01]")
+        falldb.aufnehmen("DBS-A-0001")
+        pfad_b = db_fall("DBS-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.45"}])
+        vorher = db_abdruck(ordner)
+        vorher_transport, aufrufe = kern.transport, []
+        kern.transport = httpx.MockTransport(lambda anfrage: aufrufe.append(anfrage) or httpx.Response(500))
+        try:
+            with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+                s = falldb.stand()
+                assert s["bereit"] is False and s["aus"] and "OSINT_FALL_DB=aus" in s["grund"] and "Einschalten" in s["grund"], s
+                for name, aufruf in (("suchen", lambda: falldb.suchen("203.0.113.45")), ("suchen mit Platzhalter", lambda: falldb.suchen("[ORG_01]")),
+                                     ("bezuege_fall", lambda: falldb.bezuege_fall("DBS-B-0002")),
+                                     ("bezuege", lambda: falldb.bezuege([{"id": "I-01", "typ": "ip", "wert": "203.0.113.45", "normal": "203.0.113.45"}])),
+                                     ("aufnehmen", lambda: falldb.aufnehmen("DBS-B-0002")), ("neu_aufbauen", falldb.neu_aufbauen),
+                                     ("misp_ereignis", lambda: falldb.misp_ereignis("DBS-A-0001")), ("uebersicht", falldb.uebersicht),
+                                     ("eintrag_schreiben", lambda: falldb.eintrag_schreiben({"fall_id": "DBS-C-0003", "indikatoren": []}))):
+                    try:
+                        aufruf()
+                    except falldb.Ausgeschaltet as e:
+                        assert "ausgeschaltet" in str(e) and "OSINT_FALL_DB" in str(e), (name, str(e))
+                    else:
+                        raise AssertionError(f"{name}: lief bei ausgeschalteter Fall-DB")
+                st = asyncio.run(gateway_server.fall_status("DBS-B-0002"))["fall_db"]
+                assert st["zustand"] == "aus" and st["bereit"] is False and "kein Mangel" in st["hinweis"] and "Im Plan vermerken" in st["hinweis"], st
+                for fn, mehr in ((quellen_falldb.fall_bezuege, {}), (quellen_falldb.fall_suche, {"wert": "203.0.113.45"})):
+                    r = asyncio.run(fn("DBS-B-0002", zweck=zweck, **mehr))
+                    assert r["ergebnis"] == "nicht_ausgefuehrt" and r["ausgeschaltet"] == falldb.QUELLE and "protokoll_id" not in r and "belege" not in r, r
+                    assert "OSINT_FALL_DB=aus" in r["fehler"] and "kein Mangel" in r["fehler"] and "Nicht umgehen" in r["fehler"], r["fehler"]
+            assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
+        finally:
+            kern.transport = vorher_transport
+        assert not aufrufe and not (pfad_b / "protokoll" / "abfragen.jsonl").exists(), "nichts ging hinaus, nichts steht im Protokoll der Fallakte"
+        assert db_abdruck(ordner) == vorher, "unter db/ hat sich etwas geändert"
+        # Wieder an: Alles ist noch da, der Abgleich findet den früheren Fall
+        r = asyncio.run(quellen_falldb.fall_bezuege("DBS-B-0002", zweck=zweck))
+        assert r["ergebnis"] == "ok" and r["befund"]["zahlen"]["stark"] == 1, r
+        wieder = asyncio.run(gateway_server.fall_status("DBS-B-0002"))["fall_db"]
+        assert wieder["bereit"] and "zustand" not in wieder and wieder["andere_faelle"] == 1, wieder
+        # tools/db.py am Terminal, als eigener Prozess mit dem Schalter in der Umgebung
+        umgebung = {**os.environ, "OSINT_FALL_DB": "aus", "PYTHONIOENCODING": "utf-8"}
+
+        def db(*argumente: str) -> tuple[int, str]:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), *argumente], capture_output=True, text=True, encoding="utf-8",
+                               env=umgebung, timeout=120, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout + r.stderr
+        code, text = db("stand")
+        assert code == 0 and "Fall-DB: aus" in text and "tools/db.py entfernen" in text and "DBS-A-0001" not in text, text
+        for argumente in (("aufnehmen", "DBS-B-0002"), ("suchen", "203.0.113.45"), ("bezuege", "DBS-B-0002"), ("neu-aufbauen",), ("misp", "DBS-A-0001")):
+            code, text = db(*argumente)
+            assert code == 2 and "NICHT AUSGEFÜHRT" in text and "Einschalten" in text and "OSINT_FALL_DB=aus" in text, (argumente, text)
+        code, text = db("entfernen", "DBS-A-0001")       # verlangt auch ausgeschaltet einen Menschen am Terminal, die Absage nennt den Schalter nicht
+        assert code == 2 and "Terminal" in text and "NICHT AUSGEFÜHRT" not in text, text
+        assert db_abdruck(ordner).keys() == vorher.keys()
+        # Entfernen (wie aus tools/fall.py loeschen) geht ausgeschaltet: Datei, MISP-Export und Index gehen, ein anderer Fall bleibt unberührt
+        db_fall("DBS-C-0003", [{"id": "I-01", "typ": "domain", "wert": "bleibt.example"}])
+        falldb.aufnehmen("DBS-C-0003")
+        export = falldb.misp_ablage("DBS-A-0001")
+        export.parent.mkdir(parents=True, exist_ok=True)
+        export.write_text("{}", encoding="utf-8")
+        bleibt = ordner / "faelle" / "DBS-C-0003.json"
+        bleibt_vorher = (bleibt.read_bytes(), bleibt.stat().st_mtime_ns)
+        with falldb_schalter("aus"):
+            assert falldb.entfernen("DBS-A-0001") and not falldb.drin("DBS-A-0001") and not export.exists() and not (ordner / "index.sqlite").exists()
+            assert (bleibt.read_bytes(), bleibt.stat().st_mtime_ns) == bleibt_vorher and not falldb.entfernen("DBS-A-0001")
+        assert falldb.stand()["faelle"] == 1 and falldb.faelle() == ["DBS-C-0003"], "wieder an, baut der nächste Zugriff den Index ohne den entfernten Fall"
+    vorlage = lesen(REPO / ".env.example")
+    assert "# OSINT_FALL_DB=aus" in vorlage and not re.search(r"^OSINT_FALL_DB=", vorlage, re.M) and "Ohne Eintrag ist sie an" in vorlage
+    start = lesen(REPO / "tools" / "selbsttest.py").split('if "OSINT_SELBSTTEST" not in os.environ:', 1)[1].split("code = subprocess.run", 1)[0]
+    assert '"OSINT_FALL_DB"' in start, "die Selbsttests laufen ohne den Schalter des Arbeitsplatzes"
+    assert 'os.environ["OSINT_FALL_DB"] = "an"' in lesen(REPO / "tools" / "musterfall.py"), "der Musterfall zeigt den Abgleich auch bei ausgeschalteter Fall-DB"
+    # Die Skills kennen den Fall «aus»: kein Abgleich, kein Mangel daraus, Vermerk im Plan, kein anderer Weg
+    ermittlung = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
+    standard = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlungsstandard" / "SKILL.md").split())
+    assert all(s in ermittlung for s in ("«aus»", "Fall-DB ausgeschaltet, kein Abgleich", "kein Mangel", "`db/` und `tools/db.py` bleiben verboten")), \
+        "der Skill ermittlung kennt die ausgeschaltete Fall-DB nicht"
+    assert all(s in standard for s in ("`OSINT_FALL_DB=aus`", "Fall-DB ausgeschaltet, kein Abgleich", "kein Mangel", "und suchst auf keinem anderen Weg")), \
+        "der Ermittlungsstandard kennt die ausgeschaltete Fall-DB nicht"
+
+
+@test("Fall-DB ausgeschaltet, Rapport: Der Fall wird nicht aufgenommen, und die Ausgabe sagt es. «Bezüge zu anderen Fällen» sagt «Fall-DB "
+      "ausgeschaltet» statt «Nicht abgeglichen», ein früherer Abgleich bleibt mit Vermerk stehen. Die Prüfregel gilt weiter: Ein Bezug in Worten "
+      "braucht den Beleg, eine Fall-ID aus einem Abgleich auch. Unter db/ wird dabei nichts gelesen")
+def _():
+    from gateway import falldb, quellen_falldb
+    with eigene_falldb("rapport-aus") as ordner:
+        db_fall("DBA-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130"}], titel="Früherer Fall")
+        falldb.aufnehmen("DBA-A-0001")
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.130", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        pfad_b = db_fall("DBA-B-0002", [{k: v for k, v in indikatoren[0].items() if k in ("id", "typ", "wert", "herkunft")}])
+
+        def befunde_mit(*befunde: dict) -> dict:
+            return {"fall_id": "DBA-B-0002", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "befunde": list(befunde),
+                    "luecken": ["keine"]}
+
+        def befund(text: str, belege: list | None = None) -> dict:
+            return {"id": "B-01", "titel": "Bezug", "art": "feststellung", "sicherheit": "mittel", "text": text,
+                    "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht.", "indikatoren": ["I-01"], "belege": belege or [], "gegenpruefung": "bestaetigt"}
+
+        def pruefen(b: dict) -> tuple[list[str], list[str]]:
+            return rapport.pruefen(b, {e["id"]: e for e in belege_lesen("DBA-B-0002")}, False, pfad_b)
+
+        def abschnitt(b: dict) -> str:
+            html = rapport.bauen("DBA-B-0002", json.loads(lesen(pfad_b / "fall.json")), b, belege_lesen("DBA-B-0002"), kette_pruefen("DBA-B-0002"), [], [], False)
+            return html[html.index("<h3>Bezüge zu anderen Fällen</h3>"):html.index("<h2>8 ")]
+        assert "Nicht abgeglichen" in abschnitt(befunde_mit()) and rapport.FALL_DB_AUS not in abschnitt(befunde_mit()), "eingeschaltet wie bisher"
+        with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+            text = abschnitt(befunde_mit())
+            assert f"<b>{rapport.FALL_DB_AUS}.</b>" in text and "Nicht abgeglichen" not in text and "kein Mangel" in text and "OSINT_FALL_DB=aus" in text, text
+            maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam schon in einem früheren Fall vor.")))
+            assert any("Bezug zu einem anderen Fall" in m and "fall_bezuege" in m for m in maengel), maengel
+            # Eine Fall-ID, die nur die Fall-DB kennt: Die Regel liest db/ nicht und meldet sie als Hinweis (Fundstelle nennen oder Beleg)
+            maengel, hinweise = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBA-A-0001 vor.")))
+            assert not [m for m in maengel if "DBA-A-0001" in m] and any("DBA-A-0001" in h and "Fundstelle" in h for h in hinweise), (maengel, hinweise)
+        assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
+        # Erzeugen: nicht aufgenommen, und die Ausgabe sagt es
+        fallwerkzeug.schreiben(pfad_b / "befunde.json", befunde_mit(befund("Die IP-Adresse ist im Eingangsdokument genannt.")))
+        with falldb_schalter("aus"), contextlib.redirect_stdout(io.StringIO()) as ausgabe:
+            code = rapport.main(["DBA-B-0002", "--entwurf"])
+        assert code == 0 and "Fall-DB:         ausgeschaltet (OSINT_FALL_DB=aus). Der Fall wurde nicht aufgenommen." in ausgabe.getvalue(), ausgabe.getvalue()[-600:]
+        assert not falldb.drin("DBA-B-0002") and rapport.FALL_DB_AUS in lesen(pfad_b / "rapport" / "Abschlussrapport.html")
+        # Ein Abgleich von vorher: Er steht mit Vermerk, und die Regel kennt die Fall-ID aus ihm
+        pid = asyncio.run(quellen_falldb.fall_bezuege("DBA-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))["protokoll_id"]
+        with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+            text = abschnitt(befunde_mit())
+            assert "DBA-A-0001" in text and "Inzwischen ist die Fall-DB" in text and "Nicht abgeglichen" not in text, text[:800]
+            maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBA-A-0001 vor.")))
+            assert any("DBA-A-0001" in m and "fall_bezuege" in m for m in maengel), maengel
+            maengel, _ = pruefen(befunde_mit(befund("Die IP-Adresse kam auch im Fall DBA-A-0001 vor.", belege=[pid])))
+            assert not [m for m in maengel if "Bezug" in m or "DBA-A" in m], maengel
+            b = befunde_mit()
+            b["indikatoren"] = indikatoren + [{"id": "I-02", "typ": "domain", "wert": "neu-nach-dem-abgleich.example", "herkunft": "Pivot", "bewertung": "unbekannt",
+                                               "belege": []}]
+            assert any("ist älter als die Indikatorliste" in h and "inzwischen ausgeschaltet" in h for h in pruefen(b)[1]), pruefen(b)[1]
+        assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
+
+
+def falldb_leiste_im_browser(app: str) -> None:
+    """Die Leiste der Oberfläche (navigation aus app.js) in Chromium: im Modus «nur lesen» ohne den Eintrag «Fall-DB», bedienbar mit ihm, in der
+    Gruppe «Arbeitsplatz» nach «Neuer Fall». Das Formular «Wert suchen» setzt die Adresse, auch für eine URL mit «/». Ohne Browser: nichts."""
+    from tools.ui import falldb_seite
+
+    def stueck(muster: str) -> str:
+        treffer = re.findall(muster, app, re.S | re.M)
+        assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
+        return treffer[0]
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), stueck(r"^const SYMBOLE = \{.*?\n\};\n"), stueck(r"^function symbol\(.*?\n}\n"),
+                       stueck(r"^function weg\(.*?$"), stueck(r"^function darstellungBauen\(.*?\n}\n"), stueck(r"^function navigation\(.*?\n}\n"),
+                       stueck(r"^function falldbEinrichten\(.*?\n}\n"), stueck(r"^function falldbAngaben\(.*?\n}\n"), stueck(r"^function adresse\(.*?\n}\n"),
+                       "const zustand = { ort: { fall: null }, bedienung: window.BEDIENUNG, geheimnis: 'x', kopf: {} };",
+                       "const bedienbar = () => Boolean(zustand.bedienung && zustand.geheimnis);",
+                       "const fassungZeigen = () => {}; const fehlerMarke = () => {}; const navStand = () => {}; const ORTE = {};"])
+    browser = chromium_lokal()
+    if not browser:
+        return
+    seite_html = "<!DOCTYPE html><html><body><nav id='nav'></nav><div id='mitte'></div></body></html>"
+    with tempfile.TemporaryDirectory(prefix="ab-browser-", dir=PROJEKT, ignore_cleanup_errors=True) as profil:
+        br = Chromium(browser, Path(profil))
+        try:
+            try:
+                br.rufen("Browser.getVersion", zeit=30)
+            except (TimeoutError, EOFError, OSError):
+                return
+            ziel = br.rufen("Target.createTarget", {"url": "about:blank"})["targetId"]
+            s = br.rufen("Target.attachToTarget", {"targetId": ziel, "flatten": True})["sessionId"]
+
+            def werten(ausdruck: str):
+                r = br.rufen("Runtime.evaluate", {"expression": ausdruck, "returnByValue": True, "awaitPromise": True}, s)
+                assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
+                return r["result"].get("value")
+            ergebnis = {}
+            for bedienung in (False, True):
+                werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+                ergebnis[bedienung] = werten(f"window.BEDIENUNG = {json.dumps(bedienung)}; (() => {{\n{teile}\nnavigation({{ fall: null, ansicht: 'faelle', arg: '' }});\n"
+                                             "const oben = document.querySelector('#nav ul.nav-gruppe'); "
+                                             "return [...oben.querySelectorAll('a[data-nav]')].map(a => a.dataset.nav + ' ' + a.getAttribute('href') + ' ' + a.textContent.trim()); })()")
+            assert not [e for e in ergebnis[False] if "falldb" in e], f"im Modus «nur lesen» steht die Fall-DB in der Leiste: {ergebnis[False]}"
+            assert ergebnis[True][:3] == ["faelle #/ Fälle", "neu #/neu Neuer Fall", "falldb #/falldb Fall-DB"], ergebnis[True]
+            # Gegenprobe: ohne die Bedingung stünde der Eintrag auch im Modus «nur lesen»
+            ohne = teile.replace('if (zustand.bedienung) punkt("Fall-DB"', 'punkt("Fall-DB"')
+            assert ohne != teile
+            werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+            gegen = werten(f"window.BEDIENUNG = false; (() => {{\n{ohne}\nnavigation({{ fall: null, ansicht: 'faelle', arg: '' }}); "
+                           "return [...document.querySelectorAll('#nav a[data-nav]')].map(a => a.dataset.nav); })()")
+            assert "falldb" in gegen, gegen
+            # Das Formular setzt nur die Adresse: Wert und Typ, eine URL bleibt ein Teil der Adresse und kommt so zurück
+            werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
+            adresse = werten("window.BEDIENUNG = true; (() => {\n" + teile + "\ndocument.getElementById('mitte').innerHTML = "
+                             + json.dumps(falldb_seite.suche_form()) + "; falldbEinrichten(document.getElementById('mitte'));"
+                             "document.querySelector('[name=wert]').value = ' https://bsp.example/a/b?c=1 '; document.querySelector('[name=typ]').value = 'url';"
+                             "document.querySelector('form[data-falldb=suche]').requestSubmit(); const a = adresse(); return [location.hash, a.ansicht, a.teile, falldbAngaben(a)]; })()")
+            assert adresse[1:] == ["falldb", ["suche", "https://bsp.example/a/b?c=1", "url"], {"art": "suche", "wert": "https://bsp.example/a/b?c=1", "typ": "url"}], adresse
+        finally:
+            br.schliessen()
+
+
+@test("Oberfläche, Fall-DB: Nur die bedienbare Oberfläche zeigt sie, und nur dem Fenster mit dem Geheimnis (POST). Im Modus «nur lesen» sagt ihr Weg mit "
+      "403 ab, die Leiste hat keinen Eintrag, und keine lesende Ansicht zeigt Werte der Fall-DB. Stand, Fälle, Suche (ein Platzhalter wird nicht gesucht) "
+      "und Bezüge, Werte als Text, ohne CSV. Jede Suche und jeder Abruf von Bezügen steht im Zugriffsprotokoll db/zugriffe.jsonl, nie ein Geheimnis, und "
+      "es geht mit «Alles löschen». Ausgeschaltet: «⏻ ausgeschaltet», wie man sie einschaltet, nichts gelesen. Die Leiste in Chromium, wo einer da ist")
+def _():
+    from gateway import falldb
+    from tools import loeschen
+    from tools.ui import falldb_seite, fehlerbuch as ui_fehlerbuch
+    u = bedien_vorbereiten()
+    # Eine eigene bedienbare Oberfläche (so hängt der Test nicht davon ab, ob die gemeinsame der übrigen Tests noch läuft) und dieselbe im Modus
+    # «nur lesen», wie ein Agent sie startet
+    b = ui_bedienung.Bedienung(u["aussen"] / "ablage-falldb")
+    bedienbar = ui_server.starten(0, bedienung=b)
+    lesend = ui_server.starten(0)
+    for server_ in (bedienbar, lesend):
+        threading.Thread(target=server_.serve_forever, daemon=True).start()
+    port, lport = bedienbar.server_address[1], lesend.server_address[1]
+    marke = "falldb-marke-ab.example"
+
+    def post(angaben: dict) -> dict:
+        status, _k, inhalt = ui_anfrage(port, "/api/falldb", "POST", angaben, X_OSINT_Geheimnis=b.geheimnis)
+        assert status == 200, (status, inhalt[:300])
+        return json.loads(inhalt)
+    try:
+        with eigene_falldb("oberflaeche") as ordner:
+            db_fall("DBO-A-0001", [{"id": "I-01", "typ": "domain", "wert": marke, "bewertung": "boesartig"},
+                                   {"id": "I-02", "typ": "ip", "wert": "203.0.113.140", "bewertung": "verdaechtig", "rolle": "Server " + BOESE},
+                                   {"id": "I-03", "typ": "gruppe", "wert": "Gruppe " + BOESE, "bewertung": "unbekannt"}], titel="Titel " + BOESE + " zu [ORG_01]")
+            falldb.aufnehmen("DBO-A-0001")
+            plattform.baum_loeschen(PROJEKT / "faelle" / "DBO-A-0001")       # der andere Fall steht nur noch in der Fall-DB, wie ein abgeschlossener
+            db_fall("DBO-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.140"}], titel="Laufender Fall")
+            protokoll = falldb.zugriffsprotokoll()
+            # 1. Modus «nur lesen»: eine klare Absage, kein Weg zum Ändern, und keine lesende Ansicht nennt Werte der Fall-DB
+            status, _k, inhalt = ui_anfrage(lport, "/api/falldb")
+            assert status == 403 and json.loads(inhalt)["fehler"].startswith(falldb_seite.NUR_BEDIENBAR) and "Gateway" in json.loads(inhalt)["fehler"], (status, inhalt[:300])
+            assert ui_anfrage(lport, "/api/falldb", "POST", {"art": "suche", "wert": marke})[0] == 405
+            wege = ["/api/faelle", "/api/quellen", "/api/arbeitsplatz", "/api/begriffe", "/api/fehler", "/api/neu"] + \
+                   [f"/api/fall/DBO-B-0002/{a}" for a in ("kopf", "uebersicht", "akten", "freigaben", "rapport", "indikatoren", "belege", "rohdaten", "ergebnisse",
+                                                          "suche/203.0.113.140", "suche/DBO-A")]
+            for weg in wege:
+                text = ui_anfrage(lport, weg)[2].decode("utf-8", "replace")
+                assert marke not in text and "DBO-A-0001" not in text, f"{weg} zeigt Werte der Fall-DB"
+            # 2. Bedienbar, ohne Geheimnis: nur, wo sie zu sehen ist; ohne oder mit falschem Geheimnis kein Inhalt und kein Eintrag im Zugriffsprotokoll
+            status, _k, inhalt = ui_anfrage(port, "/api/falldb")
+            seite = json.loads(inhalt)
+            assert status == 200 and falldb_seite.OHNE_GEHEIMNIS in seite["html"] and marke not in seite["html"] and "DBO-A" not in seite["html"], seite
+            for geheimnis in ({}, {"X_OSINT_Geheimnis": "falsch"}):
+                status, _k, inhalt = ui_anfrage(port, "/api/falldb", "POST", {"art": "suche", "wert": marke}, **geheimnis)
+                assert status == 403 and marke.encode() not in inhalt, (status, inhalt[:200])
+            assert not protokoll.exists(), "eine abgewiesene Anfrage steht nicht im Zugriffsprotokoll"
+            # 3. Mit Geheimnis: Stand, Fälle (Platzhalter im Titel verdeckt), Werte als Text, ohne CSV, ohne gefüllten Knopf, Befehle am Terminal
+            d = post({})
+            h = d["html"]
+            assert d["titel"] == "Fall-DB" and "DBO-A-0001" in h and "zu [Platzhalter]" in h and "zu [ORG_01]" not in h, h[:400]
+            assert not verstoesse(h, "x") and "<script>" not in h and "&lt;script&gt;" in h, verstoesse(h, "x")
+            assert h.count("<table") == h.count("data-ohne-csv") >= 1 and 'href="#/falldb/bezuege/DBO-A-0001"' in h and 'class="haupt"' not in h
+            assert all(f"tools/db.py {befehl}" in h for befehl in ("aufnehmen", "entfernen", "neu-aufbauen", "misp")) and "Am Terminal" in h
+            assert not protokoll.exists(), "die Übersicht allein ist kein Zugriff auf einen Wert"
+            # 4. Suche: Treffer mit Stärke, anderem Fall und Wert dort, im Zugriffsprotokoll mit Zeit, Art, Typ, Wert, Zahl der Treffer
+            d = post({"art": "suche", "wert": "203.0.113.140"})
+            assert d["titel"] == "Suche · Fall-DB" and "data-falldb-ergebnis" in d["html"] and "DBO-A-0001" in d["html"] and ">stark<" in d["html"]
+            assert "Rolle dort" not in d["html"] and "Server" not in d["html"], "die Rolle eines anderen Falls steht nur bei einem Treffer im Volltext da"
+            zeilen = jsonl_lesen(protokoll)
+            assert [(z["art"], z["typ"], z["wert"], z["treffer"], z["ergebnis"], z["weg"]) for z in zeilen] == [("suche", None, "203.0.113.140", 1, "ok", "Oberfläche")], zeilen
+            assert set(zeilen[0]) == {"zeit", "art", "weg", "typ", "wert", "treffer", "ergebnis"} and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", zeilen[0]["zeit"]), zeilen[0]
+            d = post({"art": "suche", "wert": "Gruppe", "typ": "gruppe"})
+            assert "Gruppe" in d["html"] and "<script>" not in d["html"] and "&lt;script&gt;" in d["html"] and not verstoesse(d["html"], "x")
+            assert jsonl_lesen(protokoll)[-1]["typ"] == "gruppe"
+            # 5. Ein Platzhalter wird nicht gesucht: Meldung, im Zugriffsprotokoll nur «[Platzhalter]»
+            d = post({"art": "suche", "wert": "[ORG_01]"})
+            assert "data-falldb-absage" in d["html"] and "Platzhalter" in d["html"] and "data-falldb-ergebnis" not in d["html"]
+            z = jsonl_lesen(protokoll)[-1]
+            assert (z["wert"], z["ergebnis"], z["grund"], z["treffer"]) == ("[Platzhalter]", "abgelehnt", "Platzhalter", 0) and "ORG_01" not in lesen(protokoll), z
+            # 6. Bezüge eines Falls: Tabelle mit diesem und dem anderen Fall, im Zugriffsprotokoll mit Fall-ID und Zahl
+            d = post({"art": "bezuege", "fall": "DBO-B-0002"})
+            assert d["titel"].startswith("Bezüge · DBO-B-0002") and "DBO-A-0001" in d["html"] and "I-01" in d["html"] and "Laufender" not in d["html"]
+            z = jsonl_lesen(protokoll)[-1]
+            assert (z["art"], z["fall"], z["treffer"], z["ergebnis"]) == ("bezuege", "DBO-B-0002", 1, "ok") and "wert" not in z, z
+            post({"art": "bezuege", "fall": "../../etc/passwd"})
+            z = jsonl_lesen(protokoll)[-1]
+            assert (z["fall"], z["ergebnis"]) == ("(keine gültige Fall-ID)", "abgelehnt"), z
+            # 7. Nie ein Geheimnis: das Geheimnis der Oberfläche und ein Schlüssel, versehentlich ins Feld kopiert, stehen nur mit ihrem Namen da
+            schluessel = "-".join(("ERFUNDEN", "AB", "ZUGRIFF", "0001"))
+            alt = os.environ.get("SHODAN_API_KEY")
+            os.environ["SHODAN_API_KEY"] = schluessel
+            ui_fehlerbuch._GEMERKT["zeit"] = 0.0        # die gemerkten Werte der Schlüssel neu lesen
+            try:
+                post({"art": "suche", "wert": b.geheimnis})
+                post({"art": "suche", "wert": "x " + schluessel})
+                post({"art": "bezuege", "fall": schluessel})
+            finally:
+                os.environ.pop("SHODAN_API_KEY", None)
+                if alt is not None:
+                    os.environ["SHODAN_API_KEY"] = alt
+                ui_fehlerbuch._GEMERKT["zeit"] = 0.0
+            text = lesen(protokoll)
+            assert b.geheimnis not in text and schluessel not in text and "‹SHODAN_API_KEY›" in text, text[-600:]
+            # Das Geheimnis selbst sieht zufällig aus und kann wie ein Platzhalter wirken (dann steht «[Platzhalter]» da): Die Ersetzung allein geprüft
+            assert falldb_seite._geheimnisse_weg("a " + b.geheimnis + " b", b.geheimnis) == "a ‹Geheimnis der Oberfläche› b"
+            assert len(jsonl_lesen(protokoll)) == 8 and all(z["art"] in ("suche", "bezuege") for z in jsonl_lesen(protokoll))
+            # 8. Ausgeschaltet: der Zustand, wie man sie einschaltet, nichts gelesen, nichts ins Zugriffsprotokoll
+            vorher = lesen(protokoll)
+            with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+                d = post({"art": "suche", "wert": "203.0.113.140"})
+            assert zugriffe == [], zugriffe[:6]
+            assert "⏻ ausgeschaltet" in d["html"] and "OSINT_FALL_DB=an" in d["html"] and "tools/db.py entfernen" in d["html"] and "DBO-A-0001" not in d["html"]
+            assert lesen(protokoll) == vorher and d["titel"] == "Fall-DB"
+        # 9. Das Zugriffsprotokoll liegt in der Fall-DB (db/) und geht mit ihr in die Sicherung von «Alles löschen» und «Vollständig deinstallieren»
+        probe = PROJEKT / "db" / "zugriffe.jsonl"
+        assert falldb.zugriffsprotokoll().resolve() == probe.resolve(), falldb.zugriffsprotokoll()
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text("{}\n", encoding="utf-8")
+        try:
+            assert probe in loeschen.zu_sichern(PROJEKT), "das Zugriffsprotokoll fehlt in der Sicherung"
+        finally:
+            probe.unlink()
+        # 10. Das Skript: Eintrag «Fall-DB» nur bedienbar, Inhalt nur per POST mit dem Geheimnis. Die Leiste in Chromium
+        app = lesen(REPO / "tools" / "ui" / "app.js")
+        assert 'if (zustand.bedienung) punkt("Fall-DB", "#/falldb", "falldb", "falldb", oben);' in app
+        assert 'bedienbar() && !a.fall && a.ansicht === "falldb" ? await senden("/api/falldb", falldbAngaben(a))' in app
+        falldb_leiste_im_browser(app)
+    finally:
+        for server_ in (bedienbar, lesend):
+            server_.shutdown()
+            server_.server_close()
 
 
 # --------------------------------------------------------------------------- Ausgabe

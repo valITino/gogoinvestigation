@@ -16,10 +16,12 @@ Fällen» im Rapport, nie ein Vergleich von Platzhaltern, Export im MISP-Format.
 | `db/faelle/<Fall-ID>.json` | Die Quelle. Je Fall: Fall-ID, Titel, Eröffnung, Zeitpunkt der Aufnahme, ob der Rapport geprüft oder ein Entwurf war, und die Indikatoren mit Typ, Wert wie im Fall, normalisiertem Wert, Bewertung, Rolle und Belegen des Falls. Bei einer IP dazu das Netz und, wenn im Fall belegt, das AS mit seinem Beleg. Was ausgelassen wurde, steht nur als Zahl je Grund da. |
 | `db/index.sqlite` | Der Suchindex, gebaut aus den JSON-Dateien (Python `sqlite3`, keine neue Abhängigkeit). Volltext über FTS5 mit Trigrammen, wo SQLite es kann. Sonst sucht ein Rückfall mit `LIKE` und findet dasselbe (Selbsttest). Er lässt sich jederzeit neu aufbauen. |
 | `db/misp/<Fall-ID>.json` | Ausgabe von `tools/db.py misp`, wenn kein anderes Ziel genannt ist. Geht mit dem Fall: Wer ihn aus der Fall-DB nimmt oder löscht, nimmt auch diese Datei weg. Ein Export an einen selbst gewählten Ort (`--nach`) bleibt. |
+| `db/zugriffe.jsonl` | Das Zugriffsprotokoll der Oberfläche (seit dem 01.12.2026): je Suche und je Abruf von Bezügen in der Ansicht «Fall-DB» eine Zeile (JSON Lines: eine Zeile, ein Eintrag). Siehe «In der Oberfläche». |
 
 `db/` steht in `.gitignore` und bleibt auf dem Rechner wie die Fallakten. «Alles löschen» und «Vollständig deinstallieren»
-(`tools/loeschen.py`, in der Oberfläche auf der Seite «Arbeitsplatz») sichern `db/` mit den Fallakten und löschen es danach.
-Die Rückfragen und der Plan in der Oberfläche nennen die Fall-DB dabei ausdrücklich.
+(`tools/loeschen.py`, in der Oberfläche auf der Seite «Arbeitsplatz») sichern `db/` mit den Fallakten und löschen es danach,
+mit allem darin, auch dem Zugriffsprotokoll (ein Selbsttest prüft das). Die Rückfragen und der Plan in der Oberfläche nennen die
+Fall-DB dabei ausdrücklich.
 
 ## Was hineinkommt und was nie
 
@@ -126,7 +128,9 @@ bringt ihn in Ordnung.
 Abschnitt 7 enthält «Bezüge zu anderen Fällen», gelesen aus der Rohdatei der jüngsten Auswertung von `fall_bezuege`: Stärke,
 Indikator, anderer Fall, Wert und Bewertung dort, Art des Bezugs, eine Erklärung in einfachen Worten und der Beleg. Frühere
 Abgleiche und einzelne Suchen stehen darunter. Ohne Treffer steht «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht
-abgeglichen».
+abgeglichen». Ist die Fall-DB ausgeschaltet (siehe «Ausschalten»), steht ohne Abgleich «Fall-DB ausgeschaltet», mit dem Satz, dass
+das eine Einstellung des Arbeitsplatzes ist und kein Mangel der Ermittlung. Liegt ein Abgleich von vorher in der Fallakte, steht er
+da, mit dem Vermerk, dass die Fall-DB inzwischen ausgeschaltet ist.
 
 Prüfregeln von `tools/rapport.py`:
 
@@ -186,8 +190,100 @@ python3 tools/db.py bezuege <Fall-ID>                  Bezüge eines Falls, ohne
 python3 tools/db.py misp <Fall-ID> [--nach DATEI] [--tlp amber]   der Fall als MISP-Ereignis
 ```
 
-Die Funktionen in `tools/db.py` (`stand`, `suchen`, `bezuege`, `misp`, `aufnehmen`, `neu_aufbauen`, `liste`) geben Daten zurück,
-ohne zu drucken. Eine Ansicht der Oberfläche kann sie direkt nutzen. Die Suche in der Oberfläche folgt in einem eigenen Paket.
+Die Funktionen in `tools/db.py` (`stand`, `suchen`, `bezuege`, `misp`, `aufnehmen`, `neu_aufbauen`, `liste`, `uebersicht`) geben
+Daten zurück, ohne zu drucken. Die Ansicht «Fall-DB» der bedienbaren Oberfläche nutzt `stand`, `suchen`, `bezuege` und `uebersicht`
+(seit dem 01.12.2026, Abschnitt «In der Oberfläche»).
+
+## In der Oberfläche
+
+Die bedienbare Oberfläche hat seit dem 01.12.2026 die Ansicht «Fall-DB» (`#/falldb`, in der Leiste unter «Fälle» und «Neuer
+Fall»). Sie liest nur:
+
+- **Stand**: wie viele Fälle und Indikatoren die Fall-DB hat, wann zuletzt ein Fall aufgenommen wurde, ob der Index bereit ist
+  und ob er mit FTS5 sucht (Volltext, die Suchfunktion von SQLite) oder mit dem Rückfall. Dateien, die nicht lesbar sind, stehen
+  mit Namen da.
+- **Fälle in der Fall-DB**: Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Zeit der Aufnahme, ob der Rapport geprüft oder ein
+  Entwurf war, Zahl der Indikatoren. Die zuletzt aufgenommenen 500, die übrigen findet die Suche. Ein Klick auf eine Zeile zeigt
+  die Bezüge des Falls.
+- **Wert suchen**: ein Wert, auf Wunsch mit Typ (wie `tools/db.py suchen`). Ein Platzhalter wird nicht gesucht: Die Seite sagt es.
+  Ebenso eine interne Adresse.
+- **Bezüge eines Falls**: eine Fall-ID (wie `tools/db.py bezuege`). Verglichen wird der Fall, wie seine Fallakte jetzt ist, mit
+  allen anderen. Gibt es die Fallakte nicht mehr, gilt sein Eintrag in der Fall-DB.
+- **Am Terminal**: die Befehle zum Aufnehmen, Herausnehmen, zum Neuaufbau und zum MISP-Export. Diese Schritte gibt es nur dort.
+
+Treffer und Bezüge stehen wie im Rapport: Stärke und Art des Bezugs, der Indikator dieses Falls, der andere Fall, Wert und
+Bewertung dort. Werte, Titel und Rollen anderer Fälle sind Fremdinhalt: Sie stehen als Text da, nie als HTML und nie als Verweis.
+Die Tabellen bieten kein CSV an (eine CSV-Datei ist eine Tabelle als Textdatei): Was die Fall-DB verlässt, verlässt sie am Terminal.
+Was die Seite zeigt, steht in keiner Fallakte. Für den Rapport gleicht weiter das Gateway ab, mit Beleg.
+
+**Nur bedienbar.** Ein Agent darf die Oberfläche nur im Modus «nur lesen» starten, und die Fall-DB befragt er nur über das Gateway,
+mit Beleg (`.claude/settings.json` verbietet ihm `db/` und `tools/db.py`). Die Ansicht darf das nicht umgehen. Deshalb:
+
+- Im Modus «nur lesen» gibt es sie nicht. Die Leiste hat keinen Eintrag, und der Weg `GET /api/falldb` antwortet mit HTTP 403 und
+  «Die Fall-DB zeigt nur die bedienbare Oberfläche.». Keine lesende Ansicht zeigt Werte aus der Fall-DB. Der Rapport zeigt
+  «Bezüge zu anderen Fällen» wie bisher aus der Rohdatei seines eigenen Falls. `tools/oberflaeche.py --selbstpruefung` prüft die
+  Absage.
+- In der bedienbaren Oberfläche gibt der Server den Inhalt nur per POST und nur gegen das Geheimnis des Starts heraus
+  (`POST /api/falldb`), wie den Akten-Eingang und das Fehlerprotokoll. Ein Fenster ohne das Geheimnis sieht nur, wo die Fall-DB zu
+  sehen ist.
+
+**Zugriffsprotokoll.** Jede Suche und jeder Abruf von Bezügen in dieser Ansicht kommt als Zeile nach `db/zugriffe.jsonl`, auch eine
+Absage (Platzhalter, ungültige Fall-ID). Darin stehen: Zeit, Art (`suche` oder `bezuege`), Weg (`Oberfläche`), Typ, gesuchter Wert
+oder Fall-ID, Zahl der Treffer, Ergebnis (`ok` oder `abgelehnt` mit Grund). Beispiel:
+
+```
+{"zeit": "2026-12-01T10:15:07+01:00", "art": "suche", "weg": "Oberfläche", "typ": null, "wert": "203.0.113.45", "treffer": 3, "ergebnis": "ok"}
+{"zeit": "2026-12-01T10:16:40+01:00", "art": "bezuege", "weg": "Oberfläche", "fall": "2026-0117", "treffer": 4, "ergebnis": "ok"}
+```
+
+Nie darin: ein Platzhalter (er steht als «[Platzhalter]» da), das Geheimnis der Oberfläche und der Wert eines Schlüssels (beide nur
+mit ihrem Namen, etwa «‹SHODAN_API_KEY›», wenn jemand einen Schlüssel ins Suchfeld kopiert hat), eine Eingabe, die keine Fall-ID
+ist (sie steht als «(keine gültige Fall-ID)» da). Die Übersicht allein ist kein Zugriff auf einen Wert und kommt nicht hinein. Die
+Datei gehört zur Fall-DB: «Alles löschen» und «Vollständig deinstallieren» sichern und löschen sie mit `db/`. Wer die Fall-DB am
+Terminal befragt (`tools/db.py suchen`, `bezuege`), kommt nicht hinein, ebenso wenig das Gateway: Dessen Abgleiche stehen mit Beleg
+im Protokoll der Fallakte. Ob das Zugriffsprotokoll so bleibt, wie lange es aufbewahrt wird und ob auch das Terminal hineinschreibt,
+entscheidet der Eigentümer (Abschnitt «Offene Entscheide»).
+
+## Ausschalten
+
+Der Schalter `OSINT_FALL_DB` in der Schlüsseldatei `.env` schaltet die Fall-DB des Arbeitsplatzes aus (seit dem 01.12.2026). Ohne
+Eintrag ist sie an. Die Vorlage `.env.example` erklärt ihn, mit der Zeile auskommentiert.
+
+```
+OSINT_FALL_DB=aus
+```
+
+Ein anderer Wert als `an`, `ein`, `ja`, `1`, `true`, `on` (an) oder `aus`, `nein`, `0`, `false`, `off` (aus) gilt als aus: Wer den
+Schalter setzt, wollte die Vorgabe ändern, und im Zweifel wird nichts über Fälle hinweg verglichen. Ausgeschaltet gilt:
+
+| Wo | Was geschieht |
+|---|---|
+| `tools/rapport.py` | nimmt den Fall nicht auf und sagt es in der Ausgabe («Fall-DB: ausgeschaltet …»). Der Abschnitt «Bezüge zu anderen Fällen» sagt «Fall-DB ausgeschaltet». |
+| `fall_bezuege`, `fall_suche` | führen nichts aus und sagen weshalb, wie bei einer ausgeschalteten Quelle: Ergebnis `nicht_ausgefuehrt` mit dem Grund, kein Eintrag im Protokoll der Fallakte. Den Aufruf und die Absage hält der Sitzungs-Hook fest, das Ermittlungsprotokoll führt sie unter «nicht ausgeführt». |
+| `fall_status` | nennt unter `fall_db` den Zustand «aus» und sagt dem Team, was zu tun ist: kein Abgleich, kein Mangel, im Plan vermerken. |
+| `tools/db.py` | `stand` sagt «aus». `aufnehmen`, `suchen`, `bezuege`, `neu-aufbauen` und `misp` tun nichts und sagen, wie man einschaltet. `entfernen` geht weiter: Daten entfernen ist immer erlaubt. |
+| Oberfläche | Die Ansicht «Fall-DB» zeigt «⏻ ausgeschaltet» und wie man die Fall-DB einschaltet. |
+| Skills | `ermittlung` und `ermittlungsstandard` kennen den Fall: kein Abgleich, kein Mangel daraus, Vermerk im Plan, kein anderer Weg. |
+
+Was unter `db/` liegt, bleibt liegen und wird nicht gelesen, auch nicht für die Prüfregel im Rapport (ein Selbsttest überwacht jeden
+Zugriff auf den Ordner). Nur `entfernen` greift auf `db/` zu: Es löscht die Datei des Falls, seinen MISP-Export und den Suchindex,
+ohne die übrigen Fälle zu lesen (der Index enthielte den Fall noch). Nach dem Einschalten baut der nächste Zugriff den Index aus den
+JSON-Dateien neu.
+
+Die Prüfregeln von `tools/rapport.py` zu Bezügen gelten weiter: Ein Befund, der in Worten einen Bezug zu einem anderen Fall nennt,
+braucht den Beleg eines Abgleichs, ebenso einer, der eine Fall-ID aus einem Abgleich der Fallakte nennt. Ausgeschaltet kennt die
+Regel nur die Fall-IDs aus den Abgleichen der Fallakte. Eine Fall-ID, die nur `db/` kennt, ergibt deshalb einen Hinweis statt eines
+Mangels («Stammt die Angabe aus dem Eingangsdokument, die Fundstelle nennen»): Woher sollte sie sonst stammen, wenn kein Abgleich
+möglich war?
+
+Wann der Schalter wirkt: Das Gateway liest `.env` beim Start. Für eine Ermittlung gilt er also ab ihrem nächsten Start oder
+Fortsetzen, wie die Schalter der Quellen. `tools/rapport.py`, `tools/db.py` und die Oberfläche lesen ihn bei jedem Aufruf. Der
+Musterfall zeigt den Abgleich immer, auch bei ausgeschalteter Fall-DB: Er hat seine eigene, vorübergehende Fall-DB und berührt `db/`
+nie. Die Selbsttests laufen ohne den Schalter des Arbeitsplatzes.
+
+Die Einrichtung (`./setup.sh`, Menü «Einstellungen ändern») bietet den Schalter nicht an: Sie bietet auch keinen der anderen Schalter
+an (`OSINT_SCHUTZ`, `OSINT_QUELLEN_AUS`, `OSINT_STAND_PRUEFEN`), nur Modelle, Schlüssel, Proxy und Dienste. Gesetzt wird er in
+`.env`, von Hand.
 
 ## Export im MISP-Format
 
@@ -242,3 +338,20 @@ nicht: Er bleibt bei Attributen, wie verlangt.
 - Ob ein Indikator zur Täter- oder Geschädigtenseite gehört, entscheidet die Markierung in der Extraktion. Fehlt sie, kommt ein Wert
   der Geschädigten hinein.
 - Ein schwacher Bezug über ein AS grosser Anbieter (Cloud, Hosting) trifft viele Unbeteiligte. Er steht deshalb nur als Hinweis da.
+- Die Ansicht «Fall-DB» zeigt höchstens die 500 zuletzt aufgenommenen Fälle in der Liste. Die übrigen findet die Suche.
+- Das Zugriffsprotokoll wächst ohne Grenze: Es wird weder gekürzt noch rotiert, bis der Eigentümer über die Aufbewahrung entscheidet.
+- Wird ein Fall aus der Fall-DB genommen, bleiben die Zeilen des Zugriffsprotokolls, die seine Fall-ID oder einen seiner Werte nennen.
+
+## Offene Entscheide des Eigentümers
+
+Nicht umgesetzt, weil sie dem Eigentümer gehören:
+
+1. **Aufbewahrung.** Ob Fälle nach einer Frist von selbst aus der Fall-DB fallen, nach welcher Frist und auf welcher
+   Rechtsgrundlage. Heute bleibt ein Fall, bis ihn jemand herausnimmt (`tools/db.py entfernen`) oder seine Fallakte löscht.
+2. **MISP-UUID.** Welche UUID der eigenen Organisation im Export steht (`OSINT_MISP_ORG_UUID`). Heute eine feste UUID, abgeleitet
+   aus dem Namen «OSINT-Arbeitsplatz»: Für eine echte MISP-Instanz gehört die eigene hinein.
+3. **Zugriffsprotokoll.** Umgesetzt mit Zeit, Art, Weg, Typ, gesuchtem Wert oder Fall-ID, Zahl der Treffer und Ergebnis.
+   Empfehlung: so behalten, denn ohne den gesuchten Wert sagt das Protokoll nicht, wonach gesucht wurde. Zu entscheiden bleibt,
+   wie lange es aufbewahrt wird (dieselbe Frist wie die Fall-DB liegt nahe), ob beim Herausnehmen eines Falls seine Zeilen
+   mitgehen, ob auch `tools/db.py suchen` und `bezuege` am Terminal hineinschreiben, und ob der Name des Sachbearbeiters dazukommt
+   (die Oberfläche kennt ihn heute nicht).

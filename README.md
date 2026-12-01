@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 220 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 223 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -498,8 +498,9 @@ Datum in [docs/QUELLEN.md, «Schlüssel und Kontingente»](docs/QUELLEN.md#schl�
 
 Weitere Einstellungen in `.env`: `OSINT_PROXY` (alle Abfragen über einen Proxy leiten, damit sie nicht auf eure
 Adresse zurückführen), `OSINT_ZEITZONE`, `OSINT_USER_AGENT`, `OSINT_MYTHOS`, `OSINT_RIPESTAT_APP`, `OSINT_LISTEN`, `OSINT_STAND_PRUEFEN`
-(mit `0` fragen Oberfläche und Prüfung nicht beim Git-Server nach einer neueren Fassung), und für eigene Instanzen der
-Block-Explorer `KRYPTO_BITCOIN_API`, `KRYPTO_ETHEREUM_API` (je Kette), `KRYPTO_TRON_API`.
+(mit `0` fragen Oberfläche und Prüfung nicht beim Git-Server nach einer neueren Fassung), `OSINT_FALL_DB` (mit `aus` ist
+die [Fall-DB](#fall-db-bezüge-zwischen-fällen) ausgeschaltet: kein Aufnehmen, kein Abgleich, keine Suche; ohne Eintrag ist sie an),
+und für eigene Instanzen der Block-Explorer `KRYPTO_BITCOIN_API`, `KRYPTO_ETHEREUM_API` (je Kette), `KRYPTO_TRON_API`.
 
 **Quellen ausschalten.** `OSINT_QUELLEN_AUS` nennt die Quellen, die an diesem Arbeitsplatz nicht gefragt werden sollen:
 ihre Namen aus der Tabelle, durch Komma getrennt. Die Oberfläche setzt den Eintrag auf der Seite «Quellen». Das Gateway
@@ -894,6 +895,11 @@ Browserfenster bedienen, das sich dabei öffnet. Der Ablauf:
 ![Fehlerprotokoll: Zahlen, kopieren und speichern, Einträge mit Einzelheiten](docs/bilder/oberflaeche-fehlerprotokoll.png)
 
 *Das Bild zeigt den Stand vor dem Umbau.*
+
+- **Fall-DB.** Die Seite «Fall-DB» (in der Leiste oben) zeigt, was im Gedächtnis des Arbeitsplatzes liegt, und sucht darin:
+  ob ein Wert schon in einem anderen Fall vorkam, welche Bezüge ein Fall zu allen anderen hat. Sie liest nur, gibt es nur in
+  der bedienbaren Oberfläche, und jede Suche steht im Zugriffsprotokoll `db/zugriffe.jsonl` (siehe
+  [Fall-DB](#fall-db-bezüge-zwischen-fällen)).
 
 - **Arbeitsplatz löschen.** Auf der Seite «Arbeitsplatz», eingeklappt: entfernt den Arbeitsplatz von diesem Rechner. Der
   Abschnitt zeigt zuerst, was gelöscht würde und was bleibt. Fallakten, Sitzungsprotokolle und Fall-DB werden vorher in ein Archiv
@@ -1446,6 +1452,18 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   Terminal), `neu-aufbauen` und `misp <Fall-ID>`: der Fall als Ereignis im MISP-Format (Verteilung nur eigene Organisation, TLP als
   Tag, Vorgabe amber), damit sich später eine MISP-Instanz füttern lässt. Agenten ist `tools/db.py` verboten, ebenso Lesen und
   Schreiben unter `db/`.
+- **In der Oberfläche** (seit dem 01.12.2026). Die bedienbare Oberfläche hat die Seite «Fall-DB»: Stand, die Fälle darin, die
+  Suche nach einem Wert und die Bezüge eines Falls, nur lesend. Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export bleiben am
+  Terminal. Im Modus «nur lesen» gibt es die Seite nicht (der Weg antwortet mit 403): So startet ein Agent die Oberfläche, und
+  die Fall-DB befragt er nur über das Gateway, mit Beleg. Jede Suche und jeder Abruf von Bezügen kommt als Zeile in das
+  Zugriffsprotokoll `db/zugriffe.jsonl` (Zeit, Art, Typ, gesuchter Wert oder Fall-ID, Zahl der Treffer), nie ein Platzhalter und
+  nie ein Geheimnis. Es geht mit «Alles löschen» und «Vollständig deinstallieren» wie der Rest von `db/`.
+- **Ausschalten.** `OSINT_FALL_DB=aus` in `.env`: Dann nimmt der Rapport keinen Fall auf und sagt es, `fall_bezuege` und
+  `fall_suche` führen nichts aus und sagen weshalb (ohne Eintrag im Protokoll), `fall_status` nennt «aus», der Rapport sagt im
+  Abschnitt «Bezüge zu anderen Fällen» «Fall-DB ausgeschaltet», `tools/db.py stand` sagt «aus», und die Oberfläche zeigt, wie
+  man sie einschaltet. Was unter `db/` liegt, bleibt liegen und wird nicht gelesen. Herausnehmen geht weiter. Kein Abgleich ist
+  dann kein Mangel der Ermittlung. Offen für den Eigentümer: eine Frist, nach der Fälle aus der Fall-DB fallen, die UUID der
+  eigenen Organisation im MISP-Export, Aufbewahrung und Umfang des Zugriffsprotokolls ([docs/FALL_DB.md](docs/FALL_DB.md)).
 
 ## Quellen
 
@@ -1584,6 +1602,7 @@ Was ihr wissen müsst:
 | Die Ermittlung meldet eine Angabe im Klartext | Im Dokument steht noch eine geschützte Angabe | Unter «Akten»: Dokument wählen, «Gewählte nachbessern», auf dem lokalen Bildschirm ersetzen, wieder aufnehmen |
 | In der Oberfläche steht «abgebrochen», «Das hat nicht geklappt» oder eine Zahl neben «Fehlerprotokoll» | Eine Ermittlung, eine Ansicht oder ein Werkzeug ist gescheitert | Seite «Fehlerprotokoll» öffnen: Der Eintrag nennt Zeit, Bereich und Wortlaut. Für eine Rückfrage: «Alles kopieren» oder «Als Datei speichern», vor dem Weitergeben durchsehen |
 | Ein Werkzeug meldet «… ist an diesem Arbeitsplatz ausgeschaltet», oder `pruefen.py` führt eine Quelle als «ausgeschaltet» | Die Quelle steht in `OSINT_QUELLEN_AUS` | Oberfläche, Seite «Quellen»: «Einschalten». Es gilt für Ermittlungen, die danach starten oder fortgesetzt werden |
+| «Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet», im Rapport «Fall-DB ausgeschaltet» | In `.env` steht `OSINT_FALL_DB=aus` (oder ein Wert, der weder an noch aus heisst) | Die Zeile entfernen oder `OSINT_FALL_DB=an` setzen. Für eine Ermittlung gilt es ab ihrem nächsten Start oder Fortsetzen. Einen Fall, der in dieser Zeit fertig wurde, nimmt `python3 tools/db.py aufnehmen <Fall-ID>` nachträglich auf |
 | Auf der Seite «Quellen» fehlt bei einer Quelle das Feld für den Schlüssel, es steht «aus der Umgebung des Terminals» | Der Schlüssel ist im Terminal als Umgebungsvariable gesetzt und gilt vor `.env` | Die Variable im Terminal entfernen und die Oberfläche neu starten, oder den Schlüssel dort ändern, wo er gesetzt wird |
 | Ein neu eingetragener Schlüssel wirkt in der laufenden Ermittlung nicht | Das Gateway liest Schlüssel und Schalter bei seinem Start | Die Ermittlung anhalten und fortsetzen, oder die nächste starten |
 | «Alles löschen» bricht ab mit «Während der Sicherung hat sich … verändert» | Eine Sitzung von Claude Code schreibt noch in eine Fallakte | Die Sitzung beenden (`/exit` oder «Anhalten» in der Oberfläche) und noch einmal versuchen. Gelöscht wurde nichts |
@@ -1640,7 +1659,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 220 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 223 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2786,6 +2805,46 @@ PowerShell 7:
   Testabfrage. Im Druckbild ohne das Ereignis «beforeprint» bleiben die Aufklapper zu; dass der Druck sie öffnet, steht im
   Skript (laut Code, nicht im Druckdialog gesehen). Der Speicher des Fensters in Firefox und Safari, ein Bildschirmleser,
   Windows und macOS.
+- Paket AB (gebaut am 01.12.2026): die Fall-DB in der Oberfläche und der Schalter `OSINT_FALL_DB`. Die bedienbare Oberfläche
+  hat die Seite «Fall-DB» (`#/falldb`, `tools/ui/falldb_seite.py`): Stand, die Fälle darin, die Suche nach einem Wert und die
+  Bezüge eines Falls, nur lesend, ohne CSV, die Befehle zum Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export unter «Am
+  Terminal». Im Modus «nur lesen» fehlt der Eintrag in der Leiste, und `GET /api/falldb` antwortet mit 403 «Die Fall-DB zeigt
+  nur die bedienbare Oberfläche.» (auch `tools/oberflaeche.py --selbstpruefung` prüft das). Bedienbar gibt der Server den
+  Inhalt nur per POST und gegen das Geheimnis heraus. Jede Suche und jeder Abruf von Bezügen kommt ins Zugriffsprotokoll
+  `db/zugriffe.jsonl` (Zeit, Art, Weg, Typ, Wert oder Fall-ID, Zahl der Treffer, Ergebnis), ein Platzhalter nur als
+  «[Platzhalter]», ein Schlüssel und das Geheimnis der Oberfläche nur mit ihrem Namen. `OSINT_FALL_DB=aus` schaltet die Fall-DB
+  aus: Der Rapport nimmt nicht auf und sagt es, `fall_bezuege` und `fall_suche` führen nichts aus und sagen weshalb (ohne
+  Eintrag im Protokoll, wie bei einer ausgeschalteten Quelle), `fall_status` nennt «aus», der Abschnitt «Bezüge zu anderen
+  Fällen» sagt «Fall-DB ausgeschaltet», `tools/db.py stand` sagt «aus», aufnehmen, suchen, bezuege, neu-aufbauen und misp
+  verweigern mit Hinweis, entfernen geht weiter. Unter `db/` wird dann nichts gelesen. Die Skills `ermittlung` und
+  `ermittlungsstandard` kennen den Fall. Dazu behoben: Der Selbsttest «Bedienung, Akten-Eingang» verglich den gemeinsamen
+  Ordner für Zwischendateien des Systems vor und nach dem Test und wurde rot, wenn gleichzeitig ein anderer Oberflächenserver
+  dort einen Ordner `osint-oberflaeche-*` anlegte (so beim Bau von B4 aufgefallen, hier mit einem selbst angelegten fremden Ordner
+  nachgestellt). Jetzt legt die Oberfläche ihre Zwischendateien
+  in diesem Test in einem eigenen Ordner an; der Test prüft, dass sie ihn benutzt und leer zurücklässt, und legt selbst einen
+  fremden Ordner in den gemeinsamen, der ihn nicht mehr stört. Drei neue Selbsttests gelten dem Paket, einer davon mit der
+  Leiste in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, am Musterfall und an erfundenen Fällen mit Werten aus
+  den Bereichen für Dokumentation und `example.com`; die bedienbare Seite als Antworten aus `tools/ui/falldb_seite.py`, vom
+  Browser über ein ersetztes `senden` eingesetzt, jede Anfrage ausser GET und HEAD abgebrochen): 223 Selbsttests bestanden,
+  ebenso im vollen Chromium mit den Schriften der CI. 32 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot,
+  ohne Rücknahme alle Tests grün. Darunter: die Akten-Eingang-Prüfung mit dem alten Vergleich, rot durch den fremden Ordner.
+  Bilder vorher und nachher, hell und dunkel, bei 1440 und 700 px: die Leiste bedienbar (vorher ohne, nachher mit «Fall-DB»
+  unter «Neuer Fall»), `#/falldb` bedienbar (vorher die Liste der Fälle, im Bild ohne Meldung, nachher Stand, Suche mit Treffern, Volltext, ohne
+  Treffer, Platzhalter abgelehnt, Bezüge, unbekannter Fall, leer, ausgeschaltet, unbekannter Wert), ohne Geheimnis und im
+  Modus «nur lesen» (vorher die Liste der Fälle, nachher die Absage), dazu der Druck und der Abschnitt «Bezüge zu anderen
+  Fällen» im Rapport (vorher «Nicht abgeglichen», nachher «Fall-DB ausgeschaltet»). In den zehn Zuständen der Seite, je
+  hell und dunkel, 1440 und 700 px: kein Querüberlauf, keine Kennung über zwei Zeilen, höchstens ein gefüllter Knopf (keiner),
+  kein Knopf «CSV», jede Zustandsmarke mit Zeichen; mit Tab 828 Ziele, jedes mit sichtbarem Rahmen, im Fenster, unter nichts.
+  Bei 700 px rollt die Tabelle der Bezüge für sich seitlich. Die lesenden Ansichten bei 1440 und 700 px (je 231; vor dem
+  Paket bei 1440 px ebenso 231, bei 700 px nicht gezählt): kein Querüberlauf, keine Kennung über mehr als eine Zeile; mit Tab 1'566 und 1'302 Ziele ohne Mangel. Der Musterfall
+  blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst: gesucht und abgerufen wurde nur nachgestellt (Selbsttest gegen den
+  echten Server mit Geheimnis, Bilder mit Attrappen). Eine Fall-DB mit mehr als drei erfundenen Fällen in der Oberfläche
+  (die Liste zeigt höchstens 500). Ob ein Wechsel des Schalters eine laufende Ermittlung sofort erreicht: Zugesagt ist nur
+  der nächste Start oder das Fortsetzen. Das Gateway über echtes MCP-stdio mit `OSINT_FALL_DB=aus` in `.env` (geprüft sind die
+  Funktionen im selben Prozess). Ein echtes Claude Code, das den Fall «aus» nach den Skills behandelt. Ein Bildschirmleser,
+  Firefox und Safari, Windows und macOS.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

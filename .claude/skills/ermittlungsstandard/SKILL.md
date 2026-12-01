@@ -177,6 +177,11 @@ So liest du einen Bezug:
 - Vom anderen Fall erfährst du nur Fall-ID, Titel, Datum der Aufnahme, Typ, Wert und Bewertung dort. Mehr gibt es nicht und
   wird nicht gesucht: Die Akte des anderen Falls liest du nicht.
 - «Keine Bezüge» ist ein Ergebnis und gehört mit dem Beleg in die Meldung.
+- Die Fall-DB kann ausgeschaltet sein (`fall_status`: `fall_db.zustand` «aus», Einstellung `OSINT_FALL_DB=aus`). Dann führen
+  `fall_bezuege` und `fall_suche` nichts aus, sagen weshalb und hinterlassen keinen Beleg. Du rufst sie nicht noch einmal auf und
+  suchst auf keinem anderen Weg. Kein Abgleich ist dann kein Mangel: In der Befundmeldung steht unter «Bezüge zu anderen Fällen»
+  «Fall-DB ausgeschaltet, kein Abgleich», ohne Beleg. Einen Bezug zu einem anderen Fall meldest du dann nur, wenn er aus dem
+  Eingangsdokument stammt, mit der Fundstelle.
 
 ## Befundmeldung
 

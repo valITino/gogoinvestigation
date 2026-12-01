@@ -34,7 +34,8 @@ Regeln:
 - Nennt 'fall_status' Pflichtquellen, hat der Sachbearbeiter sie vorgegeben: Jede wird für jeden passenden Indikator aus den
   Eingangsdokumenten abgefragt. Unter 'offen' steht, was noch fehlt. Eine Vorgabe ersetzt keine Freigabe und keinen Zweck.
 - 'fall_bezuege' gleicht den Fall mit den anderen Fällen dieses Arbeitsplatzes ab (Fall-DB, keine Abfrage nach aussen). Ein Bezug
-  sagt, dass ein Wert auch dort vorkam, nicht dass dieselbe Person dahintersteht. Platzhalter werden nie verglichen.
+  sagt, dass ein Wert auch dort vorkam, nicht dass dieselbe Person dahintersteht. Platzhalter werden nie verglichen. Nennt 'fall_status'
+  unter 'fall_db' den Zustand «aus», ist die Fall-DB ausgeschaltet: kein Abgleich, das ist kein Mangel, im Plan vermerken.
 Zuerst 'fall_status' aufrufen: Es zeigt Freigaben, welche Quellen eingerichtet sind und welche der Sachbearbeiter vorgegeben hat.
 """
 
@@ -100,9 +101,13 @@ async def fall_status(fall: Fall) -> dict:
     # hält an und meldet es. Geprüft wird nur, ob der Proxy selbst eine Verbindung annimmt.
     proxy = einstellung("OSINT_PROXY")
     stumm = await kern.proxy_stumm(proxy)
-    # Die Fall-DB: ob sie bereit ist und wie viele andere Fälle sie für den Abgleich hat (fall_bezuege). Sie liegt auf diesem Rechner
+    # Die Fall-DB: ob sie bereit ist und wie viele andere Fälle sie für den Abgleich hat (fall_bezuege). Sie liegt auf diesem Rechner.
+    # Hat der Sachbearbeiter sie ausgeschaltet (OSINT_FALL_DB=aus), steht «aus» da, und es wird nicht abgeglichen
     db = falldb.stand(ohne=akte.id)
-    fall_db = ({"bereit": True, "andere_faelle": db["andere_faelle"], "zuletzt_aufgenommen": db["zuletzt_aufgenommen"],
+    fall_db = ({"zustand": "aus", "bereit": False,
+                "hinweis": "Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet. fall_bezuege und fall_suche führen nichts aus: nicht aufrufen. "
+                           + quellen_falldb.AUS_ANWEISUNG} if db.get("aus") else
+               {"bereit": True, "andere_faelle": db["andere_faelle"], "zuletzt_aufgenommen": db["zuletzt_aufgenommen"],
                 "hinweis": ("Nach der IOC-Extraktion und vor dem Rapport fall_bezuege aufrufen." if db["andere_faelle"] else
                             "Die Fall-DB enthält noch keinen anderen Fall. fall_bezuege trotzdem aufrufen: Das Ergebnis «keine» gehört in den Rapport.")}
                if db.get("bereit") else {"bereit": False, "grund": db.get("grund")})

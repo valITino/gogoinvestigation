@@ -49,7 +49,7 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 
 | Bereich | Inhalt |
 |---|---|
-| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle» und «Neuer Fall». Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
+| Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle», «Neuer Fall» und «Fall-DB» (die beiden letzten nur bedienbar). Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Fall-DB», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
 | Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». Ganz rechts, in jeder Ansicht, der Verweis «Begriffe» (`#/begriffe`, siehe «Begriffe und Zeichen»). In schmalen Fenstern steht vorne der Knopf «Menü»; unter 760 px bleibt «Begriffe» in der ersten Zeile neben dem Pfad. Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
 | Reiter des Browsers | Das Zeichen der Oberfläche (Favicon, das kleine Bild im Reiter): ein blaues Quadrat mit weissem Fadenkreuz, in den Farben der Oberfläche, ohne Schrift. Es kommt als `favicon.svg` vom eigenen Server, wie Skript und Stil: Die Content-Security-Policy (die Regel, von wo die Seite etwas laden darf) erlaubt Bilder nur von dort (`img-src 'self'`) und musste dafür nicht gelockert werden. Seit dem 01.12.2026. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
@@ -1210,6 +1210,34 @@ python3 tools/loeschen.py deinstallieren         # zeigt, was entfernt würde un
 ./setup.sh --deinstallieren --sicherung <Ordner> # mit einem eigenen Ordner für die Sicherung
 ```
 
+### Fall-DB
+
+Die Fall-DB ist das Gedächtnis des Arbeitsplatzes: die technischen Indikatoren der Fälle, deren Rapport erstellt ist
+([FALL_DB.md](FALL_DB.md)). Die Seite **«Fall-DB»** (`#/falldb`, in der Leiste oben unter «Neuer Fall») zeigt sie, seit dem
+01.12.2026, und liest nur:
+
+| Teil | Was |
+|---|---|
+| Stand | Zahl der Fälle und Indikatoren, zuletzt aufgenommen, Zustand des Index («✓ bereit», mit FTS5 oder dem Rückfall), Dateien, die nicht lesbar sind |
+| Wert suchen | ein Wert, auf Wunsch mit Typ. Die Treffer wie im Rapport: Stärke und Art des Bezugs, der andere Fall (Fall-ID, Titel, Aufnahme), Wert und Bewertung dort. Ein Platzhalter wird nicht gesucht, die Seite sagt es |
+| Bezüge eines Falls | eine Fall-ID. Die Bezüge seiner Indikatoren zu allen anderen Fällen |
+| Fälle in der Fall-DB | Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Aufnahme, Rapport «✓ geprüft» oder «! Entwurf», Zahl der Indikatoren. Ein Klick auf eine Zeile zeigt ihre Bezüge |
+| Am Terminal | die Befehle für Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export: Diese Schritte gibt es nur dort |
+
+Die zwei Formulare ändern nichts: Sie setzen die Adresse (`#/falldb/suche/<Wert>[/<Typ>]`, `#/falldb/bezuege/<Fall-ID>`), und
+die Seite holt das Ergebnis. Werte aus der Fall-DB stehen als Text da, nie als HTML und nie als Verweis, Kennungen auf einer Zeile,
+Werte und Fall-IDs in Festbreite. Die Tabellen bieten kein CSV an.
+
+- **Nur bedienbar.** Im Modus «nur lesen» gibt es die Seite nicht: kein Eintrag in der Leiste, und `GET /api/falldb` antwortet mit
+  403 «Die Fall-DB zeigt nur die bedienbare Oberfläche.». So startet ein Agent die Oberfläche, und die Fall-DB befragt er nur über
+  das Gateway, mit Beleg. Bedienbar gibt der Server den Inhalt nur per POST und gegen das Geheimnis heraus (`POST /api/falldb`).
+  Ein zweites Fenster ohne das Geheimnis sieht nur, wo die Fall-DB zu sehen ist.
+- **Zugriffsprotokoll.** Jede Suche und jeder Abruf von Bezügen kommt als Zeile nach `db/zugriffe.jsonl`: Zeit, Art, Typ,
+  gesuchter Wert oder Fall-ID, Zahl der Treffer, Ergebnis. Nie ein Platzhalter, nie ein Geheimnis. «Alles löschen» und
+  «Vollständig deinstallieren» sichern und löschen es mit `db/`.
+- **Ausgeschaltet** (`OSINT_FALL_DB=aus` in `.env`): Die Seite zeigt «⏻ ausgeschaltet», was das heisst und wie man die Fall-DB
+  einschaltet, und liest nichts unter `db/`.
+
 ### Fehlerprotokoll
 
 Geht bei der Oberfläche etwas schief, stand der Wortlaut bisher im Terminal oder nirgends. Die Seite
@@ -1406,6 +1434,7 @@ Projektordner (siehe «Rückfragen»).
 | Schutz | Wie er umgesetzt ist |
 |---|---|
 | Ändern nur mit Geheimnis | Jede ändernde Anfrage ist ein POST und trägt das Geheimnis in einer Kopfzeile: Angaben als JSON, eine Datei als Rohinhalt. Ohne es antwortet der Server mit 403 und ändert nichts. Eine Datei nimmt er erst an, wenn das Geheimnis stimmt. Host-Kopf und Herkunft prüft er wie beim Lesen. Nach einer Absage, die fällt, bevor der Inhalt gelesen ist, endet die Verbindung: Der Server verwirft den Rest der Anfrage, ohne ihn auszuwerten, und schliesst erst dann. So kommt die Absage an (begrenzt auf 5 Sekunden und 120 MB). |
+| Die Fall-DB nur für den Sachbearbeiter | Die Seite «Fall-DB» zeigt Werte aus allen Fällen. Sie gibt es nur bedienbar und nur gegen das Geheimnis (POST). Im Modus «nur lesen» antwortet ihr Weg mit 403, und keine lesende Ansicht zeigt Werte aus der Fall-DB. Jede Suche und jeder Abruf von Bezügen steht im Zugriffsprotokoll `db/zugriffe.jsonl`. |
 | Kein Geheimnis für Agenten | Der Startcode gilt einmal. Das Geheimnis steht in keiner Datei und in keiner Umgebung. Aus Claude Code oder ohne Terminal gestartet, läuft die Oberfläche «nur lesen». Ein Agent kann sich so über die Oberfläche keine Freigabe erteilen, keinen Beleg erfassen und seine eigene Rückfrage nicht beantworten. |
 | Die Kette bleibt die eine Wahrheit | Die Oberfläche schreibt nie selbst in Protokoll, Rohdaten, Eingang oder `fall.json`. Sie ruft die bestehenden Werkzeuge auf. Das Sitzungsprotokoll schreibt der Hook, der es immer schreibt. Die eine Datei, die sie selbst in einem Fall ablegt, ist der Verlauf des Chats im Arbeitsstand. |
 | Der Chat geht durch die PII-Prüfung | Vorgaben und Nachrichten prüft die Oberfläche wie ein Dokument, bevor sie an Claude Code gehen. Titel, Auftrag und Kürzel eines Falls ebenso. |
