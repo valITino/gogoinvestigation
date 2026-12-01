@@ -10921,8 +10921,9 @@ def _():
 
 @test("Oberfläche, Neuer Fall, Akten und Pseudonymisieren (Bauplan 8.2, Schritt B3): die drei Schritte als Kennzeile, «Fall anlegen» von Anfang an da und "
       "gesperrt mit dem Grund, gefüllt erst mit einer bereiten Datei, die Ablage zugeklappt, «Im Fall» zuerst mit der Leiste über der Tabelle und denselben "
-      "Formularen, ein Datumsformat, «Übernehmen» gefüllt am Fuss der rechten Spalte, die neuen Rückfragen (Beleg erfassen, Verschieben, Abbrechen), Fenster "
-      "mit «Abbrechen» vor dem Schritt, Getipptes bleibt ohne Speicher des Browsers und ohne Passwortfelder")
+      "Formularen, ein Datumsformat, «Übernehmen» gefüllt am Fuss der rechten Spalte, die neuen Rückfragen (Beleg erfassen, Verschieben rot, Abbrechen), jede "
+      "mit der Frage als Titel, Fenster mit «Abbrechen» vor dem Schritt, Kennungen auf «Bedienen» je einmal, Getipptes bleibt ohne Speicher des Browsers "
+      "und ohne Passwortfelder")
 def _():
     import types
     from tools.ui import formulare as ui_formulare
@@ -11014,13 +11015,46 @@ def _():
     # brachte Lieferung A: rot, wie «Entfernen»
     beleg = formular_von(ui_formulare.bedienen_seite(u["muster"], stellvertreter()), "beleg")
     assert f'data-frage="{html_escape(ui_formulare.beleg_frage(MUSTER))}"' in beleg and "data-gefahr" not in beleg and "nicht mehr entfernen" in ui_formulare.beleg_frage(MUSTER)
-    assert f'data-frage="{html_escape(ui_formulare.VERSCHIEBEN_FRAGE)}"' in formular_von(im_fall, "eingang_verschieben")
+    # «Verschieben» nimmt die Dokumente aus diesem Fall: rot wie «Entfernen», der Fokus auf «Abbrechen» (Nachbesserung vom 01.12.2026, vorher blau)
+    assert f'data-frage="{html_escape(ui_formulare.VERSCHIEBEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_verschieben")
     assert f'data-frage="{html_escape(ui_formulare.ENTFERNEN_FRAGE)}" data-gefahr' in formular_von(im_fall, "eingang_entfernen")
     erteilt = types.SimpleNamespace(id="FREI-0001", freigaben=lambda: [{"name": "aktiv", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung"}])
     entziehen = [x for x in re.findall(r'<form [^>]*data-aktion="freigabe"[^>]*>.*?</form>', ui_formulare.freigaben_karten(erteilt, True)) if 'name="entziehen"' in x]
     assert len(entziehen) == 1 and "data-frage=" in entziehen[0] and " data-gefahr" in entziehen[0], entziehen
-    for frage in (ui_formulare.beleg_frage(MUSTER), ui_formulare.VERSCHIEBEN_FRAGE, ui_formulare.ENTFERNEN_FRAGE, ui_formulare.ABBRECHEN_FRAGE):
+    # Die Überschrift des Fensters ist die Frage (app.js, fragen): Jede Rückfrage beginnt mit ihr, und eine Erklärung folgt. Bis zur Nachbesserung vom
+    # 01.12.2026 hiessen «Übernehmen» mit offenen Kandidaten und «Fall löschen» «Bitte bestätigen», und bei einem Kandidaten stand «1 Kandidaten sind»
+    for frage in (ui_formulare.beleg_frage(MUSTER), ui_formulare.VERSCHIEBEN_FRAGE, ui_formulare.ENTFERNEN_FRAGE, ui_formulare.ABBRECHEN_FRAGE,
+                  ui_formulare.uebernehmen_frage(1), ui_formulare.uebernehmen_frage(30), ui_formulare.loeschen_frage("2026-0501")):
         assert re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", frage), f"das Fenster macht aus dem ersten Satz keinen Titel: {frage}"
+    assert ui_formulare.uebernehmen_frage(1).startswith("Übernehmen, obwohl 1 Kandidat noch offen ist? ") \
+        and ui_formulare.uebernehmen_frage(30).startswith("Übernehmen, obwohl 30 Kandidaten noch offen sind? ")
+    v_offen = ps.Vorgang("Rapport\n\nAbschnitt 1\nEin Herr Kunz meldete sich am Schalter.\n\nAbschnitt 2\nFrau Beispiel meldete sich ebenso.\n")
+    mit_offenen = ui_formulare.klartext_seite(types.SimpleNamespace(vorgang=v_offen, ziel="", name="r.txt"), "k")
+    offen = v_offen.ergebnis().offen
+    assert offen and f'data-frage="{html_escape(ui_formulare.uebernehmen_frage(offen))}"' in formular_von(mit_offenen, "pseudo_uebernehmen"), offen
+    # Kennungen kommen auf «Bedienen» und «Freigaben» nur einmal vor (Nachbesserung vom 01.12.2026: vorher f-durch viermal, f-vermerk dreimal, und jede
+    # Beschriftung gehörte zum ersten Feld). Dazu ein erfundener Fall ohne Abfragen («Fall löschen» steht da) mit erteilter Freigabe Dark Web
+    probe = types.SimpleNamespace(id="2026-0501", freigaben=lambda: [
+        {"name": "aktiv", "erteilt": False, "durch": "", "am": "", "vermerk": ""},
+        {"name": "darkweb", "erteilt": True, "durch": "MUS", "am": "", "vermerk": "Verfügung", "bereich": "threat_intel"},
+        {"name": "personenbezug", "erteilt": False, "durch": "", "am": "", "vermerk": ""}])
+    seiten_ = {"Bedienen, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter()),
+               "Freigaben, Musterfall": ui_formulare.bedienen_seite(u["muster"], stellvertreter(), teil="freigaben")}
+    loeschbar_vorher = fallwerkzeug.loeschbar
+    fallwerkzeug.loeschbar = lambda fall_id: ""          # nur die Seite: kein Fall wird angelegt oder gelöscht
+    try:
+        seiten_["Bedienen, löschbar"] = ui_formulare.bedienen_seite(probe, stellvertreter())
+    finally:
+        fallwerkzeug.loeschbar = loeschbar_vorher
+    assert f'data-frage="{html_escape(ui_formulare.loeschen_frage("2026-0501"))}" data-gefahr' in formular_von(seiten_["Bedienen, löschbar"], "fall_loeschen")
+    zahlen = [seiten_["Bedienen, Musterfall"].count('name="durch"'), seiten_["Bedienen, löschbar"].count('name="durch"'), seiten_["Freigaben, Musterfall"].count('name="vermerk"')]
+    assert zahlen == [4, 4, 3], ("zu wenig Felder: Die Prüfung der Kennungen sähe nichts", zahlen)
+    for wo, html_ in seiten_.items():
+        kennungen = [a["id"] for t, a in Seite(html_).elemente if a.get("id")]
+        assert len(kennungen) == len(set(kennungen)), (wo, sorted({k for k in kennungen if kennungen.count(k) > 1}))
+        for form in re.findall(r"<form .*?</form>", html_, re.S):      # jede Beschriftung gehört zu einem Feld im eigenen Formular
+            for ziel_ in re.findall(r'<label for="([^"]+)"', form):
+                assert f' id="{ziel_}"' in form, (wo, ziel_)
     # 7. Das Skript: Fenster mit «Abbrechen» vor dem Schritt, die Tabulatortaste in derselben Reihenfolge; data-ja; ein gesperrtes Formular sendet nichts;
     # was abgeschickt ist, kommt nach dem Neuladen nicht wieder
     skript, bed = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "bedienung.css")
@@ -17617,9 +17651,11 @@ def _():
 
 @test("Oberfläche im Browser, Akten und Pseudonymisieren (Schritt B3): Getipptes bleibt über das Neuladen (Textfelder, Auswahlfelder, Haken, offene "
       "Aufklapper und Felder der Leiste), nie ein Passwortfeld, nichts im Speicher des Browsers; «Übernehmen» steht am Fuss der rechten Spalte im Bild, oben, "
-      "gerollt und nach dem Rollen der Mitte (1440 und 700 px), die Spalte behält ihren Rollstand, und ein Ziel mit Fokus liegt nie unter dem Fuss; Esc klappt "
+      "gerollt und nach dem Rollen der Mitte (1440 und 700 px, dazu 720 × 450 wie bei 200 %), auch wenn bis zum Rand nur noch Platz für den Fuss bleibt, die "
+      "Spalte behält ihren Rollstand, und ein Ziel mit Fokus liegt nie unter dem Fuss; Esc klappt "
       "das Feld der Leiste zu; im Fenster «Abbrechen» links vom Schritt, bei Gefahr mit dem Fokus. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
-      "Setzen nach dem Neuladen, mit der festen Höhe bis zum 01.12.2026 und ohne Freilegen unter dem Fuss")
+      "Setzen nach dem Neuladen, mit der festen Höhe bis zum 01.12.2026, ohne Freilegen unter dem Fuss und mit einer Spalte, die nur so hoch ist wie der Fuss "
+      "ohne seinen Abstand")
 def _():
     import types
     from tools.ui import formulare as ui_formulare
@@ -17667,8 +17703,8 @@ def _():
                 assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
                 return r["result"].get("value")
 
-            def laden(breite: int, inhalt: str) -> None:
-                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
+            def laden(breite: int, inhalt: str, hoehe: int = 900) -> None:
+                b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": hoehe, "deviceScaleFactor": 1, "mobile": False}, s)
                 werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
                 werten("window.HTML = " + json.dumps(inhalt) + "; document.getElementById('mitte').innerHTML = HTML; true")
                 werten("window.B3 = (() => {\n" + teile + "\nreturn { handlungSetzen, handlungenEinrichten, getipptLesen, getipptSetzen, rollstandSetzen, randHoehe, dialogZeigen, fokusFrei };\n})(); true")
@@ -17720,8 +17756,10 @@ def _():
                        "unten: Math.round(b2.bottom), spalte: [Math.round(a.top), Math.round(a.bottom)], rollt: r.scrollHeight > r.clientHeight, gefuellt: k.classList.contains('haupt') }; })()")
             vorbereiten = ("(() => { const m = document.getElementById('mitte'); m.setAttribute('data-klartext', ''); "
                            "m.style.setProperty('--band-h', m.querySelector('.klartext-band').offsetHeight + 'px'); return true; })()")
-            for breite in (1440, 700):
-                laden(breite, pseudo_html)
+            # 720 × 450 ist ein Fenster von 1440 × 900 bei 200 %: Bis zur Nachbesserung vom 01.12.2026 war die Spalte mindestens 240 px hoch, und «Übernehmen»
+            # lag oben unter dem Fensterrand, bis die Mitte rollte
+            for breite, hoehe in ((1440, 900), (700, 900), (720, 450)):
+                laden(breite, pseudo_html, hoehe)
                 werten(vorbereiten)
                 werten("B3.randHoehe(); true")
                 oben = werten(lage_js)
@@ -17730,14 +17768,27 @@ def _():
                 werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
                 mitte_gerollt = werten(lage_js)
                 for wo, l in (("oben", oben), ("Spalte gerollt", gerollt), ("Mitte gerollt", mitte_gerollt)):
-                    assert l["im_bild"] and l["rollt"] and l["gefuellt"], (breite, wo, l)
+                    assert l["im_bild"] and l["rollt"] and l["gefuellt"], (breite, hoehe, wo, l)
+                # Untergrenze: Beginnt die Spalte so weit unten, dass bis zum Rand weniger Platz bleibt als für den Fuss samt seinem Abstand oben, ist sie
+                # genau so hoch. Der Fuss steht dann ganz in ihr und im Fenster. Gegenprobe im Test: nur so hoch wie der Fuss ohne den Abstand, schneidet die
+                # Spalte ihn unten ab (der Abstand hält ihn unten)
+                tief = werten("(() => { const m = document.getElementById('mitte'), r = m.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
+                              "m.scrollTop = 0; r.scrollTop = 0; const unten = Math.ceil(fuss.offsetHeight + parseFloat(getComputedStyle(fuss).marginTop)); "
+                              "const abstand = document.createElement('div'); m.querySelector('.klartext').before(abstand); "
+                              "abstand.style.height = Math.max(0, innerHeight - 16 - (unten - 10) - r.getBoundingClientRect().top) + 'px'; B3.randHoehe(); "
+                              "const lage = () => { const a = r.getBoundingClientRect(), f = fuss.getBoundingClientRect(), k = [...r.querySelectorAll('button')].find(x => x.textContent === 'Übernehmen').getBoundingClientRect(); "
+                              "return { hoch: Math.round(a.height), ganz: f.top >= a.top - 1 && f.bottom <= a.bottom + 1, im_fenster: f.bottom <= innerHeight + 1 && k.bottom <= innerHeight + 1 }; }; "
+                              "const mit = lage(); r.style.maxHeight = fuss.offsetHeight + 'px'; const ohne = lage(); abstand.remove(); return { unten, mit, ohne }; })()")
+                assert tief["mit"] == {"hoch": tief["unten"], "ganz": True, "im_fenster": True}, (breite, hoehe, tief)
+                assert not tief["ohne"]["ganz"], ("Gegenprobe: Spalte nur so hoch wie der Fuss ohne seinen Abstand", breite, hoehe, tief)
+                werten("document.getElementById('mitte').scrollTop = 260; B3.randHoehe(); true")
                 # Rollstand: dieselbe Seite neu einsetzen, die Mitte an ihre Stelle, dann die Spalte
                 werten("document.querySelector('.klartext-rand').scrollTop = 350; window.G = B3.getipptLesen(document.getElementById('mitte')); "
                        "document.getElementById('mitte').innerHTML = HTML; document.getElementById('mitte').scrollTop = 260; true")
                 assert werten("document.querySelector('.klartext-rand').scrollTop") == 0, "das Neueinsetzen stellt die Spalte nicht zurück"
                 werten("B3.rollstandSetzen(document.getElementById('mitte'), G); true")
-                assert werten("Math.round(document.querySelector('.klartext-rand').scrollTop)") == 350, breite
-                assert werten(lage_js)["im_bild"], breite
+                assert werten("Math.round(document.querySelector('.klartext-rand').scrollTop)") == 350, (breite, hoehe)
+                assert werten(lage_js)["im_bild"], (breite, hoehe)
                 # Ein Ziel mit Fokus liegt nie unter dem Fuss: das erste Ziel der Spalte, dessen linke obere Ecke unter dem Fuss liegt, bekommt den Fokus
                 unter_js = ("(async (mitFrei) => { const r = document.querySelector('.klartext-rand'), fuss = r.querySelector('.klartext-fuss'); "
                             "if (!mitFrei) { document.removeEventListener('focusin', B3.fokusFrei); r.style.scrollPaddingBottom = '0px'; } "
@@ -17747,15 +17798,15 @@ def _():
                             "const oben = document.elementFromPoint(b2.left + Math.min(b2.width / 2, 8), b2.top + Math.min(b2.height / 2, 8)); "
                             "return { frei: Boolean(oben && (oben === z || z.contains(oben))), gerollt: Math.round(r.scrollTop) }; })")
                 frei = werten(unter_js + "(true)")
-                assert frei and frei["frei"] and frei["gerollt"] > 0, (breite, frei)
+                assert frei and frei["frei"] and frei["gerollt"] > 0, (breite, hoehe, frei)
                 werten("document.removeEventListener('focusin', B3.fokusFrei); document.activeElement.blur(); B3.randHoehe(); true")
                 gegen = werten(unter_js + "(false)")
-                assert gegen and not gegen["frei"], ("Gegenprobe: ohne fokusFrei und Abstand unten", breite, gegen)
+                assert gegen and not gegen["frei"], ("Gegenprobe: ohne fokusFrei und Abstand unten", breite, hoehe, gegen)
                 # Gegenprobe: mit der festen Höhe aus der Stilregel allein (bis zum 01.12.2026) liegt «Übernehmen» oben unter dem Fenster
-                laden(breite, pseudo_html)
+                laden(breite, pseudo_html, hoehe)
                 werten(vorbereiten)
                 fest = werten(lage_js)
-                assert not fest["im_bild"] and fest["spalte"][1] > 900, ("Gegenprobe: ohne randHoehe", breite, fest)
+                assert not fest["im_bild"] and fest["spalte"][1] > hoehe, ("Gegenprobe: ohne randHoehe", breite, hoehe, fest)
 
             # 3. Fenster: «Abbrechen», dann der Schritt beim Namen, rechts. Bei Gefahr steht der Fokus auf «Abbrechen», sonst auf dem Schritt. Tab in derselben Reihenfolge
             laden(1440, "<h1>Probe</h1>")

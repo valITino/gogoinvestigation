@@ -1644,13 +1644,18 @@ function rollstandSetzen(wurzel, g) {
 let randBild = 0;
 
 function randHoehe() {
-  // Die rechte Spalte von «Pseudonymisieren» rollt für sich, und «Übernehmen» klebt an ihrem Fuss. Sie endet deshalb immer 16 px über dem unteren Rand
-  // der Mitte, auch solange sie beim Rollen noch nicht oben klebt. Bis zum 01.12.2026 hatte sie eine feste Höhe, und ihr Fuss lag dann unter dem Fenster
+  // Die rechte Spalte von «Pseudonymisieren» rollt für sich, und «Übernehmen» klebt an ihrem Fuss. Sie endet deshalb 16 px über dem unteren Rand
+  // der Mitte, auch solange sie beim Rollen noch nicht oben klebt. Bis zum 01.12.2026 hatte sie eine feste Höhe, und ihr Fuss lag dann unter dem Fenster.
+  // Niedriger als ihr Fuss samt seinem Abstand oben wird sie nie: Der Abstand hält ihn sonst unten aus der Spalte, und «Abbrechen» wäre abgeschnitten.
+  // Bis zur Nachbesserung vom 01.12.2026 war sie mindestens 240 px hoch: In einem niedrigen Fenster (200 %, 720 × 450) lag «Übernehmen» dann zuerst unter
+  // dem Fensterrand
   const rand = $("#mitte .klartext-rand");
   if (!rand) return;
   if (getComputedStyle(rand).position !== "sticky") { rand.style.maxHeight = ""; return; }
   const m = $("#mitte").getBoundingClientRect(), kleben = parseFloat(getComputedStyle(rand).top) || 0, fuss = $(".klartext-fuss", rand);
-  rand.style.maxHeight = Math.max(240, Math.floor(m.bottom - Math.max(rand.getBoundingClientRect().top, m.top + kleben) - 16)) + "px";
+  const platz = Math.floor(m.bottom - Math.max(rand.getBoundingClientRect().top, m.top + kleben) - 16);
+  const unten = fuss ? Math.ceil(fuss.offsetHeight + (parseFloat(getComputedStyle(fuss).marginTop) || 0)) : 0;
+  rand.style.maxHeight = Math.max(unten, platz) + "px";
   // Was mit der Tastatur den Fokus bekommt, rollt der Browser über den Fuss, nicht darunter (dazu fokusFrei)
   rand.style.scrollPaddingBottom = (fuss ? fuss.offsetHeight + 8 : 0) + "px";
 }

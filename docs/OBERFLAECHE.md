@@ -636,7 +636,7 @@ dem Akten-Eingang. Über der Tabelle «Im Fall» steht eine Leiste wie im Akten-
 etwas ungeprüft ist), «Nachbessern», «Entfernen», «Verschieben». Ohne Auswahl sind die Knöpfe aus. Braucht ein Schritt
 Angaben, klappt sein Knopf darunter ein Feld auf, mit demselben Formular wie bisher; Esc klappt es wieder zu. Gewählte
 Dokumente lassen sich entfernen (mit «Durch» und «Grund», das Register hält es fest, die Rückfrage ist rot) oder in einen
-anderen Fall verschieben (dort mit PII-Prüfung aufgenommen, hier entfernt, mit Rückfrage). Liegt dort schon ein Dokument
+anderen Fall verschieben (dort mit PII-Prüfung aufgenommen, hier entfernt, die Rückfrage ist rot). Liegt dort schon ein Dokument
 gleichen Namens, kommt das verschobene unter der nächsten freien Nummer an. Ein Dokument, das jemand von Hand in den
 Eingang kopiert hat, erscheint als «nicht geprüft»: Es lässt sich nachträglich prüfen oder entfernen. Von seinem Namen
 bleibt nach dem Entfernen nichts im Register, nur die Prüfsumme. Wann ein Dokument geprüft wurde, steht als
@@ -678,8 +678,10 @@ Eingabe rechnet neu, damit sich eine Angabe im ganzen Dokument fortpflanzt. Dahi
 - **«Übernehmen»** schickt das Ergebnis durch die PII-Prüfung. Besteht es, ersetzt es die Datei im Akten-Eingang, und der
   Klartext verlässt den Speicher. Besteht es nicht, bleibt alles, wie es war, und die Seite zeigt die Stellen maskiert.
   «Übernehmen» ist der gefüllte Knopf und klebt mit «Abbrechen» am Fuss der rechten Spalte: Er ist zu sehen, wie weit die
-  Spalte auch gerollt ist. Die rechte Spalte rollt für sich und behält ihre Stelle, wenn der Bildschirm nach einem
-  Entscheid neu lädt.
+  Spalte auch gerollt ist, auch in einem niedrigen Fenster oder bei 200 % gleich nach dem Öffnen. Dort ist die Spalte
+  zuerst niedrig, im äussersten Fall nur so hoch wie ihr Fuss, und wächst, sobald die Seite rollt. Die rechte Spalte
+  rollt für sich und behält ihre Stelle, wenn der Bildschirm nach einem Entscheid neu lädt. Sind noch Kandidaten offen,
+  fragt «Übernehmen» vorher nach («Übernehmen, obwohl 30 Kandidaten noch offen sind?»).
 - **«Abbrechen»** lässt die Datei, wie sie war, und verwirft alle Entscheide dieses Bildschirms. Deshalb fragt es vorher
   nach, rot: «Alle Entscheide verwerfen?». Der Knopf zum Bestätigen heisst «Entscheide verwerfen», der Fokus steht auf
   «Abbrechen».
@@ -976,14 +978,15 @@ und bei Quellen, die nur mit Schlüssel laufen. Acht Quellen haben keinen. Die S
 | Krypto-Kurse | Die Blockchain-Werkzeuge rechnen mit ihr den Gegenwert einer Zahlung am Stichtag. |
 | GraphSense TagPacks | Das ist eine Liste im Projekt, keine Abfrage. |
 
-**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen oder beenden, fragen in einem Fenster der
-Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen heisst wie
-der Schritt und ist rot. Rechts stehen «Abbrechen», dann der Schritt (bis zum 01.12.2026 umgekehrt). Der Fokus steht auf
-«Abbrechen», die Tabulatortaste bleibt im Fenster und geht in derselben Reihenfolge, Esc und ein Klick daneben brechen
-ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster. Seit dem 01.12.2026 fragen
-auch «Beleg erfassen» (der Eintrag lässt sich danach nicht mehr entfernen), «Verschieben» im Eingang eines Falls und
-«Abbrechen» beim Pseudonymisieren nach (siehe dort). Was sich nicht zurücknehmen lässt, aber nichts entfernt, fragt in
-Blau, und der Fokus steht auf dem Schritt.
+**Rückfragen im eigenen Fenster.** Schritte, die etwas entfernen, löschen, verwerfen oder beenden, fragen in einem
+Fenster der Oberfläche nach, nicht mehr im Dialog des Browsers. Die Überschrift ist die Frage, der Knopf zum Bestätigen
+heisst wie der Schritt und ist rot. Rechts stehen «Abbrechen», dann der Schritt (bis zum 01.12.2026 umgekehrt). Der Fokus
+steht auf «Abbrechen», die Tabulatortaste bleibt im Fenster und geht in derselben Reihenfolge, Esc und ein Klick daneben
+brechen ab. Auch das Umbenennen einer Datei im Akten-Eingang geschieht in einem solchen Fenster. Seit dem 01.12.2026
+fragen auch «Verschieben» im Eingang eines Falls (rot: Es nimmt die Dokumente aus diesem Fall), «Abbrechen» beim
+Pseudonymisieren (rot: Es verwirft alle Entscheide) und «Beleg erfassen» nach. Was sich nicht zurücknehmen lässt, aber
+nichts entfernt, wie «Beleg erfassen» (der Eintrag lässt sich danach nicht mehr entfernen), fragt in Blau, und der Fokus
+steht auf dem Schritt. Ebenso blau fragen «Freigabe erteilen» und «Übernehmen», solange Kandidaten offen sind.
 
 ### Arbeitsplatz: alles abschalten
 

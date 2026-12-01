@@ -79,8 +79,9 @@ def ergebnis_feld(kennung: str = "") -> str:
 def formular(aktion: str, inhalt: str, knopf: str, *, verborgen: dict | None = None, danach: str = "", klasse: str = "", frage: str = "",
              gefahr: bool = False, ergebnis: str = "", ja: str = "", haupt: bool = False, gesperrt: str = "") -> str:
     """Ein Formular der Bedienung. `danach`: Adresse, die nach Erfolg geöffnet wird. `frage`: Rückfrage vor dem Absenden.
-    `gefahr`: Die Rückfrage gilt einem Schritt, der etwas entfernt oder beendet. Ihr Knopf zum Bestätigen ist dann rot, und der Fokus
-    steht auf «Abbrechen». `ja`: Name des Knopfs zum Bestätigen in der Rückfrage, wenn er anders heissen muss als der Knopf des Formulars
+    `gefahr`: Die Rückfrage gilt einem Schritt, der etwas entfernt (auch «Verschieben»: Es nimmt Dokumente aus diesem Fall), löscht, verwirft oder
+    beendet. Ihr Knopf zum Bestätigen ist dann rot, und der Fokus steht auf «Abbrechen». Was sich nicht zurücknehmen lässt, aber nichts entfernt
+    («Beleg erfassen»), fragt blau. `ja`: Name des Knopfs zum Bestätigen in der Rückfrage, wenn er anders heissen muss als der Knopf des Formulars
     (data-ja; beim Pseudonymisieren hiesse er sonst wie «Abbrechen» daneben). Ein Schritt aus LANGE_AKTIONEN trägt data-lang: Solange er
     läuft, sagt das Skript dazu, dass es dauern kann.
     `ergebnis`: die Kennung eines Felds ausserhalb des Formulars (ergebnis_feld), in dem seine Rückmeldung steht (data-ergebnis). Das Formular
@@ -300,6 +301,8 @@ def akten_lesen(fall_id: str, bedienbar: bool) -> str:
 
 ENTFERNEN_FRAGE = ("Die gewählten Dokumente aus dem Eingang des Falls entfernen? Das Register der PII-Prüfung hält fest, was wann von wem und warum "
                    "entfernt wurde.")
+# «Verschieben» entfernt die Dokumente aus diesem Fall und fragt deshalb rot, mit dem Fokus auf «Abbrechen» wie «Entfernen» daneben: Die Eingabetaste legt
+# sie nicht versehentlich in einen anderen Fall, wo ein Agent sie lesen kann. Bis zur Nachbesserung vom 01.12.2026 fragte es blau
 VERSCHIEBEN_FRAGE = ("Die gewählten Dokumente in den gewählten Fall verschieben? Dort werden sie mit PII-Prüfung aufgenommen, hier aus dem Eingang "
                      "entfernt. Das Register dieses Falls hält fest, wer sie wohin verschoben hat.")
 
@@ -363,7 +366,7 @@ def eingang_teil(fall_id: str, bedienbar: bool = True) -> str:
                                   "Das Dokument wird im anderen Fall aufgenommen (mit PII-Prüfung) und hier entfernt.",
                                   formular("eingang_verschieben", '<div class="felder-raster">' + wahl("nach", "Nach Fall", [(f, f) for f in andere], kennung="eingang-nach")
                                            + durch("verschieben") + "</div>", "Verschieben", verborgen=fest, danach="neu-laden", klasse="mit-auswahl",
-                                           frage=VERSCHIEBEN_FRAGE)))
+                                           frage=VERSCHIEBEN_FRAGE, gefahr=True)))
     pruefen = (formular("eingang_pruefen", "", "Nachträglich prüfen", verborgen=fest, danach="neu-laden", klasse="klein-form mit-auswahl", ergebnis="eingang-ergebnis") + " "
                if ungeprueft else "")
     knoepfe = " ".join(k for k, _ in schritte[:2]) + (' <span class="trenner"></span>' + schritte[2][0] if andere else "")
@@ -381,6 +384,14 @@ STAND = {True: ("ersetzen", "wird ersetzt"), False: ("lassen", "bleibt stehen"),
 # nicht wie der Knopf des Bildschirms: Im Fenster stünde sonst «Abbrechen» neben «Abbrechen: Die Datei bleibt, wie sie war»
 ABBRECHEN_FRAGE = ("Alle Entscheide verwerfen? Das Pseudonymisieren dieses Dokuments wird abgebrochen. Die Datei bleibt im Akten-Eingang, wie sie war, "
                    "und was hier angenommen, verworfen oder ergänzt wurde, geht verloren.")
+
+
+def uebernehmen_frage(offen: int) -> str:
+    """Rückfrage vor «Übernehmen», solange Kandidaten offen sind. Die Frage steht vorn: Das Fenster macht aus dem ersten Satz den Titel
+    (app.js, fragen). Bis zur Nachbesserung vom 01.12.2026 stand sie am Ende («… Trotzdem übernehmen?»), und der Titel hiess «Bitte bestätigen»"""
+    if offen == 1:
+        return "Übernehmen, obwohl 1 Kandidat noch offen ist? Er wird nicht ersetzt und bleibt stehen, wie er im Dokument steht."
+    return f"Übernehmen, obwohl {offen} Kandidaten noch offen sind? Sie werden nicht ersetzt und bleiben stehen, wie sie im Dokument stehen."
 
 
 def text_markiert(v: ps.Vorgang) -> str:
@@ -445,7 +456,7 @@ def klartext_seite(pseudo, kennung: str) -> str:
     # darunter. Bis zum 01.12.2026 standen sie am Ende der Spalte, bei einem langen Dokument erst nach allen Kandidaten zu sehen
     abschluss = formular(
         "pseudo_uebernehmen", "", "Übernehmen", verborgen={"vorgang": kennung}, danach="weiter", klasse="uebernehmen klein-form", haupt=True, ergebnis="ergebnis-abschluss",
-        frage=(f"{ergebnis.offen} Kandidaten sind noch offen und bleiben stehen. Trotzdem übernehmen?" if ergebnis.offen else ""))
+        frage=uebernehmen_frage(ergebnis.offen) if ergebnis.offen else "")
     verwerfen = formular("pseudo_verwerfen", "", "Abbrechen: Die Datei bleibt, wie sie war", verborgen={"vorgang": kennung}, danach=zurueck, klasse="still klein-form",
                          ergebnis="ergebnis-abschluss", frage=ABBRECHEN_FRAGE, gefahr=True, ja="Entscheide verwerfen")
     belassen = len({v.erk.verweis.get(f.angabe, f.angabe) for f in v.erk.funde if f.frage == "taeter" and ps.stand(f, v.ent) is False})
@@ -743,6 +754,13 @@ def beleg_frage(fall_id: str) -> str:
             "Überall steht er als «von Hand erfasst».")
 
 
+def loeschen_frage(fall_id: str) -> str:
+    """Rückfrage vor «Fall löschen». Bis zur Nachbesserung vom 01.12.2026 war sie eine Frage ohne Erklärung, und das Fenster nannte sie nicht im
+    Titel, sondern «Bitte bestätigen» (app.js, fragen: der erste Satz wird Titel, wenn eine Erklärung folgt). Was geschieht: tools/fall.py, loeschen"""
+    return (f"Fall {fall_id} mit allen Dokumenten in seinem Eingang löschen? Sein Ordner wird gelöscht, und steht er in der Fall-DB, kommt er dort "
+            "heraus.")
+
+
 def freigaben_karten(fall: daten.Fall, bedienbar: bool, ebene: str = "h2") -> str:
     """Je Freigabe eine Karte: Name, Zustandsmarke und was sie erlaubt. Erteilt: durch wen, wann, auf welcher Grundlage, beim Dark Web der
     Untersuchungsbereich. `bedienbar`: dazu die Formulare. Erteilen fragt vorher nach. Entziehen auch, rot und mit dem Fokus auf «Abbrechen»:
@@ -767,7 +785,8 @@ def freigaben_karten(fall: daten.Fall, bedienbar: bool, ebene: str = "h2") -> st
                 teile.append(f'<p class="klein">Untersuchungsbereich: <b>{esc(robin.BEREICHE[gewaehlt][0])}</b></p>' if gewaehlt else
                              '<p class="banner">Kein Untersuchungsbereich gewählt. So sucht Robin nicht: Es fragt danach, und die Ermittlung erreicht dich dafür nicht.</p>')
                 if bedienbar:
-                    teile.append(formular("freigabe", wahl("bereich", "Untersuchungsbereich", bereiche, gewaehlt or "threat_intel"), "Bereich ändern" if gewaehlt else "Bereich wählen",
+                    teile.append(formular("freigabe", wahl("bereich", "Untersuchungsbereich", bereiche, gewaehlt or "threat_intel", kennung=f"freigabe-bereich-{f['name']}"),
+                                          "Bereich ändern" if gewaehlt else "Bereich wählen",
                                           verborgen={"fall": fid, "art": "darkweb", "bereich_aendern": "1"}, danach="neu-laden", klasse="klein-form"))
             if bedienbar:
                 teile.append(formular("freigabe", "", "Freigabe entziehen", verborgen={"fall": fid, "art": f["name"], "entziehen": "1"}, danach="neu-laden",
@@ -777,9 +796,11 @@ def freigaben_karten(fall: daten.Fall, bedienbar: bool, ebene: str = "h2") -> st
         else:
             marke = '<span class="marke z-leer">○ nicht erteilt</span>'
             if bedienbar:
-                teile.append(formular("freigabe", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True)
-                                      + feld("vermerk", "Grundlage (Auftrag, Verfügung)", pflicht=True)
-                                      + (wahl("bereich", "Untersuchungsbereich (worin Robin suchen darf)", [("", "bitte wählen")] + bereiche, pflicht=True) if dunkel else "")
+                # Je Karte eigene ids: Bis zur Nachbesserung vom 01.12.2026 trugen alle Karten f-durch und f-vermerk, und jede Beschriftung gehörte zum ersten Feld
+                teile.append(formular("freigabe", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True, kennung=f"freigabe-durch-{f['name']}")
+                                      + feld("vermerk", "Grundlage (Auftrag, Verfügung)", pflicht=True, kennung=f"freigabe-vermerk-{f['name']}")
+                                      + (wahl("bereich", "Untersuchungsbereich (worin Robin suchen darf)", [("", "bitte wählen")] + bereiche, pflicht=True,
+                                              kennung=f"freigabe-bereich-{f['name']}") if dunkel else "")
                                       + "</div>", "Freigabe erteilen", verborgen={"fall": fid, "art": f["name"]}, danach="neu-laden",
                                       frage=f"Freigabe «{name}» für Fall {fid} erteilen? {was}"))
         karten.append(f'<div class="karte freigabe-karte{" erteilt" if f["erteilt"] else ""}"><{ebene} class="freigabe-kopf">{esc(name)} {marke}</{ebene}>'
@@ -812,7 +833,7 @@ def bedienen_seite(fall: daten.Fall, bedienung, teil: str = "") -> str:
              "Der Eintrag geht über <code>tools/beleg.py</code> in die Kette und ist überall als «von Hand erfasst» gekennzeichnet. Keine Personendaten.</p>"
              + formular("beleg", '<div class="felder-raster">' + feld("indikator", "Indikator", pflicht=True, platzhalter="203.0.113.7") + wahl("typ", "Typ", typen, "ip")
                         + feld("quelle", "Quelle", pflicht=True, platzhalter="Spur, Weboberfläche") + feld("abgeklaert", "Abgeklärt am", pflicht=True, platzhalter="16.11.2026 14:30")
-                        + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True) + feld("tatzeit", "Tatzeit", platzhalter="29.09.2026 07:31")
+                        + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True, kennung="beleg-durch") + feld("tatzeit", "Tatzeit", platzhalter="29.09.2026 07:31")
                         + wahl("anonymisierung", "Anonymisierungsdienst (nur IP)", [("", "keine Angabe"), ("ja", "ja"), ("kein-hinweis", "kein Hinweis")])
                         + feld("anon_art", "Art (bei «ja»)", platzhalter="VPN") + feld("dienst", "Dienst (bei «ja»)")
                         + '<div class="feld"><label><input type="checkbox" name="residential" value="1"> Residential Proxy</label></div>'
@@ -828,8 +849,8 @@ def bedienen_seite(fall: daten.Fall, bedienung, teil: str = "") -> str:
     grund = fallwerkzeug.loeschbar(fid)
     h.append("<section class='teil gefahr-teil'><h2>Fall löschen</h2>" + (f"<p class='klein'>{esc(grund)}</p>" if grund else
              "<p class='klein'>In diesem Fall wurde noch nichts abgefragt. Er lässt sich löschen, zum Beispiel nach einer falschen Fall-ID.</p>"
-             + formular("fall_loeschen", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True) + "</div>", "Fall löschen",
-                        verborgen={"fall": fid}, danach="#/", frage=f"Fall {fid} mit allen Dokumenten in seinem Eingang löschen?", gefahr=True)) + "</section>")
+             + formular("fall_loeschen", '<div class="felder-raster">' + feld("durch", "Durch (Kürzel oder Funktion)", pflicht=True, kennung="loeschen-durch")
+                        + "</div>", "Fall löschen", verborgen={"fall": fid}, danach="#/", frage=loeschen_frage(fid), gefahr=True)) + "</section>")
     return "\n".join(h)
 
 
