@@ -10733,13 +10733,15 @@ def _():
     assert "ul.archive{display:grid;grid-template-columns:max-content minmax(0,1fr);" in bed and "ul.archive li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;" in bed
 
 
-@test("Oberfläche, Datenblatt, Indikatoren, Rohdatei, Suche und Kernaussagen (Bauplan 8.2, Schritt B2): der Wert gross und der Kern im Datenblatt, "
-      "leere Abschnitte auf einer Zeile, die Zeit der Quelle bricht nicht am Bindestrich, Filter nach Bewertung und nach «Wo», die Prüfung der Rohdatei "
-      "zuoberst, die Kernaussagen in der Fallübersicht. Die Datenblätter der Akte bleiben, wie sie sind")
+@test("Oberfläche, Datenblatt, Indikatoren, Rohdatei, Suche und Kernaussagen (Bauplan 8.2, Schritt B2): der Wert gross und der Kern im Datenblatt "
+      "(«Befragt» zählt wie «Gefragt wurden», Auswertungen für sich), leere Abschnitte auf einer Zeile, die Zeit der Quelle bricht nicht am Bindestrich, "
+      "Filter nach Bewertung und nach «Wo», Kennungen in den Treffern zusammengehalten, die Prüfung der Rohdatei zuoberst, die Kernaussagen in der "
+      "Fallübersicht samt Belegen. Die Datenblätter der Akte bleiben, wie sie sind")
 def _():
     u = ui_vorbereiten()
     muster, fall = u["muster"], u["fall"]
     # 1. Datenblatt der Oberfläche: Seitenkopf mit der Nummer klein vor dem Wert, darunter Typ, Rolle, Herkunft. Dann ohne Überschrift der Kern
+    mit_satz_und_auswertung = []
     for f in (muster, fall):
         for i in f.indikatoren():
             kennung, d = i["id"], f.datenblatt(i["id"])
@@ -10750,9 +10752,13 @@ def _():
             assert ui_blatt.index('<div class="blatt-kern">') < ui_blatt.index("<h2>") and "<h2" not in kern_, (f.id, kennung)
             name, _, zeichen, _ = ui_seiten.STATUS.get(i.get("bewertung"), ui_seiten.STATUS["unbekannt"])
             assert f'<span class="marke z-{i.get("bewertung") or "unbekannt"}">{zeichen} {name}</span>' in kern_, (f.id, kennung)
-            # «Befragt»: Quellen und Belege, dazu je Ergebnis die Zahl, gezählt aus derselben Liste wie die Tabelle «Befragte Quellen»
+            # «Befragt»: Quellen und Belege, dazu je Ergebnis die Zahl. Gezählt werden dieselben Einträge, die der Satz «Gefragt wurden: …» unter einem
+            # leeren Abschnitt nennt: alle ausser den Auswertungen des Gateways (errechnet, keine Quelle gefragt). Diese stehen für sich darunter
+            # («dazu 1 Auswertung des Gateways»), mit ihnen zusammen ergibt sich die Zahl der Zeilen in der Tabelle «Befragte Quellen». Bis zum
+            # 01.12.2026 zählte der Kern sie als Quelle und als Treffer mit (I-01 im Musterfall: «6 Quellen · 12 Belege», der Satz nannte 11 Einträge)
             kt = Seite(kern_).text
-            befragt = d["befragt"]
+            befragt = [b for b in d["befragt"] if b["art"] != "auswertung"]
+            auswertungen = len(d["befragt"]) - len(befragt)
             quellen_ = len({b["quelle"] for b in befragt if b["quelle"]})
             if befragt:
                 assert f"{quellen_} {'Quelle' if quellen_ == 1 else 'Quellen'} · {len(befragt)} {'Beleg' if len(befragt) == 1 else 'Belege'}" in kt, (f.id, kennung, kt)
@@ -10761,6 +10767,16 @@ def _():
                     assert (f"{zz} {n} {wort}" in kt) == bool(n), (f.id, kennung, wert, n, kt)
             else:
                 assert "keine Quelle" in kt, (f.id, kennung, kt)
+            assert (f"dazu {auswertungen} {'Auswertung' if auswertungen == 1 else 'Auswertungen'} des Gateways" in kt) == bool(auswertungen), (f.id, kennung, kt)
+            assert "Auswertung" not in kt or auswertungen, (f.id, kennung, kt)
+            # Kern und Satz «Gefragt wurden: …» derselben Seite nennen dieselben Belege, in derselben Zahl
+            satz = re.search(r"Gefragt wurden: (.*?)\.</span></p>", ui_blatt)
+            if satz:
+                belege_satz = re.findall(r", ([PX]-\d+)\)", satz.group(1))
+                assert belege_satz == [b["beleg"] for b in befragt], (f.id, kennung, belege_satz)
+                assert (f" · {len(belege_satz)} {'Beleg' if len(belege_satz) == 1 else 'Belege'}" in kt) if belege_satz else "keine Quelle" in kt, (f.id, kennung, kt)
+                if auswertungen:
+                    mit_satz_und_auswertung.append((f.id, kennung))
             # «Befunde»: je Befund, der den Indikator nennt, ein kurzer Verweis an seine Stelle im Rapport
             verweise = re.findall(r'<a class="beleg" href="#/fall/[^/"]+/rapport/([^"]+)"', kern_)
             assert verweise == [x["id"] for x in d["befunde"]] and (bool(verweise) or "keiner nennt ihn" in kt), (f.id, kennung, verweise)
@@ -10776,6 +10792,10 @@ def _():
                 == akte_blatt.count('<span class="orig">(Original: '), (f.id, kennung)
             assert 'class="zusammen"' not in akte_blatt and Seite(ui_blatt.split("</dl>", 1)[1]).text.count("(Original: ") == Seite(akte_blatt).text.count("(Original: ")
             assert not verstoesse(ui_blatt, f.id), (f.id, kennung, verstoesse(ui_blatt, f.id)[:3])
+    # Der Fall, an dem die Zahlen auseinanderliefen, ist dabei: I-01 im Musterfall, mit einem leeren Abschnitt und einer Auswertung
+    assert ("MUSTER-2026-001", "I-01") in mit_satz_und_auswertung, mit_satz_und_auswertung
+    kern_01 = Seite(ui_seiten.blatt_kern(muster, muster.datenblatt("I-01"))).text
+    assert "5 Quellen · 11 Belege" in kern_01 and "● 11 Treffer" in kern_01 and "dazu 1 Auswertung des Gateways" in kern_01, kern_01
     # Die Akte: der Kopf, wie er bis zum 01.12.2026 war (der Anhang des Musterfalls wird ausserdem Byte für Byte verglichen)
     akte_blatt = akte_blatt_01 = ui_seiten.datenblatt(muster, "I-01", fuer_akte=True)
     assert akte_blatt.startswith('<h1 id="I-01">I-01 · <span class="mono">kundenportal-sicher.example</span></h1>\n<p class="unter">Domain · ')
@@ -10801,14 +10821,35 @@ def _():
     # 2. Indikatoren: Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge, darüber der Filter nach Bewertung (vom Skript gezählt)
     liste = ui_seiten.indikatoren_seite(muster)
     assert re.findall(r"<th>(.*?)</th>", liste) == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"]
-    assert '<div class="spaltenfilter-bereich" data-spaltenfilter="Bewertung"><div class="tabelle-breit"><table class="daten" data-name="Indikatoren">' in liste
+    # Die Hülle trägt «breit», sonst begrenzt die Stilregel für Lesetext sie samt Tabelle auf 1120 px (im Browser-Test zu B2 gemessen)
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Bewertung"><div class="tabelle-breit"><table class="daten" data-name="Indikatoren">' in liste
     zellen = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", liste)
     bewertungen = [ui_seiten.STATUS[i.get("bewertung") or "unbekannt"] for i in muster.indikatoren()]
     assert [Seite(b_).text for _, b_ in zellen] == [f"{s[2]} {s[0]}" for s in bewertungen], zellen[:2]
     # 3. Suche: über den Treffern nur der Filter nach «Wo», keine Tabellenleiste
     suche = ui_seiten.suche_seite(muster, "203.0.113.7")
-    assert '<div class="spaltenfilter-bereich" data-spaltenfilter="Wo" data-nur-spaltenfilter><div class="tabelle-breit"><table class="daten" data-name="Suche">' in suche
+    assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Wo" data-nur-spaltenfilter><div class="tabelle-breit"><table class="daten" data-name="Suche">' in suche
     assert "spaltenfilter" not in ui_seiten.suche_seite(muster, "gibt-es-ganz-sicher-nicht-4711"), "ohne Treffer keine Tabelle und kein Filter"
+    # Kennungen in «Treffer» und «Auszug» brechen nicht um: Jede Fall-ID und jede Nummer eines Befunds, Belegs oder Indikators steht in
+    # <span class="kennung">, der Text bleibt Zeichen für Zeichen derselbe. Bis zum 01.12.2026 brach im Titel von B-14 «MUSTER-2025-» / «017 vor» um
+    # (nicht als Teil eines Worts, einer Adresse oder eines Dateinamens: kein Buchstabe, Punkt, Schrägstrich oder Bindestrich davor, danach weder
+    # Buchstabe noch Bindestrich noch ein Punkt mit Buchstabe)
+    kennung_test = re.compile(r"(?<![\w./-])(?:[A-Z]+-\d{4}-\d{3}|[BPXI]-\d{2,4})(?![\w-]|\.\w)")
+    for frage in ("203.0.113.7", "example", "MUSTER-2025-017"):
+        html_s, treffer_s = ui_seiten.suche_seite(muster, frage), muster.suche(frage)
+        zellen_s = re.findall(r"<tr><td>[^<]*</td><td><a [^>]*>(.*?)</a></td><td>(.*?)</td></tr>", html_s)
+        assert len(zellen_s) == len(treffer_s) >= 3, (frage, len(zellen_s), len(treffer_s))
+        for t, (titel_s, auszug_s) in zip(treffer_s, zellen_s):
+            for roh_s, html_z in ((t["titel"], titel_s), (t["auszug"], auszug_s)):
+                assert html_unescape(re.sub(r"<[^>]+>", "", html_z)) == roh_s, (frage, roh_s, html_z)
+                gefasst = re.findall(r'<span class="kennung">([^<]*)</span>', html_z)
+                for k in kennung_test.findall(roh_s):
+                    assert gefasst.count(k) == len(re.findall(r"(?<![\w./-])" + re.escape(k) + r"(?![\w-]|\.\w)", roh_s)), (frage, k, html_z)
+    assert '<span class="kennung">B-14</span> · Der Server 203.0.113.7 kam schon im Fall <span class="kennung">MUSTER-2025-017</span> vor' in \
+        ui_seiten.suche_seite(muster, "203.0.113.7")
+    # Nicht gefasst wird, was zu einem Wort, einer Adresse oder einem Dateinamen gehört. Fremdinhalt bleibt Text
+    assert ui_seiten.kennungen_zusammen("x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD AB-1.") == 'x.AB-1.ch /AB-1 AB-1.txt ab-12 AB-CD <span class="kennung">AB-1</span>.'
+    assert ui_seiten.kennungen_zusammen(BOESE + "P-0001") == html_escape(BOESE) + '<span class="kennung">P-0001</span>'
     # 4. Rohdatei: zuoberst die Prüfung als Zustandsmarke, dann gleich «Inhalt». Der Kopf des Eintrags ist zugeklappt, mit allem, was er bisher zeigte
     mit_roh = next(e for e in muster.eintraege() if (e.get("antwort") or {}).get("rohdaten") and not (e.get("antwort") or {}).get("aus_cache"))
     roh_html = ui_seiten.roh_seite(muster, mit_roh["id"])
@@ -10845,6 +10886,16 @@ def _():
                 plattform.text_schreiben(leer_ / "befunde.json", inhalt)
             ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
             assert f'<section class="kernaussagen"><h2>Kernaussagen</h2><p class="leer">{html_escape(satz)}</p></section>' in ue, (satz, Seite(ue).text[-600:])
+        # Nennt eine Kernaussage Belege, stehen sie als Verweise zum Beleg hinter denen zu den Befunden (im Musterfall nennt keine Kernaussage Belege)
+        plattform.text_schreiben(leer_ / "befunde.json", json.dumps({
+            "befunde": [{"id": "B-01", "titel": "Erfundener Befund"}],
+            "kernaussagen": [{"text": "Erfundene Aussage mit Belegen", "sicherheit": "mittel", "befunde": ["B-01"], "belege": ["P-0001", "X-0002"]}]}))
+        ue = ui_seiten.uebersicht(ui_daten.Fall("KERN-0001"))
+        ka = re.search(r'<section class="kernaussagen"><h2>Kernaussagen \(1\)</h2>.*?</section>', ue, re.S)
+        assert ka, Seite(ue).text[-600:]
+        assert re.findall(r'<a class="beleg" href="#/fall/KERN-0001/([^"]+)"', ka.group(0)) == ["rapport/B-01", "beleg/P-0001", "beleg/X-0002"], ka.group(0)
+        assert '<span class="ka-verweise"><a class="beleg" href="#/fall/KERN-0001/rapport/B-01" data-schild="B-01 · Erfundener Befund">B-01</a> ' \
+               '<a class="beleg" href="#/fall/KERN-0001/beleg/P-0001">P-0001</a> <a class="beleg" href="#/fall/KERN-0001/beleg/X-0002">X-0002</a></span>' in ka.group(0)
     finally:
         plattform.baum_loeschen(leer_)
     # 6. Das Skript: Filter nach einer Spalte (zusammen mit dem Filterfeld der Tabelle), Sprungmarken im Datenblatt, keine Tabellenleiste über den Treffern
@@ -17249,8 +17300,10 @@ def _():
 
 @test("Oberfläche im Browser, Datenblatt, Indikatoren und Suche (Schritt B2): Datum und Uhrzeit der Quelle stehen in den Tabellen «Berichte» und "
       "«Scans» des Datenblatts je auf einer Zeile (1440 und 700 px), die Sprungmarken führen zum Abschnitt und lassen die Adresse, der Filter nach Bewertung zählt "
-      "je Wert und gilt zusammen mit dem Filterfeld, über den Treffern der Suche steht nur der Filter nach «Wo», gedruckt passt die Liste der Indikatoren auf "
-      "die Seite. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne das Zusammenhalten der Zeit (wie bis zum 01.12.2026) und mit einem Filterfeld, das den Filter nach Bewertung übergeht")
+      "je Wert und gilt zusammen mit dem Filterfeld, über den Treffern der Suche steht nur der Filter nach «Wo», Kennungen in den Treffern laufen über eine Zeile, "
+      "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), gedruckt passt die Liste der Indikatoren auf die Seite. In Chromium, wo einer da "
+      "ist (Linux, macOS); Gegenproben ohne das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, "
+      "ohne <span class=\"kennung\"> und ohne «breit» an der Hülle des Filters")
 def _():
     app = lesen(REPO / "tools" / "ui" / "app.js")
 
@@ -17326,6 +17379,11 @@ def _():
             titel = werten("[...document.querySelectorAll('#mitte h2')].map(h => [h.textContent.trim(), Boolean(h.closest('.abschnitt-leer'))])")
             knoepfe = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => k.textContent.trim())")
             assert knoepfe == [("○ " if leer_ else "") + t for t, leer_ in titel] and len(knoepfe) >= 8, (knoepfe, titel)
+            # Ein Vorleseprogramm liest das «○» nicht (aria-hidden): «keine Angabe» steht als Beschreibung am Knopf und im Schild, nur an den leeren
+            merkmale = werten("[...document.querySelectorAll('#mitte nav.blatt-sprung button')].map(k => [k.getAttribute('aria-description'), k.dataset.schild || null, "
+                              "k.querySelector('.sprung-leer') ? k.querySelector('.sprung-leer').getAttribute('aria-hidden') : null])")
+            assert merkmale == [["keine Angabe", "keine Angabe", "true"] if leer_ else [None, None, None] for _, leer_ in titel] and any(leer_ for _, leer_ in titel), \
+                (merkmale, titel)
             assert werten("document.querySelector('#mitte .blatt-kern').nextElementSibling.matches('nav.blatt-sprung')")
             lage = werten("(() => { const vorher = location.href, k = [...document.querySelectorAll('#mitte nav.blatt-sprung button')]"
                           ".find(x => x.textContent.trim() === 'Befragte Quellen'); k.click(); const h = document.activeElement, m = document.getElementById('mitte'); "
@@ -17371,7 +17429,36 @@ def _():
             werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].find(k => k.textContent.startsWith('Befund ')).click(); true")
             assert werten("[...document.querySelectorAll('#mitte table[data-name=\"Suche\"] tbody tr')].filter(z => !z.hidden).map(z => z.cells[0].textContent.trim())") \
                 == ["Befund"] * wo.count("Befund")
-            # 4. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird). Bis zum
+            # Kennungen in den Treffern laufen über eine Zeile: bei 700 px, wo bis zum 01.12.2026 «MUSTER-2025-» / «017 vor» umbrach, und in einer Spalte, die
+            # schmaler ist als die Kennung. Gegenprobe ohne <span class="kennung">: In der schmalen Spalte bricht die Fall-ID um
+            kennung_zeilen = ("(() => { const zeilen = (r) => new Set([...r.getClientRects()].filter(x => x.width > 0.5).map(x => Math.round(x.top))).size; "
+                              "return [...document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung')].map(s => { const r = document.createRange(); "
+                              "r.selectNodeContents(s); return [s.textContent, zeilen(r)]; }); })()")
+            schmal = ("document.querySelectorAll('#mitte table[data-name=\"Suche\"] td:nth-child(2) a').forEach(a => { a.style.display = 'inline-block'; "
+                      "a.style.width = '10ch'; }); true")
+            laden(700, suche_html)
+            gemessen = werten(kennung_zeilen)
+            assert len(gemessen) >= 20 and ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung über zwei Zeilen", gemessen)
+            werten(schmal)
+            gemessen = werten(kennung_zeilen)
+            assert ["MUSTER-2025-017", 1] in gemessen and {z for _, z in gemessen} == {1}, ("Kennung in schmaler Spalte über zwei Zeilen", gemessen)
+            werten("document.querySelectorAll('#mitte table[data-name=\"Suche\"] span.kennung').forEach(s => { s.className = 'ohne'; }); true")
+            ohne = werten(kennung_zeilen.replace(".kennung", ".ohne"))
+            assert any(t == "MUSTER-2025-017" and z > 1 for t, z in ohne), ("Gegenprobe: ohne .kennung müsste sie umbrechen", ohne)
+            # 4. Breite: Indikatoren und Treffer der Suche nutzen die ganze Breite der Mitte, auch mit dem Filter nach einer Spalte darüber. Bis zum
+            # 01.12.2026 begrenzte die Stilregel für Lesetext die Hülle des Filters samt Tabelle auf 1120 px (bei 1920 px statt 1624 px). Gegenprobe ohne «breit»
+            breite_messen = ("(() => { const m = document.getElementById('mitte'), cs = getComputedStyle(m), t = document.querySelector('#mitte table.daten'); "
+                             "return [Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), Math.round(t.getBoundingClientRect().width), "
+                             "Math.round(t.closest('[data-spaltenfilter]').getBoundingClientRect().width)]; })()")
+            for breite in (1920, 1440):
+                for name, inhalt in (("Indikatoren", liste_html), ("Suche", suche_html)):
+                    laden(breite, inhalt)
+                    mitte, tab, huelle = werten(breite_messen)
+                    assert mitte > 1120 and abs(tab - mitte) <= 1 and abs(huelle - mitte) <= 1, (breite, name, "nicht so breit wie die Mitte", mitte, tab, huelle)
+            werten("document.querySelector('#mitte [data-spaltenfilter]').classList.remove('breit'); true")
+            mitte, tab, huelle = werten(breite_messen)
+            assert tab <= 1120 < mitte, ("Gegenprobe: ohne «breit» müsste die Tabelle auf 1120 px begrenzt sein", mitte, tab, huelle)
+            # 5. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird). Bis zum
             # 01.12.2026 war sie dort 834 px breit
             laden(688, liste_html)
             b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)

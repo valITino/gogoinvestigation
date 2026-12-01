@@ -239,11 +239,14 @@ Protokolleinträge, die zu ihm gehören. Darüber steht je Bewertung ein Filter 
 Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite.
 
 Das Datenblatt beginnt mit dem Wert gross in Festbreite, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Dann,
-ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «6 Quellen ·
-12 Belege» und darunter je Ergebnis die Zahl, «● 12 Treffer», gezählt wie die Tabelle «Befragte Quellen») und die Befunde,
-die den Indikator nennen, als kurze Verweise an ihre Stelle im Rapport. Darunter die **Sprungmarken**: je Abschnitt ein Verweis,
-der an den Abschnitt rollt und die Adresse lässt, wie sie ist. Vor einem Abschnitt ohne Angabe steht «○». Im Anhang für
-die Akte bleibt der Kopf, wie er war: Nummer und Wert als Titel, die Bewertung des Teams darunter.
+ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «5 Quellen ·
+11 Belege» und darunter je Ergebnis die Zahl, «● 11 Treffer») und die Befunde, die den Indikator nennen, als kurze Verweise
+an ihre Stelle im Rapport. Gezählt werden dieselben Einträge, die der Satz «Gefragt wurden: …» unter einem leeren Abschnitt
+nennt. Eine **Auswertung** (vom Gateway aus mehreren Abfragen errechnet, gefragt wurde dafür keine Quelle) steht für sich
+darunter, bei I-01 «dazu 1 Auswertung des Gateways». Zusammen ergeben sie die Zeilen der Tabelle «Befragte Quellen».
+Darunter die **Sprungmarken**: je Abschnitt ein Verweis, der an den Abschnitt rollt und die Adresse lässt, wie sie ist.
+Vor einem Abschnitt ohne Angabe steht «○», ein Vorleseprogramm liest dort «keine Angabe». Im Anhang für die Akte bleibt
+der Kopf, wie er war: Nummer und Wert als Titel, die Bewertung des Teams darunter.
 
 Danach alles, was irgendeine Quelle zu diesem Indikator geliefert hat, in festen Abschnitten. Die Reihenfolge ist je Art
 des Indikators immer dieselbe:
@@ -316,7 +319,10 @@ Eine Rohdatei, die nach der Abfrage verändert wurde, ist rot markiert: in der A
 Sucht im ganzen Fall: Indikatoren, Befunde, Protokoll (Quelle, Werkzeug, Ziel, Zweck, Fehlermeldung) und den Inhalt
 der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle. Über den Treffern steht je Ort ein Filter mit der Zahl
 (im Musterfall für «203.0.113.7»: «Indikator 1», «Befund 6», «Protokoll 17», «Rohdaten 22»), davor «alle». Ein zweites
-Filterfeld gibt es dort nicht: Das Suchfeld ist der Filter. «CSV» steht leise am Fuss der Treffer.
+Filterfeld gibt es dort nicht: Das Suchfeld ist der Filter. «CSV» steht leise am Fuss der Treffer. Die Treffer nutzen die
+ganze Breite der Mitte, wie die Liste der Indikatoren. Kennungen in «Treffer» und «Auszug» (eine Fall-ID wie
+MUSTER-2025-017, B-14, P-0093, I-01) brechen am Bildschirm nie um, auch nicht an ihren Bindestrichen. Bis zum 01.12.2026
+stand im Titel von B-14 «… im Fall MUSTER-2025-» / «017 vor». Eine Fall-ID in Kleinbuchstaben wird dabei nicht erkannt.
 
 ### 6. Ergebnisse
 

@@ -2537,6 +2537,35 @@ PowerShell 7:
   PDF innerhalb der Seite). Die bedienbare Oberfläche: Angesehen ist nur «nur lesen». Datenblatt, Indikatoren, Rohdatei,
   Suche und der Block «Kernaussagen» sind bedienbar dasselbe HTML (laut Code). Firefox, Safari, ein Bildschirmleser,
   Windows und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne einen Browser nichts).
+- Nachbesserung zu Schritt B2 nach einer unabhängigen Prüfung (01.12.2026). Vier Mängel, alle bestätigt und behoben.
+  (1) Die Hülle des neuen Filters über «Indikatoren» und den Treffern der Suche fiel unter die Stilregel für Lesetext und
+  war samt Tabelle höchstens 1120 px breit: bei 1920 px 1120 statt 1624 px, Werte wurden ohne Not in der Mitte gekürzt.
+  Jetzt trägt sie «breit» wie die Abdeckung, und beide Tabellen sind so breit wie die Mitte. (2) «Befragt» im Kern des
+  Datenblatts zählte die Auswertungen des Gateways als Quelle und als Treffer mit, der Satz «Gefragt wurden: …» auf
+  derselben Seite nicht: Bei I-01 stand «6 Quellen · 12 Belege», der Satz nannte 11 Einträge aus 5 Quellen. Jetzt zählt der
+  Kern dieselben Einträge wie der Satz («5 Quellen · 11 Belege», «● 11 Treffer») und nennt die Auswertungen für sich
+  darunter («dazu 1 Auswertung des Gateways», mit Erklärung hinter dem Hilfezeichen). Die Bilder
+  `oberflaeche-datenblatt.png` und `oberflaeche-dunkel.png` sind neu. (3) Zwei Zusagen hatten keinen Test: die Belege einer
+  Kernaussage als Verweise und «keine Angabe» an der Sprungmarke eines leeren Abschnitts (Beschreibung für Vorleseprogramme
+  und Schild). (4) In den Treffern der Suche brach die Fall-ID im Titel eines Befunds am Bindestrich um («… im Fall
+  MUSTER-2025-» / «017 vor», im Musterfall bei 700 bis 1920 px). Jetzt stehen Kennungen in «Treffer» und «Auszug» (Fall-ID,
+  B-14, P-0093, I-01) am Bildschirm je auf einer Zeile. Die Messung «keine Kennung über mehr als eine Zeile» des Eintrags
+  davor fasste nur Kennungen, die allein in einer Zelle stehen, nicht solche im Text. Die zwei Selbsttests zu Schritt B2
+  prüfen das jetzt mit, der in Chromium mit je einer Gegenprobe im Test.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall): 216 Selbsttests
+  bestanden. 7 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne Rücknahme beide Tests grün. Vorher und
+  nachher gemessen: Indikatoren und Treffer bei 1920 px 1120 und nachher 1624 px breit (die Mitte), bei 1440 px 1120 und
+  nachher 1144 px. In den Treffern für «203.0.113.7» lief die Fall-ID MUSTER-2025-017 vorher bei 700, 1280, 1440 und
+  1920 px über zwei Zeilen (bei 1440 px im Titel von B-14 im Bild gesehen), für «example» bei 1280 px auch P-0031.
+  Nachher läuft in beiden Suchen jede Kennung über eine Zeile. Bilder von Indikatoren, Suche und Datenblatt I-01, hell
+  und dunkel, bei 1440 und 700 px, dazu 1920 px hell und der Druck. Messung bei 1920, 1440 und 700 px in
+  je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile, bei 1440 und 700 px dieselben Tabellen, die
+  für sich seitlich rollen, wie im Eintrag davor. Mit Tab durch Fallübersicht, Indikatoren, Datenblatt und Suche, hell und
+  dunkel (570 Ziele bei 1440 px, 518 bei 700 px): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter
+  nichts. Den Befund zu `Datenblaetter.html` nachgemessen: Sie rollt bei 1440 × 900 und 700 × 900 bis ans Ende.
+  **Nicht geprüft:** eine Fall-ID in Kleinbuchstaben: Sie wird nicht als Kennung erkannt und kann weiter umbrechen. Der
+  Block «Kernaussagen» mit Belegen im Browser: Im Musterfall nennt keine Kernaussage Belege, geprüft ist das HTML.
+  Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

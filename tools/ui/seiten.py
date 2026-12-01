@@ -915,8 +915,11 @@ def _punkte(fall: daten.Fall) -> list[tuple[str, str]]:
 def spaltenfilter(spalte: str, inhalt: str, nur_filter: bool = False) -> str:
     """Eine Tabelle mit einem Filter nach einer ihrer Spalten (Bauplan 8.2): Das Skript zählt die Werte dieser Spalte und setzt darüber je Wert einen
     Knopf mit der Zahl («! Bösartig 6»), dazu «alle». `spalte` ist der Kopf der Spalte im Wortlaut. `nur_filter`: Über der Tabelle steht nur dieser
-    Filter, keine Tabellenleiste mit Filterfeld (die Suche hat ihr eigenes Feld). Ohne Skript steht die Tabelle, wie sie ist."""
-    return f'<div class="spaltenfilter-bereich" data-spaltenfilter="{esc(spalte)}"{" data-nur-spaltenfilter" if nur_filter else ""}>{inhalt}</div>'
+    Filter, keine Tabellenleiste mit Filterfeld (die Suche hat ihr eigenes Feld). Ohne Skript steht die Tabelle, wie sie ist.
+    Die Hülle trägt «breit»: Lesetext ist in der Mitte höchstens 1120 px breit, Tabellen und ihre Leisten nicht (Stilregel zu #mitte>…). Ohne «breit»
+    war die Hülle mit der Tabelle darin auf 1120 px begrenzt, und Indikatoren und Treffer nutzten die Breite der Mitte nicht mehr (beim Bau am
+    01.12.2026 bei 1920 px 1120 statt 1624 px, Werte wurden ohne Not in der Mitte gekürzt)."""
+    return f'<div class="spaltenfilter-bereich breit" data-spaltenfilter="{esc(spalte)}"{" data-nur-spaltenfilter" if nur_filter else ""}>{inhalt}</div>'
 
 
 def indikatoren_seite(fall: daten.Fall) -> str:
@@ -965,15 +968,20 @@ def zeit_zusammen(text: str) -> str:
 
 def blatt_kern(fall: daten.Fall, d: dict) -> str:
     """Der Kopf eines Datenblatts in der Oberfläche (Bauplan 8.2): der Wert gross, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Danach,
-    ohne Überschrift, der Kern: die Bewertung des Teams, was befragt wurde (Quellen und Belege, je Ergebnis die Zahl, aus d["befragt"], gezählt wie die
-    Tabelle «Befragte Quellen») und die Befunde, die den Indikator nennen, als kurze Verweise an ihre Stelle im Rapport. Die Sprungmarken zu den
-    Abschnitten setzt das Skript darunter (app.js, blattEinrichten)."""
+    ohne Überschrift, der Kern: die Bewertung des Teams, was befragt wurde (Quellen und Belege, je Ergebnis die Zahl, aus d["befragt"]) und die
+    Befunde, die den Indikator nennen, als kurze Verweise an ihre Stelle im Rapport. Die Sprungmarken zu den Abschnitten setzt das Skript darunter
+    (app.js, blattEinrichten).
+    «Befragt» zählt dieselben Einträge wie der Satz «Gefragt wurden: …» unter einem leeren Abschnitt derselben Seite: alle ausser den Auswertungen.
+    Eine Auswertung hat das Gateway aus mehreren Abfragen errechnet, gefragt wurde dafür keine Quelle. Sie steht für sich darunter («dazu 1 Auswertung
+    des Gateways»), so ergibt die Summe die Zeilen der Tabelle «Befragte Quellen». Bis zum 01.12.2026 zählte der Kern sie als Quelle und Treffer mit:
+    Bei I-01 im Musterfall stand «6 Quellen · 12 Belege», der Satz darunter nannte 11 Einträge aus 5 Quellen."""
     i, kennung = d["indikator"], str(d["indikator"].get("id") or "")
     name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])
     kopf_ = (f'<div class="seitenkopf blatt-kopf"><div><h1 id="{esc(kennung)}" class="blatt-titel"><span class="blatt-nr">{esc(kennung)}</span> '
              f'<span class="mono blatt-wert">{esc(i.get("wert", ""))}</span></h1>'
              f'<p class="kennzeile">{esc(TYPEN.get(i.get("typ"), ("Sonstiges",))[0])} · {esc(i.get("rolle") or "ohne Rolle")} · Herkunft: {esc(i.get("herkunft") or "–")}</p></div></div>')
-    befragt = d["befragt"]
+    befragt = [b for b in d["befragt"] if b["art"] != "auswertung"]
+    auswertungen = len(d["befragt"]) - len(befragt)
     quellen = len({str(b["quelle"] or "") for b in befragt if b["quelle"]})
     zahlen: dict[str, int] = {}
     for b in befragt:
@@ -989,6 +997,10 @@ def blatt_kern(fall: daten.Fall, d: dict) -> str:
                         f'<span class="kern-zeile">{" · ".join(teile)}</span>')
     else:
         befragt_html = '<span class="kern-zahl">keine Quelle</span>'
+    if auswertungen:
+        befragt_html += (f'<span class="kern-zeile">dazu {auswertungen} {"Auswertung" if auswertungen == 1 else "Auswertungen"} des Gateways'
+                         + hilfe("Vom Gateway aus mehreren Abfragen errechnet. Gefragt wurde dafür keine Quelle. Sie steht in der Tabelle «Befragte Quellen» mit.")
+                         + "</span>")
     befunde = [f'<a class="beleg" href="{pfad(fall.id, "rapport", f.get("id", ""))}" data-schild="{esc(f.get("id", ""))} · {esc(f.get("titel", ""))}">{esc(f.get("id", ""))}</a>'
                for f in d["befunde"]]
     felder = [("Bewertung des Teams" + hilfe(ART_ERKLAERT["bewertung"]),
@@ -1264,13 +1276,33 @@ def rohdaten_seite(fall: daten.Fall) -> str:
             + (tabelle(["Beleg", "Quelle", "Werkzeug", "Ziel", "Datei", "Grösse", "Abfragezeit"], zeilen, "Rohdaten") if zeilen else '<p class="klein">Noch keine Rohdaten.</p>'))
 
 
+# Eine Kennung mitten im Text: Fall-ID (MUSTER-2025-017), Befund, Beleg, Indikator (B-14, P-0093, I-01). Grossbuchstaben und Ziffern, mit Bindestrichen
+# verbunden, mindestens eine Ziffer, höchstens 40 Zeichen. Nicht als Teil eines längeren Worts, einer Adresse oder eines Dateinamens («x.AB-1.ch»,
+# «/AB-1», «AB-1.txt»). Eine Fall-ID in Kleinbuchstaben erkennt das nicht: Sie bricht weiter um, wie jeder andere Text
+KENNUNG_IM_TEXT = re.compile(r"(?<![\w./-])[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+(?![\w-]|\.\w)", re.ASCII)
+
+
+def kennungen_zusammen(text: str) -> str:
+    """Text für HTML (esc), darin jede Kennung als <span class="kennung">: Am Bildschirm bricht sie in einer Tabelle nie um (Stilregel zu td .kennung,
+    Bauplan 5.3), der Text bleibt Zeichen für Zeichen derselbe. Bis zum 01.12.2026 brach in den Treffern der Suche die Fall-ID im Titel eines Befunds an
+    ihrem Bindestrich um («… im Fall MUSTER-2025-» / «017 vor»), im Musterfall bei 700 bis 1920 px."""
+    teile, ab = [], 0
+    for m in KENNUNG_IM_TEXT.finditer(text):
+        if len(m.group(0)) > 40 or not any(z.isdigit() for z in m.group(0)):
+            continue
+        teile += [esc(text[ab:m.start()]), f'<span class="kennung">{esc(m.group(0))}</span>']
+        ab = m.end()
+    return "".join(teile) + esc(text[ab:])
+
+
 def suche_seite(fall: daten.Fall, frage: str) -> str:
     kopf_ = (f'<h1>Suche</h1><form class="suchform" role="search"><label for="suchfeld">Suche im ganzen Fall: Indikatoren, Befunde, Protokoll und Rohdaten</label>'
              f'<input id="suchfeld" name="q" type="search" value="{esc(frage)}" autocomplete="off"> <button type="submit">Suchen</button></form>')
     if len(frage.strip()) < 2:
         return kopf_ + '<p class="klein">Mindestens zwei Zeichen eingeben.</p>'
     treffer = fall.suche(frage)
-    zeilen = [[esc(t["wo"]), f'<a href="{pfad(fall.id, *t["ziel"].split("/"))}">{esc(t["titel"])}</a>', esc(t["auszug"])] for t in treffer]
+    # Kennungen in «Treffer» und «Auszug» brechen nicht um (kennungen_zusammen)
+    zeilen = [[esc(t["wo"]), f'<a href="{pfad(fall.id, *t["ziel"].split("/"))}">{kennungen_zusammen(t["titel"])}</a>', kennungen_zusammen(t["auszug"])] for t in treffer]
     # Über den Treffern nur der Filter nach «Wo», mit der Zahl je Ort (Bauplan 8.2). Ein zweites Filterfeld über der Tabelle gibt es nicht: Das Feld oben sucht
     return kopf_ + f"<p>{len(treffer)} Treffer für «{esc(frage)}».</p>" + (spaltenfilter("Wo", tabelle(["Wo", "Treffer", "Auszug"], zeilen, "Suche"), nur_filter=True)
                                                                          if zeilen else "")
