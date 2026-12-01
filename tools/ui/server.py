@@ -12,6 +12,8 @@ Schutz, nicht verhandelbar:
   - Die Seite lädt nichts von aussen (Content-Security-Policy). Skripte kommen nur aus der eigenen Datei app.js.
   - Rohdateien liefert er als Text oder als Bild aus, nie als HTML. Was aus einer Quelle stammt, wird nicht ausgeführt.
   - Gespeicherte Dokumente der Akte (Abschlussrapport.html) laufen in einem Rahmen ohne Skripte.
+  - Die Fall-DB (Werte aus allen Fällen) zeigt nur die bedienbare Oberfläche, und nur gegen das Geheimnis (POST /api/falldb). Im Modus
+    «nur lesen» antwortet ihr Weg mit 403: So startet ein Agent die Oberfläche, und die Fall-DB befragt er nur über das Gateway, mit Beleg.
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from tools._html import STIL
-from tools.ui import bedienung as bedienung_modul, daten, fehlerbuch, formulare, paket, seiten, sitzung as sitzung_modul
+from tools.ui import bedienung as bedienung_modul, daten, falldb_seite, fehlerbuch, formulare, paket, seiten, sitzung as sitzung_modul
 
 ORT = Path(__file__).resolve().parent
 # Das Zeichen im Reiter des Browsers (favicon.svg) kommt wie Skript und Stil vom eigenen Server: Die CSP erlaubt Bilder nur von hier (img-src 'self')
@@ -295,6 +297,8 @@ class Bearbeiter(BaseHTTPRequestHandler):
                 with b.sperre:
                     seite = formulare.akten_seite(b, ziel)
                 return self.json({"titel": f"Akten · {ziel}" if ziel else "Neuer Fall", "html": seite})
+            if weg == ["api", "falldb"]:        # die Fall-DB: Werte aus allen Fällen. Nur gegen das Geheimnis, jede Suche ins Zugriffsprotokoll
+                return self.json(falldb_seite.seite(angaben, b.geheimnis))
             if weg == ["api", "klartext", "fehler"]:    # das Fehlerprotokoll: bereinigt, aber Namen erkennt niemand. Darum nur gegen das Geheimnis
                 # Neben der Seite der Text zum Kopieren und Speichern, mit einem Kopf, der sagt, was das ist und wie es bereinigt wurde
                 return self.json({"titel": "Fehlerprotokoll", "html": formulare.fehler_seite(b), "zahl": b.fehlerbuch.zahl(),
@@ -431,6 +435,12 @@ class Bearbeiter(BaseHTTPRequestHandler):
             return self.json(antwort)
         if weg == ["fehler"]:           # ohne Geheimnis nur der Hinweis, wo das Fehlerprotokoll zu sehen ist
             return self.json({"titel": "Fehlerprotokoll", "html": formulare.fehler_lesen(self.bedienung is not None)})
+        if weg == ["falldb"]:
+            # Die Fall-DB gibt es im Modus «nur lesen» nicht: Ein Agent darf die Oberfläche nur so starten und die Fall-DB nur über das Gateway
+            # befragen (.claude/settings.json verbietet ihm db/ und tools/db.py). Bedienbar, aber ohne Geheimnis: nur, wo sie zu sehen ist
+            if self.bedienung is None:
+                return self.json({"fehler": f"{falldb_seite.NUR_BEDIENBAR} {falldb_seite.NUR_LESEN_GRUND}"}, 403)
+            return self.json({"titel": falldb_seite.TITEL, "html": falldb_seite.lesen_hinweis()})
         if weg == ["quellen"]:
             return self.json({"titel": "Quellen", "html": formulare.quellen_seite(self.bedienung) + "<h2>Begriffe</h2>" + seiten.begriffe(),
                               "quellen": seiten.quellen_kurz()})       # die Zahl am Eintrag «Quellen»: nach einem neuen Schlüssel gleich wieder richtig

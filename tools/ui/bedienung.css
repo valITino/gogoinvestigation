@@ -687,6 +687,21 @@ form.schluessel-form .ergebnis:empty{display:none}
 form.schluessel-form .ergebnis .banner,form.schluessel-form .ergebnis .meldung{margin:0}
 p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
 
+/* ---------- Fall-DB (nur bedienbar, tools/ui/falldb_seite.py): zwei Formulare, die nur die Adresse setzen, der Stand in Kacheln. Wert und Fall-ID
+   stehen schon im Feld in Festbreite, wie in den Tabellen darunter ---------- */
+form.falldb-form{display:flex;flex-wrap:wrap;gap:var(--a-2) var(--a-3);align-items:flex-end;max-width:860px;margin:var(--a-2) 0}
+form.falldb-form .feld{flex:0 1 240px;min-width:0;margin:0}
+form.falldb-form .feld.breit{flex:1 1 340px}
+form.falldb-form .feld input{width:100%}
+form.falldb-form .knoepfe{margin:0}
+#falldb-wert,#falldb-fall{font-family:var(--mono);font-size:var(--g-2)}
+.kacheln.falldb-stand{max-width:860px}
+.falldb-zelle{min-width:200px}
+.falldb-stand .wert .marke{vertical-align:3px}
+details.falldb-zugriffe{max-width:104ch}
+ul.befehle{margin:var(--a-1) 0 var(--a-2);padding-left:22px}
+ul.befehle li{margin:3px 0}
+
 /* ---------- Druck des Gerüsts: Navigation, rechter Rand, Fenster und Bedienelemente fallen weg, die Mitte verliert Raster, feste Höhe und Rollen.
    Die Farben setzt der Druckblock am Ende von app.css auf hell. Diese Regeln stehen hier, weil das Gerüst hier steht ---------- */
 @media print{
@@ -707,7 +722,7 @@ p.quelle-schluessel-hilfe{flex-basis:100%;margin:0}
   .lage-satz{margin:var(--a-1) 0 0;overflow:visible;white-space:normal}
   .fallzeile>.knopf{display:none}
   #nav,#leiste,#rand,#spur,#hinweis,.schild,#rueckfrage-ebene,.dialog-ebene,.sprung,form.aktion,form.aktion.klein-form,.auswahlleiste,.ablegen,.listenfilter,.fehler-filter,
-  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich,p.tabellenfuss,.quelle-kopf>.ergebnis,a.kopf-begriffe{display:none}
+  .quelle-knoepfe,.quelle-verwalten,details.quellen-hinweis,details.gefahrenbereich,p.tabellenfuss,.quelle-kopf>.ergebnis,a.kopf-begriffe,form.falldb-form{display:none}
   #mitte[aria-busy=true]::before{display:none}
   #mitte[data-klartext]{border-top:0}
   #mitte[data-klartext] .klartext-band{position:static}

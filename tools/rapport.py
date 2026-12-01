@@ -30,6 +30,8 @@ Der Rapport wird nur erzeugt, wenn jede Aussage belegt ist. Geprüft wird unter 
     der Befund keine Feststellung.
 Abschnitt 7 enthält «Bezüge zu anderen Fällen» aus der jüngsten Auswertung von fall_bezuege. Ist der Rapport erzeugt,
 kommt der Fall in die Fall-DB des Arbeitsplatzes (gateway/falldb.py), ausser dem Musterfall: Spätere Fälle finden ihn dort.
+Ist die Fall-DB ausgeschaltet (OSINT_FALL_DB=aus), nimmt er ihn nicht auf und sagt es, und der Abschnitt sagt «Fall-DB ausgeschaltet».
+Die Prüfregel zu Bezügen gilt weiter.
 Rückgabewert 0: erzeugt. 1: Mängel, nichts erzeugt. 2: Fall oder befunde.json fehlt.
 """
 from __future__ import annotations
@@ -263,8 +265,9 @@ def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> tup
     text = " ".join(str(f.get(k) or "") for k in ("titel", "text", "erlaeuterung"))
     je_beleg = {a["eintrag"]["id"]: a for a in db}
     bekannt = {b["dort"].get("fall") for a in db for b in a["bezuege"]}
-    with contextlib.suppress(OSError, falldb.Fehler):
-        bekannt |= set(falldb.faelle())
+    if falldb.eingeschaltet():      # ausgeschaltet wird db/ nicht gelesen: Dann kennt die Regel nur, was die Abgleiche der Fallakte zeigen
+        with contextlib.suppress(OSError, falldb.Fehler):
+            bekannt |= set(falldb.faelle())
     genannt = sorted(x for x in bekannt if x and x != eigener_fall and re.search(rf"(?<![\w-]){re.escape(str(x))}(?![\w-])", text))
     fremd = sorted({m.group(1).rstrip(".-") for m in FALL_GENANNT.finditer(text)
                     if re.search(r"\d", m.group(1)) and m.group(1).rstrip(".-") not in bekannt and m.group(1).rstrip(".-") != eigener_fall})
@@ -274,6 +277,10 @@ def db_bezug_maengel(f: dict, wo: str, db: list[dict], eigener_fall: str) -> tup
                   f"({', '.join(belege)}). Stammt die Angabe aus dem Eingangsdokument, die Fundstelle nennen."] if belege and fremd else [])
     if not genannt and not BEZUG_WORT.search(text):
         if not belege and (fremd or BEZUG_ZWEIFEL.search(text)):
+            if not falldb.eingeschaltet():      # kein Abgleich möglich: Der Rat, die Auswertung zu zitieren, liefe ins Leere
+                return [], [f"{wo}: spricht von einem anderen Verfahren oder Fall{' (' + ', '.join(fremd) + ')' if fremd else ''}. Die "
+                            "Fall-DB ist ausgeschaltet, ein Abgleich mit anderen Fällen ist nicht möglich: Stammt die Angabe aus dem "
+                            "Eingangsdokument, die Fundstelle nennen, sonst streichen."]
             return [], [f"{wo}: spricht von einem anderen Verfahren oder Fall{' (' + ', '.join(fremd) + ')' if fremd else ''}. Stammt das aus "
                         "der Fall-DB, gehört die Auswertung von fall_bezuege oder fall_suche unter 'belege'. Stammt es aus dem "
                         "Eingangsdokument, die Fundstelle nennen."]
@@ -457,7 +464,9 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
         neu = [x["id"] or x["wert"] for x in falldb.vergleichbar(jetzt_im_fall)[0] if (x["typ"], x["normal"]) not in verglichen]
         if neu:
             hinweise.append(f"Der Abgleich mit anderen Fällen ({letzte['eintrag']['id']}) ist älter als die Indikatorliste: {', '.join(neu[:12])}"
-                            f"{' …' if len(neu) > 12 else ''} wurden nicht abgeglichen. fall_bezuege vor dem Rapport noch einmal aufrufen.")
+                            f"{' …' if len(neu) > 12 else ''} wurden nicht abgeglichen. "
+                            + ("fall_bezuege vor dem Rapport noch einmal aufrufen." if falldb.eingeschaltet() else
+                               "Die Fall-DB ist inzwischen ausgeschaltet: Ein neuer Abgleich ist nicht möglich, der Rapport nennt den älteren."))
     if pfad is not None:        # was der Sachbearbeiter vorgegeben hat, muss gefragt worden sein: laut Protokoll, nicht laut Rapport
         pflicht = pflicht_stand(pfad, b, list(protokoll.values()))
         maengel.extend(pflichtquellen.maengel(pflicht))
@@ -766,6 +775,7 @@ def pflicht_abschnitt(s: dict | None, protokoll: dict[str, dict]) -> str:
     return "\n".join(h)
 
 
+FALL_DB_AUS = "Fall-DB ausgeschaltet"       # statt «Nicht abgeglichen», wenn der Sachbearbeiter die Fall-DB ausgeschaltet hat (OSINT_FALL_DB=aus)
 BEZUG_MARKE = {"stark": ("stark", "var(--kritisch)"), "abgeleitet": ("abgeleitet", "var(--warnung)"), "schwach": ("Hinweis (schwach)", "var(--neutral)")}
 BEZUG_ERKLAERT = ("Die Fall-DB ist das Gedächtnis dieses Arbeitsplatzes: Sie enthält die technischen Indikatoren früherer Fälle, deren Rapport "
                   "erstellt ist. Ein Bezug heisst, dass derselbe Wert (oder ein eng verwandter) auch in einem anderen Fall vorkam. Das ist ein "
@@ -783,7 +793,12 @@ def bezuege_abschnitt(db: list[dict], b: dict, protokoll: dict[str, dict]) -> st
     h = ["<h3>Bezüge zu anderen Fällen</h3>", f"<div class='einfach'><b>Einfach erklärt:</b> {esc(BEZUG_ERKLAERT)}</div>"]
     abgleiche = [a for a in db if a["eintrag"].get("werkzeug") == "fall_bezuege"]
     suchen = [a for a in db if a["eintrag"].get("werkzeug") == "fall_suche"]
-    if not abgleiche:
+    aus = not falldb.eingeschaltet()
+    if not abgleiche and aus:
+        h.append(f"<p class='klein'><b>{FALL_DB_AUS}.</b> An diesem Arbeitsplatz ist die Fall-DB ausgeschaltet (Einstellung "
+                 f"{esc(falldb.EINSTELLUNG)}=aus). Ob Werte dieses Falls in anderen Fällen des Arbeitsplatzes vorkamen, ist nicht geprüft. Das ist "
+                 "eine Einstellung des Arbeitsplatzes, kein Mangel der Ermittlung.</p>")
+    elif not abgleiche:
         h.append("<p class='klein'>Nicht abgeglichen: In der Fallakte liegt keine Auswertung von fall_bezuege. Ob Werte dieses Falls in anderen "
                  "Fällen des Arbeitsplatzes vorkamen, ist nicht geprüft.</p>")
     else:
@@ -826,6 +841,9 @@ def bezuege_abschnitt(db: list[dict], b: dict, protokoll: dict[str, dict]) -> st
                      f"Indikatoren dieses Falls, verglichen mit {esc(str(andere))} {'anderen Fall' if andere == 1 else 'anderen Fällen'} der Fall-DB"
                      + (f" (zuletzt aufgenommen am {esc(zeit_zeigen(stand['zuletzt_aufgenommen']))})" if stand.get("zuletzt_aufgenommen") else "")
                      + "." + (f" Nicht verglichen: {esc(weg)}." if weg else "") + "</p>")
+        if aus:
+            h.append(f"<p class='klein'>{FALL_DB_AUS}: Inzwischen ist die Fall-DB an diesem Arbeitsplatz ausgeschaltet (Einstellung "
+                     f"{esc(falldb.EINSTELLUNG)}=aus). Der Abgleich oben stammt aus der Zeit davor und steht so in der Fallakte.</p>")
         if len(abgleiche) > 1:
             h.append("<p class='klein'>Frühere Abgleiche in dieser Fallakte: " + "; ".join(
                 f"{beleg_links([x['eintrag']['id']], protokoll)} vom {esc(zeit_zeigen(x['eintrag'].get('zeit_utc')))} ({len(x['bezuege'])} Bezüge)"
@@ -1206,7 +1224,10 @@ def main(argv: list[str]) -> int:
     print(f"\nRapport erzeugt: faelle/{fall_id}/rapport/Abschlussrapport.html"
           + (" (ENTWURF)" if entwurf and maengel else ""))
     print(f"Indikatorliste:  faelle/{fall_id}/rapport/indikatoren.csv")
-    if not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
+    if not fall.get("muster") and not falldb.eingeschaltet():       # ausgeschaltet: nicht aufnehmen, und es sagen
+        print(f"Fall-DB:         ausgeschaltet ({falldb.EINSTELLUNG}=aus). Der Fall wurde nicht aufgenommen. {falldb.einschalten()} "
+              f"Danach aufnehmen: {plattform.PY} tools/db.py aufnehmen {fall_id}")
+    elif not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
         try:
             r = falldb.aufnehmen(fall_id, rapport="entwurf" if entwurf and maengel else "geprueft")
             print(f"Fall-DB:         {'aufgenommen' if r['neu'] else 'auf den Stand gebracht'} ({r['indikatoren']} Indikatoren). "

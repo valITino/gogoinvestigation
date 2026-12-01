@@ -54,6 +54,7 @@ const SYMBOLE = {
   bedienen: "M10.75 2.5l2.75 2.75-8 8H2.75V10.5zM9 4.25L11.75 7",
   quellen: "M3 4.5c0-1.1 2.2-2 5-2s5 .9 5 2-2.2 2-5 2-5-.9-5-2zM3 4.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M3 8c0 1.1 2.2 2 5 2s5-.9 5-2",
   arbeitsplatz: "M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3",
+  falldb: "M2.5 5.25L8 2.5l5.5 2.75L8 8zM2.5 8.25L8 11l5.5-2.75M2.5 11.25L8 14l5.5-2.75",
   fehler: "M8 2.5l6 10.5H2zM8 6.5v3M8 11.3v.2",
   suche: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.5 10.5l3 3",
   spur: "M1.5 8h3l2-4.5 3 9 2-4.5h3",
@@ -1314,10 +1315,37 @@ function adresse() {
   try { teile = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent); } catch (e) { return { fall: null, ansicht: "?", arg: "" }; }
   if (teile[0] === "fall" && teile[1]) return { fall: teile[1], ansicht: teile[2] || "uebersicht", arg: teile.slice(3).join("/") };
   if (teile[0] === "klartext" && teile[1]) return { fall: null, ansicht: "klartext", arg: teile[1] };
+  // Fall-DB: #/falldb, #/falldb/suche/<Wert>[/<Typ>], #/falldb/bezuege/<Fall-ID>. Ein Wert mit «/» (eine URL) bleibt ein Teil: weg() kodiert ihn
+  if (teile[0] === "falldb") return { fall: null, ansicht: "falldb", arg: "", teile: teile.slice(1) };
   return { fall: null, ansicht: teile[0] || "faelle", arg: "" };
 }
 
-const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext", "begriffe"].includes(a.ansicht);
+const bekannt = (a) => a.fall ? FALL_ANSICHTEN.includes(a.ansicht) : ["faelle", "neu", "quellen", "arbeitsplatz", "fehler", "klartext", "begriffe"].includes(a.ansicht)
+  || a.ansicht === "falldb";
+
+function falldbAngaben(a) {
+  // Was die Seite «Fall-DB» suchen oder abrufen soll, aus ihrer Adresse. Es geht nur per POST und mit dem Geheimnis an den Server (laden)
+  const t = a.teile || [];
+  if (t[0] === "suche") return { art: "suche", wert: t[1] || "", typ: t[2] || "" };
+  if (t[0] === "bezuege") return { art: "bezuege", fall: t[1] || "" };
+  return {};
+}
+
+function falldbEinrichten(wurzel) {
+  // Die zwei Formulare der Seite «Fall-DB» ändern nichts: Sie setzen die Adresse, und die Seite holt das Ergebnis (falldbAngaben)
+  for (const form of $$("form[data-falldb]", wurzel)) {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (form.dataset.falldb === "suche") {
+        const wert = $("[name=wert]", form).value.trim(), typ = $("[name=typ]", form).value;
+        if (wert) location.hash = typ ? weg("falldb", "suche", wert, typ) : weg("falldb", "suche", wert);
+      } else {
+        const fall = $("[name=fall]", form).value.trim();
+        if (fall) location.hash = weg("falldb", "bezuege", fall);
+      }
+    });
+  }
+}
 
 function darstellungBauen() {
   // System, Hell, Dunkel: drei verbundene Knöpfe, genau einer gilt. «System» heisst: kein Merkmal am Dokument und kein Eintrag im Speicher
@@ -1349,6 +1377,8 @@ function navigation(a) {
     const oben = el("ul", { klasse: "nav-gruppe", "aria-label": "Arbeitsplatz" }), unten = el("ul", { klasse: "nav-gruppe", "aria-label": "Verwaltung" });
     punkt("Fälle", "#/", "faelle", "faelle", oben);
     if (zustand.bedienung) punkt("Neuer Fall", "#/neu", "neu", "plus", oben);
+    // Die Fall-DB (Werte aus allen Fällen) gibt es nur in der bedienbaren Oberfläche: Im Modus «nur lesen» fehlt der Eintrag, und ihr Weg antwortet mit 403
+    if (zustand.bedienung) punkt("Fall-DB", "#/falldb", "falldb", "falldb", oben);
     const mitte = el("div", { klasse: "nav-fall" });
     if (fall) {
       const zu = (ansicht) => weg("fall", fall, ansicht);
@@ -1424,6 +1454,10 @@ function pfadStufen(a) {
   const fall = a.ansicht === "klartext" ? zustand.ort.fall : a.fall, stufen = [["Fälle", "#/"]];
   if (!fall) {
     if (a.ansicht === "klartext") return stufen.concat([["Neuer Fall", "#/neu"], ["Pseudonymisieren", ""]]);
+    if (a.ansicht === "falldb") {
+      const t = a.teile || [];
+      return t[0] === "suche" ? [["Fall-DB", "#/falldb"], ["Suche", ""]] : t[0] === "bezuege" ? [["Fall-DB", "#/falldb"], ["Bezüge", ""]] : [["Fall-DB", ""]];
+    }
     return a.ansicht === "neu" ? stufen.concat([["Neuer Fall", ""]])
       : [[{ quellen: "Quellen", arbeitsplatz: "Arbeitsplatz", fehler: "Fehlerprotokoll", begriffe: "Begriffe und Zeichen" }[a.ansicht] || "Fälle", ""]];
   }
@@ -1798,12 +1832,14 @@ async function laden() {
     zustand.ansicht = a.ansicht;
     const pfad = a.fall ? `/api/fall/${encodeURIComponent(a.fall)}/${encodeURIComponent(a.ansicht)}`
       + (a.arg && a.ansicht !== "rapport" ? "/" + a.arg.split("/").map(encodeURIComponent).join("/") : "")
-      : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : a.ansicht === "begriffe" ? "begriffe" : "faelle"}`;
-    // Was echte Angaben zeigen kann, gibt der Server nur gegen das Geheimnis heraus: den Bildschirm der Pseudonymisierung, den Akten-Eingang
-    // und das Fehlerprotokoll (bereinigt, aber Namen erkennt die Bereinigung nicht)
+      : `/api/${["quellen", "neu", "arbeitsplatz", "fehler"].includes(a.ansicht) ? a.ansicht : a.ansicht === "falldb" ? "falldb" : a.ansicht === "begriffe" ? "begriffe" : "faelle"}`;
+    // Was echte Angaben zeigen kann, gibt der Server nur gegen das Geheimnis heraus: den Bildschirm der Pseudonymisierung, den Akten-Eingang,
+    // das Fehlerprotokoll (bereinigt, aber Namen erkennt die Bereinigung nicht) und die Fall-DB (Werte aus allen Fällen). Ohne Geheimnis
+    // sagt der lesende Weg nur, wo sie zu sehen sind; im Modus «nur lesen» antwortet /api/falldb mit 403
     const daten = a.ansicht === "klartext" ? await senden("/api/klartext/pseudo", { vorgang: a.arg })
       : bedienbar() && ((!a.fall && a.ansicht === "neu") || (a.fall && a.ansicht === "akten")) ? await senden("/api/klartext/korb", { ziel: a.fall || "" })
       : bedienbar() && !a.fall && a.ansicht === "fehler" ? await senden("/api/klartext/fehler", {})
+      : bedienbar() && !a.fall && a.ansicht === "falldb" ? await senden("/api/falldb", falldbAngaben(a))
       : await holen(pfad);
     if (lauf !== zustand.lauf) return;
     if (daten.quellen && typeof daten.quellen.bereit === "number") { zustand.quellenZahl = daten.quellen; navStand(); }        // aus der Liste der Fälle
@@ -2199,6 +2235,7 @@ function einrichten(wurzel, a) {
   }
   const form = $(".suchform", wurzel);
   if (form) form.addEventListener("submit", (e) => { e.preventDefault(); location.hash = weg("fall", a.fall, "suche", $("#suchfeld").value.trim()); });
+  falldbEinrichten(wurzel);
   // Ein Knopf, der an eine Stelle derselben Ansicht führt (Kachel «Quellen genutzt», «Offene Punkte»): Er rollt hin, setzt den Fokus dorthin
   // und lässt die Adresse, wie sie ist. Im Hash stehen die Ansichten
   for (const k of $$("button[data-sprung]", wurzel)) {

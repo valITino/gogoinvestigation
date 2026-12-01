@@ -139,7 +139,8 @@ Beleg. Ein Bezug heisst, ein Wert kam auch in einem anderen Fall vor, nicht dass
 Bezüge (gleiches Netz, gleiches AS, gleicher Kontoname ohne Plattform) sind Hinweise, nie Feststellungen, und stehen in einem
 eigenen Befund als Hypothese. Platzhalter werden nie über Fälle hinweg verglichen, in keiner Form (`[PERSON_01]`, `HEIMATORT_01`,
 `%5BPERSON_01%5D`): `[PERSON_01]` in zwei Fällen ist nicht dieselbe Person. Interne Adressen (`192.168.1.1`) ebenso wenig. Ist der
-Rapport erzeugt, nimmt `tools/rapport.py` den Fall in die Fall-DB auf. Einzelheiten: `docs/FALL_DB.md`.
+Rapport erzeugt, nimmt `tools/rapport.py` den Fall in die Fall-DB auf. Nennt `fall_status` unter `fall_db` den Zustand «aus», hat der
+Sachbearbeiter sie ausgeschaltet: kein Abgleich, kein Mangel daraus, ein Vermerk im Plan. Einzelheiten: `docs/FALL_DB.md`.
 
 Das Team (Subagenten unter `.claude/agents/`): `infrastruktur-analyst`, `malware-url-analyst`, `darkweb-analyst`,
 `socmint-analyst`, `blockchain-analyst`, `gegenpruefer`, `rapportfuehrer`. Der gemeinsame Massstab steht im Skill `ermittlungsstandard`.

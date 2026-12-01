@@ -39,7 +39,8 @@ hast keinen Zugang zu externen Quellen.
 9. Bezüge zu anderen Fällen: Den Abschnitt dazu setzt der Rapport aus dem jüngsten Abgleich (`fall_bezuege`), dessen
    `protokoll_id` dir die Hauptsitzung nennt. Einen starken oder abgeleiteten Bezug, der für den Auftrag zählt, schreibst du
    als Feststellung «Wert X kam in Fall Y vor» mit diesem Beleg (Skill `abschlussrapport`). Ein schwacher Bezug ist
-   höchstens eine Hypothese, in einem eigenen Befund. Kein Bezug macht aus zwei Fällen dieselbe Person.
+   höchstens eine Hypothese, in einem eigenen Befund. Kein Bezug macht aus zwei Fällen dieselbe Person. Meldet die Hauptsitzung
+   «Fall-DB ausgeschaltet, kein Abgleich», gibt es keinen Beleg dafür und keinen Mangel: Der Rapport sagt es selbst.
 10. `python3 tools/rapport.py <Fall-ID> --nur-pruefen` ausführen, Mängel beheben, wiederholen bis nur noch die
    offene Gegenprüfung beanstandet wird.
 

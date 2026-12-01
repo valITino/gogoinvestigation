@@ -171,10 +171,18 @@ def selbstpruefung(port: int) -> int:
         except urllib.error.HTTPError as e:
             if e.code != 403:
                 fehler.append(f"Fremder Host-Kopf: HTTP {e.code} statt 403")
+        # Die Fall-DB (Werte aus allen Fällen) zeigt nur die bedienbare Oberfläche. Diese läuft im Modus «nur lesen»: Ihr Weg muss absagen
+        try:
+            oeffner.open(basis + "/api/falldb", timeout=30)
+            fehler.append("/api/falldb: Im Modus «nur lesen» wurde die Fall-DB gezeigt.")
+        except urllib.error.HTTPError as e:
+            if e.code != 403:
+                fehler.append(f"/api/falldb: HTTP {e.code} statt 403")
         for f in fehler:
             print(f"{plattform.FEHLT} {f}")
         if not fehler:
-            print(f"{plattform.GUT} Die Oberfläche startet, {len(wege)} Seiten antworten, ein fremder Host-Kopf wird abgewiesen.")
+            print(f"{plattform.GUT} Die Oberfläche startet, {len(wege)} Seiten antworten, ein fremder Host-Kopf wird abgewiesen, "
+                  "die Fall-DB sagt im Modus «nur lesen» ab.")
         return 1 if fehler else 0
     finally:
         server.shutdown()

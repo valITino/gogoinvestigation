@@ -130,7 +130,8 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
 
 - **Bezüge zu anderen Fällen.** Den Abschnitt dieses Namens (in Abschnitt 7) setzt der Generator aus der jüngsten Auswertung
   von `fall_bezuege`: Stärke, Indikator, anderer Fall, Wert und Bewertung dort, Art des Bezugs, Beleg. Ohne Treffer steht
-  «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht abgeglichen». Du schreibst ihn nicht ab. Ein Befund, der einen
+  «Keine» mit dem Stand der Fall-DB, ohne Abgleich «Nicht abgeglichen», bei ausgeschalteter Fall-DB (`OSINT_FALL_DB=aus`) «Fall-DB
+  ausgeschaltet»: Das ist kein Mangel, und du schreibst dazu nichts unter `luecken`. Du schreibst ihn nicht ab. Ein Befund, der einen
   Bezug nennt (die Fall-ID eines anderen Falls, «in einem früheren Fall», «in zwei früheren Fällen», «in der Falldatenbank»,
   «in einem Verfahren dieses Arbeitsplatzes»), braucht unter `belege` die Auswertung von `fall_bezuege` oder `fall_suche`, die
   ihn zeigt. Stammt ein Hinweis auf ein anderes Verfahren aus dem Eingangsdokument, nennt der Befund die Fundstelle. Zeigt die
@@ -141,7 +142,8 @@ Zeiten als UTC mit `Z` oder als reines Datum. Der Generator rechnet in Ortszeit 
   beide Fälle zusammen anzusehen, und nicht heisst, dass dieselbe Person dahintersteht. Platzhalter im Titel des anderen
   Falls stehen als «[Platzhalter]» da und bleiben so. Kam nach dem letzten Abgleich ein Indikator dazu, meldet das Werkzeug
   einen Hinweis: Dann gleicht die Hauptsitzung noch einmal ab.
-- Ist der Rapport erzeugt, kommt der Fall in die Fall-DB des Arbeitsplatzes (`db/`, nur über das Werkzeug). Der Musterfall nie.
+- Ist der Rapport erzeugt, kommt der Fall in die Fall-DB des Arbeitsplatzes (`db/`, nur über das Werkzeug). Der Musterfall nie,
+  und bei ausgeschalteter Fall-DB keiner (das Werkzeug sagt es).
 
 Meldet das Werkzeug einen Mangel, behebst du ihn an der Sache: Beleg nachtragen, Sicherheit senken, Aussage zur
 Hypothese machen oder streichen. Du erfindest keine P-Nummern und verbiegst keine Aussage, damit sie durchgeht.

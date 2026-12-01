@@ -124,7 +124,8 @@ Dafür tust du nichts ausser den Schritten oben.
    Text aus `proxy_hinweis` weiter. Am Proxy vorbei wird nie abgefragt.
 5. Melde in drei bis fünf Zeilen: Titel und Auftrag, welche Freigaben erteilt sind, welche Quellen bereitstehen und
    welche fehlen (mit dem Namen des fehlenden Schlüssels), welche Pflichtquellen der Sachbearbeiter vorgegeben hat und
-   mit wie vielen anderen Fällen die Fall-DB abgleichen kann (`fall_db`). Fahre ohne Rückfrage fort.
+   mit wie vielen anderen Fällen die Fall-DB abgleichen kann (`fall_db`), oder dass sie ausgeschaltet ist (`fall_db.zustand`
+   «aus»). Fahre ohne Rückfrage fort.
 6. **Liegt schon Arbeit vor?** Sieh nach, was in `faelle/<Fall-ID>/arbeitsstand/` liegt, bevor du etwas neu erarbeitest.
    Eine frühere Ermittlung zu diesem Fall kann angehalten oder abgebrochen worden sein, oder ihre Sitzung liess sich
    nicht fortsetzen. Was sie abgelegt hat, übernimmst du, statt es ein zweites Mal zu erarbeiten:
@@ -161,6 +162,13 @@ Fall-DB dieses Arbeitsplatzes (`fall_status` nennt unter `fall_db`, wie viele an
 ist, steht im Ermittlungsstandard, Abschnitt «Bezüge zu anderen Fällen». Nimm starke und abgeleitete Bezüge in den Plan und
 in den Auftrag des zuständigen Analysten («I-03 kam in Fall 2026-0117 vor, dort bösartig, P-0004»). Schwache Bezüge sind
 Hinweise, keine Spur, der du eigens folgst. «Keine» ist ein Ergebnis. Die Akte eines anderen Falls liest niemand.
+
+**Fall-DB ausgeschaltet.** Nennt `fall_status` unter `fall_db` den Zustand «aus», hat der Sachbearbeiter die Fall-DB an diesem
+Arbeitsplatz ausgeschaltet (Einstellung `OSINT_FALL_DB=aus`). Dann gibt es keinen Abgleich: Du rufst `fall_bezuege` nicht auf, die
+Analysten rufen `fall_suche` nicht auf (beide führten nichts aus und sagten es), und du vermerkst im Plan «Fall-DB ausgeschaltet,
+kein Abgleich». Das ist eine Einstellung des Arbeitsplatzes, kein Mangel und keine Lücke der Ermittlung: Der Rapport sagt es im
+Abschnitt «Bezüge zu anderen Fällen» selbst («Fall-DB ausgeschaltet»). Einen anderen Weg zu früheren Fällen gibt es nicht: `db/` und
+`tools/db.py` bleiben verboten. Ein Befund, der trotzdem einen Bezug zu einem anderen Fall nennt, braucht weiter einen Beleg.
 
 **Personendaten im Dokument.** Es gilt «Was pseudonymisiert ist» in CLAUDE.md. Kurz:
 
@@ -283,6 +291,7 @@ Zustimmung: als Empfehlung in den Rapport.
 Vorher rufst du `mcp__osint__fall_bezuege` noch einmal auf: Seit Phase 1 sind Pivots und Stationen eines Geldflusses
 dazugekommen, und der Rapport zeigt im Abschnitt «Bezüge zu anderen Fällen» den jüngsten Abgleich. Nenne dem `rapportfuehrer`
 dessen `protokoll_id`. Kommt danach noch ein Indikator dazu, wiederholst du den Abgleich: `rapport.py` meldet sonst einen Hinweis.
+Ist die Fall-DB ausgeschaltet (Phase 1), entfällt der Abgleich: Sag dem `rapportfuehrer` «Fall-DB ausgeschaltet, kein Abgleich».
 
 Beauftrage den `rapportfuehrer` (Modell und Effort nach dem Plan): Er liest `arbeitsstand/` und schreibt `befunde.json` nach dem Skill
 `abschlussrapport`, alle Befunde mit `gegenpruefung: "offen"`. Er führt `python3 tools/rapport.py <Fall-ID> --nur-pruefen`
@@ -311,7 +320,8 @@ python3 tools/protokoll.py <Fall-ID>
 ```
 
 Ist der Rapport erzeugt, nimmt `rapport.py` den Fall in die Fall-DB auf: Spätere Fälle finden seine Werte. Das geschieht von
-selbst, du tust dafür nichts, und `db/` fasst niemand von Hand an.
+selbst, du tust dafür nichts, und `db/` fasst niemand von Hand an. Ist die Fall-DB ausgeschaltet, nimmt er ihn nicht auf und sagt
+es in seiner Ausgabe. Das ist kein Fehler.
 
 Meldet `rapport.py` Mängel, behebt sie der `rapportfuehrer` an der Sache (Beleg ergänzen, herabstufen, streichen).
 Ein Mangel «Pflichtquelle …» lässt sich in `befunde.json` nicht beheben: Er verlangt die Abfrage (Phase 4b).

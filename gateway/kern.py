@@ -41,7 +41,7 @@ from urllib.parse import quote, quote_plus, urlencode, urlsplit, urlunsplit
 import httpx
 from pydantic import Field
 
-from . import plattform, quellen
+from . import falldb, plattform, quellen
 from .akte import (FAELLE, FALL_RE, FREIGABEN, PROJEKT, beiseite_legen, freigabe_erteilt, kanonisch, kette,  # noqa: F401
                    protokoll_lesen, ursprung)
 
@@ -78,6 +78,9 @@ def _env_laden() -> None:
 
 
 _env_laden()
+# Die Schlüsseldatei steht jetzt in der Umgebung. Der Schalter der Fall-DB (OSINT_FALL_DB) gilt im Gateway von hier an wie die Schalter der
+# Quellen: so, wie er beim Start stand. Ohne diese Zeile läse falldb.schalter .env bei jedem Aufruf nach, wenn er beim Start fehlte
+falldb.NUR_UMGEBUNG = True
 
 # httpx schreibt je Anfrage eine Zeile mit der ganzen Adresse ins Log, sobald das Logging auf INFO steht. Das
 # MCP-SDK stellt es beim Start des Servers so ein. Bei Diensten, die den Schlüssel in der Adresse erwarten

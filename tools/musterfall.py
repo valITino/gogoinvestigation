@@ -44,6 +44,9 @@ for _name in ("OSINT_PROXY", "ETHERSCAN_API_KEY", "TRONSCAN_API_KEY", "TRONGRID_
 os.environ.pop("OSINT_RIPESTAT_APP", None)
 os.environ["OSINT_LISTEN"] = str(PROJEKT / "faelle" / "MUSTER-ohne-massenlisten")      # nur der Kern der Etikettenliste aus dem Repo, auf jedem Rechner gleich
 os.environ["OSINT_ZEITZONE"] = "Europe/Zurich"     # der Musterfall soll auf jedem Rechner identisch ausfallen
+# Er zeigt den Abgleich mit seiner eigenen, vorübergehenden Fall-DB (unten), auch wo der Sachbearbeiter die Fall-DB des Arbeitsplatzes
+# ausgeschaltet hat (OSINT_FALL_DB=aus): Dessen db/ berührt er nie
+os.environ["OSINT_FALL_DB"] = "an"
 
 try:
     import httpx
