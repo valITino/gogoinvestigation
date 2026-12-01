@@ -1244,25 +1244,30 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000` in der Umgebung der Sitzung, also 6 Stunden (in Millisekunden): Claude
   Code stoppt einen Subagenten im Hintergrund dann erst 6 Stunden nach dem letzten Zug der Führung. Vorher beenden kann
   der Sachbearbeiter die Sitzung jederzeit mit «Anhalten». Nach Lauf 2 setzte die Oberfläche zuerst 0 (ohne Frist); seit Entscheid 14
-  von Paket AA (01.12.2026) gelten 6 Stunden, weil Claude Code nur mit einer Frist über 0 merkt, dass niemand mehr
-  liest (unten). Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern
+  von Paket AA (01.12.2026) gelten 6 Stunden. Begründet war der Entscheid damit, dass Claude Code nur mit einer Frist
+  über 0 merkt, dass niemand mehr liest; für die Oberfläche trägt das nicht (unten). Ein Wert, den der Sachbearbeiter
+  in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern
   besteht (Millisekunden), auch 0: Er kommt von dort wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze.
-  Mit 0 wartet die Sitzung ohne Frist, bis ihre Aufträge fertig sind, und die Erkennung des fehlenden Lesers ist aus.
+  Mit 0 wartet die Sitzung ohne Frist, bis ihre Aufträge fertig sind.
   Ein leerer oder anderer Wert gilt als nicht gesetzt, dann gelten die 6 Stunden: Claude Code liest die Variable als
   ganze Zahl ab 0, verwirft etwa «-1» oder «unendlich» und nähme dann wieder seine 10 Minuten. Wie die Frist wirkt, ist
   im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an einem echten Lauf nur mit den 10
   Minuten gesehen. Stoppt Claude Code einen Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
-  Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest: Danach fragt Claude Code nur bei einem Wert über
-  0 (im Programm `IGs()`), und daran hängt auch der Stopp mit der Meldung «Nothing reads the output any more; stopping
-  background tasks». Endet der Server der Oberfläche geordnet (Strg+C, `tools/dienste.py aus`, Beenden über die
-  Oberfläche), hält er die Sitzung an. Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser; ein
-  Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht erreicht. Mit den 6
-  Stunden merkt Claude Code das, und die Erkennung wartet nicht auf die Frist: Im Programm (2.1.333) liest `park()`, wo
-  die Sitzung auf ihre Aufträge wartet, bei jedem Durchgang `re=this.hostGoneAt()` mit `_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`, getrennt von der Frist
-  `z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`. Ist der Leser weg und arbeitet kein
-  Subagent mehr, weckt Claude Code die Führung nicht mehr und endet; ein Subagent, der noch arbeitet, läuft höchstens
-  bis 6 Stunden nach dem letzten Zug der Führung. Mit 0 arbeitete die Sitzung unbeobachtet weiter, bis sie von selbst
-  endet. Das ist im Programm gelesen, nicht gesehen.
+  Dass niemand mehr die Ausgabe liest, erkennt Claude Code in einer Sitzung der Oberfläche nicht, mit den 6 Stunden
+  genauso wie mit 0. Die Erkennung (samt dem Stopp mit der Meldung «Nothing reads the output any more; stopping
+  background tasks») gibt es nur in einer Sitzung mit fortlaufender Eingabe (`--input-format stream-json`) oder mit
+  `--sdk-url`, und dort nur bei einer Frist über 0 (im Programm `IGs()`). Die Oberfläche gibt den Auftrag als Argument
+  von `-p`, ohne beides. Im Programm (2.1.333, mit `grep -a`) kommt der fehlende Leser in `park()`, wo die Sitzung auf
+  ihre Aufträge wartet, aus `lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`; `wF()` ist
+  `singleShotPrintSession()`, beim Start gesetzt auf `function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`. Bei
+  einem Auftrag als Argument ohne `--sdk-url` ist `lo` falsch, und `_n()` liefert immer null; nur die Frist
+  (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Endet der
+  Server der Oberfläche geordnet (Strg+C, `tools/dienste.py aus`, Beenden über die Oberfläche), hält er die Sitzung an.
+  Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
+  selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht
+  erreicht. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Das
+  ist im Programm gelesen, nicht gesehen. Entscheid 14 liegt dem Eigentümer mit diesem Befund wieder vor; eine
+  Erkennung gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 

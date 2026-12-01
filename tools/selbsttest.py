@@ -12553,6 +12553,9 @@ def _():
     verboten = {"--bare", "--safe-mode", "--restricted", "--setting-sources", "--strict-mcp-config", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
                 "--model", "--fallback-model", "--permission-mode", "--disable-slash-commands", "--settings", "--allowedTools", "--allowed-tools", "--tools", "--agents", "--system-prompt"}
     assert not verboten & set(argv), verboten & set(argv)
+    # Ein Einzelauftrag im Skriptbetrieb: ohne fortlaufende Eingabe und ohne sdk-url. Daran hängt, dass Claude Code bei der Oberfläche einen
+    # fehlenden Leser mit keiner Frist erkennt (Test «Oberfläche, Aufträge im Hintergrund»), und so sagt es die Doku
+    assert not any(a.startswith(("--input-format", "--sdk-url")) for a in argv), argv
     # Das Geheimnis steht nicht in der Umgebung der Sitzung, nicht in ihren Argumenten und nicht in der Konfiguration ihres MCP-Servers
     alles = json.dumps(merk, ensure_ascii=False)
     assert b.geheimnis not in alles and u["startcode"] not in alles and "CLAUDECODE" not in merk["umgebung"] and merk["umgebung"]["CLAUDE_PROJECT_DIR"] == str(PROJEKT)
@@ -12874,8 +12877,8 @@ PROBE2_ASYNC = ("Async agent launched successfully. (This tool result is interna
 
 @test("Oberfläche, Aufträge im Hintergrund (Lauf 2 der echten Probe vom 01.12.2026, Claude Code 2.1.333): Die Sitzung bekommt "
       "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000 (6 Stunden), sonst stoppt Claude Code einen Subagenten 10 Minuten nach dem letzten Zug "
-      "der Führung, und mit 0 erkennt es nicht mehr, dass niemand mehr liest. Einen eigenen Wert des Sachbearbeiters aus Ziffern lässt sie "
-      "stehen, auch 0, einen, den Claude Code verwirft, nicht")
+      "der Führung. Einen eigenen Wert des Sachbearbeiters aus Ziffern lässt sie stehen, auch 0, einen, den Claude Code verwirft, nicht. "
+      "Einen fehlenden Leser erkennt Claude Code bei ihr mit keinem Wert (Einzelauftrag im Skriptbetrieb), und keine Doku verspricht das")
 def _():
     f = ui_sitzung.HINTERGRUND_FRIST
     # Die Variable, die Claude Code in seiner Meldung am Fehlerkanal nennt (wörtlich aus Lauf 2). Die Oberfläche setzt 6 Stunden in
@@ -12915,25 +12918,50 @@ def _():
     # Der Start nimmt diese Umgebung. Was beim Programm ankommt, das Claude Code spielt, prüft der Test «Bedienung, Ermittlung und Chat»
     quelltext = lesen(PROJEKT / "tools" / "ui" / "sitzung.py")
     assert quelltext.count("umgebung = sitzungs_umgebung()") == 1 and "env=umgebung" in quelltext
-    # Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest. Im Programm 2.1.333 (gelesen am 01.12.2026) wörtlich:
+    # Begründet war Entscheid 14 mit der Erkennung des fehlenden Lesers, die bei 0 aus ist. Im Programm 2.1.333 (gelesen am 01.12.2026) wörtlich:
     leser = 'function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}'
-    assert leser in quelltext, "der Kommentar beim Setzen der Frist nennt, was 0 sonst noch abschaltet"
-    # Und mit einem Wert über 0 greift die Erkennung, ohne die Frist abzuwarten: Im selben Programm liest park() den fehlenden Leser
-    # (hostGoneAt) getrennt von der Frist (z). Beide Stellen wörtlich
-    nach_leser = "_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null"
-    nach_frist = "z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V"
-    assert nach_leser in quelltext and nach_frist in quelltext and "re=this.hostGoneAt()" in quelltext, \
-        "der Kommentar nennt die Stelle, an der die Erkennung des Lesers nicht auf die Frist wartet"
+    # In der Oberfläche ist sie aber mit jedem Wert aus (Prüfung von Entscheid 14, 01.12.2026, grep -a): park() liest den Leser über _n, _n
+    # hängt an lo, lo an singleShotPrintSession(), und das setzt runHeadless vor der Schleife auf nnr(…) = wahr für einen Auftrag als
+    # Zeichenkette ohne sdk-url. Nur die Frist z hängt nicht an lo. Der Kommentar bei der Frist nennt alle Stellen wörtlich
+    lo_stelle, nnr_stelle = "lo=!wF()&&!(n instanceof cx)", "function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}"
+    for stelle in (leser, lo_stelle + ",_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null", "re=this.hostGoneAt()",
+                   "function wF(){return n().host.launchOptions.singleShotPrintSession()}", nnr_stelle,
+                   "let de=typeof n!==\"string\" und onr(nnr({hasStreamingInput:de,sdkUrl:D.sdkUrl}))",
+                   "probeHost:Xm(mc,lo&&!s.CLAUDE_CODE_REMOTE)", "z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V"):
+        assert stelle in quelltext, f"der Kommentar bei der Frist nennt «{stelle}» nicht"
+    # Und die Oberfläche startet so einen Einzelauftrag: den Auftrag als Argument von -p, ohne fortlaufende Eingabe und ohne sdk-url
+    start = quelltext[quelltext.index('befehl = [*claude, "-p", auftrag,'):quelltext.index("self.prozess = subprocess.Popen(befehl")]
+    assert "input-format" not in start and "sdk-url" not in start and quelltext.count("befehl +=") == 1, start
+    readme_roh = lesen(REPO / "README.md")
     readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
     for text_, stueck in ((readme, "Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`"),
                           (readme, "Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht"),
-                          (readme, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest"), (readme, leser),
+                          (readme, leser), (readme, lo_stelle), (readme, nnr_stelle),
+                          (readme, "Für sie ist die Erkennung aus, mit den 6 Stunden genauso wie mit 0"),
                           (readme, "verwaiste Sitzung"), (readme, "Die Oberfläche setzt diese Frist auf 6 Stunden"),
                           (doku, "setzt die Oberfläche `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`"),
                           (doku, "Ein Wert, den der Sachbearbeiter in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern besteht"),
-                          (doku, "Mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest"),
-                          (doku, "wartet nicht auf die Frist")):
+                          (doku, "erkennt Claude Code in einer Sitzung der Oberfläche nicht, mit den 6 Stunden genauso wie mit 0"),
+                          (doku, lo_stelle), (doku, nnr_stelle)):
         assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    # Bis zur Prüfung von Entscheid 14 versprachen Doku, Störungstabelle und Kommentar für die Oberfläche eine Erkennung des Lesers mit
+    # einer Frist über 0. Kein Satz verspricht das mehr
+    code = " ".join(quelltext.split())
+    for satz in ("bleibt die Erkennung an", "wartet nicht auf die Frist", "Mit den 6 Stunden merkt Claude Code",
+                 "Mit der Frist der Oberfläche (6 Stunden) merkt Claude Code", "gelten 6 Stunden, weil Claude Code nur mit einer Frist über 0 merkt",
+                 "schaltet damit auch die Erkennung des fehlenden Lesers ab", "schaltet aber auch die Erkennung des fehlenden Lesers ab",
+                 "So erkennt Claude Code weiter", "weil Claude Code nur mit einer Frist über 0 erkennt", "die Erkennung des fehlenden Lesers ist aus."):
+        assert satz not in readme and satz not in doku and satz not in code, satz
+    # Auch nicht, dass ein eigener Wert 0 die Erkennung abschalte, als wäre sie sonst an (in jeder Fassung: «schaltet damit die …»,
+    # «schaltet damit auch die …», «schaltet aber auch die …»). Wie Entscheid 14 begründet war, darf als Begründung stehen bleiben
+    for text_ in (readme, doku, code):
+        treffer = re.search(r"schalte\w*(?: \w+){0,3} die Erkennung des fehlenden Lesers ab", text_)
+        assert treffer is None, treffer
+    zeile = next(z for z in readme_roh.splitlines() if z.startswith("| Nach einem Absturz der Oberfläche"))
+    assert "Claude Code merkt nicht, dass niemand mehr liest, mit der Frist von 6 Stunden wie mit 0" in zeile \
+        and "merkt Claude Code, dass niemand mehr liest" not in zeile, zeile
+    zeile = next(z for z in readme_roh.splitlines() if z.startswith("| Im Chat steht «Claude Code hat den Auftrag"))
+    assert "Erkennung" not in zeile, zeile
     # Bis zur Prüfung von Nachtrag 2 stand im README das Gegenteil: Die Meldung «Nothing reads the output any more» hänge nicht an dieser Frist
     assert "hängt nicht an dieser Frist" not in readme and "sie hängt nicht an dieser Frist" not in doku
     # Bis zu Entscheid 14 setzte die Oberfläche 0. Kein Satz nennt das mehr als heutigen Wert

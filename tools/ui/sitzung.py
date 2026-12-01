@@ -29,9 +29,10 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
   - Anhalten beendet den Prozess (SIGTERM: Claude Code bricht den laufenden Schritt ab und beendet laufende Befehle).
     Fortsetzen nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
   - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
-    am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0:
-    So erkennt Claude Code weiter, wenn niemand mehr die Ausgabe liest. Stoppt Claude Code einen Auftrag oder bricht er ab, steht
-    das im Chat, bei «Wer arbeitet woran» und, für einen Stopp, im Sitzungsprotokoll (_aufgabe).
+    am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0.
+    Dass niemand mehr die Ausgabe liest, erkennt Claude Code so, wie die Oberfläche es startet, mit keinem Wert (Einzelauftrag im
+    Skriptbetrieb, siehe HINTERGRUND_FRIST). Stoppt Claude Code einen Auftrag oder bricht er ab, steht das im Chat, bei «Wer
+    arbeitet woran» und, für einen Stopp, im Sitzungsprotokoll (_aufgabe).
   - Meldet Claude Code beim Start, dass das Gateway des Projekts nicht geladen ist, beendet die Oberfläche die Sitzung:
     Dann sind die Einstellungen des Projekts nicht geladen, und Berechtigungen und Protokoll gälten nicht. Die Dokumentation
     kündigt an, dass der Skriptbetrieb sie künftig von sich aus weglässt («--bare» als Vorgabe für «-p»).
@@ -94,25 +95,33 @@ OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (e
 # (task_updated mit status killed, task_notification mit status stopped). Am Fehlerkanal stand: «Background tasks still running 10m
 # after the last turn (subagent "…"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Im Programm
 # (2.1.333): function era(){return s.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??n9n} mit n9n=600000, und die Frist greift nur bei era()>0.
-# Die Oberfläche setzt 6 Stunden (HINTERGRUND_STANDARD), nicht 0 (Entscheid 14 von Paket AA, 01.12.2026; bis dahin galt 0). Mit 0
-# wartete die Sitzung zwar ohne Frist, aber mit 0 ist auch die Erkennung aus, dass niemand mehr die Ausgabe liest:
-# function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}, und nur über IGs() fragt Claude Code nach dem Leser (Meldung «Nothing
-# reads the output any more; stopping background tasks …»). Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, SIGKILL),
-# läuft alles_anhalten nicht; mit 0 arbeitete die Sitzung dann unbeobachtet weiter, bis sie von selbst endet, und jede Rückfrage
-# würde abgelehnt. Mit einem Wert über 0 bleibt die Erkennung an, und sie wartet nicht auf die Frist. Im Programm (2.1.333, gelesen am
-# 01.12.2026) liest park() der Klasse Ek in jedem Durchgang re=this.hostGoneAt(), mit hostGoneAt:_n und
-# _n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null (kKa() gibt den Zeitpunkt zurück, ab dem ein Schreiben an die Ausgabe scheiterte),
-# getrennt von der Frist z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V. Ist der Leser weg und
-# arbeitet kein Subagent mehr («The host is gone: no longer waiting to wake the model»), weckt Claude Code die Führung nicht mehr
-# und stoppt, was noch im Hintergrund läuft. Einen Subagenten, der noch arbeitet, stoppt es erst mit der Frist: 6 Stunden nach dem
-# letzten Zug der Führung statt 10 Minuten. Vorher beenden kann der Sachbearbeiter die Sitzung jederzeit mit «Anhalten».
+# Die Oberfläche setzt 6 Stunden (HINTERGRUND_STANDARD; Entscheid 14 von Paket AA, 01.12.2026; bis dahin 0, ohne Frist). Damit
+# stoppt Claude Code einen Subagenten im Hintergrund erst 6 Stunden nach dem letzten Zug der Führung statt nach 10 Minuten; mit 0
+# stoppte es ihn nie. Vorher beenden kann der Sachbearbeiter die Sitzung jederzeit mit «Anhalten».
+# Begründet war Entscheid 14 mit der Erkennung eines verschwundenen Lesers (Meldung «Nothing reads the output any more; stopping
+# background tasks …»), die bei 0 aus ist: function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}. Für die Oberfläche trägt
+# dieser Grund nicht: So wie sie Claude Code startet, ist die Erkennung mit jedem Wert aus, mit 21600000 wie mit 0. Im Programm
+# (2.1.333, gelesen am 01.12.2026 mit grep -a) liest park() den Leser über re=this.hostGoneAt() mit hostGoneAt:_n und
+# lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null, die Abfrage des Lesers über
+# probeHost:Xm(mc,lo&&!s.CLAUDE_CODE_REMOTE). Dabei ist function wF(){return n().host.launchOptions.singleShotPrintSession()}, und
+# das setzt runHeadless vor dem Start der Schleife mit let de=typeof n!=="string" und onr(nnr({hasStreamingInput:de,sdkUrl:D.sdkUrl}))
+# auf function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}. Die Oberfläche gibt den Auftrag als Argument von -p, ohne
+# --input-format stream-json und ohne --sdk-url (starten): Der Auftrag ist eine Zeichenkette, singleShotPrintSession ist wahr, lo
+# falsch, und _n() liefert immer null. Nur die Frist z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V
+# hängt nicht an lo. Auch die anderen beiden Wege, auf denen Claude Code ohne Leser endet, gelten hier nicht: Bei EPIPE an der
+# Ausgabe beendet es sich nur in einer interaktiven Sitzung (wKa mit if(!Cl())return), und die Prüfung auf eine verwaiste Sitzung
+# (armOrphanCheck) läuft nur mit einem Terminal an der Eingabe (hier stdin=DEVNULL). Endet der Server der Oberfläche ohne geordnetes
+# Ende (Absturz, SIGKILL), läuft alles_anhalten nicht, und die Sitzung arbeitet unbeobachtet weiter, bis sie von selbst endet; jede
+# Rückfrage wird abgelehnt. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft.
+# Eine Erkennung gäbe es nur mit fortlaufender Eingabe (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere
+# Änderung. Ob 6 Stunden bleiben, entscheidet der Eigentümer mit diesem Befund neu (Entscheid 14).
 HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
 # Claude Code liest die Frist als ganze Zahl ab 0 (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM mit NM=N.int({min:0}); der Leser nimmt
 # parseInt, wenn der Wert keine Exponent- oder Tausenderschreibweise ist). Was es nicht lesen kann, etwa «-1» oder «unendlich», wird zu
 # undefined, und era() nimmt über ?? wieder n9n=600000, also 10 Minuten; «6h» liest parseInt als 6 Millisekunden. Ein eigener Wert
 # gilt deshalb nur, wenn er aus Ziffern besteht (Millisekunden), sonst gilt HINTERGRUND_STANDARD. Auch 0 ist ein eigener Wert: Wer
-# ihn setzt, wählt die Sitzung ohne Frist und schaltet damit die Erkennung des fehlenden Lesers ab (siehe oben).
+# ihn setzt, wählt die Sitzung ohne Frist. Die Erkennung des fehlenden Lesers ist in der Oberfläche ohnehin aus (siehe oben).
 HINTERGRUND_WERT = re.compile(r"[0-9]+")
 # Ereignisse, mit denen Claude Code im Strom über Aufträge an Subagenten berichtet (gesehen in derselben Probe), und ihr Ausgang
 AUFGABE_EREIGNISSE = ("task_started", "task_updated", "task_notification")
@@ -187,8 +196,8 @@ def sitzungs_umgebung(basis: dict | None = None) -> dict:
     """Die Umgebung einer gesteuerten Sitzung: wie am Terminal, damit Schlüssel und Anmeldung gelten. Das Geheimnis der Oberfläche
     steht nie in der Umgebung, also auch hier nicht. Die Kennzeichen einer umgebenden Sitzung fallen weg, lange Rückfragen dürfen
     warten, und Aufträge im Hintergrund stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung (HINTERGRUND_FRIST auf
-    HINTERGRUND_STANDARD; bis zum 01.12.2026 galten die 10 Minuten von Claude Code, danach kurz 0). 6 Stunden statt 0, weil Claude Code
-    nur mit einer Frist über 0 erkennt, dass niemand mehr die Ausgabe liest (Kommentar bei HINTERGRUND_FRIST). Hat der Sachbearbeiter
+    HINTERGRUND_STANDARD; bis zum 01.12.2026 galten die 10 Minuten von Claude Code, danach kurz 0). Dass niemand mehr die Ausgabe
+    liest, erkennt Claude Code bei einer Sitzung der Oberfläche mit keinem dieser Werte (Kommentar bei HINTERGRUND_FRIST). Hat der Sachbearbeiter
     die Frist in seiner Umgebung selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht (Millisekunden), auch 0: Er kommt von
     dort wie Schlüssel und Anmeldung, Claude Code nennt die Variable in seiner Meldung, und wer sie setzt, will diese Grenze. Stoppt
     Claude Code deshalb einen Auftrag, steht das im Chat. Ein leerer oder anderer Wert gilt als nicht gesetzt: Claude Code nähme sonst
@@ -447,6 +456,8 @@ class Sitzung:
             konfiguration.write_text(json.dumps({"mcpServers": {"oberflaeche": {
                 "command": bedienung_modul.python(), "args": ["-X", "utf8", str(PROJEKT / "tools" / "ui" / "rueckfrage.py")],
                 "env": {"OSINT_RUECKFRAGE_PORT": str(self.port), "OSINT_RUECKFRAGE_KARTE": self.karte, "OSINT_RUECKFRAGE_FALL": self.fall}}}}), encoding="utf-8")
+            # Der Auftrag als Argument, ohne fortlaufende Eingabe und ohne sdk-url: Für Claude Code ein Einzelauftrag im Skriptbetrieb
+            # (singleShotPrintSession), und die Erkennung eines fehlenden Lesers ist aus, welche Frist auch gilt (HINTERGRUND_FRIST)
             befehl = [*claude, "-p", auftrag, "--output-format", "stream-json", "--verbose",
                       "--permission-prompt-tool", RUECKFRAGE_WERKZEUG, "--mcp-config", str(konfiguration)]
             if fortsetzen and self.kennung:
