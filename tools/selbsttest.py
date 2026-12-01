@@ -2163,7 +2163,8 @@ def _():
     kurz = protokollwerkzeug.modelle_kurz(mz, z)
     assert kurz.startswith("Hauptsitzung Mythos 5.2 (Effort high); 4 Aufträge an Subagenten; 2 Rückfälle: blockchain-analyst von Mythos 5.2 auf Fable 5.2") \
         and "1 mit anderem Modell als verlangt" in kurz, kurz
-    assert "Sprachmodelle: " in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
+    # Seit dem 01.12.2026 steht die Zeile in einer Feldliste (Bauplan 8.2): der Name als Feld, der Satz aus modelle_kurz als Wert
+    assert '_feld("Sprachmodelle", ' in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
 
 
 @test("Prüfung der Einrichtung: zeigt Modell und Effort je Aufgabe, die freigeschaltete Rückfallreihe, und prüft im Testaufruf jedes ihrer Modelle")
@@ -10560,6 +10561,125 @@ def _():
     # Ohne Sitzungsprotokoll steht die Zeile nicht da
     leer = robin_fall("MODELL-TEST-LEER")
     assert "Sprachmodelle:" not in Seite(ui_seiten.ergebnisse_seite(ui_daten.Fall(leer.name), False)).text
+
+
+@test("Oberfläche, Ergebnisse, Rapport und Dokument (Bauplan 8.2, Schritt B1): ein Satz zum Stand, je Unterlage Stand und Knöpfe, «PDF erzeugen» nur bedienbar, "
+      "das Protokoll der Sitzung als Feldliste, der Seitenkopf des Rapports mit «PDF holen», der Titel des Dokuments, lange Läufe mit Zeit, «Auf dieser Seite»")
+def _():
+    from tools.ui import formulare as ui_formulare
+    u = ui_vorbereiten()
+    kopie = PROJEKT / "faelle" / "ERGEB-2026-001"
+    shutil.copytree(u["muster"].pfad, kopie)
+    try:
+        fallwerkzeug.schreiben(kopie / "fall.json", {**json.loads(lesen(kopie / "fall.json")), "fall_id": "ERGEB-2026-001"})
+        f = ui_daten.Fall("ERGEB-2026-001")
+        fid = "ERGEB-2026-001"
+
+        def formen(html_: str, was: str) -> list[str]:        # die Formulare «Dokumente» mit diesem Schritt
+            return [x for x in re.findall(r'<form [^>]*data-aktion="dokumente"[^>]*>.*?</form>', html_) if f'name="was" value="{was}"' in x]
+
+        def gefuellt(html_: str) -> list[str]:
+            return [t for t, a in Seite(html_).elemente if "haupt" in a.get("class", "").split()]
+        # 1. Alles entspricht dem Stand der Daten, kein PDF: zuerst der Satz zum Stand, im Seitenkopf unter dem Titel
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        sl, sb = Seite(lesend), Seite(bedienbar)
+        kopf = lesend[:lesend.index("<h2>Unterlagen</h2>")]
+        assert kopf.startswith('<div class="seitenkopf"><div><h1>Ergebnisse</h1>') and "✓ aktuell" in Seite(kopf).text \
+            and "Alle Unterlagen entsprechen dem Stand der Daten." in Seite(kopf).text, Seite(kopf).text
+        # je Unterlage die Zustandsmarke und Knöpfe zweiten Rangs «Ansehen» und «HTML holen». Ohne PDF: nur lesen «○ noch kein PDF» mit dem Schild,
+        # erreichbar mit der Tastatur. Bedienbar steht dort «PDF erzeugen»: das bestehende Formular «Dokumente» mit was=pdf, ein langer Schritt
+        knoepfe = {(a.get("href"), "download" in a) for t, a in sl.elemente if t == "a" and a.get("class") == "knopf"}
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            assert (f"#/fall/{fid}/dokument/{name}", False) in knoepfe and (f"/fall/{fid}/dokument/{name}.html?holen=1", True) in knoepfe, (name, sorted(knoepfe))
+        assert sl.text.count("✓ entspricht dem Stand der Daten") == 3 and not gefuellt(lesend)
+        schilder = [a for t, a in sl.elemente if "kein-pdf" in a.get("class", "").split()]
+        assert len(schilder) == 3 and all(a.get("data-schild") == ui_seiten.KEIN_PDF == "Erzeugen lässt es sich in der bedienbaren Oberfläche." and a.get("tabindex") == "0"
+                                          and "z-leer" in a.get("class", "") for a in schilder) and sl.text.count("○ noch kein PDF") == 3, schilder
+        assert "form" not in sl.namen() and "Einzeln erzeugen und Kette prüfen" not in sl.text, "im Modus «nur lesen» lässt sich nichts erzeugen"
+        pdf_formen = formen(bedienbar, "pdf")
+        assert len(pdf_formen) == 3 and all(">PDF erzeugen</button>" in x and " data-lang>" in x and 'data-danach="neu-laden"' in x for x in pdf_formen), pdf_formen
+        assert "noch kein PDF" not in sb.text and not gefuellt(bedienbar), "alles aktuell: kein gefüllter Knopf, auch nicht «PDF erzeugen»"
+        # Die drei Archive als Knöpfe zweiten Rangs, mit dem Symbol vor dem Wort. Bedienbar die zwei Wege weiter
+        for teile in ("unterlagen,sitzung", "unterlagen", "unterlagen,sitzung,akte"):
+            assert f'<a class="knopf" href="/fall/{fid}/paket.zip?teile={teile}" download><span class="sym" data-sym="holen" aria-hidden="true"></span>' in lesend, teile
+        verweise = [a.get("href") for t, a in sb.elemente if t == "a"]
+        assert f"#/fall/{fid}/bedienen" in verweise and f"#/fall/{fid}/zurueck" in verweise and "Einzeln erzeugen und Kette prüfen" in sb.text \
+            and "Rapport zurückführen (lokal, Klartext)" in sb.text
+        # Das Protokoll der Sitzung als Feldliste: vier Zahlen, die Sätze leise darunter. Linear gelesen (Vorleseprogramm, Kopieren) bleibt jede Zeile ein Satz
+        feldliste = lesend[lesend.index("<h2>Protokoll der Sitzung</h2>"):]
+        assert feldliste.startswith('<h2>Protokoll der Sitzung</h2><dl class="felder sitzung-felder">'), feldliste[:200]
+        namen = re.findall(r'<dt>([^<]*)<span class="nur-text">: </span></dt>', feldliste)
+        assert namen == ["Sitzungsprotokoll", "Verlangt, aber nicht ausgeführt", "Verlauf aus dem Chat", "Protokollkette der Abfragen"], namen
+        assert feldliste.count('<span class="feld-hilfe">') == 4 and len(re.findall(r'<span class="feld-wert">(?:<span[^>]*>[^<]*</span>, )?<b>\d+</b>', feldliste)) == 4, feldliste[:900]
+        kette_wort = "✓ unversehrt" if f.kette()["ok"] else "✕ gebrochen"       # die Kopie trägt eine andere Fall-ID als ihre Kette
+        assert "Sitzungsprotokoll: 0 Einträge aus 0 Sitzungen. Der Protokoll-Hook schreibt es mit:" in sl.text and \
+            f"Protokollkette der Abfragen: {kette_wort}, {len(f.eintraege())} Einträge. Lesbar aufbereitet im Ermittlungsprotokoll." in sl.text, sl.text[-900:]
+        # Der Rapport: Seitenkopf mit Marke (Zeichen und Wort) und «Gespeichertes Dokument ansehen». Ohne PDF «○ noch kein PDF». Der Rapport steht in seiner Hülle
+        rapport_ = ui_seiten.rapport_seite(f)
+        rk = Seite(rapport_[:rapport_.index('<div class="rapport-rahmen">')])
+        assert "✓ Abschlussrapport der Akte: entspricht dem Stand der Daten" in rk.text and "○ noch kein PDF" in rk.text and \
+            [a.get("href") for t, a in rk.elemente if t == "a"] == [f"#/fall/{fid}/dokument/Abschlussrapport"], rk.text
+        assert '<div class="rapport-rahmen"><div class="rapport" data-fall=' in rapport_ and not verstoesse(rapport_, fid)
+        # Das Dokument: Der Titel ist der des Dokuments, nicht der Dateiname. Ohne PDF nur «HTML holen»
+        for name, titel in (("Datenblaetter", "Datenblätter (Anhang)"), ("Abschlussrapport", "Abschlussrapport"), ("Ermittlungsprotokoll", "Ermittlungsprotokoll")):
+            dok = ui_seiten.dokument_seite(f, name)
+            assert re.findall(r"<h1>([^<]*)</h1>", dok) == [html_escape(titel)] and not verstoesse(dok, fid, rahmen=True), dok[:300]
+            assert [a.get("href") for t, a in Seite(dok).elemente if t == "a"] == [f"/fall/{fid}/dokument/{name}.html?holen=1"], dok[:500]
+        # 2. Mit PDF: «PDF holen» in der Zeile, im Seitenkopf des Rapports und im Dokument, je mit dem Symbol vor dem Wort. Nichts mehr zu erzeugen
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            (kopie / "rapport" / f"{name}.pdf").write_bytes(b"%PDF-1.4 Probe")
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        holen = '<span class="sym" data-sym="holen" aria-hidden="true"></span>PDF holen</a>'
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            assert f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in lesend and \
+                f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in ui_seiten.dokument_seite(f, name), name
+        assert "noch kein PDF" not in Seite(lesend).text and not formen(bedienbar, "pdf") and len(formen(bedienbar, "alles")) == 1
+        assert f'<a class="knopf" href="/fall/{fid}/dokument/Abschlussrapport.pdf" download>{holen}' in ui_seiten.rapport_seite(f)
+        # 3. Älter als die Daten: der Satz nennt, welche, die Marke der Zeile «! älter als die Daten», der Grund daneben. Bedienbar ist Erzeugen der gefüllte Knopf
+        os.chmod(kopie / "befunde.json", 0o644)
+        plattform.text_schreiben(kopie / "befunde.json", lesen(kopie / "befunde.json") + "\n")
+        lesend, bedienbar = ui_seiten.ergebnisse_seite(f, False), ui_seiten.ergebnisse_seite(f, True)
+        sl = Seite(lesend)
+        assert "! veraltet Älter als die Daten: Abschlussrapport, Datenblätter (Anhang)." in sl.text and \
+            sl.text.count("! älter als die Daten befunde.json wurde seit der Erzeugung geändert") == 2, sl.text[:700]
+        assert gefuellt(bedienbar) == ["button"] and "Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." in Seite(bedienbar).text
+        assert "! Abschlussrapport der Akte: älter als die Daten befunde.json wurde seit der Erzeugung geändert" in Seite(ui_seiten.rapport_kopf(f)).text
+        # 4. Keine Unterlagen: «Noch keine Unterlagen erzeugt.», jede Zeile «○ noch nicht erzeugt», keine Knöpfe zum Ansehen
+        for name in ("Abschlussrapport", "Ermittlungsprotokoll", "Datenblaetter"):
+            for endung in (".html", ".pdf"):
+                (kopie / "rapport" / f"{name}{endung}").unlink()
+        lesend = ui_seiten.ergebnisse_seite(f, False)
+        assert "○ keine Noch keine Unterlagen erzeugt. Sie entstehen am Ende der Ermittlung." in Seite(lesend).text and \
+            Seite(lesend).text.count("○ noch nicht erzeugt") == 3 and "/dokument/Abschlussrapport" not in lesend
+        assert "○ Der Abschlussrapport für die Akte ist noch nicht erzeugt." in Seite(ui_seiten.rapport_kopf(f)).text
+    finally:
+        plattform.baum_loeschen(kopie)
+    # Lange Läufe: «dokumente» und «quelle_testen» tragen data-lang, andere Schritte nicht. Das Skript zählt die Zeit und sagt bei langen Schritten,
+    # dass es dauern kann
+    assert " data-lang>" in ui_formulare.formular("dokumente", "", "x") and " data-lang>" in ui_formulare.formular("quelle_testen", "", "x") \
+        and "data-lang" not in ui_formulare.formular("beleg", "", "x") and set(ui_formulare.LANGE_AKTIONEN) == {"dokumente", "quelle_testen"}
+    skript, stil = lesen(REPO / "tools" / "ui" / "app.js"), lesen(REPO / "tools" / "ui" / "app.css")
+    for stueck in ("function laufZeigen(feld, lang) {", 'const laufEnde = laufZeigen(feld, form.hasAttribute("data-lang"));', "finally { laufEnde();",
+                   '"Das kann einige Minuten dauern."', 'zeit.textContent = `seit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;', 'role: "timer", "aria-live": "off"'):
+        assert stueck in skript, f"im Skript fehlt: {stueck}"
+    assert 'ergebnisZeigen(feld, { meldung: "Läuft …" })' not in skript, "«Läuft …» ohne Zeit"
+    # «Auf dieser Seite»: aus den h2 des Rapports, ab 1280 px seitlich, und sie ändert die Adresse nicht (kein location, kein history in ihrem Teil des Skripts)
+    teil = skript[skript.index("function sprunglisteBauen(rapport) {"):skript.index("function sprunglisteNachfuehren() {")]
+    for stueck in ('titel = $$("h2", rapport)', 'h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true });', '"Auf dieser Seite"',
+                   "innerWidth >= SPRUNG_FENSTER", 'rahmen.classList.toggle("seitlich", jetzt);'):
+        assert stueck in teil, f"in sprunglisteBauen fehlt: {stueck}"
+    assert "location" not in teil and "history" not in teil and "const SPRUNG_FENSTER = 1280" in skript and "sprunglisteBauen(rapport);" in skript
+    # Die Filterleiste der Befunde klebt nur in ihrem Block, das Kennfeld steht als eine Zeile, der Rahmen des Dokuments füllt die Bühne (nur am Bildschirm)
+    assert 'el("div", { klasse: "befunde-block" })' in skript and ".befunde-block>.filterleiste{position:sticky;" in stil
+    assert ".rapport>h1+.unter+.kopf{display:flex;" in stil and ".rapport>h1+.unter+.kopf b{display:inline;" in stil
+    assert "@media screen{\n  #mitte:has(>iframe.dokument){display:flex;flex-direction:column;" in stil and "#mitte>iframe.dokument{flex:1 0 auto;" in stil
+    assert ".rapport-rahmen.seitlich{display:grid;" in stil and "  .rapport-rahmen.seitlich{display:block}" in stil.split("@media print{", 1)[1]
+    # Unter 760 px ist der Innenabstand der Mitte oben 16 px: Was oben klebt (die Filterleiste der Befunde, Leisten der Auswahl), nimmt genau so viel
+    # zurück und steht bündig am Rand, nicht 8 px darüber. Die drei Archive stehen in einem Raster, ihre Knöpfe gleich breit
+    bed = lesen(REPO / "tools" / "ui" / "bedienung.css")
+    schmal = bed.split("@media screen and (max-width:759px){", 1)[1].split("\n}", 1)[0]
+    assert "#mitte{padding:var(--a-4) 16px 48px;--kleb-oben:calc(-1 * var(--a-4))}" in schmal, schmal
+    assert "ul.archive{display:grid;grid-template-columns:max-content minmax(0,1fr);" in bed and "ul.archive li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;" in bed
 
 
 @test("Oberfläche, Rohdaten und Suche: JSON als Baum, HTML als Text, Bild als Bild, CSV als Tabelle, je mit Protokolleintrag, Prüfsumme und Kettenprüfung")

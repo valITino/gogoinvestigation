@@ -373,6 +373,14 @@ pre.rohtext{max-height:70vh;margin:var(--a-2) 0;padding:var(--a-3);overflow:auto
 img.rohbild{max-width:100%;border:1px solid var(--achse);border-radius:var(--r-2)}
 /* Das gespeicherte Dokument im Rahmen folgt dem System, nicht dem Schalter: Es steht immer auf weissem Grund mit Haarlinie */
 iframe.dokument{width:100%;height:78vh;border:1px solid var(--achse);border-radius:var(--r-2);background:#ffffff}
+/* In der Ansicht «Dokument» füllt der Rahmen die Bühne bis unten, ohne zweiten Rollbalken: Gerollt wird nur das Dokument. Das geht, weil die
+   gespeicherten Dokumente im Rahmen selbst rollen, auch die Datenblätter (am 01.12.2026 im Browser nachgesehen, Bauplan 5.5). Bis dahin war der
+   Rahmen 78 % der Fensterhöhe hoch und ragte unten über die Bühne hinaus, die deshalb um 85 px mitrollte. Ist das Fenster sehr niedrig, bleibt
+   er 320 px hoch, und die Bühne rollt */
+@media screen{
+  #mitte:has(>iframe.dokument){display:flex;flex-direction:column;padding-bottom:var(--a-5)}
+  #mitte>iframe.dokument{flex:1 0 auto;height:auto;min-height:320px}
+}
 details.technik{margin:var(--a-3) 0}
 details.technik>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--tinte-2)}
 
@@ -386,6 +394,37 @@ details.technik>summary{font-size:var(--g-2);line-height:var(--z-2);color:var(--
 .rapport .zeitachse li,.rapport .tabelle-breit li,.rapport td li{max-width:none}
 .rapport-leiste,.filterleiste,.bildleiste{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin:var(--a-2) 0}
 .filterleiste select{min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
+/* Seitenkopf des Rapports: links der Stand des gespeicherten Abschlussrapports, rechts «Gespeichertes Dokument ansehen» und «PDF holen» */
+.seitenkopf.rapport-leiste{align-items:center;justify-content:space-between;gap:var(--a-2) var(--a-4);margin:0 0 var(--a-4)}
+p.rapport-stand{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-2);margin:0}
+.seitenkopf>.knopfzeile{align-items:center;margin:0}
+/* Das Kennfeld des Rapports (Fall, Stand, Sachbearbeitung, Klassifizierung, Fassung) als eine Zeile, der Name klein vor dem Wert. Nur das am
+   Anfang, nach Titel und Untertitel: Das Kennfeld eines Geldflusses bleibt ein Raster (sein Ziel läuft über die ganze Breite) */
+.rapport>h1+.unter{margin-bottom:var(--a-1)}
+.rapport>h1+.unter+.kopf{display:flex;flex-wrap:wrap;gap:var(--a-1) var(--a-5);margin:0 0 var(--a-3);padding:0;border:0;border-radius:0;background:none;
+  font-size:var(--g-2);line-height:var(--z-2)}
+.rapport>h1+.unter+.kopf>div{padding:0;white-space:nowrap;overflow-wrap:normal}
+.rapport>h1+.unter+.kopf b{display:inline;margin-right:6px;font:600 var(--g-1)/var(--z-2) var(--schrift);color:var(--tinte-2)}
+/* Nach Kennfeld und Lesehilfe beginnt der erste Abschnitt mit weniger Abstand: Davor steht nur der Kopf des Rapports */
+.rapport>.kopf+p.klein+h2{margin-top:var(--a-5)}
+/* Die Filterleiste der Befunde klebt oben, solange Befunde im Bild sind: Sie steht mit den Karten in einem Block (app.js), und nur dort klebt sie.
+   Ein Befund, zu dem man springt (…/rapport/B-05), hält unter ihr Abstand, eine Überschrift, zu der «Auf dieser Seite» springt, auch */
+.befunde-block>.filterleiste{position:sticky;top:var(--kleb-oben,0px);z-index:2;margin:var(--a-2) 0;padding:var(--a-2) 0;border-bottom:1px solid var(--raster);background:var(--flaeche)}
+.befunde-block>.karte{scroll-margin-top:60px}
+.rapport h2{scroll-margin-top:var(--a-4)}
+/* «Auf dieser Seite» (app.js, sprunglisteBauen): in schmaler Hülle zugeklappt am Anfang, in breiter (Fenster ab 1280 px, Fach zu) rechts neben dem
+   Text, wo die Liste mitläuft. Ein Eintrag führt an eine Stelle (Blau), der Abschnitt, in dem man liest, ist ein Ort (Tinte und Strich) */
+.sprungliste{margin:0 0 var(--a-4);font-size:var(--g-2);line-height:var(--z-2)}
+.sprungliste>summary{font-weight:600;color:var(--tinte-2)}
+.sprungliste ol{margin:var(--a-2) 0 0;padding:0;list-style:none}
+.sprungliste li{margin:0}
+.sprungliste button{display:block;width:100%;min-height:28px;margin:0;padding:4px var(--a-2);border:0;border-left:2px solid transparent;border-radius:0;background:none;
+  color:var(--serie-text);font:400 var(--g-2)/var(--z-2) var(--schrift);text-align:left}
+.sprungliste button:hover{background:var(--flaeche-2)}
+.sprungliste button[aria-current]{border-left-color:var(--tinte);color:var(--tinte);font-weight:600}
+.rapport-rahmen.seitlich{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:0 var(--a-6);align-items:start}
+.rapport-rahmen.seitlich>.rapport{grid-column:1;grid-row:1}
+.rapport-rahmen.seitlich>.sprungliste{grid-column:2;grid-row:1;position:sticky;top:0;max-height:calc(100vh - 140px);margin:0;padding:0 0 var(--a-2);overflow:auto}
 .bildleiste button{min-width:28px;min-height:28px;padding:3px var(--a-2);font-size:var(--g-2)}
 .ausblenden label{display:block;font-size:var(--g-2);line-height:var(--z-2)}
 .tafel{margin:var(--a-2) 0;padding:var(--a-2) var(--a-3);border:1px solid var(--achse);border-radius:var(--r-2);background:var(--flaeche-2)}
@@ -401,6 +440,25 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
 .suchform{display:flex;flex-wrap:wrap;gap:var(--a-2);align-items:center;margin:var(--a-2) 0 var(--a-4)}
 .suchform label{flex-basis:100%;font:600 var(--g-1)/var(--z-1) var(--schrift);color:var(--tinte-2)}
 .suchform input{flex:1;min-width:220px}
+
+/* ---------- Ergebnisse: der Satz zum Stand, je Unterlage eine Zeile mit Stand und Knöpfen, das Protokoll der Sitzung als Feldliste ---------- */
+p.stand-satz{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-2);font-size:var(--g-3);line-height:var(--z-3);color:var(--tinte)}
+.seitenkopf form.aktion.klein-form,.seitenkopf form.aktion .knoepfe{margin:0}
+ul.unterlagen{margin:var(--a-2) 0 var(--a-3);padding:0;border-top:1px solid var(--raster);list-style:none}
+ul.unterlagen>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--a-2) var(--a-4);margin:0;padding:var(--a-2) var(--a-3);
+  border-bottom:1px solid var(--raster)}
+.unterlage-name{display:flex;flex-wrap:wrap;align-items:center;gap:var(--a-1) var(--a-3);min-width:0}
+.unterlage-name>b{font-weight:600}
+.unterlage-knoepfe{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.unterlage-knoepfe .knopf,.unterlage-knoepfe button{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
+.unterlage-knoepfe form.aktion.klein-form,.unterlage-knoepfe form.aktion .knoepfe{margin:0}
+/* Das Protokoll der Sitzung: vier Zahlen als Feldliste, der erklärende Satz leise darunter wie die Hilfe eines Formularfelds */
+dl.sitzung-felder{max-width:980px}
+.feld-wert b{font-weight:650;font-variant-numeric:tabular-nums}
+.feld-hilfe{display:block;margin-top:2px;font-size:var(--g-1);line-height:var(--z-1);color:var(--gedaempft)}
+/* Ein Schritt läuft: «Läuft … seit 0:42» (app.js, laufZeigen). Die Zeit in Tabellenziffern, damit nichts springt */
+.lauf-zeit{font-weight:400;color:var(--tinte-2);font-variant-numeric:tabular-nums}
+.meldung.lauf+.klein{margin-top:0}
 
 /* ---------- Bewegung und Kontrastmodus ---------- */
 /* Auch die Punkte, die «läuft» anzeigen, und der Ladebalken stehen still: Sie sind ::before, und * allein erreicht sie nicht (bis zum 30.11.2026 pulsierten sie weiter) */
@@ -468,6 +526,11 @@ figcaption{margin-top:var(--a-2);font-size:var(--g-2);line-height:var(--z-2);col
   table[data-name="Rohdaten"] td:nth-child(3) .mono{white-space:nowrap}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
+  .rapport-rahmen.seitlich{display:block}
+  /* «Ergebnisse» auf Papier: Name und Stand jeder Unterlage. Ihre Knöpfe tun dort nichts. Ein Archiv steht mit seinem Namen da, ohne Rahmen */
+  .unterlage-knoepfe{display:none}
+  ul.archive a.knopf{min-height:0;padding:0;border:0;justify-content:flex-start}
+  ul.archive a.knopf .sym{display:none}
   .hilfe{display:none}
   .karte,.kachel,.kopf,figure{break-inside:avoid}
 }

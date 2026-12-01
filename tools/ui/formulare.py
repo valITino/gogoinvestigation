@@ -64,14 +64,18 @@ def wahl(name: str, text: str, werte: list[tuple[str, str]], gewaehlt: str = "",
             + "".join(f'<option value="{esc(w)}"{" selected" if w == gewaehlt else ""}>{esc(t)}</option>' for w, t in werte) + "</select></div>")
 
 
+LANGE_AKTIONEN = ("dokumente", "quelle_testen")       # Schritte, die Minuten dauern können: Unterlagen und PDF erzeugen, eine Quelle testen
+
+
 def formular(aktion: str, inhalt: str, knopf: str, *, verborgen: dict | None = None, danach: str = "", klasse: str = "", frage: str = "",
              gefahr: bool = False) -> str:
     """Ein Formular der Bedienung. `danach`: Adresse, die nach Erfolg geöffnet wird. `frage`: Rückfrage vor dem Absenden.
     `gefahr`: Die Rückfrage gilt einem Schritt, der etwas entfernt oder beendet. Ihr Knopf zum Bestätigen ist dann rot, und der Fokus
-    steht auf «Abbrechen»."""
+    steht auf «Abbrechen». Ein Schritt aus LANGE_AKTIONEN trägt data-lang: Solange er läuft, sagt das Skript dazu, dass es dauern kann."""
     fest = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in (verborgen or {}).items())
     return (f'<form class="aktion {esc(klasse)}" data-aktion="{esc(aktion)}"{f" data-danach={chr(34)}{esc(danach)}{chr(34)}" if danach else ""}'
-            f'{f" data-frage={chr(34)}{esc(frage)}{chr(34)}" if frage else ""}{" data-gefahr" if gefahr and frage else ""}>{fest}{inhalt}'
+            f'{f" data-frage={chr(34)}{esc(frage)}{chr(34)}" if frage else ""}{" data-gefahr" if gefahr and frage else ""}'
+            f'{" data-lang" if aktion in LANGE_AKTIONEN else ""}>{fest}{inhalt}'
             f'<div class="knoepfe"><button type="submit">{esc(knopf)}</button></div>'
             '<div class="ergebnis" aria-live="polite"></div></form>')
 

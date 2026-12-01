@@ -153,6 +153,23 @@ function ergebnisZeigen(feld, daten, fehler) {
   if (daten && daten.dateinamen) feld.append(el("p", { klasse: "klein", text: "Welche Datei unter welchem Namen im Fall liegt: " + daten.dateinamen + " (ausserhalb des Projektordners)" }));
 }
 
+function laufZeigen(feld, lang) {
+  // Ein Schritt läuft: «Läuft …» und daneben die Zeit seit dem Start («seit 0:42»), jede Sekunde nachgeführt. Ein langer Schritt (data-lang am Formular:
+  // Unterlagen und PDF erzeugen, eine Quelle testen) sagt dazu, dass es dauern kann. Bis zum 01.12.2026 stand nur «Läuft …» da, auch nach Minuten.
+  // Die Zeit ist ein Zeitgeber (role=timer): Ein Vorleseprogramm sagt nicht jede Sekunde an. Zurück kommt die Funktion, die ihn anhält
+  const beginn = Date.now();
+  const zeit = el("span", { klasse: "lauf-zeit", role: "timer", "aria-live": "off", text: "seit 0:00" });
+  feld.replaceChildren(el("p", { klasse: "meldung lauf" }, "Läuft … ", zeit));
+  feld.className = "ergebnis";
+  if (lang) feld.append(el("p", { klasse: "klein", text: "Das kann einige Minuten dauern." }));
+  const takt = setInterval(() => {
+    if (!zeit.isConnected) { clearInterval(takt); return; }
+    const s = Math.floor((Date.now() - beginn) / 1000);
+    zeit.textContent = `seit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  return () => clearInterval(takt);
+}
+
 /* Meldungen, die einen Wechsel der Ansicht überstehen: ein Ort oben über der Bühne, sie schieben nichts. Höchstens drei sind zu sehen,
    die übrigen warten. Ein Erfolg geht nach acht Sekunden von selbst. Trägt er Einzelheiten (Ausgabe eines Werkzeugs, Ort der
    Zuordnungstabelle), bleibt er wie jeder Fehler stehen, bis er geschlossen wird: Nichts Wichtiges verschwindet von selbst. */
@@ -261,7 +278,7 @@ async function formularSenden(form) {
   // Ein Schlüssel bleibt nie im Feld stehen: Er ist in den Angaben, das Feld wird gleich geleert
   for (const geheim of $$("input[type=password]", form)) geheim.value = "";
   knopf.disabled = true;
-  ergebnisZeigen(feld, { meldung: "Läuft …" });
+  const laufEnde = laufZeigen(feld, form.hasAttribute("data-lang"));
   try {
     const aktion = form.dataset.aktion;
     const daten = await senden("/api/aktion/" + aktion, angaben);
@@ -282,7 +299,7 @@ async function formularSenden(form) {
     if (zustand.fall) kopfLaden(zustand.fall).catch(() => {});
   } catch (e) {
     ergebnisZeigen(feld, null, e.message);
-  } finally { knopf.disabled = false; }
+  } finally { laufEnde(); knopf.disabled = false; }
 }
 
 function befehleZusammen(text) {
@@ -2042,7 +2059,16 @@ function rapportEinrichten(rapport, a) {
     };
     const leiste = el("div", { klasse: "filterleiste nicht-drucken", role: "group", "aria-label": "Befunde filtern" }, s, art, ind, wer, zahl);
     [s, art, ind, wer].forEach(w => w.addEventListener("change", filtern));
-    karten[0].before(leiste);
+    // Die Filterleiste klebt oben, solange Befunde im Bild sind: Sie steht mit den Karten in einem eigenen Block, und nur in ihm klebt sie.
+    // Der Block umfasst die Karten und was zwischen ihnen steht, in derselben Reihenfolge: Am Rapport ändert sich kein Wort
+    const geschwister = karten.every(k => k.parentElement === karten[0].parentElement);
+    if (geschwister) {
+      const block = el("div", { klasse: "befunde-block" });
+      karten[0].before(block);
+      const letzte = karten[karten.length - 1];
+      block.append(leiste);
+      for (let x = karten[0]; x;) { const weiter = x === letzte ? null : x.nextElementSibling; block.append(x); x = weiter; }
+    } else karten[0].before(leiste);
     filtern();
     for (const k of karten) {       // Befund aufklappen bis zum Beleg und zur Rohdatei
       const belege = k.dataset.belege.split(" ").filter(Boolean);
@@ -2062,6 +2088,52 @@ function rapportEinrichten(rapport, a) {
   if (fluss) flussEinrichten(fluss, fall, JSON.parse(rapport.dataset.fluesse || "[]"));
   const achse = $("ol.zeitachse", rapport);
   if (achse) zeitachseEinrichten(achse, JSON.parse(rapport.dataset.zeitachse || "[]"));
+  sprunglisteBauen(rapport);
+}
+
+/* ---------- «Auf dieser Seite»: die Abschnitte des Rapports als Sprungliste ----------
+   Gebaut aus seinen h2. Ein Eintrag rollt die Mitte an den Abschnitt und setzt den Fokus auf seine Überschrift. Die Adresse bleibt, wie sie ist:
+   Im Hash stehen die Ansichten. Ist die Hülle breit genug (Fenster ab 1280 px, Fach zu), steht die Liste rechts neben dem Text und läuft mit,
+   sonst zugeklappt am Anfang des Rapports. Wer sie selbst auf- oder zuklappt, dessen Wahl gilt, bis die Breite die Schwelle kreuzt */
+
+const SPRUNG_FENSTER = 1280, SPRUNG_HUELLE = 960;
+let sprungBeobachter = null;
+
+function sprunglisteBauen(rapport) {
+  const rahmen = rapport.closest(".rapport-rahmen"), titel = $$("h2", rapport);
+  if (sprungBeobachter) { sprungBeobachter.disconnect(); sprungBeobachter = null; }
+  if (!rahmen || titel.length < 2) return;
+  const liste = el("ol");
+  for (const h of titel) {
+    const knopf = el("button", { type: "button", klasse: "verweis", text: h.textContent.replace(/\s+/g, " ").trim() });
+    knopf.addEventListener("click", () => { h.tabIndex = -1; h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); sprunglisteNachfuehren(); });
+    liste.append(el("li", {}, knopf));
+  }
+  const feld = el("details", { klasse: "sprungliste nicht-drucken" }, el("summary", { text: "Auf dieser Seite" }), el("nav", { "aria-label": "Auf dieser Seite" }, liste));
+  feld.titel = titel;
+  rahmen.prepend(feld);
+  let seitlich = null;
+  const messen = () => {
+    const jetzt = innerWidth >= SPRUNG_FENSTER && rahmen.clientWidth >= SPRUNG_HUELLE;
+    if (jetzt === seitlich) return;
+    seitlich = jetzt;
+    rahmen.classList.toggle("seitlich", jetzt);
+    feld.open = jetzt;
+  };
+  messen();
+  if (window.ResizeObserver) { sprungBeobachter = new ResizeObserver(messen); sprungBeobachter.observe(rahmen); }
+  sprunglisteNachfuehren();
+}
+
+function sprunglisteNachfuehren() {
+  // Der Abschnitt, in dem man liest: die letzte Überschrift, die oben aus der Mitte hinausgerollt ist oder knapp darunter steht. Er ist ein Ort,
+  // keine Handlung: Tinte und Strich, nicht Blau (aria-current)
+  const feld = $("#mitte .sprungliste");
+  if (!feld || !feld.titel) return;
+  const oben = $("#mitte").getBoundingClientRect().top + 96;
+  let hier = 0;
+  feld.titel.forEach((h, i) => { if (h.getBoundingClientRect().top <= oben) hier = i; });
+  $$("button", feld).forEach((k, i) => { if (i === hier) k.setAttribute("aria-current", "location"); else k.removeAttribute("aria-current"); });
 }
 
 const ZUG_AB = 4;       // Pixel: Ab so viel Bewegung mit gedrückter Taste verschiebt der Zeiger das Bild, darunter ist es ein Klick
@@ -2212,6 +2284,9 @@ addEventListener("unhandledrejection", (e) => { const g = e.reason; fehlerMelden
 $(".sprung").addEventListener("click", () => { $("#mitte").dataset.sprung = "1"; });
 $(".sprung").addEventListener("click", (e) => { e.preventDefault(); $("#mitte").focus(); });
 $("#mitte").addEventListener("blur", (e) => e.target.removeAttribute("data-sprung"));
+// «Auf dieser Seite» zeigt beim Rollen, in welchem Abschnitt man liest: höchstens einmal je Bild nachgeführt
+let sprungBild = 0;
+$("#mitte").addEventListener("scroll", () => { if (!sprungBild) sprungBild = requestAnimationFrame(() => { sprungBild = 0; sprunglisteNachfuehren(); }); }, { passive: true });
 addEventListener("keydown", tasteEsc);
 document.addEventListener("keydown", rueckfrageFokus);
 document.addEventListener("visibilitychange", sichtbarkeitGeaendert);
