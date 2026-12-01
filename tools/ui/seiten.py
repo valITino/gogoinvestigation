@@ -924,7 +924,11 @@ def spaltenfilter(spalte: str, inhalt: str, nur_filter: bool = False) -> str:
 
 def indikatoren_seite(fall: daten.Fall) -> str:
     """Die Indikatoren des Falls: je Zeile Nummer, Bewertung des Teams, Typ, Wert, Rolle, Herkunft und die Zahl der Protokolleinträge, die zu ihm
-    gehören. Die Bewertung steht vorn (Bauplan 8.2): Danach filtert die Liste, mit der Zahl je Bewertung."""
+    gehören. Die Bewertung steht vorn (Bauplan 8.2): Danach filtert die Liste, mit der Zahl je Bewertung.
+    Im Kopf «Protokolleinträge» steht ein weiches Trennzeichen (&shy;): Auf Papier darf er dort mit Trennstrich umbrechen («Protokoll-» / «einträge»),
+    seine Zellen sind Zahlen, und allein der Kopf machte die Spalte bis 126 px breit (DejaVu Sans). Am Bildschirm gilt es nicht (app.css,
+    hyphens:none), und die CSV-Datei nennt den Kopf ohne das Zeichen (app.js, tabelleEinrichten). Wer den Kopf markiert und kopiert, bekommt es
+    mit, ebenso steht es im Namen für die Bedienungshilfen (docs/OBERFLAECHE.md, README «Stand der Prüfung»)."""
     zeilen = []
     for i in fall.indikatoren():
         name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])
@@ -933,7 +937,7 @@ def indikatoren_seite(fall: daten.Fall) -> str:
                        f'<span class="mono">{esc(i.get("wert", ""))}</span>', esc(i.get("rolle") or ""), esc(i.get("herkunft") or ""), str(len(fall.zu_indikator(i)))])
     return ("<h1>Indikatoren</h1><p class='unter'>Jede Zeile führt zum Datenblatt: alles, was irgendeine Quelle zu diesem Indikator geliefert hat. "
             "Die Werte stehen als Text da und sind nie anklickbar. Die Bewertung ist die des Teams.</p>"
-            + (spaltenfilter("Bewertung", tabelle(["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"], zeilen, "Indikatoren"))
+            + (spaltenfilter("Bewertung", tabelle(["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokoll&shy;einträge"], zeilen, "Indikatoren"))
                if zeilen else '<p class="klein">Noch keine Indikatoren.</p>'))
 
 

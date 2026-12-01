@@ -1944,7 +1944,9 @@ function tabelleEinrichten(tabelle) {
   feld.addEventListener("input", tabelle.filtern);
   csv.addEventListener("click", () => {
     const text = (zelle) => { const k = zelle.cloneNode(true); k.querySelectorAll(".hilfe, .nicht-csv, summary").forEach(x => x.remove()); return k.textContent.replace(/\s+/g, " ").trim(); };
-    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(text);
+    // Ein weiches Trennzeichen in einem Kopf (seiten.indikatoren_seite: «Protokoll&shy;einträge», nur für den Druck) kommt nicht in die Datei. Die Zellen
+    // bleiben, wie die Quelle sie lieferte
+    const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\u00ad/g, ""));
     const inhalt = [kopf].concat(zeilen().filter(z => !z.hidden).map(z => Array.from(z.cells).map(text)));
     dateiGeben(((zustand.fall ? zustand.fall + "_" : "") + (tabelle.dataset.name || "tabelle")).replace(/[^\w.-]+/g, "_") + ".csv",
       "﻿" + inhalt.map(z => z.map(csvSicher).join(";")).join("\r\n"), "text/csv;charset=utf-8");

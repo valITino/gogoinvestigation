@@ -292,6 +292,9 @@ td time{white-space:nowrap}
 /* Liste der Indikatoren: Die Spalte «Wert» (die vierte, seit die Bewertung vorn steht) ist mindestens 28 Zeichen breit, sonst bricht jede Adresse nach
    wenigen Zeichen um */
 table[data-name="Indikatoren"] td:nth-child(4){min-width:28ch}
+/* Das weiche Trennzeichen im Kopf «Protokolleinträge» (seiten.indikatoren_seite) gilt nur auf Papier. Am Bildschirm ist es keine Trennstelle, und
+   die Liste steht genau wie vorher (am 01.12.2026 Bild für Bild verglichen) */
+table[data-name="Indikatoren"] th{hyphens:none}
 /* Liste der Fälle: Umbrechen darf der Titel, nicht der nächste Schritt und nicht die Köpfe */
 table[data-name="Fälle"] th,table[data-name="Fälle"] td:nth-child(4){white-space:nowrap}
 /* Suche: «Treffer» und «Auszug» sind roher Text aus Protokoll und Rohdaten, oft ohne Umbruchstelle (Prüfsumme, JSON in einer Zeile).
@@ -586,6 +589,15 @@ section.kernaussagen>p.leer{text-align:left}
   table[data-name="Indikatoren"] td:nth-child(4){min-width:20ch}
   table[data-name="Indikatoren"] td .mono{font-size:10px;line-height:14px}
   table[data-name="Indikatoren"] td .marke{font-size:10px}
+  /* Mit jeder üblichen Schrift auf der Seite, auch wenn eine Bildlaufleiste 15 px nimmt. In der CI (DejaVu Sans statt Inter, Bildlaufleiste) war die
+     Liste nach dem Eintrag oben noch 691 px breit, Platz hatte sie 673 px: Rolle und Herkunft hielten je ihr längstes Wort ganz, und ein längeres
+     Wort aus einem echten Fall («Kryptowährungsdienstleistungsanbieter») hätte die Tabelle beliebig verbreitert. Jetzt sind beide Spalten mindestens 11.5em breit
+     (126 px): «Erpresserschreibens» und «Namensauflösungen», die längsten Wörter des Musterfalls, stehen darin auch in DejaVu Sans ganz. Nur ein
+     längeres Wort bricht um, wo es muss. Der Kopf «Protokolleinträge» trennt mit Trennstrich nach «Protokoll» (weiches Trennzeichen, oben am
+     Bildschirm ausgeschaltet): allein er machte die Spalte bis 126 px breit, ihre Zellen sind Zahlen. Gemessen am 01.12.2026, kleinste Breite der
+     Liste: DejaVu Sans 651 px, Inter 635 px, Liberation Sans 608 px */
+  table[data-name="Indikatoren"] th{hyphens:manual}
+  table[data-name="Indikatoren"] td:nth-child(5),table[data-name="Indikatoren"] td:nth-child(6){min-width:11.5em;overflow-wrap:anywhere}
   /* Auf Papier darf die Zeit der Quelle wieder umbrechen: Die Seite ist schmaler als der Bildschirm, und eine Spalte, die sie zusammenhält, schiebt
      die Tabelle über den Rand. Beim Bau am 01.12.2026 gemessen, als Datum und Uhrzeit noch in einem Stück standen: im Datenblatt I-07 des Musterfalls
      die Tabelle «Einträge» 56 px über den Rand der Druckansicht */
