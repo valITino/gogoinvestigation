@@ -1187,6 +1187,10 @@ def robin_ablage_aufraeumen(docker: dict) -> None:
 # das einmal (--mythos oder OSINT_MYTHOS=ja in .env). Die Einrichtung trägt dann die ganze Reihe mit Mythos in die lokale Liste
 # ein (.claude/settings.local.json): So bleibt die Reihe frei, ob Claude Code die Listen zusammenfügt oder nur die lokale gelten
 # lässt.
+#
+# Den Effort der Führung in jedem Zug setzt .claude/settings.json (effortLevel, eingecheckt; der Kopf des Skills ermittlung gilt nur für
+# den ersten Zug, gesehen in Lauf 3 der Probe vom 01.12.2026). Die Einrichtung schreibt diese Datei nicht und lässt ein eigenes
+# effortLevel in .claude/settings.local.json stehen. Die Prüfung meldet beides (modellwerkzeug.abweichungen, pruefen.py).
 
 def mythos_wunsch(a: argparse.Namespace) -> bool | None:
     """Was zu Mythos erklärt wurde: True (vorhanden), False (nicht vorhanden), None (nichts gesagt, es bleibt wie es ist).
@@ -1260,9 +1264,14 @@ def modellzuteilung() -> dict:
     try:
         z = modellwerkzeug.laden(PROJEKT / ".claude" / "modelle.json")
         reihe, plan, abweichungen = z["reihe"], modellwerkzeug.plan(z, liste), modellwerkzeug.abweichungen(z, PROJEKT)
+        effort_fuehrung = z["aufgaben"][modellwerkzeug.FUEHRUNG]["effort"]
     except (OSError, ValueError, KeyError) as e:
-        reihe, plan, abweichungen = [], [], [f".claude/modelle.json lässt sich nicht lesen: {e}"]
+        reihe, plan, abweichungen, effort_fuehrung = [], [], [f".claude/modelle.json lässt sich nicht lesen: {e}"], None
+    # Der Effort der Führung in jedem Zug steht in .claude/settings.json (effortLevel, abweichungen prüft ihn). Ein eigener Wert in
+    # .claude/settings.local.json bleibt beim Einrichten erhalten (lokale_einstellungen behält fremde Einträge); die Prüfung nennt ihn
+    effort_lokal = lokal.get(modellwerkzeug.EFFORT_EINSTELLUNG) if isinstance(lokal.get(modellwerkzeug.EFFORT_EINSTELLUNG), str) else None
     return {"sitzung": sitzung, "liste": liste, "mythos_frei": bool(liste) and erlaubt(mythos, liste),
+            "effort_fuehrung": effort_fuehrung, "effort_lokal": effort_lokal,
             "agenten": agenten, "skills": skills, "ermittlung": verlangen_mythos,
             "abschluss": [n for n, m in agentenmodelle().items() if m == MODELLE["fable"]]
                          + [f"/{n}" for n, m in skillmodelle().items() if m == MODELLE["fable"]],

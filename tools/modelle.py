@@ -16,7 +16,7 @@
         Sitzung, als JSON mit agent_model, agent_effort, grund und wechsel_zeile. Hat das Modell der Sitzung kein Kürzel oder ist
         es schon versucht: "modell": null und unter "ausweg", was der Sachbearbeiter tun kann.
     python3 tools/modelle.py zeigen
-        Die Zuteilung in Worten.
+        Die Zuteilung in Worten, dazu der Effort der Führung in jedem Zug (effortLevel in .claude/settings.json).
 
 Die Zuteilung steht an einer Stelle: .claude/modelle.json. Der Kopf der Skills und Agenten (model:, effort:) stimmt damit
 überein, das prüft ein Selbsttest. Die Rückfallreihe ist Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5.
@@ -40,6 +40,10 @@ Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundst
     to an API error: … (error type rate_limit, HTTP 429, request id …, model sent to the API: claude-fable-5-2)». Das Modell
     darin ist der Beleg, womit der Subagent bis zum Abbruch lief (gesendet_aus_fehler). Die Abweisung wegen
     Nutzungsguthaben kam in diesem Konto nicht: Claude Code startete den Subagenten auf Fable 5.2, die Sitzung lief auf Opus 5.5.
+  - Gesehen am 01.12.2026 in Lauf 3 mit dem echten Claude Code 2.1.333: Der Effort im Kopf des Skills ermittlung (effort: high)
+    gilt nur für den Zug, in dem /ermittlung aufgerufen wird. Jeder spätere Zug der Führung (geweckt von der Meldung eines
+    Subagenten) lief mit dem Standard von Claude Code (medium). Deshalb setzt die Einstellung des Projekts (.claude/settings.json)
+    effortLevel auf den Effort der Führung aus der Zuteilung; abweichungen prüft das (EFFORT_EINSTELLUNG).
 
 Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
 """
@@ -98,6 +102,17 @@ ARTEN = {"nutzungslimit": "Nutzungslimit erreicht", "nicht_verfuegbar": "Modell 
 # Läuft die Gegenprüfung nach einem Rückfall auf dem Grundmodell der Analysten, steht das so in der ersten Zeile ihres Auftrags und im
 # Sitzungsprotokoll (der Hook sucht genau diesen Wortlaut)
 NICHT_UNABHAENGIG = "die Gegenprüfung ist darauf nicht unabhängig (gleiches Grundmodell wie die Analysten)"
+# Der Effort der Führung in jedem Zug. Der Kopf des Skills ermittlung (effort: high) gilt nur für den Zug, in dem /ermittlung
+# aufgerufen wird; jeder spätere Zug (geweckt von der Meldung eines Subagenten) nimmt die Einstellung, ohne sie den Standard von
+# Claude Code. Gesehen am 01.12.2026 in Lauf 3 (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5): laut Sitzungsprotokoll PreToolUse
+# der Hauptsitzung 15-mal high und 19-mal medium, Stop 1-mal high und 8-mal medium. Mit "effortLevel": "high" in .claude/settings.json
+# hielt der Hook bei einem kurzen Aufruf der Hauptsitzung high fest, ohne diese Einstellung medium (Effort-Probe desselben Tages)
+FUEHRUNG = "fuehrung"
+EINSTELLUNG_DATEI = ".claude/settings.json"
+EFFORT_EINSTELLUNG = "effortLevel"
+# Die erste Zeile eines Auftrags bei einem Wechsel: «Modellwechsel: <alt> → <neu>. Grund: …» (wechsel_zeile, Skill ermittlung).
+# Gelesen wird nur <alt>, das Modell, von dem gewechselt wurde (von_aus_wechsel)
+WECHSEL_ZEILE = re.compile(r"^\s*Modellwechsel\s*:\s*(?P<von>[^\n→]+?)\s*(?:→|->)", re.I)
 
 
 def laden(datei: Path | None = None) -> dict:
@@ -147,6 +162,22 @@ def kennung(z: dict, angabe: object) -> str | None:
 def kennungen(z: dict, angaben: object) -> list[str]:
     """kennung für eine Liste von Angaben. Leere Angaben fallen weg."""
     return [k for k in (kennung(z, m) for m in angaben or ()) if k]
+
+
+def von_aus_wechsel(z: dict, zeile: object) -> str | None:
+    """Das Modell, von dem die erste Zeile eines Auftrags wechselt: «Modellwechsel: A → B. Grund: …» ergibt die Kennung von A, in
+    jeder Schreibweise (kennung). Nur ein Modell der Zuteilung zählt, sonst None. Der Sitzungs-Hook nimmt es als «von» eines
+    Rückfalls, wenn das Protokoll keinen Abbruch eines vorigen Versuchs belegt: In Lauf 3 der Probe vom 01.12.2026 begann die zweite
+    Gegenprüfung mit «Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: You've hit your Fable limit …», ihr voriger Versuch auf Sonnet 5.5
+    war beendet, und der Hook nahm die Zuteilung (Opus 5.5) als «von»: «Rückfall von Opus 5.5 auf Sonnet 5.5», mit einem Grund, der
+    zu Fable gehört."""
+    if not isinstance(zeile, str):
+        return None
+    m = WECHSEL_ZEILE.match(zeile)
+    if not m:
+        return None
+    von = kennung(z, m.group("von"))
+    return von if von in (z.get("modelle") or {}) else None
 
 
 def grundmodell(z: dict, modell: str | None) -> str:
@@ -232,8 +263,15 @@ def kopf_agent(typ: str, projekt: Path | None = None) -> dict[str, str]:
     return kopf((projekt or PROJEKT) / ".claude" / "agents" / f"{typ}.md")
 
 
+def effort_einstellung(projekt: Path | None = None) -> str | None:
+    """effortLevel aus der Einstellung des Projekts (.claude/settings.json), oder None."""
+    wert = einstellungen((projekt or PROJEKT) / EINSTELLUNG_DATEI).get(EFFORT_EINSTELLUNG)
+    return wert if isinstance(wert, str) and wert else None
+
+
 def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
-    """Wo der Kopf einer Datei nicht zur Zuteilung passt. Leer heisst: alles stimmt."""
+    """Wo der Kopf einer Datei nicht zur Zuteilung passt, und ob die Einstellung des Projekts den Effort der Führung setzt
+    (EFFORT_EINSTELLUNG, für jeden Zug der Führung). Leer heisst: alles stimmt."""
     aus = []
     for aufgabe, a in z["aufgaben"].items():
         if a.get("art") not in ("agent", "skill"):
@@ -242,6 +280,12 @@ def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
         for feld, soll in (("model", a["modell"]), ("effort", a["effort"])):
             if k.get(feld) != soll:
                 aus.append(f"{a['datei']}: {feld} ist {k.get(feld) or 'nicht gesetzt'}, die Zuteilung sagt {soll} ({aufgabe})")
+    fuehrung = z["aufgaben"].get(FUEHRUNG)
+    if fuehrung:
+        wert = effort_einstellung(projekt)
+        if wert != fuehrung["effort"]:
+            aus.append(f"{EINSTELLUNG_DATEI}: {EFFORT_EINSTELLUNG} ist {wert or 'nicht gesetzt'}, die Zuteilung sagt {fuehrung['effort']} "
+                       f"({FUEHRUNG}; sonst gilt dieser Effort nur im ersten Zug der Führung)")
     return aus
 
 
@@ -523,7 +567,7 @@ def satz(z: dict, liste: list) -> str:
             f"{', '.join(frei) if frei else '(keines freigeschaltet)'}.")
 
 
-def zeigen(z: dict, liste: list) -> str:
+def zeigen(z: dict, liste: list, projekt: Path | None = None) -> str:
     zeilen = [f"Rückfallreihe: {' → '.join(name(z, m) for m in z['reihe'])}"]
     for p in plan(z, liste):
         a = z["aufgaben"][p["aufgabe"]]
@@ -534,6 +578,13 @@ def zeigen(z: dict, liste: list) -> str:
         if p.get("unabhaengig") is False:
             stand += " NICHT UNABHÄNGIG: gleiches Grundmodell wie die Analysten"
         zeilen.append(f"  {a['titel']:<22} {a['wer']:<34} {stand}")
+    fuehrung = z["aufgaben"].get(FUEHRUNG)
+    if fuehrung:
+        # Der Kopf des Skills setzt den Effort nur für den ersten Zug der Führung, die Einstellung des Projekts für jeden weiteren
+        wert = effort_einstellung(projekt)
+        zeilen.append(f"Effort der Führung in jedem Zug: {EFFORT_EINSTELLUNG} {wert} in {EINSTELLUNG_DATEI}" if wert == fuehrung["effort"] else
+                      f"ACHTUNG: {EFFORT_EINSTELLUNG} in {EINSTELLUNG_DATEI} ist {wert or 'nicht gesetzt'}, die Zuteilung sagt "
+                      f"{fuehrung['effort']}. Nach dem ersten Zug arbeitet die Führung dann mit diesem Wert oder dem Standard von Claude Code.")
     return "\n".join(zeilen)
 
 

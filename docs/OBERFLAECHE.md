@@ -1210,6 +1210,15 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Grund: You've hit your Fable limit · …», bei den Analysten mit «Vorher: Mythos 5.2 an diesem Arbeitsplatz nicht
   freigeschaltet.»), und Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe. Derselbe Lauf zeigte, dass Claude
   Code einen Subagenten im Hintergrund nach 10 Minuten stoppt (siehe «Aufträge im Hintergrund»).
+  Lauf 3 (01.12.2026, wie Lauf 2, dazu die Frist von 6 Stunden wie in der Oberfläche) lief in rund 49 Minuten bis zu
+  Abschlussrapport und Ermittlungsprotokoll. Die Analysten liefen wie in Lauf 2 über zwei Stufen auf Opus 5.5, der
+  `rapportfuehrer` über eine. Die Gegenprüfung (Zuteilung Opus 5.5) verlangte die Führung nach dem Plan auf Fable 5.2,
+  weil die Analysten auf Opus 5.5 liefen; Fable 5.2 war am Nutzungslimit, also lief sie auf Sonnet 5.5 (`xhigh`),
+  unabhängig, in zwei Runden, und widerlegte keine Aussage. Die Führung selbst arbeitete nur im
+  ersten Zug mit dem Effort des Skills (`high`), in jedem späteren mit `medium`, dem Standard von Claude Code: Seither setzt
+  `.claude/settings.json` `"effortLevel": "high"` (README, «Modelle und Effort»). Die zweite Runde der Gegenprüfung begann
+  wieder mit «Modellwechsel: Fable 5.2 → Sonnet 5.5. …», und das Sitzungsprotokoll nannte dazu einen Rückfall von Opus 5.5;
+  seither gilt das Modell aus dieser Zeile.
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.
@@ -1251,8 +1260,9 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   Mit 0 wartet die Sitzung ohne Frist, bis ihre Aufträge fertig sind.
   Ein leerer oder anderer Wert gilt als nicht gesetzt, dann gelten die 6 Stunden: Claude Code liest die Variable als
   ganze Zahl ab 0, verwirft etwa «-1» oder «unendlich» und nähme dann wieder seine 10 Minuten. Wie die Frist wirkt, ist
-  im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an einem echten Lauf nur mit den 10
-  Minuten gesehen. Stoppt Claude Code einen Auftrag, steht das im Chat (siehe «Ermittlung und Chat»).
+  im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an echten Läufen gesehen mit den 10 Minuten
+  (Lauf 2, Stopp) und mit den 6 Stunden (Lauf 3, kein Stopp, unten). Stoppt Claude Code einen Auftrag, steht das im Chat
+  (siehe «Ermittlung und Chat»).
   Dass niemand mehr die Ausgabe liest, erkennt Claude Code in einer Sitzung der Oberfläche nicht, mit den 6 Stunden
   genauso wie mit 0. Die Erkennung (samt dem Stopp mit der Meldung «Nothing reads the output any more; stopping
   background tasks») gibt es nur in einer Sitzung mit fortlaufender Eingabe (`--input-format stream-json`) oder mit
@@ -1261,13 +1271,22 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   ihre Aufträge wartet, aus `lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`; `wF()` ist
   `singleShotPrintSession()`, beim Start gesetzt auf `function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`. Bei
   einem Auftrag als Argument ohne `--sdk-url` ist `lo` falsch, und `_n()` liefert immer null; nur die Frist
-  (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Endet der
-  Server der Oberfläche geordnet (Strg+C, `tools/dienste.py aus`, Beenden über die Oberfläche), hält er die Sitzung an.
-  Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
+  (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Beim normalen
+  Beenden («Alles abschalten», Strg+C im Terminal der Oberfläche, `tools/dienste.py aus` oder SIGTERM an den Server) hält
+  der Server jede laufende Ermittlung an, bevor er endet (`alles_anhalten`): Er lehnt ihre offenen Rückfragen ab, beendet
+  den Prozess von Claude Code mit SIGTERM, nach 15 Sekunden ohne Ende mit SIGKILL, und vermerkt «Ermittlung angehalten»
+  mit dem Grund im Sitzungsprotokoll; fortsetzen lässt sie sich nach dem nächsten Start (gelesen in `tools/oberflaeche.py`,
+  `tools/ui/bedienung.py` und `tools/ui/sitzung.py` am 01.12.2026, nicht ausgeführt). Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
   selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht
   erreicht. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Das
-  ist im Programm gelesen, nicht gesehen. Entscheid 14 liegt dem Eigentümer mit diesem Befund wieder vor; eine
-  Erkennung gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
+  ist im Programm gelesen, nicht gesehen. Entscheid 14 liegt dem Eigentümer mit diesem Befund wieder vor, mit der
+  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
+  der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
+  Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
+  In Lauf 3 der Probe von Paket AA (01.12.2026, derselbe Befehl am Terminal, mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`)
+  verschob Claude Code den `rapportfuehrer` nach zwei Minuten in den Hintergrund. Er meldete sich etwa zwölf Minuten nach
+  dem Ende des Zugs der Führung fertig, also später als die 10 Minuten, nach denen Claude Code ihn in Lauf 2 stoppte. Danach
+  setzte die Führung ihn viermal mit `SendMessage` fort, und Claude Code stoppte ihn nie.
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 

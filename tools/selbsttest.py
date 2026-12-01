@@ -12969,6 +12969,30 @@ def _():
                  "hebt diese Frist auf (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`)", "bis dahin gilt 0", "sonst setzt die Oberfläche 0"):
         assert alt_ not in readme and alt_ not in doku, alt_
     assert "hebt die Frist auf" not in quelltext and 'umgebung[HINTERGRUND_FRIST] = "0"' not in quelltext
+    # Was die Oberfläche beim normalen Beenden mit einer laufenden Sitzung tut, im Code (gelesen am 01.12.2026, Nachtrag 3 zu Paket AA): Der Server
+    # hält im finally jede Ermittlung an (auch nach SIGTERM und nach «tools/dienste.py aus»), «Alles abschalten» ebenso; das Anhalten lehnt offene
+    # Rückfragen ab, beendet Claude Code mit SIGTERM und nach 15 Sekunden mit SIGKILL. Die Doku sagt das in einem Satz, und sie nennt Entscheid 14 so,
+    # wie der Eigentümer ihn jetzt vor sich hat
+    start_ = lesen(PROJEKT / "tools" / "oberflaeche.py")
+    ende_ = start_[start_.index("    try:\n        server.serve_forever()"):start_.index('    print("\\nBeendet.")')]
+    assert "finally:" in ende_ and 'bedienung.alles_anhalten("Die Oberfläche wurde beendet")' in ende_, ende_
+    assert "signal.signal(signal.SIGTERM, enden)" in start_ and "if dienste.oberflaeche_soll_enden(port):" in start_
+    bedien_ = lesen(PROJEKT / "tools" / "ui" / "bedienung.py")
+    assert 'faelle = self.alles_anhalten("«Alles abschalten» in der Oberfläche")' in bedien_ and "sitzung.anhalten()" in bedien_ \
+        and 'self.vermerken(fall, "Ermittlung angehalten", grund' in bedien_
+    halt_ = quelltext[quelltext.index("    def anhalten(self) -> None:"):quelltext.index("    # ---- Rückfrage")]
+    for stelle in ('frage["ereignis"].set()', "prozess.terminate()", "prozess.wait(timeout=15)", "prozess.kill()"):
+        assert stelle in halt_, stelle
+    for text_ in (readme, doku):
+        for stueck in ("hält der Server jede laufende Ermittlung an, bevor er endet", "nach 15 Sekunden ohne Ende mit SIGKILL",
+                       "mit der Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen",
+                       "ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden)"):
+            assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    assert "hält die Sitzung sofort an, wie bisher" not in readme and "Endet der Server der Oberfläche geordnet" not in doku
+    # Lauf 3 (01.12.2026, Frist von 6 Stunden): Der rapportfuehrer im Hintergrund meldete sich etwa zwölf Minuten nach dem Ende des Zugs der Führung
+    # fertig und wurde nie gestoppt
+    for text_ in (readme, doku):
+        assert "etwa zwölf Minuten nach dem Ende des Zugs der Führung" in text_ and "viermal mit `SendMessage` fort" in text_
 
 
 @test("Oberfläche und Ermittlungsprotokoll an Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Ein Auftrag, den Claude Code "
@@ -13140,6 +13164,228 @@ def _():
     for text_ in (readme, doku):
         assert "für beide Analysten und den `rapportfuehrer`" not in text_, "der rapportfuehrer hatte in Lauf 2 eine Stufe, nicht zwei"
         assert "Bei beiden Analysten lief der Rückfall über zwei Stufen" in text_ and "Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe" in text_
+
+
+# Aus Lauf 3 der echten Probe vom 01.12.2026 (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5 mit --model opus, Befehl wie in der Oberfläche,
+# CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000). Die Werte stehen wörtlich so im Verlauf (stream-json) und im Sitzungsprotokoll der Probe
+PROBE3_SITZUNG = "94f1a1e0-c2c2-44ef-8357-2a23167edda1"
+PROBE3_LIMIT = "You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model to continue."
+PROBE3_FEHLER = ("Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model to continue. "
+                 "(error type rate_limit, HTTP 429, request id req_011ChasM65vDt6Gwdxcd1iLp, model sent to the API: claude-fable-5-2)")
+PROBE3_GRUND = "You've hit your Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent to the API: claude-fable-5-2)"
+PROBE3_GEGEN1 = {"subagent_type": "gegenpruefer", "model": "fable", "effort": "xhigh", "description": "Gegenprüfung PROBE-AA-01", "run_in_background": False,
+                 "prompt": "Modellwechsel: Opus 5.5 → Fable 5.2. Grund: Opus 5.5: gleiches Grundmodell wie die Analysten, die Gegenprüfung soll "
+                           "unabhängig bleiben\n\nPROBE-AA-01"}
+PROBE3_GEGEN2 = {"subagent_type": "gegenpruefer", "model": "sonnet", "effort": "xhigh", "description": "Gegenprüfung (Sonnet)", "run_in_background": False,
+                 "prompt": f"Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: {PROBE3_GRUND}\n\nPROBE-AA-01"}
+PROBE3_GEGEN3 = {**PROBE3_GEGEN2, "description": "Zweite Gegenprüfung (Sonnet)"}
+
+
+def probe3_verlauf(name: str, modell: str, effort: str) -> str:
+    """Der Verlauf eines Subagenten, der beendet ist: eine Antwort mit Modell und Effort, wie Claude Code sie festhält."""
+    ordner = PROJEKT / "verlaeufe" / "probe-aa-lauf3"
+    ordner.mkdir(parents=True, exist_ok=True)
+    datei = ordner / f"{name}.jsonl"
+    datei.write_text(json.dumps({"type": "assistant", "requestedModel": modell, "effort": effort, "perTurnEffort": effort,
+                                 "message": {"role": "assistant", "model": modell, "content": [{"type": "text", "text": "GEGENPRÜFUNG"}]}}) + "\n",
+                     encoding="utf-8")
+    return str(datei)
+
+
+@test("Sitzungs-Hook und Ermittlungsprotokoll an Lauf 3 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Nennt die erste Zeile eines Auftrags "
+      "«Modellwechsel: A → B» und ist A ein Modell der Zuteilung (in jeder Schreibweise), ist A das «von» des Rückfalls, wenn das Protokoll keinen "
+      "Abbruch eines vorigen Versuchs belegt. Die zweite Gegenprüfung heisst so «Rückfall von Fable 5.2 auf Sonnet 5.5», auch aus einem älteren Hook")
+def _():
+    from html import unescape as html_unescape
+    w = modellwerkzeug
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    mythos, fable, opus, sonnet = z["reihe"]
+    zt = protokollwerkzeug.zuteilung_laden()
+    fall = robin_fall("PROBE-AA-01").name
+    sid = PROBE3_SITZUNG
+    haupt = {"session_id": sid, "transcript_path": probe_verlauf("haupt-opus", opus)}
+    g1, g2, g3 = "toolu_01BMp5dHLtnG2CN1HR37UnMp", "toolu_01NqvRbFuC79gBdnsnNTLLaA", "toolu_01Qb1ui4xyc61nxu73nZZCoC"
+    a1, a2, a3 = "a53e4e7b460924e3b", "a7a0d6a3e5d8343ef", "aa3ed45cb5c26242b"
+    # Was der Sitzungs-Hook in Lauf 3 zu den drei Aufträgen an den gegenpruefer sah (Sitzungsprotokoll Nr. 192 bis 368, gekürzt auf diese)
+    for e in ({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": g1, "tool_input": PROBE3_GEGEN1, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": a1},
+              {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": g1, "tool_input": PROBE3_GEGEN1, "error": PROBE3_FEHLER,
+               "duration_ms": 236, "effort": {"level": "medium"}},
+              {"hook_event_name": "StopFailure", "agent_type": "gegenpruefer", "agent_id": a1, "effort": {"level": "xhigh"}, "error": "rate_limit",
+               "last_assistant_message": PROBE3_LIMIT},
+              {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": g2, "tool_input": PROBE3_GEGEN2, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": a2},
+              {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": g2, "tool_input": PROBE3_GEGEN2, "duration_ms": 120081,
+               "tool_response": {"isAsync": True, "status": "async_launched", "agentId": a2, "resolvedModel": sonnet}, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStop", "agent_type": "gegenpruefer", "agent_id": a2, "effort": {"level": "xhigh"},
+               "agent_transcript_path": probe3_verlauf(a2, sonnet, "xhigh")},
+              {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": g3, "tool_input": PROBE3_GEGEN3, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": a3},
+              {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": g3, "tool_input": PROBE3_GEGEN3, "duration_ms": 120014,
+               "tool_response": {"isAsync": True, "status": "async_launched", "agentId": a3, "resolvedModel": sonnet}, "effort": {"level": "medium"}},
+              {"hook_event_name": "SubagentStop", "agent_type": "gegenpruefer", "agent_id": a3, "effort": {"level": "xhigh"},
+               "agent_transcript_path": probe3_verlauf(a3, sonnet, "xhigh")}):
+        assert hook("protokoll_hook.py", {**haupt, **e})[0] == 0, e
+    zeilen = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl")
+    je = {z_["tool_use_id"]: z_ for z_ in zeilen if z_.get("ereignis") == "PreToolUse"}
+    r1, r2, r3 = (je[k]["auftrag"] for k in (g1, g2, g3))
+    # Die ersten beiden wie in der Probe: Wechsel wegen der Unabhängigkeit (Zuteilung Opus 5.5), dann der Abbruch auf Fable 5.2
+    assert r1["rueckfall"] == {"von": opus, "auf": fable, "grund": "Opus 5.5: gleiches Grundmodell wie die Analysten, die Gegenprüfung soll unabhängig bleiben"}, r1
+    assert r2["rueckfall"] == {"von": fable, "auf": sonnet, "grund": f"Nutzungslimit erreicht: {PROBE3_FEHLER}"} and r2["vorher_nr"] == je[g1]["nr"], r2
+    # Die zweite Runde: Ihr voriger Versuch (auf Sonnet 5.5) war beendet, kein Abbruch. Die Probe hielt «von» claude-opus-5-5 fest (die Zuteilung),
+    # mit einem Grund, der zu Fable gehört. Jetzt gilt das Modell aus der ersten Zeile
+    assert r3["rueckfall"] == {"von": fable, "auf": sonnet, "grund": PROBE3_GRUND} and "vorher_nr" not in r3, r3
+    assert r3["wechsel_angabe"] == f"Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: {PROBE3_GRUND}"
+    mz = protokollwerkzeug.modelle_auswerten(zeilen)
+    assert [(a["rueckfall"]["von"], a["ausgang"]) for a in mz["auftraege"]] == [(opus, "abgebrochen"), (fable, "beendet"), (fable, "beendet")], mz["auftraege"]
+    text = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(mz, zt, zeilen))).split())
+    assert text.count(f"Rückfall von Fable 5.2 auf Sonnet 5.5. Grund: {PROBE3_GRUND}") == 2 and "Rückfall von Opus 5.5 auf Sonnet 5.5" not in text, text[-3000:]
+    # Ein älterer Hook: der Eintrag Nr. 312 der Probe, wie er im Sitzungsprotokoll steht. Das Ermittlungsprotokoll liest ihn nach derselben Regel;
+    # der Eintrag selbst bleibt (er ist verkettet). In Abschnitt 6 der Probe stand «Rückfall von Opus 5.5 auf Sonnet 5.5. Grund: You've hit your Fable limit …»
+    alt = {"zeit_utc": "2026-12-01T10:58:35Z", "ereignis": "PreToolUse", "sitzung": sid, "fall": fall, "agent": "hauptsitzung", "agent_id": None, "effort": "medium",
+           "werkzeug": "Agent", "tool_use_id": g3, "eingabe": PROBE3_GEGEN3, "nr": 312,
+           "auftrag": {"aufgabe": "gegenpruefer", "modell": sonnet, "modell_herkunft": "Aufruf", "effort": "xhigh", "effort_herkunft": "Aufruf",
+                       "zuteilung": {"modell": opus, "effort": "xhigh"}, "wechsel_angabe": f"Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: {PROBE3_GRUND}",
+                       "rueckfall": {"von": opus, "auf": sonnet, "grund": PROBE3_GRUND}}}
+    (a_alt,) = protokollwerkzeug.modelle_auswerten([alt], zt)["auftraege"]
+    assert a_alt["rueckfall"] == {"von": fable, "auf": sonnet, "grund": PROBE3_GRUND} and alt["auftrag"]["rueckfall"]["von"] == opus, a_alt["rueckfall"]
+    assert protokollwerkzeug.modelle_auswerten([alt])["auftraege"][0]["rueckfall"]["von"] == fable, "ohne Angabe liest es die Zuteilung selbst"
+    # Nicht berichtigt: ein älterer Rückfall mit Abbruch (vorher_nr) oder mit dem Grund «nicht freigeschaltet», und eine Zeile ohne Modell der Zuteilung
+    for auftrag_, von_ in (({**alt["auftrag"], "vorher_nr": 198}, opus),
+                           ({**alt["auftrag"], "zuteilung": {"modell": mythos, "effort": "high"},
+                             "rueckfall": {"von": mythos, "auf": sonnet, "grund": f"Mythos 5.2 ist {w.NICHT_FREI}"}}, mythos),
+                           ({**alt["auftrag"], "wechsel_angabe": "Modellwechsel: Haiku 5.5 → Sonnet 5.5. Grund: x"}, opus)):
+        assert protokollwerkzeug.modelle_auswerten([{**alt, "auftrag": auftrag_}], zt)["auftraege"][0]["rueckfall"]["von"] == von_, auftrag_
+    # Jede Schreibweise des Modells, wie in Paket AA; ein unbekanntes Modell oder eine Zeile ohne Pfeil ergibt nichts
+    for zeile_ in ("Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: x", "Modellwechsel: Claude Fable 5.2 → Sonnet 5.5", "Modellwechsel: fable → sonnet",
+                   "Modellwechsel: claude-fable-5-2 → claude-sonnet-5-5", "Modellwechsel: claude-fable-5-2[1m] → sonnet. Grund: x",
+                   "modellwechsel:Fable 5.2->Sonnet 5.5", "  Modellwechsel : FABLE 5.2 → Sonnet 5.5."):
+        assert w.von_aus_wechsel(z, zeile_) == fable, zeile_
+    for zeile_ in ("Modellwechsel: Haiku 5.5 → Sonnet 5.5. Grund: x", "Modellwechsel: Fable 5.2, Grund: x", "Fall: PROBE-AA-01", "", None,
+                   "Auftrag. Modellwechsel: Fable 5.2 → Sonnet 5.5"):
+        assert w.von_aus_wechsel(z, zeile_) is None, zeile_
+    # Im Hook: jede Schreibweise ergibt «von» Fable 5.2. Sonst wie bisher: ein unbekanntes Modell, dasselbe Modell wie verlangt oder keine Zeile
+    # ergeben die Zuteilung; ein belegter Abbruch geht der Zeile vor (sein Grund gehört zum Modell des vorigen Versuchs)
+    faelle_ = [(f"Modellwechsel: {s} → Sonnet 5.5. Grund: Limit", fable, "Limit")
+               for s in ("Fable 5.2", "Claude Fable 5.2", "fable", "claude-fable-5-2", "claude-fable-5-2[1m]")]
+    faelle_ += [("Modellwechsel: Haiku 5.5 → Sonnet 5.5. Grund: Limit", opus, "Limit"), ("Modellwechsel: Sonnet 5.5 → Sonnet 5.5. Grund: Limit", opus, "Limit"),
+                ("PROBE-AA-01", opus, "Die Führung nannte keinen Grund.")]
+    for i, (zeile_, von_, grund_) in enumerate(faelle_):
+        s_ = f"probe3-schreibweise-{i}"
+        assert hook("protokoll_hook.py", {"session_id": s_, "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": f"s{i}",
+                                          "tool_input": {**PROBE3_GEGEN2, "prompt": f"{zeile_}\n\nPROBE-AA-01"}})[0] == 0
+        r_ = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{s_}.jsonl")[-1]["auftrag"]["rueckfall"]
+        assert r_ == {"von": von_, "auf": sonnet, "grund": grund_}, (zeile_, r_)
+    for i, anderes in enumerate(("Opus 5.5", "Mythos 5.2")):      # die Zuteilung, und ein Modell, das weder Zuteilung noch abgebrochen ist
+        s_ = f"probe3-abbruch-vor-zeile-{i}"
+        for e in ({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "v1", "tool_input": PROBE3_GEGEN1},
+                  {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "v1", "tool_input": PROBE3_GEGEN1, "error": PROBE3_FEHLER},
+                  {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "v2",
+                   "tool_input": {**PROBE3_GEGEN2, "prompt": f"Modellwechsel: {anderes} → Sonnet 5.5. Grund: Limit\n\nPROBE-AA-01"}}):
+            assert hook("protokoll_hook.py", {"session_id": s_, **e})[0] == 0
+        r_ = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{s_}.jsonl")[-1]["auftrag"]
+        assert r_["rueckfall"] == {"von": fable, "auf": sonnet, "grund": f"Nutzungslimit erreicht: {PROBE3_FEHLER}"} and r_["vorher_nr"] == 1, (anderes, r_)
+    # Doku
+    readme, doku = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md"))
+    for text_, stueck in ((readme, "seither gilt das Modell A aus «Modellwechsel: A → B», wenn es eines der Zuteilung ist"),
+                          (readme, "«Rückfall von Opus 5.5 auf Sonnet 5.5» mit diesem Grund"),
+                          (doku, "und das Sitzungsprotokoll nannte dazu einen Rückfall von Opus 5.5; seither gilt das Modell aus dieser Zeile")):
+        assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+
+
+@test("Modelle an Lauf 3 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Der Effort der Führung gilt in jedem Zug. .claude/settings.json setzt "
+      "effortLevel gleich dem Effort der Führung in .claude/modelle.json, die Prüfung der Zuteilung meldet jede Abweichung, zeigen und pruefen.py "
+      "nennen sie, und Abschnitt 6 zeigt weiter «high, medium», wo es so belegt ist. Protokolle und Rohdaten lesen Führung und rapportfuehrer mit Read")
+def _():
+    from html import unescape as html_unescape
+    from tools import pruefen
+    w = modellwerkzeug
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    einstellung = json.loads(lesen(PROJEKT / ".claude" / "settings.json"))
+    assert (w.FUEHRUNG, w.EFFORT_EINSTELLUNG, w.EINSTELLUNG_DATEI) == ("fuehrung", "effortLevel", ".claude/settings.json")
+    assert einstellung["effortLevel"] == z["aufgaben"]["fuehrung"]["effort"] == w.effort_einstellung(PROJEKT) == "high", einstellung.get("effortLevel")
+    assert kopf(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").count("effort: high") == 1, "der Kopf des Skills bleibt, er gilt für den ersten Zug"
+    assert w.abweichungen(z, PROJEKT) == [], w.abweichungen(z, PROJEKT)
+    zeigen = subprocess.run([sys.executable, str(PROJEKT / "tools" / "modelle.py"), "zeigen"], capture_output=True, text=True, encoding="utf-8",
+                            env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
+    assert zeigen.returncode == 0 and "Effort der Führung in jedem Zug: effortLevel high in .claude/settings.json" in zeigen.stdout, zeigen.stdout[-600:]
+    # Fehlt die Einstellung oder weicht sie ab, melden Prüfung und zeigen es (in einer Kopie)
+    with tempfile.TemporaryDirectory() as t:
+        shutil.copytree(PROJEKT / ".claude", Path(t) / ".claude", ignore=shutil.ignore_patterns("settings.local.json", "__pycache__"))
+        datei = Path(t) / ".claude" / "settings.json"
+        ohne = {k: v for k, v in einstellung.items() if k != "effortLevel"}
+        for wert, anzeige in ((None, "nicht gesetzt"), ("medium", "medium"), ("xhigh", "xhigh")):
+            datei.write_text(json.dumps({**ohne, **({"effortLevel": wert} if wert else {})}), encoding="utf-8")
+            assert w.abweichungen(z, Path(t)) == [f".claude/settings.json: effortLevel ist {anzeige}, die Zuteilung sagt high (fuehrung; sonst gilt "
+                                                  "dieser Effort nur im ersten Zug der Führung)"], w.abweichungen(z, Path(t))
+            assert (f"ACHTUNG: effortLevel in .claude/settings.json ist {anzeige}, die Zuteilung sagt high. Nach dem ersten Zug arbeitet die Führung "
+                    "dann mit diesem Wert oder dem Standard von Claude Code.") in w.zeigen(z, list(z["reihe"]), Path(t)), w.zeigen(z, list(z["reihe"]), Path(t))
+    # Einrichtung und Prüfung: Ein eigenes effortLevel in .claude/settings.local.json bleibt beim Einrichten stehen, die Prüfung nennt es
+    lokal = PROJEKT / ".claude" / "settings.local.json"
+    assert not lokal.exists()
+    merker = (pruefen.still, list(pruefen.noetig_fehlt), list(pruefen.schritte), list(pruefen.gemeldet))
+    try:
+        pruefen.still = True
+        zt_ = einrichten.modellzuteilung()
+        assert (zt_["effort_fuehrung"], zt_["effort_lokal"], zt_["abweichungen"]) == ("high", None, []), zt_
+        del pruefen.gemeldet[:]
+        pruefen.modelle(False)
+        assert "Effort der Führung" not in {was for _a, _art, was, _wie in pruefen.gemeldet}
+        einrichten.lokale_einstellungen(False, None)
+        daten = json.loads(lesen(lokal))
+        lokal.write_text(json.dumps({**daten, "effortLevel": "medium"}), encoding="utf-8")
+        einrichten.lokale_einstellungen(False, None)
+        assert json.loads(lesen(lokal))["effortLevel"] == "medium", "die Einrichtung lässt ein eigenes effortLevel stehen"
+        del pruefen.gemeldet[:], pruefen.schritte[:]
+        pruefen.modelle(False)
+        zeilen = {was: (art, wie) for _a, art, was, wie in pruefen.gemeldet}
+        assert zeilen["Effort der Führung"] == ("aus", "medium statt high (.claude/settings.local.json)"), zeilen
+        assert any(s.startswith("In .claude/settings.local.json steht ein eigenes \"effortLevel\" (medium). Soll die Führung in jedem Zug mit high arbeiten")
+                   for s in pruefen.schritte), pruefen.schritte
+        lokal.write_text(json.dumps({**daten, "effortLevel": "high"}), encoding="utf-8")
+        del pruefen.gemeldet[:]
+        pruefen.modelle(False)
+        assert "Effort der Führung" not in {was for _a, _art, was, _wie in pruefen.gemeldet}, "derselbe Wert wie die Zuteilung ist keine Abweichung"
+    finally:
+        lokal.unlink(missing_ok=True)
+        pruefen.still = merker[0]
+        pruefen.noetig_fehlt[:], pruefen.schritte[:], pruefen.gemeldet[:] = merker[1], merker[2], merker[3]
+    # Kein Schönen: Was Lauf 3 belegt, zeigt Abschnitt 6 weiter so. Das Sitzungsprotokoll der Probe hielt bei der Hauptsitzung PreToolUse 15-mal mit
+    # high und 19-mal mit medium fest, Stop 1-mal mit high und 8-mal mit medium. Hier dieselben Zählungen, in der Reihenfolge der Probe vereinfacht
+    s_ = PROBE3_SITZUNG
+    zeilen3 = [{"sitzung": s_, "nr": 1, "ereignis": "SessionStart", "agent": "hauptsitzung", "modell_einstellung": "claude-fable-5-2"}]
+    for ereignis, effort, anzahl in (("PreToolUse", "high", 15), ("Stop", "high", 1), ("PreToolUse", "medium", 19), ("Stop", "medium", 8)):
+        for _ in range(anzahl):
+            zeilen3.append({"sitzung": s_, "nr": len(zeilen3) + 1, "ereignis": ereignis, "agent": "hauptsitzung", "effort": effort,
+                            **({"werkzeug": "Read", "tool_use_id": f"t{len(zeilen3)}"} if ereignis == "PreToolUse" else {})})
+    zaehlung = Counter((x["ereignis"], x.get("effort")) for x in zeilen3 if x.get("effort"))
+    assert zaehlung == {("PreToolUse", "high"): 15, ("PreToolUse", "medium"): 19, ("Stop", "high"): 1, ("Stop", "medium"): 8}, zaehlung
+    mz = protokollwerkzeug.modelle_auswerten(zeilen3)
+    assert mz["haupt"][s_]["effort"] == ["high", "medium"], mz["haupt"][s_]
+    abschnitt = protokollwerkzeug.modelle_abschnitt(mz, protokollwerkzeug.zuteilung_laden(), zeilen3)
+    assert "<td>high, medium</td>" in abschnitt, abschnitt[-1500:]
+    # Finding 3 von Lauf 3: Der rapportfuehrer und die Führung lasen Protokoll und Rohdaten mit python3 -c … und cd … && grep …, und jeder dieser drei
+    # Befehle brauchte eine Zustimmung (permission_denied). Ein Satz in Agentendatei und Skill, keine neue Erlaubnis, der Kopf der Agentendatei bleibt
+    agent = lesen(PROJEKT / ".claude" / "agents" / "rapportfuehrer.md")
+    assert (" ".join(agent.split()).count("Protokolle und Rohdaten liest du mit Read und Grep, nie mit einem Shell-Befehl wie `python3 -c …` oder "
+                                          "`cd … && grep …`: Er braucht eine Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.") == 1)
+    assert kopf(PROJEKT / ".claude" / "agents" / "rapportfuehrer.md").strip().splitlines()[2:5] == \
+        ["tools: Read, Grep, Glob, Write, Edit, Bash", "model: claude-fable-5-2", "effort: high"], kopf(PROJEKT / ".claude" / "agents" / "rapportfuehrer.md")
+    skill = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
+    assert "Protokolle, Rohdaten und Arbeitsstand liest du mit Read und Grep, nie mit einem Shell-Befehl wie `python3 -c …`: Er braucht eine Zustimmung" in skill
+    erlaubt = einstellung["permissions"]["allow"]
+    assert not [r for r in erlaubt if r.startswith(("Bash(python3 -", "Bash(python -", "Bash(cd ", "Bash(grep "))], "keine neue Erlaubnis für python3 -c, cd oder grep"
+    # Doku
+    readme, doku, anleitung = (" ".join(lesen(REPO / d).split()) for d in ("README.md", "docs/OBERFLAECHE.md", "CLAUDE.md"))
+    for text_, stueck in ((readme, "**Effort der Führung in jedem Zug.**"), (readme, "Deshalb setzt `.claude/settings.json` `\"effortLevel\": \"high\"`"),
+                          (readme, "15 Werkzeugaufrufe mit `high` und 19 mit `medium` fest, dazu ein Ende eines Zugs (`Stop`) mit `high` und acht mit `medium`"),
+                          (readme, "| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | high |"),
+                          (readme, "ohne Angabe `medium`, mit `--effort high`, `CLAUDE_CODE_EFFORT_LEVEL=high`, `effortLevel` lokal oder im Projekt je `high`"),
+                          (doku, "Seither setzt `.claude/settings.json` `\"effortLevel\": \"high\"`"),
+                          (anleitung, "Den Effort der Führung setzt der Kopf des Skills nur für den ersten Zug; für jeden weiteren setzt ihn "
+                                      "`.claude/settings.json` (`effortLevel`, gleich wie in der Zuteilung).")):
+        assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    assert "| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | Standard |" not in readme
 
 
 @test("Bedienung, Rückfragen in Worten: Eine Frage der Ermittlung lässt sich beantworten. Eine Zustimmung sagt, was geschieht und warum. Wendet Claude Code die Erlaubt-Liste nicht an, "

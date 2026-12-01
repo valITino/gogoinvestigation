@@ -319,7 +319,7 @@ def _dazu(liste: list, wert: object) -> None:
         liste.append(wert)
 
 
-def modelle_auswerten(sitzung: list[dict]) -> dict:
+def modelle_auswerten(sitzung: list[dict], zuteilung: dict | None = None) -> dict:
     """Welche Sprachmodelle mit welchem Effort gearbeitet haben, aus den Sitzungsprotokollen. Auch die Oberfläche nimmt es von hier.
 
         auftraege  je Auftrag an einen Subagenten: was verlangt war (Modell, Effort, woher die Angabe kam, Zuteilung, Rückfall)
@@ -343,7 +343,11 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
     Modellfamilie aus der Meldung eines abgebrochenen Zugs («your Fable limit»), heisst «laut Meldung». Beide sind nie «verwendet»
     und nie Grundlage von haupt_bei oder eingestellt_bei («abgeleitet»): Die Einstellung übersteuern --model, /model und andere
     Einstellungen, und die Meldung nennt nur eine Familie, ohne dass ein Modell geantwortet hätte. Belegt Claude Code ein anderes
-    Modell, gilt der Beleg."""
+    Modell, gilt der Beleg.
+
+    Seit dem Nachtrag 3 zu Paket AA (01.12.2026) gilt beim Rückfall eines älteren Hooks ohne belegten Abbruch das Modell, von dem die
+    erste Zeile des Auftrags wechselt («Modellwechsel: A → B»), wie im heutigen Hook (``zuteilung``: für die Schreibweisen der Modelle,
+    ohne Angabe aus .claude/modelle.json)."""
     je: dict[str, list[dict]] = {}
     for z in sitzung:
         je.setdefault(str(z.get("sitzung") or ""), []).append(z)
@@ -402,6 +406,21 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
                      "tool_use_id": z.get("tool_use_id"), "agent_id": erg.get("agent_id"), "ergebnis": erg,
                      "abgeschlossen": z.get("tool_use_id") in ergebnisse,
                      "fehler_werkzeug": (ergebnisse.get(z.get("tool_use_id")) or {}).get("fehler")}
+                r = a.get("rueckfall")
+                if isinstance(r, dict) and not a.get("vorher_nr"):
+                    # Ohne belegten Abbruch eines vorigen Versuchs nahm ein Hook vor dem Nachtrag 3 zu Paket AA die Zuteilung als «von», auch
+                    # wenn die erste Zeile des Auftrags ein anderes Modell nannte (Lauf 3, 01.12.2026: «Modellwechsel: Fable 5.2 → Sonnet 5.5.
+                    # Grund: You've hit your Fable limit …», festgehalten als «Rückfall von Opus 5.5 auf Sonnet 5.5»). Gelesen wird nach der
+                    # Regel des heutigen Hooks: Nennt die Zeile ein Modell der Zuteilung, gilt es. Der Eintrag im Protokoll bleibt, wie er ist.
+                    # Nicht berichtigt wird ein Rückfall, dessen Grund das nicht freigeschaltete zugeteilte Modell ist: Da passen «von» und
+                    # Grund zusammen
+                    if zuteilung is None:
+                        zuteilung = zuteilung_laden()
+                    zugeteilt = (a.get("zuteilung") or {}).get("modell")
+                    angegeben = modellwerkzeug.von_aus_wechsel(zuteilung, a.get("wechsel_angabe"))
+                    nicht_frei = f"{modellwerkzeug.name(zuteilung, zugeteilt)} ist {modellwerkzeug.NICHT_FREI}"
+                    if angegeben and angegeben not in (r.get("von"), r.get("auf"), zugeteilt) and not str(r.get("grund") or "").startswith(nicht_frei):
+                        a["rueckfall"] = {**r, "von": angegeben}
                 eigene.append(a)
                 if not a["agent_id"]:
                     wartend.setdefault(str(a.get("aufgabe") or ""), []).append(a)
@@ -752,7 +771,7 @@ def bauen(fall_id: str, fall: dict, abfragen: list[dict], sitzung: list[dict], s
     h: list[str] = []
     versuche = nicht_ausgefuehrt([z for z in sitzung if z.get("fall") == fall_id])
     zuteilung = zuteilung_laden()
-    mz = modelle_auswerten(sitzung)
+    mz = modelle_auswerten(sitzung, zuteilung)
     durch = lambda z: durch_text(z, mz, zuteilung)      # noqa: E731  wer, mit welchem Modell und Effort
 
     def durch_zelle(z: dict) -> str:

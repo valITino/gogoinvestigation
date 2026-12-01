@@ -224,9 +224,14 @@ def _abbruch_nach(frueher: dict, bisher: list[dict]) -> dict | None:
 
 def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
     """Weicht das verlangte Modell von der Zuteilung oder vom vorigen Versuch derselben Aufgabe ab, hält der Eintrag den Wechsel
-    fest: von welchem Modell, auf welches, und weshalb. Der Grund kommt aus dem Protokoll (Abbruch des vorigen Versuchs, Modell
-    nicht freigeschaltet, Start abgewiesen wegen Nutzungsguthaben), sonst aus der ersten Zeile des Auftrags. Nennt diese Zeile die
-    Gegenprüfung «nicht unabhängig», steht das beim Grund."""
+    fest: von welchem Modell, auf welches, und weshalb. «Von» ist das Modell des vorigen Versuchs, wenn das Protokoll dessen
+    Abbruch belegt; sonst das Modell A, wenn die erste Zeile des Auftrags «Modellwechsel: A → B» lautet und A ein Modell der
+    Zuteilung ist (in jeder Schreibweise); sonst die Zuteilung. Der Grund kommt aus dem Protokoll (Abbruch des vorigen Versuchs,
+    Modell nicht freigeschaltet, Start abgewiesen wegen Nutzungsguthaben), sonst aus der ersten Zeile des Auftrags. Nennt diese
+    Zeile die Gegenprüfung «nicht unabhängig», steht das beim Grund.
+    Bis zum Nachtrag 3 zu Paket AA (01.12.2026) galt ohne belegten Abbruch immer die Zuteilung: In Lauf 3 begann die zweite
+    Gegenprüfung mit «Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: You've hit your Fable limit …», ihr voriger Versuch auf
+    Sonnet 5.5 war beendet, und der Eintrag hiess «Rückfall von Opus 5.5 auf Sonnet 5.5» mit einem Grund, der zu Fable gehört."""
     a = eintrag["auftrag"]
     neu = a.get("modell")
     if not neu:
@@ -240,7 +245,10 @@ def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
             grund = f"{modelle.ARTEN.get(abbruch.get('art'), 'Abbruch')}: {abbruch.get('meldung') or ''}".strip(": ")
             a["vorher_nr"] = frueher.get("nr")
     zugeteilt = (a.get("zuteilung") or {}).get("modell")
-    if von is None and zugeteilt and zugeteilt != neu:
+    angegeben = modelle.von_aus_wechsel(zuteilung(), a.get("wechsel_angabe")) if von is None else None
+    if angegeben and angegeben not in (neu, zugeteilt):
+        von = angegeben         # die Führung nennt, wovon sie wechselt: Das gilt vor der Zuteilung
+    elif von is None and zugeteilt and zugeteilt != neu:
         von = zugeteilt
         if not modelle.erlaubt(zugeteilt, modelle.freigeschaltet(PROJEKT)):
             grund = f"{modelle.name(zuteilung(), zugeteilt)} ist {modelle.NICHT_FREI}"

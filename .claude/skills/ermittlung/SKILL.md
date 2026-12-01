@@ -36,6 +36,8 @@ aus oder lehnt der Sachbearbeiter ab, frag nicht noch einmal: Triff eine vertret
 Antwort und im Rapport als Annahme, und fahre fort. In einer Frage steht nie eine geschützte Angabe.
 
 Unter Windows heisst der Interpreter `python` statt `python3`. Die Befehle unten gelten sonst unverändert.
+Protokolle, Rohdaten und Arbeitsstand liest du mit Read und Grep, nie mit einem Shell-Befehl wie `python3 -c …`: Er braucht
+eine Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.
 
 ## Modelle und Effort
 

@@ -114,7 +114,10 @@ OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (e
 # Ende (Absturz, SIGKILL), läuft alles_anhalten nicht, und die Sitzung arbeitet unbeobachtet weiter, bis sie von selbst endet; jede
 # Rückfrage wird abgelehnt. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft.
 # Eine Erkennung gäbe es nur mit fortlaufender Eingabe (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere
-# Änderung. Ob 6 Stunden bleiben, entscheidet der Eigentümer mit diesem Befund neu (Entscheid 14).
+# Änderung. Ob 6 Stunden bleiben, entscheidet der Eigentümer mit diesem Befund neu (Entscheid 14; Empfehlung: als Obergrenze für Aufträge
+# im Hintergrund lassen, und dass eine Ermittlung nach einem Absturz der Oberfläche weiterläuft, in einem späteren Paket angehen, etwa
+# den Prozess an den Server binden). In Lauf 3 (01.12.2026, mit 21600000) blieb der rapportfuehrer im Hintergrund länger als 10 Minuten
+# nach dem Zug der Führung am Werk und wurde nicht gestoppt.
 HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
 # Claude Code liest die Frist als ganze Zahl ab 0 (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM mit NM=N.int({min:0}); der Leser nimmt

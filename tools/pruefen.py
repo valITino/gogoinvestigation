@@ -305,6 +305,11 @@ def modelle(nur_merken: bool) -> dict:
         zeile(AUS, "Sitzungsmodell", f"{z['sitzung']} statt {fable}")
         schritte.append("In .claude/settings.local.json steht ein eigenes \"model\". Soll ausserhalb der Ermittlung Fable 5.2 "
                         "laufen, diese Zeile entfernen.")
+    if z.get("effort_lokal") and z.get("effort_fuehrung") and z["effort_lokal"] != z["effort_fuehrung"]:
+        # Ebenso eine eigene Wahl: Der Effort der Führung in jedem Zug steht in .claude/settings.json (Lauf 3 der Probe vom 01.12.2026)
+        zeile(AUS, "Effort der Führung", f"{z['effort_lokal']} statt {z['effort_fuehrung']} (.claude/settings.local.json)")
+        schritte.append(f"In .claude/settings.local.json steht ein eigenes \"effortLevel\" ({z['effort_lokal']}). Soll die Führung in jedem "
+                        f"Zug mit {z['effort_fuehrung']} arbeiten, wie die Zuteilung es verlangt, diese Zeile entfernen.")
     return z
 
 

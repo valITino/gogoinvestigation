@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 223 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 225 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1153,10 +1153,24 @@ Agenten (`model:`, `effort:`) stimmt damit überein, das prüft ein Selbsttest.
 | Gegenprüfung | `gegenpruefer` | Opus 5.5 | xhigh | absichtlich ein anderes Grundmodell als die Analysten (Mythos 5.2 und Fable 5.2 sind dasselbe Grundmodell): Ein anderes Modell übersieht andere Dinge. Die letzte Sperre vor dem Rapport, mit wenigen, langen Zügen. |
 | Befunde und Rapport | `rapportfuehrer`, `/abschlussrapport` | Fable 5.2 | high | schreibt nach festen Regeln, `tools/rapport.py` prüft jeden Beleg. |
 | Protokoll | `/protokoll` | Fable 5.2 | low | führt nur `tools/protokoll.py` aus. Den Inhalt erzeugt das Werkzeug. |
-| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | Standard | etwa Rückfragen zum Rapport |
+| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | high | etwa Rückfragen zum Rapport. Der Effort kommt aus `.claude/settings.json` (`effortLevel`, nächster Absatz). |
 
 Die Zuteilung ist eine Empfehlung an den Eigentümer des Repos. Wer sie ändert, ändert `.claude/modelle.json` und den
-Kopf der betroffenen Datei, sonst schlägt der Selbsttest an.
+Kopf der betroffenen Datei, sonst schlägt der Selbsttest an. Für den Effort der Führung gilt dazu `.claude/settings.json`.
+
+**Effort der Führung in jedem Zug.** Der Kopf des Skills `ermittlung` (`effort: high`) gilt nur für den Zug, in dem
+`/ermittlung` aufgerufen wird. Jeder weitere Zug der Führung, etwa wenn die Meldung eines Subagenten sie weckt, nimmt den
+Effort der Einstellung `effortLevel`, ohne sie den Standard von Claude Code. So gesehen am 01.12.2026 in Lauf 3 der Probe
+von Paket AA (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5, ohne `effortLevel`): Das Sitzungsprotokoll hält bei der
+Hauptsitzung 15 Werkzeugaufrufe mit `high` und 19 mit `medium` fest, dazu ein Ende eines Zugs (`Stop`) mit `high` und
+acht mit `medium`; Abschnitt 6 des Ermittlungsprotokolls zeigt «Effort verwendet: high, medium». Deshalb setzt
+`.claude/settings.json` `"effortLevel": "high"`, den Effort der Führung aus der Zuteilung. Stimmen die beiden nicht
+überein, schlagen ein Selbsttest und `tools/pruefen.py` an, und `tools/modelle.py zeigen` sagt es. Die Einstellung gilt für
+jede Sitzung im Projektordner, auch vor und nach der Ermittlung. Subagenten bekommen ihren Effort weiter aus dem Aufruf
+oder dem Kopf ihrer Datei, ein Skill mit eigenem `effort:` (etwa `/protokoll`, `low`) für den Zug, in dem er läuft. Ein
+eigenes `effortLevel` in `.claude/settings.local.json` lässt die Einrichtung stehen; `tools/pruefen.py` nennt es, wenn es
+vom Effort der Führung abweicht. Gesehen ist die Einstellung an einem kurzen Aufruf der Hauptsitzung am selben Tag (der
+Hook hielt mit ihr `high` fest, ohne sie `medium`), nicht an einer ganzen Ermittlung.
 
 **Rückfall.** Kann ein Modell nicht arbeiten, übernimmt das nächste der Reihe **Mythos 5.2 → Fable 5.2 → Opus 5.5 →
 Sonnet 5.5**. Das geschieht in zwei Fällen (einen dritten, die Abweisung wegen Nutzungsguthaben, beschreibt der Absatz
@@ -1366,11 +1380,35 @@ Rechners):
   und Claude Code stoppt sie auch nicht: Es bleibt eine verwaiste Sitzung, die unbeobachtet weiterarbeitet, bis sie von
   selbst endet. Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen neuen Zug (gesehen in Lauf 2),
   und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Die 6 Stunden begrenzen nur, wie
-  lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Was die Sitzung tut, steht im Protokoll des Falls. Ein
-  geordnetes Ende (Strg+C, `tools/dienste.py aus`, Beenden über die Oberfläche) hält die Sitzung sofort an, wie bisher.
-  Entscheid 14 war mit dieser Erkennung begründet und liegt dem Eigentümer mit diesem Befund wieder vor. Eine Erkennung
-  gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`; das wäre eine eigene, grössere Änderung, und vorher wäre zu
-  prüfen, wie sie auf die Frist wirkt.
+  lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Was die Sitzung tut, steht im Protokoll des Falls. Beim
+  normalen Beenden («Alles abschalten», Strg+C, `tools/dienste.py aus` oder SIGTERM an den Server) hält der Server jede
+  laufende Ermittlung an, bevor er endet: offene Rückfragen abgelehnt, Claude Code mit SIGTERM beendet (nach 15 Sekunden
+  ohne Ende mit SIGKILL), «Ermittlung angehalten» mit dem Grund im Sitzungsprotokoll (im Code gelesen, nicht ausgeführt).
+  Entscheid 14 war mit dieser Erkennung begründet und liegt dem Eigentümer mit diesem Befund wieder vor, mit der
+  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
+  der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
+  Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`; das wäre eine eigene, grössere Änderung,
+  und vorher wäre zu prüfen, wie sie auf die Frist wirkt.
+- Gesehen am 01.12.2026 in Lauf 3 mit dem echten Claude Code 2.1.333: `/ermittlung` an einem erfundenen Fall, Hauptsitzung
+  auf Opus 5.5 (`--model opus`), Befehl wie in der Oberfläche und mit ihrer Frist (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`),
+  in rund 49 Minuten bis zu Abschlussrapport und Ermittlungsprotokoll. Fable 5.2 war in diesem Konto am Nutzungslimit
+  («resets Dec 5, 1pm (UTC)»), Mythos 5.2 ist hier nicht freigeschaltet. Die Analysten liefen über zwei Stufen auf
+  Opus 5.5 (`xhigh`), der `rapportfuehrer` über eine, beide Analysten beendet. Den `rapportfuehrer` verschob Claude Code
+  nach zwei Minuten selbst in den Hintergrund; er meldete sich etwa zwölf Minuten nach dem Ende des Zugs der Führung
+  fertig, später als die 10 Minuten, nach denen Claude Code ihn in Lauf 2 stoppte, und die Führung setzte ihn danach
+  viermal mit `SendMessage` fort. Claude Code stoppte ihn nie: Die Frist der Oberfläche hielt. Die Gegenprüfung
+  (Zuteilung Opus 5.5) verlangte die Führung nach dem Plan auf Fable 5.2, weil die Analysten auf Opus 5.5 liefen; nach dem
+  Nutzungslimit lief sie auf Sonnet 5.5 (`xhigh`), unabhängig, in zwei Runden, und widerlegte keine Aussage. Abschnitt 6
+  des Ermittlungsprotokolls hält jede Stufe mit Grund fest. Daraus drei Befunde: Die Führung arbeitete nur im ersten Zug
+  mit `high` (oben, «Effort der Führung in jedem Zug»). Die zweite Runde der Gegenprüfung begann wieder mit
+  «Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: You've hit your Fable limit …», und das Sitzungsprotokoll nannte dazu
+  «Rückfall von Opus 5.5 auf Sonnet 5.5» mit diesem Grund, weil der vorige Versuch auf Sonnet 5.5 beendet war und der
+  Hook dann die Zuteilung nahm; seither gilt das Modell A aus «Modellwechsel: A → B», wenn es eines der Zuteilung ist
+  (in jeder Schreibweise), und das Ermittlungsprotokoll liest ältere Einträge ebenso. Und der `rapportfuehrer` und die
+  Führung lasen das Abfrageprotokoll mit `python3 -c …` und Rohdaten mit `cd … && grep …`: Diese drei Befehle brauchten
+  eine Zustimmung (im Skriptbetrieb `permission_denied`, in der Oberfläche je eine Rückfrage). Die Agentendatei des
+  `rapportfuehrer` und der Skill `ermittlung` sagen jetzt, Protokolle und Rohdaten mit Read und Grep zu lesen; eine neue
+  Erlaubnis gibt es dafür nicht.
 
 **Das Ermittlungsprotokoll hat sieben Abschnitte:** Aufträge des Sachbearbeiters, Abfragen bei externen Quellen
 (Gateway, Belege `P-…`), Abfragen über weitere Werkzeuge (Robin und von Hand Erfasstes, Belege `X-…`), Aufrufe, die
@@ -1387,7 +1425,8 @@ ausführten, Abschnitt 4 für Aufrufe ohne Nummer. Der Abschlussrapport zählt m
 `gateway/akte.py`) und nennt beide Arten mit Beleg getrennt, die Oberfläche zählt ebenso.
 
 Die geltende Zuteilung zeigt `python3 tools/pruefen.py` unter «Konfiguration», `python3 tools/modelle.py zeigen` in
-Kurzform. Selbsttests schlagen an, wenn der Kopf einer Datei nicht zur Zuteilung passt, die Gegenprüfung dasselbe
+Kurzform. Selbsttests schlagen an, wenn der Kopf einer Datei nicht zur Zuteilung passt, `effortLevel` in
+`.claude/settings.json` nicht zum Effort der Führung, die Gegenprüfung dasselbe
 Grundmodell hätte wie die Analysten oder das Projekt Mythos von sich aus zuliesse. Wie Claude Code
 Modelle ausserhalb der Liste behandelt, steht in dessen Dokumentation:
 [Modelle einschränken](https://code.claude.com/docs/en/model-config),
@@ -1757,7 +1796,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 223 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 225 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2498,8 +2537,10 @@ PowerShell 7:
   Skriptbetrieb (`claude -p`): die Hook-Ereignisse `SessionStart` (ohne `model`) und `StopFailure` (auch für einen
   Subagenten) und das Feld `effort` in echten Hook-Eingaben (`medium` bei der Hauptsitzung auf Opus 5.5, `high` beim
   Subagenten und bei `/ermittlung`). Eine Ermittlung mit dem echten Claude Code, die Modell und Effort mitgibt und
-  einen Rückfall nach einem Nutzungslimit ausführt, ist seit Lauf 2 am 01.12.2026 gesehen (Paket AA, Nachtrag 2).
-  **Weiter nicht gesehen:** Mythos 5.2, Windows und macOS.
+  einen Rückfall nach einem Nutzungslimit ausführt, ist seit Lauf 2 am 01.12.2026 gesehen (Paket AA, Nachtrag 2), mit
+  Gegenprüfung und Rapport seit Lauf 3 am selben Tag. Lauf 3 zeigte auch, dass der Effort im Kopf des Skills `ermittlung`
+  nur für den ersten Zug der Führung gilt (Hauptsitzung: Werkzeugaufrufe 15-mal `high`, 19-mal `medium`); seither setzt
+  `.claude/settings.json` `effortLevel` (Paket AA, Nachtrag 3). **Weiter nicht gesehen:** Mythos 5.2, Windows und macOS.
 - Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 01.12.2026. Sechs Selbsttests gelten dem: die
   Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
   Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.333 wörtlich, in Hüllen,
@@ -2610,8 +2651,8 @@ PowerShell 7:
   background tasks») gilt, wenn niemand die Ausgabe mehr liest; auch sie hängt an der Frist (`IGs()`, nur bei
   `era()>0`). **Nicht gesehen:** eine Sitzung mit
   `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` am echten Claude Code (dass sie dann wartet, ist im Programm gelesen); wie
-  die Oberfläche einen Stopp im echten Betrieb liest (nachgespielt mit den Ereignissen des Laufs); Gegenprüfung und
-  Rapport in einem echten Lauf (folgt in Lauf 3, die Hauptsitzung trägt ihn nach); Mythos 5.2, Windows und macOS.
+  die Oberfläche einen Stopp im echten Betrieb liest (nachgespielt mit den Ereignissen des Laufs); Mythos 5.2, Windows
+  und macOS. Gegenprüfung und Rapport in einem echten Lauf zeigte danach Lauf 3 (Nachtrag 3, unten).
   *Nachgebessert nach einer Prüfung von Nachtrag 2 (01.12.2026):* Vier Mängel waren gemeldet, jeder ist am Programm
   2.1.333 und an den Belegen von Lauf 2 nachgeprüft, alle stimmten. Hier stand, die Meldung «Nothing reads the output any
   more» hänge nicht an der Frist. Laut Programm hängt sie daran (`function IGs(){return era()>0&&…}`), und mit 0
@@ -2667,6 +2708,37 @@ PowerShell 7:
   `probeHost:Xm(mc,lo&&…)`, der Abbruch
   bei EPIPE nur interaktiv (`if(!Cl())return`) und die Prüfung auf Verwaisung nur mit Terminal an der Eingabe
   (`armOrphanCheck`). **Nicht gesehen:** eine verwaiste Sitzung am echten Claude Code (nur im Programm gelesen).
+  *Nachtrag 3 nach Lauf 3 mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, erfundener Fall,
+  Hauptsitzung auf Opus 5.5, Befehl und Frist wie in der Oberfläche).* **Gesehen** in Verlauf, Sitzungsprotokoll und
+  Ermittlungsprotokoll des Laufs: eine ganze Ermittlung in rund 49 Minuten, mit Gegenprüfung, Abschlussrapport und
+  Ermittlungsprotokoll; der Rückfall über zwei Stufen bei beiden Analysten und über eine beim `rapportfuehrer`; die
+  Gegenprüfung auf Fable 5.2 nach dem Plan, dann am Nutzungslimit auf Sonnet 5.5, unabhängig, zwei Runden, keine Aussage
+  widerlegt; der `rapportfuehrer` im Hintergrund nicht gestoppt, obwohl er sich erst etwa zwölf Minuten nach dem Ende
+  des Zugs der Führung fertig meldete (die Frist von 6 Stunden aus Nachtrag 2 im echten Lauf). Einzelheiten unter «Was
+  Claude Code dazu kann». Daraus drei Korrekturen. `.claude/settings.json` setzt `"effortLevel": "high"`, den Effort der
+  Führung aus der Zuteilung: Ohne die Einstellung arbeitete die Führung nur im ersten Zug mit `high`, in jedem späteren mit
+  `medium` (Sitzungsprotokoll: Werkzeugaufrufe der Hauptsitzung 15-mal `high`, 19-mal `medium`, Ende eines Zugs 1-mal
+  `high`, 8-mal `medium`; Abschnitt 6 zeigt weiter «high, medium», wie es belegt ist). Die Prüfung der Zuteilung
+  (`tools/modelle.py`, Selbsttest, `tools/pruefen.py`, Einrichtung) meldet eine Abweichung, `tools/modelle.py zeigen`
+  nennt den Wert, `tools/pruefen.py` ein eigenes `effortLevel` in `.claude/settings.local.json`. Eine Effort-Probe am
+  selben Tag (fünf kurze Aufrufe der Hauptsitzung auf Opus 5.5) ergab laut Sitzungsprotokoll ohne Angabe `medium`, mit
+  `--effort high`, `CLAUDE_CODE_EFFORT_LEVEL=high`, `effortLevel` lokal oder im Projekt je `high`. Der Sitzungs-Hook nimmt
+  beim Rückfall das Modell A aus «Modellwechsel: A → B» als «von», wenn das Protokoll keinen Abbruch eines vorigen
+  Versuchs belegt und A ein Modell der Zuteilung ist (jede Schreibweise); bis dahin nannte er die Zuteilung, und die
+  zweite Gegenprüfung hiess «Rückfall von Opus 5.5 auf Sonnet 5.5. Grund: You've hit your Fable limit …». Das
+  Ermittlungsprotokoll liest ältere Einträge nach derselben Regel. Die Agentendatei des `rapportfuehrer` und der Skill
+  `ermittlung` sagen, Protokolle und Rohdaten mit Read und Grep zu lesen, nicht mit `python3 -c …` oder
+  `cd … && grep …` (drei solche Befehle brauchten in Lauf 3 eine Zustimmung); eine neue Erlaubnis gibt es nicht. Zwei
+  neue Selbsttests gelten dem, gebaut aus den Werten des Laufs (wörtlich), einer ist erweitert (das normale Beenden der
+  Oberfläche). In 22 Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, eine
+  erst, nachdem der Test einen Fall dazubekam (die Zeile nennt ein Modell, das weder Zuteilung noch abgebrochen ist); der
+  unveränderte Stand blieb grün. Der Musterfall ist unverändert. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 225 von
+  225 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich (`git status` leer); in den Belegen von Lauf 3 die
+  Zählungen des Effort, die drei Aufträge an den `gegenpruefer` mit ihrer ersten Zeile, Abschnitt 6 mit «high, medium»
+  und «Rückfall von Opus 5.5 auf Sonnet 5.5», die drei Abweisungen (`permission_denied`) und die Zeitstempel des
+  `rapportfuehrer`; im Code der Oberfläche das normale Beenden (gelesen, nicht ausgeführt).
+  **Nicht gesehen:** `effortLevel` in einer ganzen Ermittlung (nur am kurzen Aufruf der Effort-Probe); welcher Wert gilt,
+  wenn `CLAUDE_CODE_EFFORT_LEVEL` und `effortLevel` verschieden sind; Mythos 5.2, Windows und macOS.
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum
