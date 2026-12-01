@@ -2566,6 +2566,42 @@ PowerShell 7:
   **Nicht geprüft:** eine Fall-ID in Kleinbuchstaben: Sie wird nicht als Kennung erkannt und kann weiter umbrechen. Der
   Block «Kernaussagen» mit Belegen im Browser: Im Musterfall nennt keine Kernaussage Belege, geprüft ist das HTML.
   Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI).
+- Nachtrag zu Schritt B2 nach der CI (01.12.2026). Unter Linux war in der CI der Test zu Schritt B2 in Chromium rot: Gedruckt
+  war die Liste der Indikatoren 691 px breit, Platz hatte sie 673 px. Zwei Ursachen, beide nachgestellt: Dort steht für die
+  Systemschrift DejaVu Sans statt Inter, die breiter läuft (kleinste Breite der Liste 691 statt 656 px), und ist die Seite
+  höher als das Fenster, nimmt ihr die Bildlaufleiste 15 px (hier im vollen Chromium und in der Shell ohne Fenster
+  gesehen; mit Inter war die Seite im Test zu kurz dafür). Jetzt passt die Liste mit jeder geprüften Schrift auf die Seite.
+  Rolle und Herkunft sind auf Papier mindestens 11.5em breit (126 px): Darin stehen «Erpresserschreibens» und
+  «Namensauflösungen», die längsten Wörter des Musterfalls, auch in DejaVu Sans ganz. Nur ein Wort, das auch so keinen
+  Platz hat (etwa «Kryptowährungsdienstleistungsanbieter» aus einem echten Fall), bricht im Wort um, statt die Tabelle
+  über den Rand zu schieben. Der Kopf «Protokolleinträge» darf auf Papier mit Trennstrich umbrechen («Protokoll-» /
+  «einträge»): Seine Zellen sind Zahlen, und allein der Kopf machte die Spalte 126 px breit. Die Trennstelle ist ein
+  weiches Trennzeichen, ein unsichtbares Zeichen, das nur am Zeilenende als Trennstrich erscheint. Am Bildschirm ist es
+  ausgeschaltet, in die CSV-Datei kommt es nicht. Gewählt statt eines leeren Elements an derselben Stelle, das den Text
+  nicht verändert hätte: Dieses teilte den Kopf in zwei Textstücke und verschob am Bildschirm mit DejaVu Sans Spalten um
+  1/64 px (bei 1440 px 1752 Pixel anders). Der Test zu Schritt B2 in Chromium prüft den Druck jetzt auch bei 673 px (wie
+  neben einer Bildlaufleiste) und mit einem langen Wort in Rolle und Herkunft (mit einer Gegenprobe im Test), dazu: Kein
+  Wort des Musterfalls bricht dort im Wort um, ein Kopf nur zwischen Wörtern oder mit Trennstrich, am Bildschirm steht
+  jeder Kopf der Liste auf einer Zeile, und die CSV-Datei nennt die Köpfe wie bisher.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Modus «nur lesen», am Musterfall; die Schriften der CI nachgestellt mit
+  einer Schriftkonfiguration ohne Inter und JetBrains Mono, DejaVu Sans für die Systemschrift): 216 Selbsttests bestanden
+  in der Shell ohne Fenster mit Inter, ebenso 216 im vollen Chromium mit den Schriften der CI. Der Test zu Schritt B2 grün
+  mit Inter, DejaVu Sans, Liberation Sans, FreeSans und Carlito, je im vollen Chromium und in der Shell ohne
+  Fenster. 7 Gegenproben, je mit DejaVu Sans und mit Inter in beiden Browsern (28 Läufe): alle rot, ohne Rücknahme alle
+  grün. Ohne die Korrektur rot wie in der CI (691 px, Platz 673 px) und mit Inter am langen Wort (861 px). Ohne die
+  Trennstelle mit Inter erst bei 673 px rot (678 px), ohne die Mindestbreite brechen mit beiden Schriften Wörter des
+  Musterfalls um («Erpresserschreibens»). Kleinste Breite der Liste auf Papier nachher: DejaVu Sans 651 px, Inter 635 px,
+  Liberation Sans 608 px, bei 673 px mit Bildlaufleiste auch in DejaVu Sans innerhalb der Seite (658 px). Bilder des
+  Drucks vorher und nachher mit Inter und mit DejaVu Sans: vorher ragte die Liste mit DejaVu Sans 3 px über den Rand,
+  nachher nicht, «Protokoll-» / «einträge» mit Trennstrich. Ein PDF mit DejaVu Sans: vorher 2 Seiten, nachher 1. Am
+  Bildschirm Bild für Bild gleich wie vorher: 36 Bilder der Liste (in der Seite, die der Test zu Schritt B2 nachbaut) bei
+  1920, 1440, 1100, 900, 700 und 500 px mit Inter, DejaVu Sans und Liberation Sans, ebenso die Breiten aller Zellen, die CSV-Datei Zeichen für Zeichen, Sortieren nach
+  jeder Spalte, der Filter nach Bewertung und das Filterfeld.
+  **Nicht geprüft:** Google Chrome selbst und Ubuntu 26.04: nachgestellt mit Chromium aus Playwright und den Schriften.
+  Windows (Segoe UI) und macOS (SF Pro): Bemessen sind die Spalten für DejaVu Sans, die breiteste der geprüften Schriften,
+  eine noch breitere ist nicht geprüft. Firefox und Safari, auch nicht, ob sie das weiche Trennzeichen am Bildschirm
+  ebenso ausschalten. Ein Bildschirmleser und das Kopieren des Kopfs: Im Text der Seite (innerText) steht das weiche
+  Trennzeichen mit.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

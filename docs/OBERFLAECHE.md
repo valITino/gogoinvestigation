@@ -236,7 +236,9 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
 Die Liste **Indikatoren** zeigt je Indikator Nummer, Bewertung des Teams, Typ, Wert, Rolle, Herkunft und die Zahl der
 Protokolleinträge, die zu ihm gehören. Darüber steht je Bewertung ein Filter mit der Zahl (im Musterfall «! Bösartig 6»,
 «~ Verdächtig 6», «✓ Unauffällig 1»), davor «alle». Er gilt zusammen mit dem Filterfeld der Tabelle. Jede Zeile führt zum
-Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite.
+Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite, mit jeder geprüften Schrift: Ein sehr langes Wort in
+Rolle oder Herkunft bricht notfalls im Wort um, statt die Liste über den Rand zu schieben, und der Kopf «Protokolleinträge»
+trennt mit Trennstrich («Protokoll-» / «einträge»). Am Bildschirm steht er auf einer Zeile, und die CSV-Datei nennt ihn wie bisher.
 
 Das Datenblatt beginnt mit dem Wert gross in Festbreite, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Dann,
 ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «5 Quellen ·
