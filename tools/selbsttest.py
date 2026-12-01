@@ -10821,7 +10821,11 @@ def _():
     assert '<span class="orig">(Original: <span class="zusammen">2026-09-' in ui_seiten.beleg_seite(muster, scans)
     # 2. Indikatoren: Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge, darüber der Filter nach Bewertung (vom Skript gezählt)
     liste = ui_seiten.indikatoren_seite(muster)
-    assert re.findall(r"<th>(.*?)</th>", liste) == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"]
+    # Als Text dieselben Köpfe wie vor dem 01.12.2026. Neu steht im letzten ein weiches Trennzeichen nach «Protokoll», sonst nirgends: Auf Papier darf er
+    # dort mit Trennstrich umbrechen (Stilregeln und Test zu Schritt B2 in Chromium, Teil 5)
+    koepfe = re.findall(r"<th>(.*?)</th>", liste)
+    assert koepfe == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokoll&shy;einträge"], koepfe
+    assert [html_unescape(k).replace("\u00ad", "") for k in koepfe] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"]
     # Die Hülle trägt «breit», sonst begrenzt die Stilregel für Lesetext sie samt Tabelle auf 1120 px (im Browser-Test zu B2 gemessen)
     assert '<div class="spaltenfilter-bereich breit" data-spaltenfilter="Bewertung"><div class="tabelle-breit"><table class="daten" data-name="Indikatoren">' in liste
     zellen = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", liste)
@@ -10918,6 +10922,11 @@ def _():
         assert stueck in stil, f"in app.css fehlt: {stueck}"
     druck = stil.split("@media print{", 1)[1]
     assert 'table[data-name="Indikatoren"]{font-size:11px;' in druck and ".orig>.zusammen{white-space:normal}" in druck, "Druck der Indikatoren und der Zeit der Quelle"
+    # Die Liste passt mit jeder üblichen Schrift auf die Seite (in Chromium geprüft im Test zu Schritt B2, Teil 5): Rolle und Herkunft mindestens 11.5em
+    # breit und notfalls im Wort umbrochen, die Trennstelle im Kopf «Protokolleinträge» nur auf Papier, und nicht in der CSV-Datei
+    assert 'table[data-name="Indikatoren"] td:nth-child(5),table[data-name="Indikatoren"] td:nth-child(6){min-width:11.5em;overflow-wrap:anywhere}' in druck
+    assert 'table[data-name="Indikatoren"] th{hyphens:none}' in stil.split("@media print{", 1)[0] and 'table[data-name="Indikatoren"] th{hyphens:manual}' in druck
+    assert 'const kopf = Array.from(tabelle.tHead.rows[0].cells).map(th => text(th).replace(/\\u00ad/g, ""));' in skript, "das weiche Trennzeichen in der CSV-Datei"
 
 
 @test("Oberfläche, Neuer Fall, Akten und Pseudonymisieren (Bauplan 8.2, Schritt B3): die drei Schritte als Kennzeile, «Fall anlegen» von Anfang an da und "
@@ -17723,9 +17732,12 @@ def _():
 @test("Oberfläche im Browser, Datenblatt, Indikatoren und Suche (Schritt B2): Datum und Uhrzeit der Quelle stehen in den Tabellen «Berichte» und "
       "«Scans» des Datenblatts je auf einer Zeile (1440 und 700 px), die Sprungmarken führen zum Abschnitt und lassen die Adresse, der Filter nach Bewertung zählt "
       "je Wert und gilt zusammen mit dem Filterfeld, über den Treffern der Suche steht nur der Filter nach «Wo», Kennungen in den Treffern laufen über eine Zeile, "
-      "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), gedruckt passt die Liste der Indikatoren auf die Seite. In Chromium, wo einer da "
-      "ist (Linux, macOS); Gegenproben ohne das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, "
-      "ohne <span class=\"kennung\"> und ohne «breit» an der Hülle des Filters")
+      "Indikatoren und Treffer sind so breit wie die Mitte (1920 und 1440 px), die CSV-Datei der Indikatoren nennt die Köpfe ohne weiches Trennzeichen, "
+      "am Bildschirm steht jeder ihrer Köpfe auf einer Zeile (1440 und 700 px), gedruckt passt die Liste der Indikatoren auf die Seite, auch neben einer "
+      "Bildlaufleiste (673 px) und mit einem langen Wort in Rolle und Herkunft, ohne dass ein Wort des Musterfalls im Wort oder ein Kopf ohne Trennstrich "
+      "umbricht, auch nicht auf der kleinsten Breite der Liste. In Chromium, wo einer da ist (Linux, macOS); Gegenproben ohne "
+      "das Zusammenhalten der Zeit (wie bis zum 01.12.2026), mit einem Filterfeld, das den Filter nach Bewertung übergeht, ohne <span class=\"kennung\">, "
+      "ohne «breit» an der Hülle des Filters, mit dem langen Wort ohne Umbruch und mit Rolle und Herkunft auf 6em")
 def _():
     app = lesen(REPO / "tools" / "ui" / "app.js")
 
@@ -17733,8 +17745,10 @@ def _():
         treffer = re.findall(muster, app, re.S | re.M)
         assert len(treffer) == 1, f"in app.js nicht genau einmal: {muster}"
         return treffer[0]
-    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen: Tabellen, Filter nach einer Spalte, Sprungmarken. CSV gibt hier nichts heraus
-    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), 'const zustand = { fall: "MUSTER-2026-001" };', "const dateiGeben = () => {};",
+    # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen: Tabellen, Filter nach einer Spalte, Sprungmarken. CSV gibt hier keine Datei
+    # heraus, der Inhalt steht in window.B2CSV
+    teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"), 'const zustand = { fall: "MUSTER-2026-001" };',
+                       "const dateiGeben = (name, inhalt) => { window.B2CSV = [name, inhalt]; };",
                        stueck(r"^function zellwert\(.*?\n}\n"), stueck(r"^function csvSicher\(.*?\n}\n"), stueck(r"^const NACHWEIS = .*?$"),
                        stueck(r"^function nurZahl\(.*?\n}\n"), stueck(r"^function kuerzen\(.*?\n}\n"), stueck(r"^function tabelleEinrichten\(.*?\n}\n"),
                        stueck(r"^function tabellenBreite\(.*?\n}\n"), stueck(r"^function spaltenfilterEinrichten\(.*?\n}\n"),
@@ -17817,6 +17831,12 @@ def _():
             werte_ = [f"{ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][2]} {ui_seiten.STATUS[i.get('bewertung') or 'unbekannt'][0]}" for i in muster.indikatoren()]
             soll = [f"alle {len(werte_)}"] + [f"{w} {werte_.count(w)}" for w in dict.fromkeys(werte_)]
             assert werten("[...document.querySelectorAll('#mitte .spaltenfilter button')].map(k => k.textContent.replace(/\\s+/g, ' ').trim())") == soll, soll
+            # Die CSV-Datei nennt die Köpfe wie vor dem 01.12.2026: Das weiche Trennzeichen, das im Kopf «Protokolleinträge» für den Druck steht, kommt
+            # nicht hinein. Je Indikator eine Zeile
+            werten("[...document.querySelectorAll('#mitte .tabellenleiste button')].find(k => k.textContent === 'CSV').click(); true")
+            name_, csv_ = werten("window.B2CSV")
+            assert name_ == "MUSTER-2026-001_Indikatoren.csv" and csv_.split("\r\n")[0] == "\ufeffNr.;Bewertung;Typ;Wert;Rolle;Herkunft;Protokolleinträge", csv_[:200]
+            assert "\u00ad" not in csv_ and len(csv_.split("\r\n")) == len(werte_) + 1, ("ein weiches Trennzeichen in der CSV-Datei", csv_[:200])
             sichtbar = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr')].filter(z => !z.hidden)"
                         ".map(z => z.cells[0].textContent.trim())")
             wahl = "~ Verdächtig"
@@ -17880,16 +17900,91 @@ def _():
             werten("document.querySelector('#mitte [data-spaltenfilter]').classList.remove('breit'); true")
             mitte, tab, huelle = werten(breite_messen)
             assert tab <= 1120 < mitte, ("Gegenprobe: ohne «breit» müsste die Tabelle auf 1120 px begrenzt sein", mitte, tab, huelle)
-            # 5. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird). Bis zum
-            # 01.12.2026 war sie dort 834 px breit
+            # 5. Druck: Die Liste der Indikatoren passt auf die Breite einer A4-Seite (688 px, wie die Druckansicht sonst nachgestellt wird), auch neben einer
+            # Bildlaufleiste (673 px: So viel bleibt, wenn sie 15 px nimmt, wie im vollen Chromium der CI), und mit einem langen Wort in Rolle und Herkunft,
+            # wie es ein echter Fall bringen kann. Das Wort ist in jeder Schrift breiter als die Spalte, also prüft dieser Teil auch dort, wo die Schrift
+            # schmal läuft. Bis zum 01.12.2026 war die Liste in der Druckansicht 834 px breit, danach in der CI (DejaVu Sans statt Inter, mit Bildlaufleiste)
+            # 691 statt 673 px. Dabei bricht kein Wort des Musterfalls in Rolle und Herkunft im Wort um, nur das lange Wort darf es. Ein Kopf bricht nur
+            # zwischen Wörtern oder am weichen Trennzeichen mit Trennstrich («Protokoll-» / «einträge»).
+            # Zuerst der Bildschirm: Dort gilt das weiche Trennzeichen nicht. Jeder Kopf der Liste steht auf einer Zeile, auch bei 700 px, wo die Liste für
+            # sich seitlich rollt und jede Spalte so schmal ist, wie sie sein kann. Gezählt werden die Zeilen des Texts (Oberkanten mehr als 6 px
+            # auseinander: Der Knopf zum Sortieren und sein Text beginnen je nach Schrift ein, zwei Pixel versetzt)
+            kopf_zeilen = ("[...document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] thead th')].map(c => { const oben = [], "
+                           "gang = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let k = gang.nextNode(); k; k = gang.nextNode()) { "
+                           "const r = document.createRange(); r.selectNodeContents(k); for (const x of r.getClientRects()) if (x.width > 0.5) oben.push(x.top); } "
+                           "oben.sort((a, b) => a - b); return oben.filter((o, i) => i === 0 || o - oben[i - 1] > 6).length; })")
+            for breite in (1440, 700):
+                laden(breite, liste_html)
+                assert werten(kopf_zeilen) == [1] * 7, (breite, "am Bildschirm bricht ein Kopf der Indikatoren um", werten(kopf_zeilen))
+            langes_wort = "Kryptowährungsdienstleistungsanbieter"
+            druck_messen = (
+                "(() => { const t = document.querySelector('#mitte table[data-name=\"Indikatoren\"]'), d = document.documentElement; "
+                "const ort = (x) => Math.round(x.left) + ':' + Math.round(x.top); "
+                # Wortteile je Textknoten, getrennt an Leerzeichen, nach Bindestrich und nach weichem Trennzeichen: die Zeilen des Teils (ohne das weiche
+                # Trennzeichen) und wie breit dieses gezeichnet ist (am Zeilenende der Trennstrich, sonst nichts). Chromium rechnet den gezeichneten
+                # Trennstrich auch dem Text danach zu: Dort zählt sein Rechteck nicht als Zeile
+                "const teile = (zelle) => { const aus = [], gang = document.createTreeWalker(zelle, NodeFilter.SHOW_TEXT); let strichOrte = []; "
+                "for (let k = gang.nextNode(); k; k = gang.nextNode()) for (const m of k.textContent.matchAll(/[^\\s\\u00ad-]+[-\\u00ad]?/g)) { "
+                "const ende = m.index + m[0].length, shy = m[0].endsWith('\\u00ad'), r = document.createRange(); r.setStart(k, m.index); r.setEnd(k, ende - (shy ? 1 : 0)); "
+                "const zeilen = [...new Set([...r.getClientRects()].filter(x => x.width > 0.5 && !strichOrte.includes(ort(x))).map(x => Math.round(x.top)))]; "
+                "let strich = 0; strichOrte = []; if (shy) { const z = document.createRange(); z.setStart(k, ende - 1); z.setEnd(k, ende); "
+                "const q = [...z.getClientRects()].filter(x => x.width >= 1); strich = Math.max(0, ...q.map(x => x.width)); strichOrte = q.map(ort); } "
+                "aus.push({ teil: m[0].replace('\\u00ad', ''), zeilen, shy, strich }); } return aus; }; "
+                # Je Kopf: sein Text, die Teile über mehr als eine Zeile, und ein Umbruch am weichen Trennzeichen ohne Trennstrich
+                "const kopf = [...t.tHead.rows[0].cells].map(c => { const tt = teile(c), fehler = []; tt.forEach((x, i) => { "
+                "if (x.zeilen.length > 1) fehler.push(x.teil); const n = tt[i + 1]; "
+                "if (x.shy && n && n.zeilen[0] !== x.zeilen[0] && x.strich < 1) fehler.push(x.teil + ' ohne Trennstrich'); }); "
+                "return [c.textContent.replace(/\\u00ad/g, ''), fehler]; }); "
+                # Rolle und Herkunft: die Wörter, die im Wort umbrechen, mit der Nummer der Zeile
+                "const woerter = [...t.tBodies[0].rows].flatMap(z => [4, 5].flatMap(i => teile(z.cells[i]).filter(x => x.zeilen.length > 1)"
+                ".map(x => z.cells[0].textContent.trim() + ' ' + x.teil))); "
+                "return { rechts: Math.round(t.getBoundingClientRect().right), sw: d.scrollWidth, cw: d.clientWidth, kopf, woerter }; })()")
+            for breite in (688, 673):
+                for wort in ("", langes_wort):
+                    laden(breite, liste_html)
+                    if wort:
+                        werten("(() => { const z = document.querySelector('#mitte table[data-name=\"Indikatoren\"] tbody tr'); "
+                               "z.cells[4].textContent = 'Konto bei einem ' + " + json.dumps(wort) + "; "
+                               "z.cells[5].textContent = 'Auskunft des ' + " + json.dumps(wort + "s") + "; return true; })()")
+                    b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
+                    try:
+                        m = werten(druck_messen)
+                        if wort:        # Gegenprobe: Bräche das lange Wort nicht um (overflow-wrap wie am Bildschirm), ragte die Tabelle über den Rand
+                            werten("document.querySelectorAll('#mitte table[data-name=\"Indikatoren\"] tbody tr:first-child td').forEach(z => { "
+                                   "z.style.overflowWrap = 'normal'; }); true")
+                            ohne = werten(druck_messen)
+                    finally:
+                        b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
+                    lage = [breite, wort or "Musterfall", m["rechts"], m["sw"], m["cw"]]
+                    assert m["rechts"] <= breite and m["sw"] <= m["cw"], ("im Druck breiter als die Seite", lage)
+                    assert [k[0] for k in m["kopf"]] == ["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"] \
+                        and not [k for k in m["kopf"] if k[1]], ("ein Kopf bricht im Wort oder ohne Trennstrich um", lage, m["kopf"])
+                    if wort:
+                        assert sorted(m["woerter"]) == ["I-01 " + wort, "I-01 " + wort + "s"], ("nur das lange Wort bricht um, und es muss", lage, m["woerter"])
+                        assert ohne["rechts"] > breite, ("Gegenprobe: Ohne Umbruch müsste das lange Wort die Tabelle verbreitern", lage, ohne["rechts"])
+                    else:
+                        assert m["woerter"] == [], ("ein Wort des Musterfalls bricht in Rolle oder Herkunft im Wort um", lage, m["woerter"])
+            # Dazu die Liste so schmal, wie sie werden kann (Tabelle auf min-content): Erst dann stehen Rolle und Herkunft auf ihrer Mindestbreite. Bei 688
+            # und 673 px verteilt Chromium die freie Breite auf die Spalten, auch mit dem langen Wort. Eine zu kleine Mindestbreite fiel dort nur mit einer
+            # breiten Schrift auf: Mit 9em statt 11.5em war der Test bis zum 01.12.2026 mit Inter grün und nur mit DejaVu Sans rot. Auch hier bricht kein
+            # Wort des Musterfalls im Wort um und kein Kopf ohne Trennstrich. Gegenprobe: Mit Rolle und Herkunft auf 6em brechen Wörter um (die Messung sieht es)
+            tab_js = "document.querySelector('#mitte table[data-name=\"Indikatoren\"]')"
             laden(688, liste_html)
             b.rufen("Emulation.setEmulatedMedia", {"media": "print"}, s)
             try:
-                rechts = werten("[Math.round(document.querySelector('#mitte table[data-name=\"Indikatoren\"]').getBoundingClientRect().right), "
-                                "document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+                werten(tab_js + ".style.width = 'min-content'; true")
+                m = werten(druck_messen)
+                # Breite der Spalten Rolle und Herkunft und ihre Mindestbreite aus der Stilregel, je in px
+                stand = werten("(() => { const t = " + tab_js + ", z = t.tBodies[0].rows[0]; return [4, 5].map(i => [t.tHead.rows[0].cells[i]"
+                               ".getBoundingClientRect().width, parseFloat(getComputedStyle(z.cells[i]).minWidth)]); })()")
+                werten("for (const z of " + tab_js + ".tBodies[0].rows) for (const i of [4, 5]) z.cells[i].style.minWidth = '6em'; true")
+                ohne = werten(druck_messen)
             finally:
                 b.rufen("Emulation.setEmulatedMedia", {"media": ""}, s)
-            assert rechts[0] <= 688 and rechts[1] <= rechts[2], ("im Druck breiter als die Seite", rechts)
+            assert all(mindest > 0 and abs(breit_ - mindest) <= 1 for breit_, mindest in stand), ("Rolle und Herkunft stehen nicht auf ihrer Mindestbreite", stand)
+            assert m["woerter"] == [] and not [k for k in m["kopf"] if k[1]], \
+                ("auf kleinster Breite bricht ein Wort des Musterfalls oder ein Kopf um", m["rechts"], stand, m["woerter"], m["kopf"])
+            assert ohne["woerter"], ("Gegenprobe: Mit Rolle und Herkunft auf 6em müssten Wörter des Musterfalls umbrechen", ohne["rechts"])
         finally:
             b.schliessen()
 

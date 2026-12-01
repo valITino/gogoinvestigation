@@ -2568,6 +2568,70 @@ PowerShell 7:
   **Nicht geprüft:** eine Fall-ID in Kleinbuchstaben: Sie wird nicht als Kennung erkannt und kann weiter umbrechen. Der
   Block «Kernaussagen» mit Belegen im Browser: Im Musterfall nennt keine Kernaussage Belege, geprüft ist das HTML.
   Firefox, Safari, ein Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI).
+- Nachtrag zu Schritt B2 nach der CI (01.12.2026). Unter Linux war in der CI der Test zu Schritt B2 in Chromium rot: Gedruckt
+  war die Liste der Indikatoren 691 px breit, Platz hatte sie 673 px. Zwei Ursachen, beide nachgestellt: Dort steht für die
+  Systemschrift DejaVu Sans statt Inter, die breiter läuft (kleinste Breite der Liste 691 statt 656 px), und ist die Seite
+  höher als das Fenster, nimmt ihr die Bildlaufleiste 15 px (hier im vollen Chromium und in der Shell ohne Fenster
+  gesehen; mit Inter war die Seite im Test zu kurz dafür). Jetzt passt die Liste mit jeder geprüften Schrift auf die Seite.
+  Rolle und Herkunft sind auf Papier mindestens 11.5em breit (126 px): Darin stehen «Erpresserschreibens» und
+  «Namensauflösungen», die längsten Wörter des Musterfalls, auch in DejaVu Sans ganz. Nur ein Wort, das auch so keinen
+  Platz hat (etwa «Kryptowährungsdienstleistungsanbieter» aus einem echten Fall), bricht im Wort um, statt die Tabelle
+  über den Rand zu schieben. Der Kopf «Protokolleinträge» darf auf Papier mit Trennstrich umbrechen («Protokoll-» /
+  «einträge»): Seine Zellen sind Zahlen, und allein der Kopf machte die Spalte 126 px breit. Die Trennstelle ist ein
+  weiches Trennzeichen, ein unsichtbares Zeichen, das nur am Zeilenende als Trennstrich erscheint. Am Bildschirm ist es
+  ausgeschaltet, in die CSV-Datei kommt es nicht. Gewählt statt eines leeren Elements an derselben Stelle, das den Text
+  nicht verändert hätte: Dieses teilte den Kopf in zwei Textstücke und verschob am Bildschirm mit DejaVu Sans Spalten um
+  1/64 px (bei 1440 px 1752 Pixel anders). Der Test zu Schritt B2 in Chromium prüft den Druck jetzt auch bei 673 px (wie
+  neben einer Bildlaufleiste) und mit einem langen Wort in Rolle und Herkunft (mit einer Gegenprobe im Test), dazu: Kein
+  Wort des Musterfalls bricht dort im Wort um, ein Kopf nur zwischen Wörtern oder mit Trennstrich, am Bildschirm steht
+  jeder Kopf der Liste auf einer Zeile, und die CSV-Datei nennt die Köpfe wie bisher.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Modus «nur lesen», am Musterfall; die Schriften der CI nachgestellt mit
+  einer Schriftkonfiguration ohne Inter und JetBrains Mono, DejaVu Sans für die Systemschrift): 216 Selbsttests bestanden
+  in der Shell ohne Fenster mit Inter, ebenso 216 im vollen Chromium mit den Schriften der CI. Der Test zu Schritt B2 grün
+  mit Inter, DejaVu Sans, Liberation Sans, FreeSans und Carlito, je im vollen Chromium und in der Shell ohne
+  Fenster. 7 Gegenproben, je mit DejaVu Sans und mit Inter in beiden Browsern (28 Läufe): alle rot, ohne Rücknahme alle
+  grün. Ohne die Korrektur rot wie in der CI (691 px, Platz 673 px) und mit Inter am langen Wort (861 px). Ohne die
+  Trennstelle mit Inter erst bei 673 px rot (678 px), ohne die Mindestbreite brechen mit beiden Schriften Wörter des
+  Musterfalls um («Erpresserschreibens»). Kleinste Breite der Liste auf Papier nachher: DejaVu Sans 651 px, Inter 635 px,
+  Liberation Sans 608 px, bei 673 px mit Bildlaufleiste auch in DejaVu Sans innerhalb der Seite (658 px). Bilder des
+  Drucks vorher und nachher mit Inter und mit DejaVu Sans: vorher ragte die Liste mit DejaVu Sans 3 px über den Rand,
+  nachher nicht, «Protokoll-» / «einträge» mit Trennstrich. Ein PDF mit DejaVu Sans: vorher 2 Seiten, nachher 1. Am
+  Bildschirm Bild für Bild gleich wie vorher: 36 Bilder der Liste (in der Seite, die der Test zu Schritt B2 nachbaut) bei
+  1920, 1440, 1100, 900, 700 und 500 px mit Inter, DejaVu Sans und Liberation Sans, ebenso die Breiten aller Zellen, die CSV-Datei Zeichen für Zeichen, Sortieren nach
+  jeder Spalte, der Filter nach Bewertung und das Filterfeld.
+  **Nicht geprüft:** Google Chrome selbst und Ubuntu 26.04: nachgestellt mit Chromium aus Playwright und den Schriften.
+  Windows (Segoe UI) und macOS (SF Pro): Bemessen sind die Spalten für DejaVu Sans, die breiteste der geprüften Schriften,
+  eine noch breitere ist nicht geprüft. Firefox und Safari, auch nicht, ob sie das weiche Trennzeichen am Bildschirm
+  ebenso ausschalten. Ein Bildschirmleser. Zum Kopieren des Kopfs der nächste Punkt.
+- Nachgeprüft nach einer Durchsicht von Schritt B2 (01.12.2026). Zwei Hinweise, beide nachgestellt und zutreffend.
+  Erstens hing die Prüfung, dass kein Wort des Musterfalls in Rolle und Herkunft im Wort umbricht, von der Schrift ab:
+  Bei 688 und 673 px verteilt Chromium die freie Breite auf die Spalten, Rolle und Herkunft stehen dort nie auf ihrer
+  Mindestbreite. Mit 9em statt 11.5em war der Test mit Inter grün, nur mit DejaVu Sans rot. Jetzt prüft er den Druck auch
+  auf der kleinsten Breite der Liste (Tabelle auf `min-content`): Rolle und Herkunft stehen dann genau auf ihrer
+  Mindestbreite (das prüft er mit), kein Wort des Musterfalls bricht im Wort um und kein Kopf ohne Trennstrich. Eine
+  Gegenprobe im Test setzt beide Spalten auf 6em: Dann brechen Wörter um, und die Messung sieht es. Zweitens kommt das
+  weiche Trennzeichen beim Kopieren mit. Wer am Bildschirm den Kopf «Protokolleinträge» markiert, hat im Text der Auswahl
+  zwischen «Protokoll» und «einträge» das unsichtbare Zeichen U+00AD, auch wenn er die ganze Kopfzeile oder Tabelle
+  markiert. Ebenso heisst die Spalte samt Knopf zum Sortieren für die Bedienungshilfen. Wer die Liste von Hand in eine
+  Tabellenkalkulation kopiert, hat dieses Zeichen im Kopf, die CSV-Datei hat es nicht. Das bleibt so und steht in
+  `docs/OBERFLAECHE.md`: Beim Kopieren abfangen liesse es sich nur, wenn die Oberfläche auch die HTML-Fassung der
+  Zwischenablage selbst schriebe, die Tabellenkalkulationen beim Einfügen nehmen, und ein zweiter Kopf nur für den Druck
+  hätte den Text des Kopfs doppelt im Dokument. Beides geht über die Trennstelle hinaus, die der Auftrag zuliess.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, am Musterfall; der Test zu Schritt B2 je im vollen Chromium und in der
+  Shell ohne Fenster, mit Inter und mit den Schriften der CI): der Test grün in allen vier Läufen. Auf kleinster Breite
+  ist die Liste mit Inter 635 px breit, mit DejaVu Sans 651 px, Rolle und Herkunft je 126.5 px. Gegenproben in
+  Wegwerfkopien: Mit 9em rot in allen vier Läufen, mit Inter jetzt an der neuen Prüfung (580 px, «Erpresserschreibens»,
+  «Namensauflösungen», «Einzahlungsadresse» im Wort umbrochen); ohne `min-content` rot in allen vier (Rolle 140 statt
+  126.5 px mit Inter); mit 10.5em rot mit DejaVu Sans an der neuen Prüfung, mit Inter grün; mit 11em grün. Von den
+  gemessenen Stufen (je 0.25em) reicht mit Inter 10.5em, mit DejaVu Sans erst 11em. Auswahl und Namen der
+  Bedienungshilfen im vollen Chromium und in der Shell gemessen, mit beiden Schriften gleich. Bilder des Drucks der Liste
+  in der Oberfläche (Modus «nur lesen») vor dem 01.12.2026 und jetzt, mit Inter bei 688 px und mit DejaVu Sans bei 688
+  und 673 px: vorher mit DejaVu Sans 691 px breit (3 und 18 px über dem Rand, der Kopf «Protokolleinträg» bei 673 px
+  abgeschnitten), jetzt mit beiden Schriften innerhalb der Seite, «Protokoll-» / «einträge» mit Trennstrich, kein Wort
+  in Rolle oder Herkunft im Wort umbrochen.
+  **Nicht geprüft:** die Zwischenablage selbst (in der Seite des Tests gibt es `navigator.clipboard` nicht; gemessen ist
+  der Text der Auswahl), das Einfügen in eine Tabellenkalkulation und ein Bildschirmleser. Eine Mindestbreite zwischen
+  10.5em und 11em fällt mit Inter nicht auf, erst mit DejaVu Sans, also in der CI unter Linux.
 - Lieferung B, Schritt B3 des Bauplans (gebaut am 01.12.2026): «Neuer Fall», «Akten», der Bildschirm «Pseudonymisieren»,
   «Getipptes bleibt» und drei neue Rückfragen. «Neuer Fall» nennt unter dem Titel die drei Schritte («1 Akten hineinziehen ·
   2 Prüfen und nachbessern · 3 Fall anlegen», der erreichte dunkel und fett). «Fall anlegen» steht von Anfang an da, gesperrt
