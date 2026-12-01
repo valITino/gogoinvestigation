@@ -26,8 +26,10 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
     Werkzeugen der Erlaubt-Liste nicht mehr zu fragen. Das entscheidet der Sachbearbeiter, mit dem Geheimnis. Aktive
     Massnahmen und alles ausserhalb der Liste fragen weiter einzeln.
   - Das Geheimnis der Oberfläche steht nie in der Umgebung der Sitzung.
-  - Anhalten beendet den Prozess (SIGTERM: Claude Code bricht den laufenden Schritt ab und beendet laufende Befehle).
-    Fortsetzen nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
+  - Anhalten beendet den Prozess mit Popen.terminate(). Unter Linux und macOS ist das SIGTERM (Claude Code bricht den laufenden
+    Schritt ab und beendet laufende Befehle), nach 15 Sekunden ohne Ende SIGKILL. Unter Windows ist terminate() wie kill()
+    TerminateProcess: Der Prozess endet sofort, ohne Frist (subprocess, Zweig für Windows: kill = terminate). Fortsetzen
+    nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
   - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
     am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0.
     Dass niemand mehr die Ausgabe liest, erkennt Claude Code so, wie die Oberfläche es startet, mit keinem Wert (Einzelauftrag im

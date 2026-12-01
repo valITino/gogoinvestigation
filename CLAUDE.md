@@ -150,16 +150,16 @@ stimmt damit überein. `/ermittlung` und die fünf Analysten arbeiten auf Claude
 auf Claude Fable 5.2 (high). Den Effort der Führung setzt der Kopf des Skills nur für den ersten Zug; für jeden weiteren
 setzt ihn `.claude/settings.json` (`effortLevel`, gleich wie in der Zuteilung). Die Führung holt den Plan mit
 `python3 tools/modelle.py plan` und gibt beim Start jedes Subagenten Effort und, wo der Plan es nennt, Modell mit. Ist
-ein Modell an diesem Arbeitsplatz nicht freigeschaltet,
-verlangt sie gleich das nächste freigeschaltete der Reihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5 (der Plan nennt es)
-und startet nichts neu. Bricht ein Subagent ab, weil das Nutzungslimit seines Modells erreicht oder das Modell nicht
-verfügbar ist, startet sie denselben Auftrag mit dem nächsten Modell der Reihe neu, jede Stufe einmal. Weist Claude Code
-den Start eines Subagenten ab, weil dessen Modell Nutzungsguthaben abrechnet («This model bills usage credits …»),
-startet sie denselben Auftrag einmal auf dem Modell der Sitzung neu (`python3 tools/modelle.py naechstes <Aufgabe> --nach
-<Modell> --sitzung <Modell der Sitzung>`); nennt das Werkzeug kein Modell, fragt sie den Sachbearbeiter. Jeden Wechsel nennt
-sie mit Grund in der ersten Zeile des Auftrags. Die Zuteilung selbst ändert niemand während einer Ermittlung. Das
-Sitzungsprotokoll hält je Auftrag fest, was verlangt war und womit laut Claude Code gearbeitet wurde (nach einem Abbruch:
-welches Modell an die API ging), nie ein Modell ohne Beleg.
+ein Modell an diesem Arbeitsplatz nicht freigeschaltet, verlangt sie gleich das nächste freigeschaltete der Reihe
+Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5 (der Plan nennt es) und startet nichts neu. Bricht ein Subagent ab, weil das
+Nutzungslimit seines Modells erreicht oder das Modell nicht verfügbar ist, startet sie denselben Auftrag mit dem nächsten
+Modell der Reihe neu, jede Stufe einmal. Weist Claude Code den Start eines Subagenten ab, weil dessen Modell
+Nutzungsguthaben abrechnet («This model bills usage credits …»), startet sie denselben Auftrag einmal auf dem Modell der
+Sitzung neu (`python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> --sitzung <Modell der Sitzung>`); nennt das
+Werkzeug kein Modell, fragt sie den Sachbearbeiter. Jeden Wechsel nennt sie mit Grund in der ersten Zeile des Auftrags.
+Die Zuteilung selbst ändert niemand während einer Ermittlung. Das Sitzungsprotokoll hält je Auftrag fest, was verlangt
+war und womit laut Claude Code gearbeitet wurde (nach einem Abbruch: welches Modell an die API ging), nie ein Modell
+ohne Beleg.
 
 ## Befehle
 

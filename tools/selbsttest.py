@@ -12971,8 +12971,9 @@ def _():
     assert "hebt die Frist auf" not in quelltext and 'umgebung[HINTERGRUND_FRIST] = "0"' not in quelltext
     # Was die Oberfläche beim normalen Beenden mit einer laufenden Sitzung tut, im Code (gelesen am 01.12.2026, Nachtrag 3 zu Paket AA): Der Server
     # hält im finally jede Ermittlung an (auch nach SIGTERM und nach «tools/dienste.py aus»), «Alles abschalten» ebenso; das Anhalten lehnt offene
-    # Rückfragen ab, beendet Claude Code mit SIGTERM und nach 15 Sekunden mit SIGKILL. Die Doku sagt das in einem Satz, und sie nennt Entscheid 14 so,
-    # wie der Eigentümer ihn jetzt vor sich hat
+    # Rückfragen ab und beendet Claude Code mit Popen.terminate(), nach 15 Sekunden mit kill(). Unter Linux und macOS ist das SIGTERM, dann SIGKILL;
+    # unter Windows sind beide TerminateProcess, der Prozess endet sofort (Prüfung des Nachtrags 3: Die Doku nannte nur die Signale). Die Doku sagt
+    # das in einem Satz, je Plattform, und sie nennt Entscheid 14 so, wie der Eigentümer ihn jetzt vor sich hat
     start_ = lesen(PROJEKT / "tools" / "oberflaeche.py")
     ende_ = start_[start_.index("    try:\n        server.serve_forever()"):start_.index('    print("\\nBeendet.")')]
     assert "finally:" in ende_ and 'bedienung.alles_anhalten("Die Oberfläche wurde beendet")' in ende_, ende_
@@ -12983,11 +12984,27 @@ def _():
     halt_ = quelltext[quelltext.index("    def anhalten(self) -> None:"):quelltext.index("    # ---- Rückfrage")]
     for stelle in ('frage["ereignis"].set()', "prozess.terminate()", "prozess.wait(timeout=15)", "prozess.kill()"):
         assert stelle in halt_, stelle
+    # Was terminate() und kill() je Plattform tun, steht in der Standardbibliothek: im Zweig für Windows TerminateProcess und «kill = terminate»
+    unterprozess = Path(subprocess.__file__).read_text(encoding="utf-8")
+    zweig_ = unterprozess[unterprozess.index("    if _mswindows:\n        #\n        # Windows methods"):unterprozess.index("    else:\n        #\n        # POSIX methods")]
+    assert "_winapi.TerminateProcess(self._handle, 1)" in zweig_ and "\n        kill = terminate\n" in zweig_, "subprocess: Zweig für Windows"
+    assert (subprocess.Popen.kill is subprocess.Popen.terminate) == (os.name == "nt"), "kill und terminate sind nur unter Windows dasselbe"
     for text_ in (readme, doku):
-        for stueck in ("hält der Server jede laufende Ermittlung an, bevor er endet", "nach 15 Sekunden ohne Ende mit SIGKILL",
+        for stueck in ("hält der Server jede laufende Ermittlung an, bevor er endet", "unter Linux und macOS auch SIGTERM an den Server",
+                       "(`Popen.terminate()`: unter Linux und macOS SIGTERM, nach 15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit "
+                       "TerminateProcess, ohne Frist)",
                        "mit der Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen",
                        "ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden)"):
             assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    # Bis zur Prüfung des Nachtrags 3 nannte die Doku nur die Signale, ohne Plattform
+    assert "Claude Code mit SIGTERM beendet (nach 15 Sekunden ohne Ende mit SIGKILL)" not in readme \
+        and "den Prozess von Claude Code mit SIGTERM, nach 15 Sekunden ohne Ende mit SIGKILL" not in doku
+    assert "`tools/dienste.py aus` oder SIGTERM an den Server" not in readme and "`tools/dienste.py aus` oder SIGTERM an den Server" not in doku
+    kopf_ = " ".join(quelltext[:quelltext.index('"""\nfrom __future__')].split())
+    assert ("Anhalten beendet den Prozess mit Popen.terminate(). Unter Linux und macOS ist das SIGTERM (Claude Code bricht den laufenden Schritt ab "
+            "und beendet laufende Befehle), nach 15 Sekunden ohne Ende SIGKILL. Unter Windows ist terminate() wie kill() TerminateProcess: Der Prozess "
+            "endet sofort, ohne Frist") in kopf_, "Kopf von tools/ui/sitzung.py"
+    assert "Anhalten beendet den Prozess (SIGTERM:" not in kopf_
     assert "hält die Sitzung sofort an, wie bisher" not in readme and "Endet der Server der Oberfläche geordnet" not in doku
     # Lauf 3 (01.12.2026, Frist von 6 Stunden): Der rapportfuehrer im Hintergrund meldete sich etwa zwölf Minuten nach dem Ende des Zugs der Führung
     # fertig und wurde nie gestoppt
@@ -13386,6 +13403,22 @@ def _():
                                       "`.claude/settings.json` (`effortLevel`, gleich wie in der Zuteilung).")):
         assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
     assert "| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | Standard |" not in readme
+    # Die Werte der Effort-Probe stehen nur in ihrer Beschreibung: Bei den Belegen liegen Verlauf (stream-json, ohne Wert des Effort, nur
+    # "per_turn_effort_active":true) und Fehlerkanal jedes Aufrufs, nicht die Sitzungsprotokolle (Prüfung des Nachtrags 3). Das README sagt das so
+    for stueck in ("Laut Beschreibung der Probe hielt der Hook mit ihr `high` fest, ohne sie `medium`; bei den Belegen liegen nur Verlauf und "
+                   "Fehlerkanal jedes Aufrufs, und die nennen keinen Effort.",
+                   "ergab laut Beschreibung der Probe ohne Angabe `medium`",
+                   "(die Sitzungsprotokolle der Probe liegen nicht bei den Belegen; Verlauf und Fehlerkanal der Aufrufe nennen keinen Effort)",
+                   "(erprobt nur an den kurzen Aufrufen der Effort-Probe, deren Werte nur in ihrer Beschreibung stehen)"):
+        assert stueck in readme, f"Das README nennt «{stueck[:80]}» nicht"
+    for alt_ in ("ergab laut Sitzungsprotokoll ohne Angabe", "Gesehen ist die Einstellung an einem kurzen Aufruf",
+                 "(nur am kurzen Aufruf der Effort-Probe)"):
+        assert alt_ not in readme, alt_
+    # CLAUDE.md, Absatz «Modelle und Effort»: ohne harten Umbruch mitten im Satz (bis zur Prüfung des Nachtrags 3 endete eine Zeile nach
+    # «Ist ein Modell an diesem Arbeitsplatz nicht freigeschaltet,»)
+    roh_ = lesen(REPO / "CLAUDE.md").replace("\r\n", "\n")
+    absatz_ = roh_[roh_.index("\nModelle und Effort:") + 1:].split("\n\n")[0].split("\n")
+    assert absatz_[-1].endswith("ohne Beleg.") and all(len(z) > 100 for z in absatz_[:-1]), [z for z in absatz_[:-1] if len(z) <= 100]
 
 
 @test("Bedienung, Rückfragen in Worten: Eine Frage der Ermittlung lässt sich beantworten. Eine Zustimmung sagt, was geschieht und warum. Wendet Claude Code die Erlaubt-Liste nicht an, "

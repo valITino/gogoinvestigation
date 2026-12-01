@@ -1272,9 +1272,10 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   `singleShotPrintSession()`, beim Start gesetzt auf `function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`. Bei
   einem Auftrag als Argument ohne `--sdk-url` ist `lo` falsch, und `_n()` liefert immer null; nur die Frist
   (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Beim normalen
-  Beenden («Alles abschalten», Strg+C im Terminal der Oberfläche, `tools/dienste.py aus` oder SIGTERM an den Server) hält
-  der Server jede laufende Ermittlung an, bevor er endet (`alles_anhalten`): Er lehnt ihre offenen Rückfragen ab, beendet
-  den Prozess von Claude Code mit SIGTERM, nach 15 Sekunden ohne Ende mit SIGKILL, und vermerkt «Ermittlung angehalten»
+  Beenden («Alles abschalten», Strg+C im Terminal der Oberfläche, `tools/dienste.py aus`, unter Linux und macOS auch
+  SIGTERM an den Server) hält der Server jede laufende Ermittlung an, bevor er endet (`alles_anhalten`): Er lehnt ihre
+  offenen Rückfragen ab, beendet den Prozess von Claude Code (`Popen.terminate()`: unter Linux und macOS SIGTERM, nach
+  15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit TerminateProcess, ohne Frist) und vermerkt «Ermittlung angehalten»
   mit dem Grund im Sitzungsprotokoll; fortsetzen lässt sie sich nach dem nächsten Start (gelesen in `tools/oberflaeche.py`,
   `tools/ui/bedienung.py` und `tools/ui/sitzung.py` am 01.12.2026, nicht ausgeführt). Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
   selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht

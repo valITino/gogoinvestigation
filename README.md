@@ -1169,8 +1169,9 @@ acht mit `medium`; Abschnitt 6 des Ermittlungsprotokolls zeigt «Effort verwende
 jede Sitzung im Projektordner, auch vor und nach der Ermittlung. Subagenten bekommen ihren Effort weiter aus dem Aufruf
 oder dem Kopf ihrer Datei, ein Skill mit eigenem `effort:` (etwa `/protokoll`, `low`) für den Zug, in dem er läuft. Ein
 eigenes `effortLevel` in `.claude/settings.local.json` lässt die Einrichtung stehen; `tools/pruefen.py` nennt es, wenn es
-vom Effort der Führung abweicht. Gesehen ist die Einstellung an einem kurzen Aufruf der Hauptsitzung am selben Tag (der
-Hook hielt mit ihr `high` fest, ohne sie `medium`), nicht an einer ganzen Ermittlung.
+vom Effort der Führung abweicht. Erprobt ist die Einstellung an kurzen Aufrufen der Hauptsitzung am selben Tag, nicht an
+einer ganzen Ermittlung. Laut Beschreibung der Probe hielt der Hook mit ihr `high` fest, ohne sie `medium`; bei den
+Belegen liegen nur Verlauf und Fehlerkanal jedes Aufrufs, und die nennen keinen Effort.
 
 **Rückfall.** Kann ein Modell nicht arbeiten, übernimmt das nächste der Reihe **Mythos 5.2 → Fable 5.2 → Opus 5.5 →
 Sonnet 5.5**. Das geschieht in zwei Fällen (einen dritten, die Abweisung wegen Nutzungsguthaben, beschreibt der Absatz
@@ -1381,9 +1382,10 @@ Rechners):
   selbst endet. Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen neuen Zug (gesehen in Lauf 2),
   und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Die 6 Stunden begrenzen nur, wie
   lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Was die Sitzung tut, steht im Protokoll des Falls. Beim
-  normalen Beenden («Alles abschalten», Strg+C, `tools/dienste.py aus` oder SIGTERM an den Server) hält der Server jede
-  laufende Ermittlung an, bevor er endet: offene Rückfragen abgelehnt, Claude Code mit SIGTERM beendet (nach 15 Sekunden
-  ohne Ende mit SIGKILL), «Ermittlung angehalten» mit dem Grund im Sitzungsprotokoll (im Code gelesen, nicht ausgeführt).
+  normalen Beenden («Alles abschalten», Strg+C, `tools/dienste.py aus`, unter Linux und macOS auch SIGTERM an den Server)
+  hält der Server jede laufende Ermittlung an, bevor er endet: offene Rückfragen abgelehnt, Claude Code beendet
+  (`Popen.terminate()`: unter Linux und macOS SIGTERM, nach 15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit
+  TerminateProcess, ohne Frist), «Ermittlung angehalten» mit dem Grund im Sitzungsprotokoll (im Code gelesen, nicht ausgeführt).
   Entscheid 14 war mit dieser Erkennung begründet und liegt dem Eigentümer mit diesem Befund wieder vor, mit der
   Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
   der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
@@ -2721,8 +2723,9 @@ PowerShell 7:
   `high`, 8-mal `medium`; Abschnitt 6 zeigt weiter «high, medium», wie es belegt ist). Die Prüfung der Zuteilung
   (`tools/modelle.py`, Selbsttest, `tools/pruefen.py`, Einrichtung) meldet eine Abweichung, `tools/modelle.py zeigen`
   nennt den Wert, `tools/pruefen.py` ein eigenes `effortLevel` in `.claude/settings.local.json`. Eine Effort-Probe am
-  selben Tag (fünf kurze Aufrufe der Hauptsitzung auf Opus 5.5) ergab laut Sitzungsprotokoll ohne Angabe `medium`, mit
-  `--effort high`, `CLAUDE_CODE_EFFORT_LEVEL=high`, `effortLevel` lokal oder im Projekt je `high`. Der Sitzungs-Hook nimmt
+  selben Tag (fünf kurze Aufrufe der Hauptsitzung auf Opus 5.5) ergab laut Beschreibung der Probe ohne Angabe `medium`, mit
+  `--effort high`, `CLAUDE_CODE_EFFORT_LEVEL=high`, `effortLevel` lokal oder im Projekt je `high` (die Sitzungsprotokolle
+  der Probe liegen nicht bei den Belegen; Verlauf und Fehlerkanal der Aufrufe nennen keinen Effort). Der Sitzungs-Hook nimmt
   beim Rückfall das Modell A aus «Modellwechsel: A → B» als «von», wenn das Protokoll keinen Abbruch eines vorigen
   Versuchs belegt und A ein Modell der Zuteilung ist (jede Schreibweise); bis dahin nannte er die Zuteilung, und die
   zweite Gegenprüfung hiess «Rückfall von Opus 5.5 auf Sonnet 5.5. Grund: You've hit your Fable limit …». Das
@@ -2737,8 +2740,25 @@ PowerShell 7:
   Zählungen des Effort, die drei Aufträge an den `gegenpruefer` mit ihrer ersten Zeile, Abschnitt 6 mit «high, medium»
   und «Rückfall von Opus 5.5 auf Sonnet 5.5», die drei Abweisungen (`permission_denied`) und die Zeitstempel des
   `rapportfuehrer`; im Code der Oberfläche das normale Beenden (gelesen, nicht ausgeführt).
-  **Nicht gesehen:** `effortLevel` in einer ganzen Ermittlung (nur am kurzen Aufruf der Effort-Probe); welcher Wert gilt,
-  wenn `CLAUDE_CODE_EFFORT_LEVEL` und `effortLevel` verschieden sind; Mythos 5.2, Windows und macOS.
+  **Nicht gesehen:** `effortLevel` in einer ganzen Ermittlung (erprobt nur an den kurzen Aufrufen der Effort-Probe, deren
+  Werte nur in ihrer Beschreibung stehen); welcher Wert gilt, wenn `CLAUDE_CODE_EFFORT_LEVEL` und `effortLevel`
+  verschieden sind; Mythos 5.2, Windows und macOS.
+  *Nachgebessert nach der Prüfung von Nachtrag 3 (01.12.2026):* Vier Mängel waren gemeldet, jeder ist nachgeprüft und
+  stimmt. Das normale Beenden der Oberfläche war nur mit Signalen beschrieben. Unter Windows sind `Popen.terminate()` und
+  `kill()` dasselbe, TerminateProcess (in der Standardbibliothek gelesen, Zweig für Windows: `kill = terminate`): Claude
+  Code endet dort sofort, ohne SIGTERM und ohne die 15 Sekunden. Hier, in `docs/OBERFLAECHE.md` und im Kopf von
+  `tools/ui/sitzung.py` steht das jetzt je Plattform; SIGTERM an den Server nennt die Doku nur noch für Linux und macOS
+  (unter Windows nicht geprüft). Die Werte der Effort-Probe hiessen hier «laut Sitzungsprotokoll»; bei den Belegen liegen
+  aber nur Verlauf und Fehlerkanal der Aufrufe, und die nennen keinen Effort: Jetzt steht «laut Beschreibung der Probe».
+  In `CLAUDE.md` endete eine Zeile mitten im Satz; der Absatz ist neu umbrochen, am Text ändert sich nichts. Ein
+  weiterer Mangel betraf nur den Text des Pull Requests (Entscheid 15). Kein neuer Selbsttest; zwei bestehende sind erweitert
+  («Aufträge im Hintergrund»: die Standardbibliothek und der Satz je Plattform in README, Doku und Kopf des Moduls;
+  «Modelle an Lauf 3»: die Herkunft der Werte der Effort-Probe und der Absatz in `CLAUDE.md` ohne Umbruch mitten im
+  Satz). In 11 Gegenproben war je eine Korrektur zurückgenommen: Jede machte einen dieser Tests rot, der unveränderte
+  Stand blieb grün. Der Musterfall ist unverändert. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 225 von 225
+  Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich (`git status` leer); in den Belegen der Effort-Probe
+  kein Wert des Effort, nur `"per_turn_effort_active":true`. **Nicht gesehen:** das Anhalten unter Windows (nur im
+  Code und in der Standardbibliothek gelesen).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum
