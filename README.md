@@ -121,7 +121,8 @@ Die Ergebnisse einer Ermittlung:
 
 Gleiche Befunde ergeben immer dasselbe Bild, auch in einer anderen Python-Version (ein Selbsttest vergleicht eine feste
 Prüfsumme über alle erfundenen Lagen). Wer am Graf arbeitet: `python3 tools/graf_proben.py <Ordner>` schreibt die
-erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren, Naben, Spinne, Kette) als Seiten zum Ansehen. Ändert sich das
+erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren, Naben, Spinne, Kette) als Seiten zum Ansehen (`--help` zeigt
+die Hilfe). Ändert sich das
 Bild gewollt, gehört die neue Prüfsumme in `GRAF_PRUEFSUMME` in `tools/selbsttest.py`.
 
 ## Einrichten
@@ -231,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 220 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 233 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1162,13 +1163,29 @@ Agenten (`model:`, `effort:`) stimmt damit überein, das prüft ein Selbsttest.
 | Gegenprüfung | `gegenpruefer` | Opus 5.5 | xhigh | absichtlich ein anderes Grundmodell als die Analysten (Mythos 5.2 und Fable 5.2 sind dasselbe Grundmodell): Ein anderes Modell übersieht andere Dinge. Die letzte Sperre vor dem Rapport, mit wenigen, langen Zügen. |
 | Befunde und Rapport | `rapportfuehrer`, `/abschlussrapport` | Fable 5.2 | high | schreibt nach festen Regeln, `tools/rapport.py` prüft jeden Beleg. |
 | Protokoll | `/protokoll` | Fable 5.2 | low | führt nur `tools/protokoll.py` aus. Den Inhalt erzeugt das Werkzeug. |
-| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | Standard | etwa Rückfragen zum Rapport |
+| alles andere | die Sitzung vor und nach der Ermittlung | Fable 5.2 | high | etwa Rückfragen zum Rapport. Der Effort kommt aus `.claude/settings.json` (`effortLevel`, nächster Absatz). |
 
 Die Zuteilung ist eine Empfehlung an den Eigentümer des Repos. Wer sie ändert, ändert `.claude/modelle.json` und den
-Kopf der betroffenen Datei, sonst schlägt der Selbsttest an.
+Kopf der betroffenen Datei, sonst schlägt der Selbsttest an. Für den Effort der Führung gilt dazu `.claude/settings.json`.
+
+**Effort der Führung in jedem Zug.** Der Kopf des Skills `ermittlung` (`effort: high`) gilt nur für den Zug, in dem
+`/ermittlung` aufgerufen wird. Jeder weitere Zug der Führung, etwa wenn die Meldung eines Subagenten sie weckt, nimmt den
+Effort der Einstellung `effortLevel`, ohne sie den Standard von Claude Code. So gesehen am 01.12.2026 in Lauf 3 der Probe
+von Paket AA (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5, ohne `effortLevel`): Das Sitzungsprotokoll hält bei der
+Hauptsitzung 15 Werkzeugaufrufe mit `high` und 19 mit `medium` fest, dazu ein Ende eines Zugs (`Stop`) mit `high` und
+acht mit `medium`; Abschnitt 6 des Ermittlungsprotokolls zeigt «Effort verwendet: high, medium». Deshalb setzt
+`.claude/settings.json` `"effortLevel": "high"`, den Effort der Führung aus der Zuteilung. Stimmen die beiden nicht
+überein, schlagen ein Selbsttest und `tools/pruefen.py` an, und `tools/modelle.py zeigen` sagt es. Die Einstellung gilt für
+jede Sitzung im Projektordner, auch vor und nach der Ermittlung. Subagenten bekommen ihren Effort weiter aus dem Aufruf
+oder dem Kopf ihrer Datei, ein Skill mit eigenem `effort:` (etwa `/protokoll`, `low`) für den Zug, in dem er läuft. Ein
+eigenes `effortLevel` in `.claude/settings.local.json` lässt die Einrichtung stehen; `tools/pruefen.py` nennt es, wenn es
+vom Effort der Führung abweicht. Erprobt ist die Einstellung an kurzen Aufrufen der Hauptsitzung am selben Tag, nicht an
+einer ganzen Ermittlung. Laut Beschreibung der Probe hielt der Hook mit ihr `high` fest, ohne sie `medium`; bei den
+Belegen liegen nur Verlauf und Fehlerkanal jedes Aufrufs, und die nennen keinen Effort.
 
 **Rückfall.** Kann ein Modell nicht arbeiten, übernimmt das nächste der Reihe **Mythos 5.2 → Fable 5.2 → Opus 5.5 →
-Sonnet 5.5**. Das geschieht in zwei Fällen:
+Sonnet 5.5**. Das geschieht in zwei Fällen (einen dritten, die Abweisung wegen Nutzungsguthaben, beschreibt der Absatz
+danach):
 
 - *Das Modell ist an diesem Arbeitsplatz nicht freigeschaltet.* Das sieht die Führung schon beim Planen:
   `python3 tools/modelle.py plan` nennt je Aufgabe das erste freigeschaltete Modell der Reihe und was übersprungen
@@ -1176,10 +1193,35 @@ Sonnet 5.5**. Das geschieht in zwei Fällen:
   («Modellwechsel: …», vom Plan als `wechsel_zeile` vorgegeben) nennt den Grund.
 - *Das Nutzungslimit des Modells ist erreicht, oder das Modell ist nicht verfügbar.* Dann endet der Subagent mit der
   Meldung von Claude Code («You've hit your … limit … Switch to another model to continue.» oder «There's an issue
-  with the selected model (…). It may not exist or you may not have access to it.»). Die Führung fragt
+  with the selected model (…). It may not exist or you may not have access to it.»). Oder der Aufruf des
+  Agent-Werkzeugs endet mit einem Fehler, der diese Meldung enthält, so gesehen am 01.12.2026 mit Claude Code 2.1.333:
+  «Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to
+  another model to continue. (error type rate_limit, HTTP 429, request id …, model sent to the API: claude-fable-5-2)».
+  Die Führung fragt
   `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell>` und startet denselben Auftrag mit dem nächsten Modell
   neu, jede Stufe einmal. Die erste Zeile des neuen Auftrags nennt den Grund. Ist die Reihe erschöpft, kommt die
   Aufgabe als Lücke in den Rapport.
+
+**Start abgewiesen wegen Nutzungsguthaben.** Nutzungsguthaben (usage credits) sind ein Guthaben des Kontos, über das
+manche Modelle abgerechnet werden: laut Programm von Claude Code immer Fable, andere nach einer Liste des Anbieters.
+Verlangt ein Subagent ein solches
+Modell und ist es nicht das Modell der Sitzung, fragt Claude Code bei einem claude.ai-Konto erst den Menschen. Kann es
+nicht fragen, weil es kein Fenster gibt (so in der Oberfläche), startet es den Subagenten gar nicht und meldet: «This
+model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent on the chat's
+model instead, or ask the person to switch this chat to that model first.» Das ist kein Nutzungslimit, und das nächste
+Modell der Reihe hülfe nicht. Die Führung fragt deshalb
+`python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> --sitzung <Modell der Sitzung>` und startet denselben
+Auftrag einmal auf dem Modell der Sitzung neu, mit dessen Kürzel und dem Effort nach den Regeln unten. Die erste Zeile
+des Auftrags nennt den Grund. Hat das Modell der Sitzung kein Kürzel (Mythos 5.2) oder ist es für diesen Auftrag schon
+versucht, gibt es keinen Ersatz: Ihr stellt die Sitzung mit `/model` auf das abgewiesene Modell um, oder der Auftrag
+kommt als Lücke in den Rapport. Läuft die Gegenprüfung so auf dem Grundmodell der Analysten (etwa Fable 5.2 nach
+Mythos 5.2), ist sie nicht unabhängig, und Protokoll und Übergabe sagen das. Die Zuteilung selbst bleibt unverändert.
+Jede Angabe zu einem Modell (`--nach`, `--versucht`, `--analysten`, `--sitzung`, auch bei `plan --analysten`) nimmt
+das Werkzeug als Kennung (`claude-fable-5-2`, auch mit einem Zusatz wie `[1m]`), als Kürzel (`fable`) oder als Name
+(«Fable 5.2»): Vor Paket AA galt nur die Kennung, und eine andere Schreibweise konnte das abgewiesene Modell ein
+zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen. Abschnitt 6 des Ermittlungsprotokolls
+schreibt «auf dem Modell der Sitzung» nur, wenn das Protokoll dieses Modell zu der Zeit belegt (beim Start der Sitzung,
+mit `/model` oder als das, auf dem sie zuletzt arbeitete), und nennt einen Neustart nach Umstellung der Sitzung.
 
 Fällt eine Aufgabe auf Opus 5.5 oder Sonnet 5.5 zurück, steigt ihr Effort um eine Stufe, höchstens bis `xhigh`. Die
 Gegenprüfung versucht zuerst die Modelle mit anderem Grundmodell als die Analysten, danach die übrigen: Liefen die
@@ -1191,7 +1233,9 @@ erste Zeile ihres Auftrags nennt den Grund «gleiches Grundmodell wie die Analys
 
 Trifft das Limit die Führung selbst, endet ihr Zug mit der Meldung von Claude Code. Dann schreibt ihr «weiter» (nicht
 noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter und übernimmt den
-Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model` das nächste Modell der Reihe.
+Arbeitsstand. Ist auch das erschöpft, wählt ihr mit `/model` das nächste Modell der Reihe. Das Ermittlungsprotokoll
+sagt in Abschnitt 6, welcher Fall vorliegt, soweit die Meldung es zeigt: In der Probe vom 01.12.2026 lief die Sitzung
+auf Fable 5.2 und die Meldung lautete «You've hit your Fable limit», das Modell der Sitzung war also selbst am Limit.
 
 **Welche Modelle laufen dürfen,** entscheidet die Liste `availableModels`. Das Projekt lässt in `.claude/settings.json`
 die Reihe ohne Mythos zu: Fable 5.2, Opus 5.5, Sonnet 5.5. Verlangt ein Skill oder Agent ein Modell ausserhalb der
@@ -1237,6 +1281,22 @@ unter «durch» (etwa «infrastruktur-analyst · Mythos 5.2, Effort high»), die
 ist, heisst «verlangt». Hat Claude Code zu einem Schritt der Hauptsitzung kein Modell gemeldet (etwa zu einem Aufruf,
 der abgelehnt wurde), steht das Modell, auf dem die Sitzung damals stand, als «abgeleitet» da: das zuletzt belegte,
 nach einem Wechsel mit `/model` das neue. Die Oberfläche nennt es in einem Satz unter «Protokoll der Sitzung».
+Zwei schwächere Angaben ergänzen das, seit einer Probe mit dem echten Claude Code am 01.12.2026: Nennt Claude Code dem
+Sitzungs-Hook beim Start kein Modell (so im Skriptbetrieb mit `claude -p`; die Ausgabe von Claude Code nennt es dort im
+Eintrag `init`, der Hook bekommt sie nicht) oder ein anderes als die Einstellung des Projekts, steht das Modell aus
+`.claude/settings.json` als «verlangt (Einstellung des Projekts)» da. Nennt die Meldung eines Abbruchs eine
+Modellfamilie («You've hit your Fable limit»), steht sie als «laut Meldung» da, beim Abbruch. Beide sind nie
+«verwendet» und nie Grundlage von «abgeleitet»: Die Einstellung lässt sich mit `--model` oder `/model` übersteuern, und
+die Meldung nennt keine genaue Kennung. Belegt Claude Code ein anderes Modell, gilt der Beleg. Ein abgebrochener Zug
+der Hauptsitzung hat nicht geantwortet: Bei ihm steht nie ein Modell als «verwendet», auch nicht das der letzten
+Antwort davor (das stand dort bis zur Nachbesserung des Nachtrags zu Paket AA, nach einem Wechsel mit `/model` das
+alte). Nennt seine Meldung die Familie des Modells der Sitzung, sagt Abschnitt 6, dass dieses selbst am Limit ist und
+es erst nach `/model` mit einem anderen Modell der Reihe weitergeht. Endet ein Subagent an einem Fehler der
+Schnittstelle, nennt der Fehler des Agent-Werkzeugs das Modell, das an die API ging («model sent to the API»):
+Abschnitt 6 zeigt es als «verwendet», mit diesem Beleg. Einen Auftrag, den Claude Code mitten in der Arbeit gestoppt
+hat, nennt Abschnitt 6 seit dem 01.12.2026 «gestoppt», mit dem Status, den Claude Code meldete: Davon erfährt kein Hook,
+festgehalten hat es die Oberfläche, die die Ausgabe von Claude Code liest. Ohne Oberfläche (am Terminal) hält niemand
+den Stopp fest, und der Auftrag steht «ohne Ende im Protokoll».
 
 **Was Claude Code dazu kann** (geprüft an Claude Code 2.1.332 am 30.11.2026, im Programm und in Verläufen dieses
 Rechners):
@@ -1253,10 +1313,114 @@ Rechners):
   läuft weiter. Ob das Modell der Führung davon etwas erfährt, ist nicht geprüft.
 - Darf das Konto ein Modell nicht nutzen, endet der Aufruf mit der Fehlerart `model_not_found` und der Meldung «There's
   an issue with the selected model (…). It may not exist or you may not have access to it.»
+- Rechnet das verlangte Modell eines Subagenten Nutzungsguthaben ab (Fable immer, andere nach einer Liste des Anbieters)
+  und gehört es zu einer anderen Abrechnungsfamilie als das Modell der Sitzung, ist das Konto ein claude.ai-Konto und
+  gibt es kein Fenster für die Rückfrage, weist Claude Code den Start ab: Fehlerart
+  `subagent_model_bills_credits_unasked`, Meldung «This model bills usage credits, and claude.ai asks about them only for
+  this chat's own model. …». Das sind nicht alle Bedingungen: Im Programm 2.1.333 (gelesen am 01.12.2026; Funktion
+  `YOl`, aufgerufen beim Start eines Subagenten) gilt die Abweisung zudem nur, wenn eine Schaltung des Anbieters
+  (`tengu_humming_mountain`) ein ist, dem Namen nach serverseitig gesetzt und hier nicht geprüft, und nicht für eine
+  Abspaltung (Fork) der Sitzung, die ihr Modell erbt. Der Sitzungs-Hook hält die Abweisung als Abbruch der Art «Start
+  abgewiesen wegen Nutzungsguthaben» fest, mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6. Zitiert ein Subagent, der gearbeitet hat,
+  die Meldung (etwa aus einem Forum), ist das keine Abweisung: Sie kommt laut Programm nur als Fehler beim Start.
 - Hooks bekommen den Effort des laufenden Zugs (`effort.level`), `SessionStart` das Modell der Sitzung, `SubagentStop`
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
   Agent-Werkzeugs nennt `resolvedModel`. Im Verlauf steht je Antwort `message.model`, `requestedModel`, `effort` und
   `perTurnEffort`, ein Abbruch als Zeile mit `isApiErrorMessage`, `error: rate_limit` und `apiError: usage_limit_reached`.
+- Gesehen am 01.12.2026 mit dem echten Claude Code 2.1.333 im Skriptbetrieb (`claude -p`, erfundener Fall bzw. kein
+  Fall, keine Abfrage nach aussen): `SessionStart` und `StopFailure` kommen im Betrieb an, `SessionStart` ohne `model`.
+  Das Agent-Werkzeug schickt das verlangte Modell an die API (`model: "fable"` ergab `claude-fable-5-2`). Endet ein
+  Subagent am Nutzungslimit, erreicht der Abbruch die Führung als Fehler des Agent-Werkzeugs («Agent terminated early
+  due to an API error: … model sent to the API: claude-fable-5-2)»). `StopFailure` kommt dann auch für den Subagenten,
+  mit seiner `agent_id`, aber mit dem Verlauf der Hauptsitzung unter `transcript_path` (`agent_transcript_path` bekommt
+  laut Programm nur `SubagentStop`). Bis zum Nachtrag zu Paket AA hielt der Sitzungs-Hook dort deshalb das Modell der
+  Hauptsitzung fest; jetzt nur ein Modell aus dem Verlauf des Subagenten, und das Modell aus «model sent to the API»
+  beim Auftrag. Die Abweisung «This model bills usage credits …» kam in diesem Konto nicht: Claude Code startete den
+  Subagenten auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief, und das Nutzungslimit beendete ihn.
+- Gesehen am 01.12.2026 in Lauf 2 mit dem echten Claude Code 2.1.333: `/ermittlung` an einem erfundenen Fall, Hauptsitzung
+  auf Opus 5.5, gestartet wie in der Oberfläche (`claude -p "/ermittlung …" --output-format stream-json --verbose`). In
+  diesem Konto war Fable 5.2 am Nutzungslimit, Mythos 5.2 ist hier nicht freigeschaltet. Bei beiden Analysten lief der
+  Rückfall über zwei Stufen: Die Führung verlangte sie nach dem Plan gleich auf Fable 5.2 (erste Zeile «Modellwechsel:
+  Mythos 5.2 → Fable 5.2. Grund: Mythos 5.2: an diesem Arbeitsplatz nicht freigeschaltet (availableModels)»), jeder
+  Start auf Fable 5.2 endete am Nutzungslimit, und die Führung startete denselben Auftrag nach `naechstes … --nach
+  claude-fable-5-2` auf Opus 5.5 (`xhigh`) neu (erste Zeile «Modellwechsel: Fable 5.2 → Opus 5.5. Grund: You've hit your
+  Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent to the API: claude-fable-5-2). Vorher: Mythos
+  5.2 an diesem Arbeitsplatz nicht freigeschaltet.»). Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe:
+  Sein erster Aufruf trug kein Modell (Fable 5.2 aus dem Kopf der Agentendatei) und keine Zeile «Modellwechsel:», er
+  endete am Nutzungslimit, und der Neustart auf Opus 5.5 begann mit «Modellwechsel: Fable 5.2 → Opus 5.5. Grund: You've
+  hit your Fable limit · resets Dec 5, 1pm (UTC) (rate_limit, HTTP 429, model sent to the API: claude-fable-5-2)».
+  Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe mit ihrem Grund (je Analyst zwei Rückfälle, beim
+  `rapportfuehrer` einen), das Modell seines abgebrochenen Laufs «laut Fehlermeldung des Agent-Werkzeugs («model sent to
+  the API»)».
+- Gesehen in demselben Lauf: Den `rapportfuehrer`, den die Führung im Vordergrund startete (`run_in_background:
+  false`), verschob Claude Code nach etwa zwei Minuten selbst in den Hintergrund (im Strom `task_updated` mit
+  `is_backgrounded: true`, das Ergebnis des Aufrufs meldete `async_launched` nach 120013 ms). Die Führung beendete
+  ihren Zug. Zehn Minuten danach stoppte Claude Code den Subagenten mitten in der Arbeit (`task_updated` mit `status:
+  killed`, `task_notification` mit `status: stopped`) und schrieb an den Fehlerkanal: «Background tasks still running
+  10m after the last turn (subagent "Befunde PROBE-AA-01 (Opus)"); stopping them. Set
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Im Programm: `function era(){return
+  s.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??n9n}` mit `n9n=600000`; die Frist greift nur bei `era()>0` und zählt erst,
+  wenn keine Eingabe mehr kommen kann (Skriptbetrieb). Kein Hook erfuhr vom Stopp (kein `SubagentStop`, kein
+  `StopFailure`): Abschnitt 6 nannte den Auftrag «ohne Ende im Protokoll», und die Oberfläche las diese Ereignisse
+  nicht. Die Oberfläche setzt deshalb `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000` in der Umgebung jeder Sitzung,
+  also 6 Stunden (in Millisekunden): Claude Code stoppt einen Subagenten im Hintergrund dann erst 6 Stunden nach dem
+  letzten Zug der Führung statt nach 10 Minuten. Vorher beenden lässt sie sich jederzeit mit «Anhalten». Nach
+  Lauf 2 setzte die Oberfläche zuerst 0 (ohne Frist); seit Entscheid 14 (01.12.2026) gelten 6 Stunden. Begründet war
+  der Entscheid mit der Erkennung eines fehlenden Lesers; für die Oberfläche trägt dieser Grund nicht (nächster Punkt).
+  Hat der Sachbearbeiter die Variable selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern
+  besteht (Millisekunden), auch 0: Er kommt aus seiner Umgebung wie Schlüssel und Anmeldung, und wer ihn setzt, will
+  diese Grenze. Mit 0 wählt er eine Sitzung ohne Frist; eine Erkennung des fehlenden Lesers gibt es in der Oberfläche
+  mit keinem Wert (nächster Punkt). Einen anderen Wert behandelt die Oberfläche wie einen fehlenden und setzt 6 Stunden. Claude Code
+  liest die Variable als ganze Zahl ab 0 (`NM=N.int({min:0})`): «-1» oder «unendlich» verwirft es und nimmt wieder
+  seine 10 Minuten, «6h» liest es als 6 Millisekunden. Stoppt oder bricht Claude Code einen Auftrag ab, steht das im
+  Chat und bei «Wer arbeitet woran», ein Stopp auch im Sitzungsprotokoll und in Abschnitt 6 als «■ gestoppt» (siehe
+  `docs/OBERFLAECHE.md`, «Ermittlung und Chat»).
+- Im Programm gelesen (2.1.333, 01.12.2026, mit `grep -a`), nicht gesehen: Dass niemand mehr die Ausgabe liest, erkennt
+  Claude Code nur in einer Sitzung mit fortlaufender Eingabe (`--input-format stream-json`) oder mit `--sdk-url`, und
+  dort nur bei einer Frist über 0. Die Oberfläche startet `claude -p` mit dem Auftrag als Argument, ohne beides: Für sie
+  ist die Erkennung aus, mit den 6 Stunden genauso wie mit 0. Die Stellen: In `park()`, wo die Sitzung auf ihre
+  Aufträge wartet, kommt der fehlende Leser aus `lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`,
+  mit `function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}`; auch die Abfrage des Lesers hängt an `lo`
+  (`probeHost:Xm(mc,lo&&!s.CLAUDE_CODE_REMOTE)`). `wF()` ist `singleShotPrintSession()`, und das setzt Claude Code beim
+  Start auf `function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`: Ein Auftrag als Zeichenkette ohne `--sdk-url`
+  macht `lo` falsch, und `_n()` liefert immer null. Damit fällt auch der Stopp mit der Meldung «Nothing reads the output
+  any more; stopping background tasks …» weg. Nur die Frist (`z=V>0&&…`) hängt nicht an `lo`. Auch die anderen beiden
+  Wege, auf denen Claude Code ohne Leser endet, greifen hier nicht: Bei einer gebrochenen Ausgabe (EPIPE) beendet es
+  sich nur in einer interaktiven Sitzung, und nach einer verwaisten Sitzung sieht es nur mit einem Terminal an der
+  Eingabe. Endet der Server der Oberfläche ohne geordnetes Ende (Absturz, `kill -9`), hält er die Sitzung nicht mehr an,
+  und Claude Code stoppt sie auch nicht: Es bleibt eine verwaiste Sitzung, die unbeobachtet weiterarbeitet, bis sie von
+  selbst endet. Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen neuen Zug (gesehen in Lauf 2),
+  und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Die 6 Stunden begrenzen nur, wie
+  lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Was die Sitzung tut, steht im Protokoll des Falls. Beim
+  normalen Beenden («Alles abschalten», Strg+C, `tools/dienste.py aus`, unter Linux und macOS auch SIGTERM an den Server)
+  hält der Server jede laufende Ermittlung an, bevor er endet: offene Rückfragen abgelehnt, Claude Code beendet
+  (`Popen.terminate()`: unter Linux und macOS SIGTERM, nach 15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit
+  TerminateProcess, ohne Frist), «Ermittlung angehalten» mit dem Grund im Sitzungsprotokoll (im Code gelesen, nicht ausgeführt).
+  Entscheid 14 war mit dieser Erkennung begründet und liegt dem Eigentümer mit diesem Befund wieder vor, mit der
+  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
+  der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
+  Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`; das wäre eine eigene, grössere Änderung,
+  und vorher wäre zu prüfen, wie sie auf die Frist wirkt.
+- Gesehen am 01.12.2026 in Lauf 3 mit dem echten Claude Code 2.1.333: `/ermittlung` an einem erfundenen Fall, Hauptsitzung
+  auf Opus 5.5 (`--model opus`), Befehl wie in der Oberfläche und mit ihrer Frist (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`),
+  in rund 49 Minuten bis zu Abschlussrapport und Ermittlungsprotokoll. Fable 5.2 war in diesem Konto am Nutzungslimit
+  («resets Dec 5, 1pm (UTC)»), Mythos 5.2 ist hier nicht freigeschaltet. Die Analysten liefen über zwei Stufen auf
+  Opus 5.5 (`xhigh`), der `rapportfuehrer` über eine, beide Analysten beendet. Den `rapportfuehrer` verschob Claude Code
+  nach zwei Minuten selbst in den Hintergrund; er meldete sich etwa zwölf Minuten nach dem Ende des Zugs der Führung
+  fertig, später als die 10 Minuten, nach denen Claude Code ihn in Lauf 2 stoppte, und die Führung setzte ihn danach
+  viermal mit `SendMessage` fort. Claude Code stoppte ihn nie: Die Frist der Oberfläche hielt. Die Gegenprüfung
+  (Zuteilung Opus 5.5) verlangte die Führung nach dem Plan auf Fable 5.2, weil die Analysten auf Opus 5.5 liefen; nach dem
+  Nutzungslimit lief sie auf Sonnet 5.5 (`xhigh`), unabhängig, in zwei Runden, und widerlegte keine Aussage. Abschnitt 6
+  des Ermittlungsprotokolls hält jede Stufe mit Grund fest. Daraus drei Befunde: Die Führung arbeitete nur im ersten Zug
+  mit `high` (oben, «Effort der Führung in jedem Zug»). Die zweite Runde der Gegenprüfung begann wieder mit
+  «Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: You've hit your Fable limit …», und das Sitzungsprotokoll nannte dazu
+  «Rückfall von Opus 5.5 auf Sonnet 5.5» mit diesem Grund, weil der vorige Versuch auf Sonnet 5.5 beendet war und der
+  Hook dann die Zuteilung nahm; seither gilt das Modell A aus «Modellwechsel: A → B», wenn es eines der Zuteilung ist
+  (in jeder Schreibweise), und das Ermittlungsprotokoll liest ältere Einträge ebenso. Und der `rapportfuehrer` und die
+  Führung lasen das Abfrageprotokoll mit `python3 -c …` und Rohdaten mit `cd … && grep …`: Diese drei Befehle brauchten
+  eine Zustimmung (im Skriptbetrieb `permission_denied`, in der Oberfläche je eine Rückfrage). Die Agentendatei des
+  `rapportfuehrer` und der Skill `ermittlung` sagen jetzt, Protokolle und Rohdaten mit Read und Grep zu lesen; eine neue
+  Erlaubnis gibt es dafür nicht.
 
 **Das Ermittlungsprotokoll hat sieben Abschnitte:** Aufträge des Sachbearbeiters, Abfragen bei externen Quellen
 (Gateway, Belege `P-…`), Abfragen über weitere Werkzeuge (Robin und von Hand Erfasstes, Belege `X-…`), Aufrufe, die
@@ -1273,7 +1437,8 @@ ausführten, Abschnitt 4 für Aufrufe ohne Nummer. Der Abschlussrapport zählt m
 `gateway/akte.py`) und nennt beide Arten mit Beleg getrennt, die Oberfläche zählt ebenso.
 
 Die geltende Zuteilung zeigt `python3 tools/pruefen.py` unter «Konfiguration», `python3 tools/modelle.py zeigen` in
-Kurzform. Selbsttests schlagen an, wenn der Kopf einer Datei nicht zur Zuteilung passt, die Gegenprüfung dasselbe
+Kurzform. Selbsttests schlagen an, wenn der Kopf einer Datei nicht zur Zuteilung passt, `effortLevel` in
+`.claude/settings.json` nicht zum Effort der Führung, die Gegenprüfung dasselbe
 Grundmodell hätte wie die Analysten oder das Projekt Mythos von sich aus zuliesse. Wie Claude Code
 Modelle ausserhalb der Liste behandelt, steht in dessen Dokumentation:
 [Modelle einschränken](https://code.claude.com/docs/en/model-config),
@@ -1569,6 +1734,7 @@ Was ihr wissen müsst:
 | Windows: `osint` verbindet nicht, Meldung nennt `${OSINT_PYTHON}` oder `python3` | Das Terminal kennt die Variable `OSINT_PYTHON` noch nicht, oder sie zeigt ins Leere | neues Terminal öffnen. Hilft das nicht: `.\setup.cmd` |
 | `/ermittlung` bricht sofort ab, Claude Code meldet, das Modell sei nicht verfügbar | Mythos 5.2 ist freigeschaltet, das Konto hat aber keinen Zugang | `./setup.sh --ohne-mythos`. Vorab prüfen: `python3 tools/pruefen.py --live` |
 | Claude Code meldet beim Start eines Analysten, er laufe auf einem anderen Modell als verlangt | Das verlangte Modell ist nicht freigeschaltet | Die Führung verlangt nach dem Plan nur freigeschaltete Modelle. Kommt es trotzdem vor, steht es im Ermittlungsprotokoll, Abschnitt 6, als Abweichung. Wer Mythos hat: `./setup.sh --mythos` |
+| Der Start eines Subagenten endet mit «This model bills usage credits, and claude.ai asks about them only for this chat's own model» | Das Modell des Subagenten rechnet Nutzungsguthaben ab, und ohne Fenster (etwa in der Oberfläche) lässt Claude Code nur das Modell der Sitzung zu | nichts: Die Führung startet den Auftrag einmal auf dem Modell der Sitzung neu. Geht das nicht (Mythos 5.2 hat kein Kürzel), fragt sie euch: Sitzung mit `/model` umstellen, oder der Auftrag kommt als Lücke in den Rapport, siehe [Modelle und Effort](#modelle-und-effort) |
 | Ein Analyst antwortet nur mit «You've hit your … limit … Switch to another model» | Das Nutzungslimit dieses Modells ist erreicht | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Trifft es die Führung selbst: «weiter» schreiben, siehe [Modelle und Effort](#modelle-und-effort) |
 | Ein Analyst antwortet nur mit «There's an issue with the selected model (…). It may not exist or you may not have access to it.» | Das Konto darf dieses Modell nicht nutzen (oder es gibt es unter diesem Namen nicht), obwohl `availableModels` es zulässt | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Dauerhaft: `python3 tools/pruefen.py --live` zeigt, welche Modelle das Konto nutzen darf; ein Modell, das es nicht darf, aus der Liste nehmen (bei Mythos: `--ohne-mythos`) |
 | `/model` lehnt ein Modell ab | Das Projekt lässt nur die Rückfallreihe zu (Fable 5.2, Opus 5.5, Sonnet 5.5, Mythos 5.2 wenn freigeschaltet) | gewollt. Weitere Modelle: `availableModels` in `~/.claude/settings.json` ergänzen |
@@ -1582,6 +1748,8 @@ Was ihr wissen müsst:
 | In der Oberfläche fragt Claude Code bei jedem Werkzeug nach, auch bei `fall_status` | Claude Code wendet die Erlaubt-Liste des Projekts nicht an: Es vertraut dem Projektordner noch nicht | Ermittlung anhalten, im Terminal im Projektordner einmal `claude` starten, die Frage nach dem Ordner mit Ja bestätigen, `/exit`, in der Oberfläche fortsetzen. Für die laufende Ermittlung: im Fenster «Erlauben und nicht mehr fragen» |
 | Der Chat nimmt eine Nachricht nicht an: «sieht nach Personendaten aus» | Die PII-Prüfung sperrt jede Rufnummer und jedes Konto, sie sieht nicht, wem die Angabe gehört | Gehört sie zur Täterseite: «Trotzdem senden». Gehört sie zu Geschädigten: den Platzhalter verwenden |
 | Die Ermittlung meldet eine Angabe im Klartext | Im Dokument steht noch eine geschützte Angabe | Unter «Akten»: Dokument wählen, «Gewählte nachbessern», auf dem lokalen Bildschirm ersetzen, wieder aufnehmen |
+| Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das ohne Angabe 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche setzt diese Frist auf 6 Stunden (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`), ausser die Variable ist in eurer Umgebung selbst mit einer Zahl gesetzt (nur Ziffern, Millisekunden). Ein Subagent, der länger als 6 Stunden nach dem letzten Zug der Führung arbeitet, wird also auch in der Oberfläche gestoppt. Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen (Millisekunden, nur Ziffern), die Oberfläche neu starten. Reichen 6 Stunden nicht: die Variable in eurer Umgebung höher setzen (0 hiesse ohne Frist) |
+| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Eine verwaiste Sitzung: Die Oberfläche konnte sie nicht mehr anhalten, und Claude Code merkt nicht, dass niemand mehr liest, mit der Frist von 6 Stunden wie mit 0 (so wie die Oberfläche es startet; im Programm gelesen, nicht gesehen). Die Sitzung arbeitet weiter, bis sie von selbst endet; ein Subagent im Hintergrund wird höchstens 6 Stunden nach dem letzten Zug der Führung gestoppt. Ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls |
 | In der Oberfläche steht «abgebrochen», «Das hat nicht geklappt» oder eine Zahl neben «Fehlerprotokoll» | Eine Ermittlung, eine Ansicht oder ein Werkzeug ist gescheitert | Seite «Fehlerprotokoll» öffnen: Der Eintrag nennt Zeit, Bereich und Wortlaut. Für eine Rückfrage: «Alles kopieren» oder «Als Datei speichern», vor dem Weitergeben durchsehen |
 | Ein Werkzeug meldet «… ist an diesem Arbeitsplatz ausgeschaltet», oder `pruefen.py` führt eine Quelle als «ausgeschaltet» | Die Quelle steht in `OSINT_QUELLEN_AUS` | Oberfläche, Seite «Quellen»: «Einschalten». Es gilt für Ermittlungen, die danach starten oder fortgesetzt werden |
 | Auf der Seite «Quellen» fehlt bei einer Quelle das Feld für den Schlüssel, es steht «aus der Umgebung des Terminals» | Der Schlüssel ist im Terminal als Umgebungsvariable gesetzt und gilt vor `.env` | Die Variable im Terminal entfernen und die Oberfläche neu starten, oder den Schlüssel dort ändern, wo er gesetzt wird |
@@ -1640,7 +1808,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 220 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 233 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2377,6 +2545,230 @@ PowerShell 7:
   Werkzeuge. Der Test ruft `plan`, `naechstes` und `zeigen` zusätzlich mit dieser Kodierung auf, auch unter Linux.
   **Gesehen** (Linux, Prüfumgebung, Kodierung cp1252 nachgestellt): ohne die Korrektur Abbruch und Test rot, mit ihr grün.
   **Nicht geprüft:** Windows selbst (dort läuft die CI).
+  *Nachtrag nach einer Probe mit dem echten Claude Code 2.1.333 (01.12.2026, siehe Paket AA):* **Gesehen** im
+  Skriptbetrieb (`claude -p`): die Hook-Ereignisse `SessionStart` (ohne `model`) und `StopFailure` (auch für einen
+  Subagenten) und das Feld `effort` in echten Hook-Eingaben (`medium` bei der Hauptsitzung auf Opus 5.5, `high` beim
+  Subagenten und bei `/ermittlung`). Eine Ermittlung mit dem echten Claude Code, die Modell und Effort mitgibt und
+  einen Rückfall nach einem Nutzungslimit ausführt, ist seit Lauf 2 am 01.12.2026 gesehen (Paket AA, Nachtrag 2), mit
+  Gegenprüfung und Rapport seit Lauf 3 am selben Tag. Lauf 3 zeigte auch, dass der Effort im Kopf des Skills `ermittlung`
+  nur für den ersten Zug der Führung gilt (Hauptsitzung: Werkzeugaufrufe 15-mal `high`, 19-mal `medium`); seither setzt
+  `.claude/settings.json` `effortLevel` (Paket AA, Nachtrag 3). **Weiter nicht gesehen:** Mythos 5.2, Windows und macOS.
+- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 01.12.2026. Sechs Selbsttests gelten dem: die
+  Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
+  Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.333 wörtlich, in Hüllen,
+  wie sie ein Fehler des Agent-Werkzeugs haben kann, und die Fehlerart allein; kein Treffer für einen Bericht mit dem Wort
+  «credits», für den Satzanfang allein und für eine lange Antwort), `tools/modelle.py naechstes … --sitzung` (Kürzel
+  vorhanden, Kopf nennt das Modell der Sitzung schon, kein Kürzel, nicht freigeschaltet, schon versucht, Effort nach den
+  Regeln, Gegenprüfung «nicht unabhängig», Befehlszeile, Skill und Doku), Sitzungs-Hook und Ermittlungsprotokoll
+  (Abbruch mit Art und Grund aus einem Fehler als Zeichenkette und als Objekt, Rückfall mit Grund und «nicht
+  unabhängig», Abschnitt 6 in Worten, ein Nutzungslimit unverändert) und `tools/graf_proben.py` (`-h` und `--help`
+  zeigen die Hilfe, eine andere Option endet mit Rückgabewert 2, und kein Ordner entsteht; bis dahin legte `--help`
+  einen Ordner dieses Namens an). Nach einer unabhängigen Prüfung kamen zwei dazu: jede Angabe zu einem Modell in jeder
+  Schreibweise (`--nach "Fable 5.2"` oder mit `[1m]` verlangte bis dahin das abgewiesene Modell noch einmal,
+  `--analysten fable` liess eine Gegenprüfung auf Fable 5.2 «unabhängig» heissen, `--versucht sonnet` liess Sonnet 5.5
+  ohne `--sitzung` ein zweites Mal zu; dazu Grund und Ausweg, wenn das Modell der Sitzung das abgewiesene selbst ist
+  oder nicht in der Zuteilung steht, Skill, README und Doku der Oberfläche), und Hook und Abschnitt 6 nach einer
+  Abweisung (ein Subagent, der gearbeitet hat und die Meldung zitiert, ist nicht «abgewiesen»; «auf dem Modell der
+  Sitzung» nur mit Beleg, sonst das belegte Modell oder «nicht belegt»; «lief» nur, wenn der Neustart lief; ein Neustart
+  nach Umstellung der Sitzung ist keine Lücke). In 37 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
+  mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall ist unverändert.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 218 von 218 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
+  (`git status` leer), Abschnitt 6 für gestellte Abweisungen als Text (Neustart auf einem anderen Modell als dem der
+  Sitzung, Neustart nach Umstellung der Sitzung), die Ausgabe von `naechstes --sitzung` für die Gegenprüfung (Fable 5.2,
+  «nicht unabhängig», auch mit `--analysten fable`), für `--nach "Fable 5.2" --sitzung fable` (kein Ersatz, die Angabe
+  zum Modell der Sitzung kann nicht stimmen) und für den `rapportfuehrer` bei einer Sitzung auf Mythos 5.2 (kein Ersatz,
+  Ausweg für den Sachbearbeiter), im Programm von Claude Code 2.1.333 die Bedingung der Abweisung (Funktion `YOl`, mit
+  der Schaltung `tengu_humming_mountain` und ohne Fork) und den Befehl `/model` für den Betrieb ohne Fenster.
+  **Nicht geprüft:** die Abweisung an einem echten Konto und in einer echten Hook-Eingabe (Wortlaut, Fehlerart und
+  Bedingung nur im Programm gelesen; in welcher Hülle der Hook den Fehler sieht, ist nicht belegt, deshalb erkennt er
+  ihn in mehreren), ob die Schaltung `tengu_humming_mountain` für dieses Konto ein ist, welches Modell Claude Code
+  während `/ermittlung` (Kopf `model: claude-mythos-5-2`) als Modell der Sitzung zählt (das des Skills oder das der
+  Sitzung), welche Modelle ausser Fable die Liste des Anbieters führt, ob eine Nachricht «/model …» in der Oberfläche
+  die Sitzung umstellt, eine Ermittlung mit dem echten Claude Code, die diesen Rückfall ausführt, Windows und macOS
+  (dort laufen die Selbsttests in der CI).
+  *Nachtrag nach einer Probe mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, Skriptbetrieb mit
+  `claude -p`, erfundener Fall bzw. kein Fall, keine Abfrage nach aussen; in diesem Konto war Fable 5.2 am
+  Nutzungslimit).* Lauf 1: `/ermittlung` mit der Hauptsitzung auf dem Modell des Projekts. Der erste Zug endete sofort
+  mit «You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model to continue.» (Antwort mit dem
+  Modell `<synthetic>`, Fehler `rate_limit`). Ein Minimaltest: Hauptsitzung auf Opus 5.5 (`--model opus`), ein Aufruf
+  des Agent-Werkzeugs für den `infrastruktur-analyst` mit `model: "fable"`. Er endete mit dem Fehler «Agent terminated
+  early due to an API error: You've hit your Fable limit · … (error type rate_limit, HTTP 429, request id …, model sent
+  to the API: claude-fable-5-2)». **Gesehen:** `SessionStart` und `StopFailure` kommen im Betrieb an, `SessionStart`
+  ohne `model`; das Agent-Werkzeug schickt das verlangte Modell an die API (`fable` ergab `claude-fable-5-2`); der
+  Abbruch am Nutzungslimit erreicht die Führung als Fehler des Werkzeugs. Daraus vier Korrekturen: Der Sitzungs-Hook
+  hielt beim `StopFailure` des Subagenten das Modell der Hauptsitzung fest (Opus 5.5, an die API ging Fable 5.2); jetzt
+  nur ein Modell aus dessen eigenem Verlauf, und ältere Einträge dieser Art zählen im Ermittlungsprotokoll nicht. Das
+  Modell aus «model sent to the API» steht beim Auftrag und in Abschnitt 6 als «verwendet» mit diesem Beleg, der
+  Abbruch gehört zum Auftrag (auch über das `StopFailure` des Subagenten), und Abschnitt 5 nennt ihn «Zug des
+  Subagenten abgebrochen». Ohne Modell beim Start zeigte Abschnitt 6 «–» und «nicht belegt», obwohl die Meldung
+  «your Fable limit» nennt; jetzt stehen dort «verlangt: Fable 5.2 (Einstellung des Projekts)» und «laut Meldung:
+  Fable», beide nie «verwendet» und nie Grundlage von «abgeleitet» (belegt Claude Code ein anderes Modell, gilt der
+  Beleg). Skill `ermittlung` (Ziff. 3) und `CLAUDE.md` nennen den Fehler des Werkzeugs und die Abweisung wegen
+  Nutzungsguthaben. Zwei neue Selbsttests gelten dem, gebaut aus den Einträgen dieser Probe (Werte wörtlich), und
+  einer von Paket AA prüft jetzt auch `CLAUDE.md`. In 30 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
+  mindestens einen dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 220 von 220 Selbsttests bestanden, der Musterfall nach dem
+  Neubau bytegleich (`git status` leer). **Nicht gesehen:** die Abweisung «This model bills usage credits …» an einem
+  echten Konto (in diesem Konto kam stattdessen das Nutzungslimit: Claude Code startete den Subagenten auf Fable 5.2,
+  obwohl die Sitzung auf Opus 5.5 lief; ob die Schaltung `tengu_humming_mountain` aus war oder eine andere Bedingung
+  fehlte, zeigt der Lauf nicht), Mythos 5.2, Windows und macOS. Einen Rückfall über mehrere Stufen in einer ganzen
+  Ermittlung zeigte danach Lauf 2 mit der Hauptsitzung auf Opus 5.5 (Nachtrag 2, unten).
+  *Nachgebessert nach einer unabhängigen Prüfung des Nachtrags (01.12.2026):* Fünf Mängel waren gemeldet, jeder ist am
+  Code und an den Belegen der Probe nachgeprüft, alle stimmten. Der Sitzungs-Hook hielt seit Paket Z beim abgebrochenen
+  Zug der Hauptsitzung das Modell der letzten echten Antwort im Verlauf fest (die Meldung selbst trägt `<synthetic>`),
+  nach einem Wechsel mit `/model` also das alte: Abschnitt 6 schrieb dann «Zug abgebrochen, Nutzungslimit erreicht auf
+  Opus 5.5: You've hit your Fable limit …» und leitete danach wieder Opus 5.5 ab, obwohl der Wechsel Fable 5.2 belegt.
+  Jetzt steht beim Abbruch kein Modell, und ältere Einträge dieser Art zählen nicht. Nach einem solchen Abbruch hiess es
+  in Abschnitt 6 stets, die Sitzung arbeite mit der nächsten Eingabe auf ihrem eigenen Modell weiter, auch für Lauf 1,
+  wo genau dieses am Limit war. Jetzt sagt der Abschnitt, wenn die Meldung die Familie des Modells der Sitzung nennt
+  (eingestellt beim Start oder mit `/model`, sonst die Einstellung des Projekts, wenn nichts anderes belegt ist), dass es
+  selbst am Limit ist und es erst nach `/model` weitergeht; lässt sich das nicht entscheiden, sagt er auch das. «Laut
+  Meldung» steht nur noch beim Abbruch, nicht mehr in der Spalte «Modell verwendet». README und `docs/OBERFLAECHE.md`
+  sagen genau, dass nur der Sitzungs-Hook beim Start kein Modell bekommt; die Ausgabe von Claude Code nennt es (`init`).
+  Wortlaut und Bedingung der Abweisung stammen aus dem Programm 2.1.333: Auf dem Prüfrechner gab es am 01.12.2026 nur
+  dieses, und die Probe meldet dieselbe Version; bis dahin stand 2.1.332 da. Ein neuer Selbsttest gilt dem, zwei sind
+  erweitert, und einer von Paket Z prüft jetzt das berichtigte Verhalten (er verlangte beim Abbruch der Hauptsitzung das
+  Modell der letzten Antwort). In 18 Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen
+  dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 221 von 221 Selbsttests bestanden, der Musterfall nach dem Neubau
+  bytegleich (`git status` leer); im Programm von Claude Code 2.1.333 (dem einzigen auf dem Prüfrechner) der Wortlaut
+  der Abweisung, die Fehlerart, die Funktion `YOl` mit der Schaltung `tengu_humming_mountain` und `/model` mit
+  `supportsNonInteractive`. **Nicht gesehen:** wie Claude Code nach einem Wechsel mit `/model` und einem zweiten
+  Abbruch weiterarbeitet (nachgespielt an Hook-Eingaben, nicht an einem echten Lauf).
+  *Nachtrag 2 nach Lauf 2 mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, Skriptbetrieb wie in der
+  Oberfläche, Hauptsitzung auf Opus 5.5, erfundener Fall).* **Gesehen** in Verlauf, Fehlerkanal, Sitzungsprotokoll und
+  Ermittlungsprotokoll des Laufs: der Rückfall über zwei Stufen (Mythos 5.2 nicht freigeschaltet, dann Fable 5.2 am
+  Nutzungslimit) bei beiden Analysten und über eine Stufe (Fable 5.2 am Nutzungslimit) beim `rapportfuehrer`, dessen
+  Zuteilung Fable 5.2 ist, mit der ersten Zeile jedes Neustarts und jeder Stufe in Abschnitt 6; das selbsttätige
+  Verschieben des `rapportfuehrer` in den Hintergrund nach etwa zwei Minuten; sein
+  Stopp zehn Minuten nach dem letzten Zug der Führung, mitten in der Arbeit, ohne Spur im Sitzungsprotokoll (Abschnitt
+  6: «ohne Ende im Protokoll»). Einzelheiten unter «Modelle und Effort», «Was Claude Code dazu kann». Daraus drei
+  Korrekturen. Die Oberfläche setzte `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in der Umgebung jeder Sitzung (seit
+  Entscheid 14 sind es 6 Stunden, siehe unten); ein eigener Wert des Sachbearbeiters bleibt, wenn er aus Ziffern besteht. Sie liest die Meldungen von Claude Code zu Aufträgen (`task_started`, `task_updated`,
+  `task_notification`): Ein gestoppter oder abgebrochener Auftrag steht im Chat in Worten und bei «Wer arbeitet woran»,
+  ein Auftrag im Hintergrund heisst «arbeitet im Hintergrund weiter» statt «hat seinen Auftrag abgeschlossen» (so stand
+  es bis dahin, auch beim `rapportfuehrer` zehn Minuten vor seinem Stopp), und ein Fehler des Aufrufs heisst nicht mehr
+  «abgeschlossen». Einen Stopp hält die Oberfläche im Sitzungsprotokoll fest, mit der Kennung des Auftrags: Abschnitt 6
+  nennt ihn «■ gestoppt», Abschnitt 5 «Oberfläche: Auftrag gestoppt», durch «Claude Code». Und `tools/modelle.py plan
+  --aufgabe <Aufgabe>` gibt nur den Eintrag einer Aufgabe aus; der Skill `ermittlung` nennt diesen Aufruf für die
+  Gegenprüfung (in Lauf 2 holte die Führung den Eintrag mit einer Pipe in `python3 -c`, und dieser Teil des Befehls
+  brauchte eine Zustimmung, in der Oberfläche wäre das eine Rückfrage; dieselbe Pipe in `grep` danach nicht). Zwei
+  neue Selbsttests gelten dem, gebaut aus den Werten des Laufs (wörtlich), zwei bestehende sind erweitert (die
+  Umgebung beim Start, `plan --aufgabe`). In 18
+  Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte
+  Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der Musterfall nach dem Neubau
+  bytegleich (`git status` leer); im Programm von Claude Code 2.1.333 `era()`, `n9n=600000`, die Bedingung `V>0` vor
+  dem Stopp und die Meldung am Fehlerkanal. Eine zweite Meldung dort («Nothing reads the output any more; stopping
+  background tasks») gilt, wenn niemand die Ausgabe mehr liest; auch sie hängt an der Frist (`IGs()`, nur bei
+  `era()>0`). **Nicht gesehen:** eine Sitzung mit
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` am echten Claude Code (dass sie dann wartet, ist im Programm gelesen); wie
+  die Oberfläche einen Stopp im echten Betrieb liest (nachgespielt mit den Ereignissen des Laufs); Mythos 5.2, Windows
+  und macOS. Gegenprüfung und Rapport in einem echten Lauf zeigte danach Lauf 3 (Nachtrag 3, unten).
+  *Nachgebessert nach einer Prüfung von Nachtrag 2 (01.12.2026):* Vier Mängel waren gemeldet, jeder ist am Programm
+  2.1.333 und an den Belegen von Lauf 2 nachgeprüft, alle stimmten. Hier stand, die Meldung «Nothing reads the output any
+  more» hänge nicht an der Frist. Laut Programm hängt sie daran (`function IGs(){return era()>0&&…}`), und mit 0
+  erkennt Claude Code einen verschwundenen Leser nicht mehr: Endet der Server der Oberfläche ohne geordnetes Ende, bleibt
+  eine verwaiste Sitzung (Folge unter «Was Claude Code dazu kann», Störungstabelle; deshalb Entscheid 14, siehe unten;
+  dass die Erkennung in der Oberfläche mit jedem Wert aus ist, steht dort ebenfalls). Hier und in
+  `docs/OBERFLAECHE.md` stand der Rückfall über zwei Stufen auch für den `rapportfuehrer`; er hatte eine (Abschnitt 6
+  von Lauf 2, sein erster Aufruf ohne Modell und ohne Zeile «Modellwechsel:»). Ein eigener Wert der Frist, den Claude Code
+  nicht lesen kann (etwa «-1» oder «unendlich»), blieb stehen, und Claude Code nahm wieder seine 10 Minuten; jetzt gilt
+  ein eigener Wert nur aus Ziffern, sonst setzte die Oberfläche 0 (seit Entscheid 14 6 Stunden). Und der Skill `ermittlung` begründete den Verzicht auf
+  die Pipe zu weit: Abgewiesen wurde in Lauf 2 nur der Teil mit `python3 -c` (`subcommandResults`), die Pipe in `grep`
+  lief ohne Rückfrage. Kein neuer Selbsttest: drei bestehende sind erweitert (die Umgebung der Sitzung mit Werten, die
+  Claude Code verwirft, und die Doku dazu; die Doku des Rückfalls in Lauf 2; der Skill). In 11 Gegenproben war je eine
+  Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der Musterfall nach dem Neubau
+  bytegleich; im Programm von Claude Code 2.1.333 `IGs()`, die Abfrage des Lesers und `hostGoneAt` nur über `IGs()`,
+  der Leser der Zahl (`NM=N.int({min:0})`, `parseInt`); in den Belegen von Lauf 2 Abschnitt 6 mit einer Stufe beim
+  `rapportfuehrer`, die Abweisung nur von `python3 -c` und nach dem Ende eines Auftrags im Hintergrund einen neuen Zug
+  der Führung. **Nicht gesehen:** eine verwaiste Sitzung nach einem Absturz der Oberfläche (nur im Programm gelesen).
+  *Entscheid 14 umgesetzt (01.12.2026):* Die Oberfläche setzt die Frist nicht mehr auf 0, sondern auf 6 Stunden
+  (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`, im Code `HINTERGRUND_STANDARD`). Begründet war das so: Mit 0
+  schaltet Claude Code auch die Erkennung eines verschwundenen Lesers ab (`IGs()` verlangt `era()>0`); stürzte der Server
+  der Oberfläche ab, liefe die Ermittlung unbeobachtet weiter, und jede Rückfrage würde abgelehnt. Für die Oberfläche
+  trägt der Grund nicht, die Erkennung ist bei ihr mit jedem Wert aus (nächster Absatz). Was die 6 Stunden bewirken:
+  Einen Subagenten stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung statt nach 10 Minuten (mit 0
+  nie). Ein eigener Wert des Sachbearbeiters aus Ziffern bleibt, auch 0. Kein
+  neuer Selbsttest: zwei bestehende sind erweitert (die Umgebung der Sitzung mit dem neuen Wert, eigenem 0 und der Stelle
+  im Programm, dazu die Doku; die Umgebung, die beim Programm ankommt, das Claude Code spielt). In 11 Gegenproben war je
+  eine Korrektur zurückgenommen (darunter 0 statt 6 Stunden): Jede machte mindestens einen dieser Tests rot, der
+  unveränderte Stand blieb grün. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 223 von 223 Selbsttests bestanden, der
+  Musterfall nach dem Neubau bytegleich; im Programm von Claude Code 2.1.333 (`grep -a`) `IGs()`, `hostGoneAt:_n` mit
+  `_n=…IGs()?kKa():null`, `kKa()` als `getReaderGoneAt()`, in `park()` `re=this.hostGoneAt()` neben der Frist `z=…` und
+  die Abfrage des Lesers (`probeHost()`) über `IGs()`. **Nicht gesehen:** eine Sitzung
+  mit der Frist von 6 Stunden am echten Claude Code und eine verwaiste Sitzung (beides nur im Programm gelesen).
+  *Nachgebessert nach der Prüfung von Entscheid 14 (01.12.2026):* Gemeldet war, dass der Grund des Entscheids für die
+  Oberfläche nicht gilt; nachgeprüft am Programm 2.1.333 (`grep -a`), es stimmt. Hier, unter «Was Claude Code dazu kann»,
+  in der Störungstabelle, in `docs/OBERFLAECHE.md` und im Kommentar in `tools/ui/sitzung.py` stand, mit den 6 Stunden
+  bleibe die Erkennung des fehlenden Lesers an und warte nicht auf die Frist. Das gilt nur für eine Sitzung mit
+  fortlaufender Eingabe oder `--sdk-url`: Der Leser kommt aus `lo=!wF()&&!(n instanceof cx),_n=()=>lo&&…`, `wF()` ist
+  `singleShotPrintSession()`, und das ist bei einem Auftrag als Argument ohne `--sdk-url` wahr
+  (`function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`). Die Oberfläche startet so, für sie ist die Erkennung
+  also mit jedem Wert aus. Jetzt steht das überall; der Wert bleibt 6 Stunden, bis der Eigentümer Entscheid 14 mit diesem
+  Befund neu fasst. Kein neuer Selbsttest: zwei bestehende sind erweitert («Aufträge im Hintergrund»: die Stellen `lo=…`,
+  `wF()`, `nnr` und der Aufruf beim Start im Kommentar wörtlich, der Startbefehl ohne `--input-format` und `--sdk-url`,
+  Doku und Störungstabelle versprechen keine Erkennung des Lesers; «Bedienung, Ermittlung und Chat»: der Startbefehl,
+  der beim Programm ankommt, das Claude Code spielt). In 16 Gegenproben war je eine Korrektur zurückgenommen (darunter
+  der Start mit `--input-format stream-json` und 0 statt 6 Stunden): Jede machte mindestens einen dieser Tests rot,
+  eine erst, nachdem der Test jede Fassung des Satzes zum eigenen Wert 0 prüfte; der unveränderte Stand blieb grün.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung):
+  223 von 223 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich; im Programm von Claude Code 2.1.333
+  (`grep -a`) `lo=!wF()&&!(n instanceof cx)`, `function wF(){return n().host.launchOptions.singleShotPrintSession()}`,
+  `nnr` und seine beiden Aufrufe (nach dem Lesen des Auftrags und in `runHeadless` vor der Schleife),
+  `probeHost:Xm(mc,lo&&…)`, der Abbruch
+  bei EPIPE nur interaktiv (`if(!Cl())return`) und die Prüfung auf Verwaisung nur mit Terminal an der Eingabe
+  (`armOrphanCheck`). **Nicht gesehen:** eine verwaiste Sitzung am echten Claude Code (nur im Programm gelesen).
+  *Nachtrag 3 nach Lauf 3 mit dem echten Claude Code 2.1.333 (01.12.2026, Linux, Prüfumgebung, erfundener Fall,
+  Hauptsitzung auf Opus 5.5, Befehl und Frist wie in der Oberfläche).* **Gesehen** in Verlauf, Sitzungsprotokoll und
+  Ermittlungsprotokoll des Laufs: eine ganze Ermittlung in rund 49 Minuten, mit Gegenprüfung, Abschlussrapport und
+  Ermittlungsprotokoll; der Rückfall über zwei Stufen bei beiden Analysten und über eine beim `rapportfuehrer`; die
+  Gegenprüfung auf Fable 5.2 nach dem Plan, dann am Nutzungslimit auf Sonnet 5.5, unabhängig, zwei Runden, keine Aussage
+  widerlegt; der `rapportfuehrer` im Hintergrund nicht gestoppt, obwohl er sich erst etwa zwölf Minuten nach dem Ende
+  des Zugs der Führung fertig meldete (die Frist von 6 Stunden aus Nachtrag 2 im echten Lauf). Einzelheiten unter «Was
+  Claude Code dazu kann». Daraus drei Korrekturen. `.claude/settings.json` setzt `"effortLevel": "high"`, den Effort der
+  Führung aus der Zuteilung: Ohne die Einstellung arbeitete die Führung nur im ersten Zug mit `high`, in jedem späteren mit
+  `medium` (Sitzungsprotokoll: Werkzeugaufrufe der Hauptsitzung 15-mal `high`, 19-mal `medium`, Ende eines Zugs 1-mal
+  `high`, 8-mal `medium`; Abschnitt 6 zeigt weiter «high, medium», wie es belegt ist). Die Prüfung der Zuteilung
+  (`tools/modelle.py`, Selbsttest, `tools/pruefen.py`, Einrichtung) meldet eine Abweichung, `tools/modelle.py zeigen`
+  nennt den Wert, `tools/pruefen.py` ein eigenes `effortLevel` in `.claude/settings.local.json`. Eine Effort-Probe am
+  selben Tag (fünf kurze Aufrufe der Hauptsitzung auf Opus 5.5) ergab laut Beschreibung der Probe ohne Angabe `medium`, mit
+  `--effort high`, `CLAUDE_CODE_EFFORT_LEVEL=high`, `effortLevel` lokal oder im Projekt je `high` (die Sitzungsprotokolle
+  der Probe liegen nicht bei den Belegen; Verlauf und Fehlerkanal der Aufrufe nennen keinen Effort). Der Sitzungs-Hook nimmt
+  beim Rückfall das Modell A aus «Modellwechsel: A → B» als «von», wenn das Protokoll keinen Abbruch eines vorigen
+  Versuchs belegt und A ein Modell der Zuteilung ist (jede Schreibweise); bis dahin nannte er die Zuteilung, und die
+  zweite Gegenprüfung hiess «Rückfall von Opus 5.5 auf Sonnet 5.5. Grund: You've hit your Fable limit …». Das
+  Ermittlungsprotokoll liest ältere Einträge nach derselben Regel. Die Agentendatei des `rapportfuehrer` und der Skill
+  `ermittlung` sagen, Protokolle und Rohdaten mit Read und Grep zu lesen, nicht mit `python3 -c …` oder
+  `cd … && grep …` (drei solche Befehle brauchten in Lauf 3 eine Zustimmung); eine neue Erlaubnis gibt es nicht. Zwei
+  neue Selbsttests gelten dem, gebaut aus den Werten des Laufs (wörtlich), einer ist erweitert (das normale Beenden der
+  Oberfläche). In 22 Gegenproben war je eine Korrektur zurückgenommen: Jede machte mindestens einen dieser Tests rot, eine
+  erst, nachdem der Test einen Fall dazubekam (die Zeile nennt ein Modell, das weder Zuteilung noch abgebrochen ist); der
+  unveränderte Stand blieb grün. Der Musterfall ist unverändert. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 225 von
+  225 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich (`git status` leer); in den Belegen von Lauf 3 die
+  Zählungen des Effort, die drei Aufträge an den `gegenpruefer` mit ihrer ersten Zeile, Abschnitt 6 mit «high, medium»
+  und «Rückfall von Opus 5.5 auf Sonnet 5.5», die drei Abweisungen (`permission_denied`) und die Zeitstempel des
+  `rapportfuehrer`; im Code der Oberfläche das normale Beenden (gelesen, nicht ausgeführt).
+  **Nicht gesehen:** `effortLevel` in einer ganzen Ermittlung (erprobt nur an den kurzen Aufrufen der Effort-Probe, deren
+  Werte nur in ihrer Beschreibung stehen); welcher Wert gilt, wenn `CLAUDE_CODE_EFFORT_LEVEL` und `effortLevel`
+  verschieden sind; Mythos 5.2, Windows und macOS.
+  *Nachgebessert nach der Prüfung von Nachtrag 3 (01.12.2026):* Vier Mängel waren gemeldet, jeder ist nachgeprüft und
+  stimmt. Das normale Beenden der Oberfläche war nur mit Signalen beschrieben. Unter Windows sind `Popen.terminate()` und
+  `kill()` dasselbe, TerminateProcess (in der Standardbibliothek gelesen, Zweig für Windows: `kill = terminate`): Claude
+  Code endet dort sofort, ohne SIGTERM und ohne die 15 Sekunden. Hier, in `docs/OBERFLAECHE.md` und im Kopf von
+  `tools/ui/sitzung.py` steht das jetzt je Plattform; SIGTERM an den Server nennt die Doku nur noch für Linux und macOS
+  (unter Windows nicht geprüft). Die Werte der Effort-Probe hiessen hier «laut Sitzungsprotokoll»; bei den Belegen liegen
+  aber nur Verlauf und Fehlerkanal der Aufrufe, und die nennen keinen Effort: Jetzt steht «laut Beschreibung der Probe».
+  In `CLAUDE.md` endete eine Zeile mitten im Satz; der Absatz ist neu umbrochen, am Text ändert sich nichts. Ein
+  weiterer Mangel betraf nur den Text des Pull Requests (Entscheid 15). Kein neuer Selbsttest; zwei bestehende sind erweitert
+  («Aufträge im Hintergrund»: die Standardbibliothek und der Satz je Plattform in README, Doku und Kopf des Moduls;
+  «Modelle an Lauf 3»: die Herkunft der Werte der Effort-Probe und der Absatz in `CLAUDE.md` ohne Umbruch mitten im
+  Satz). In 11 Gegenproben war je eine Korrektur zurückgenommen: Jede machte einen dieser Tests rot, der unveränderte
+  Stand blieb grün. Der Musterfall ist unverändert. **Gesehen** (01.12.2026, Linux, Prüfumgebung): 225 von 225
+  Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich (`git status` leer); in den Belegen der Effort-Probe
+  kein Wert des Effort, nur `"per_turn_effort_active":true`. **Nicht gesehen:** das Anhalten unter Windows (nur im
+  Code und in der Standardbibliothek gelesen).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

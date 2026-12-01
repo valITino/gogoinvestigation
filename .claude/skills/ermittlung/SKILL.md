@@ -36,6 +36,8 @@ aus oder lehnt der Sachbearbeiter ab, frag nicht noch einmal: Triff eine vertret
 Antwort und im Rapport als Annahme, und fahre fort. In einer Frage steht nie eine geschützte Angabe.
 
 Unter Windows heisst der Interpreter `python` statt `python3`. Die Befehle unten gelten sonst unverändert.
+Protokolle, Rohdaten und Arbeitsstand liest du mit Read und Grep, nie mit einem Shell-Befehl wie `python3 -c …`: Er braucht
+eine Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.
 
 ## Modelle und Effort
 
@@ -56,7 +58,10 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
    Auftrags, unverändert: So steht der Grund des Wechsels im Sitzungsprotokoll.
 3. **Abbruch: Nutzungslimit erreicht oder Modell nicht verfügbar.** Antwortet ein Subagent nur mit einer Meldung von Claude Code
    wie «You've hit your … limit … Switch to another model», «You're out of usage credits» oder «There's an issue with the
-   selected model (…). It may not exist or you may not have access to it.», hat er seinen Auftrag nicht erledigt. Dann führst du aus:
+   selected model (…). It may not exist or you may not have access to it.», hat er seinen Auftrag nicht erledigt. Dasselbe
+   gilt, wenn der Aufruf des Agent-Werkzeugs mit einem Fehler endet, der eine solche Meldung enthält, etwa «Agent terminated
+   early due to an API error: You've hit your Fable limit · … (error type rate_limit, HTTP 429, …, model sent to the API:
+   claude-fable-5-2)». Das Modell des abgebrochenen Laufs ist dann das aus «model sent to the API». Dann führst du aus:
    `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell des abgebrochenen Laufs> [--versucht <frühere Modelle>]`.
    Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** neu, mit `model` aus `agent_model` und `effort` aus
    `agent_effort`, und schreibst als erste Zeile des Auftrags:
@@ -66,16 +71,40 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
    Protokoll, und das Gateway beantwortet dieselbe Abfrage eine Zeit lang aus dem Fall-Cache. Eine Befundmeldung, die vor dem
    Abbruch abgelegt war, übernimmst du.
 4. **Gegenprüfung.** Bevor du den `gegenpruefer` startest, holst du sein Modell mit
-   `python3 tools/modelle.py plan --analysten <Modelle, auf denen die Analysten gearbeitet haben>`. Weicht es von der Zuteilung
-   ab (etwa Fable 5.2, weil die Analysten auf Opus 5.5 liefen), nennt der Plan dazu eine `wechsel_zeile` mit dem Grund
+   `python3 tools/modelle.py plan --aufgabe gegenpruefer --analysten <Modelle, auf denen die Analysten gearbeitet haben>`.
+   Das gibt nur seinen Eintrag aus. Filtere die Ausgabe nicht mit einer Pipe: Ein Filter mit `python3 -c` braucht eine
+   Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter. Weicht sein Modell
+   von der Zuteilung ab (etwa Fable 5.2, weil die Analysten auf Opus 5.5 liefen), nennt der Eintrag dazu eine `wechsel_zeile` mit dem Grund
    «gleiches Grundmodell wie die Analysten»: Sie ist die erste Zeile seines Auftrags. Nennt sein Eintrag `"unabhaengig": false`,
    steht kein Modell mit anderem Grundmodell bereit, und die Gegenprüfung ist nicht unabhängig: Das sagst du in der Übergabe.
 5. **Trifft das Limit dich selbst**, endet dein Zug mit der Meldung von Claude Code. Der Sachbearbeiter schreibt dann «weiter»
    (nicht noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter, und du fährst nach
    Phase 0, Ziff. 6 dort fort, wo die Arbeit liegt. Ist auch dieses Modell erschöpft, wählt er mit `/model` das nächste der Reihe.
+6. **Start abgewiesen wegen Nutzungsguthaben.** Endet der Aufruf des Agent-Werkzeugs mit «This model bills usage credits, and
+   claude.ai asks about them only for this chat's own model. …», hat Claude Code den Subagenten gar nicht gestartet: Sein Modell
+   rechnet Nutzungsguthaben ab und ist nicht das Modell der Sitzung, und ohne Fenster für die Rückfrage (etwa in der Oberfläche)
+   lässt Claude Code nur das Modell der Sitzung zu. Das ist kein Nutzungslimit: Ziff. 3 gilt hier nicht. Du führst aus:
+   `python3 tools/modelle.py naechstes <Aufgabe> --nach <abgewiesenes Modell> --sitzung <Modell der Sitzung> [--versucht <frühere Modelle>]`
+   (für den `gegenpruefer` dazu `--analysten` wie in Ziff. 4). Das Modell der Sitzung ist das, auf dem du gerade arbeitest:
+   Claude Code nennt dir seine Kennung (etwa `claude-fable-5-2`).
+   - Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** einmal neu, mit `model` aus `agent_model` (ist es `null`,
+     ohne `model`: Dann nennt schon der Kopf der Agentendatei das Modell der Sitzung) und `effort` aus `agent_effort`. Die
+     erste Zeile des Auftrags ist die `wechsel_zeile`, unverändert. Nennt die Ausgabe `"unabhaengig": false`, ist die
+     Gegenprüfung nicht unabhängig: Das sagst du in der Übergabe.
+   - Nennt die Ausgabe kein Modell (`"modell": null`, etwa weil Mythos 5.2 kein Kürzel hat oder das Modell der Sitzung schon
+     versucht ist), verlangst du kein anderes Modell. Du fragst den Sachbearbeiter (eine Frage, wie oben) mit dem Text aus
+     `ausweg`: Stellt er die Sitzung mit `/model` auf das abgewiesene Modell um, startest du den Auftrag einmal neu wie zuvor.
+     Sonst, oder ohne Antwort, kommt der Auftrag als Lücke in den Rapport, mit dem `grund` aus der Ausgabe.
+   - Jede Stufe einmal: Wird auch der Neustart wegen Nutzungsguthaben abgewiesen, führst du diese Ziff. 6 noch einmal aus,
+     mit `--nach <Modell des Neustarts>`, `--sitzung` wie zuvor und dem zuerst abgewiesenen Modell unter `--versucht`: Die
+     Ausgabe nennt dann kein Modell, sondern den `ausweg` (die Angabe zum Modell der Sitzung stimmt nicht). Bricht der
+     Neustart dagegen ab (Nutzungslimit, Modell nicht verfügbar), gilt für ihn Ziff. 3 mit `--versucht`, und das Modell der
+     Sitzung steht dann unter `--versucht`. Die Zuteilung (Modelle und Effort in `.claude/modelle.json`) bleibt, wie sie
+     ist: Der Rückfall gilt nur für diesen einen Auftrag.
 
 Das Sitzungsprotokoll hält zu jedem Auftrag fest, welches Modell und welcher Effort verlangt waren, womit der Subagent laut
-Claude Code tatsächlich gearbeitet hat, und jeden Wechsel mit Grund. Dafür tust du nichts ausser den Schritten oben.
+Claude Code tatsächlich gearbeitet hat (nach einem Abbruch: welches Modell an die API ging), und jeden Wechsel mit Grund.
+Dafür tust du nichts ausser den Schritten oben.
 
 ## Phase 0: Fall bereitstellen
 
@@ -184,7 +213,8 @@ Zeige dem Sachbearbeiter den Plan in höchstens zehn Zeilen und fahre fort.
 ## Phase 3: Ermitteln
 
 Starte die Analysten gleichzeitig, jeden mit `effort` und, wo der Plan es nennt, `model` (siehe «Modelle und Effort»).
-Bricht einer wegen eines Nutzungslimits ab, startest du seinen Auftrag nach Ziff. 3 dort neu. Jeder Auftrag ist in sich
+Bricht einer wegen eines Nutzungslimits ab, startest du seinen Auftrag nach Ziff. 3 dort neu. Weist Claude Code den Start wegen
+Nutzungsguthaben ab, gilt Ziff. 6. Jeder Auftrag ist in sich
 vollständig, denn der Analyst kennt dein Gespräch nicht:
 
 ```
@@ -264,7 +294,8 @@ unveränderte behalten ihr Urteil. Lücken, die inzwischen geschlossen sind, ber
 
 ## Phase 7: Gegenprüfung
 
-Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4. Sein Auftrag besteht nur aus der
+Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4 (nach einer Abweisung wegen
+Nutzungsguthaben Ziff. 6). Sein Auftrag besteht nur aus der
 Fall-ID (davor die Zeile `Modellwechsel: …`, wenn der Plan eine `wechsel_zeile` nennt oder er nach einem Abbruch neu startet). Er bekommt bewusst keine
 Zusammenfassung von dir, damit er unvoreingenommen prüft. Er liefert je Befund ein Urteil.
 

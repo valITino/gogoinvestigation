@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Modell und Effort je Aufgabe der Ermittlung: Zuteilung, Plan und Rückfall.
 
-    python3 tools/modelle.py plan [--analysten M,M]
+    python3 tools/modelle.py plan [--analysten M,M] [--aufgabe <Aufgabe>]
         Plan für alle Aufgaben, als JSON: welches Modell und welcher Effort, und was die Führung beim Start eines
         Subagenten mitgibt (agent_model, agent_effort, bei einem Wechsel wechsel_zeile). Ein Modell, das an diesem
         Arbeitsplatz nicht freigeschaltet ist oder sich im Aufruf nicht angeben lässt, wird übersprungen und mit Grund genannt.
+        Mit --aufgabe nur der Eintrag dieser Aufgabe (etwa gegenpruefer), ohne Pipe und Filter: In Lauf 2 der Probe vom
+        01.12.2026 holte die Führung ihn mit «plan … | python3 -c …», und der Teil «python3 -c …» brauchte eine
+        Zustimmung, in der Oberfläche eine Rückfrage an den Sachbearbeiter.
     python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
         Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.
         Jede Stufe wird höchstens einmal versucht. Ohne weiteres Modell: "modell": null.
+    python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> --sitzung <Modell der Sitzung> [--versucht M,M] [--analysten M,M]
+        Nach der Abweisung «This model bills usage credits …» (Abbruchart «guthaben»): derselbe Auftrag einmal auf dem Modell der
+        Sitzung, als JSON mit agent_model, agent_effort, grund und wechsel_zeile. Hat das Modell der Sitzung kein Kürzel oder ist
+        es schon versucht: "modell": null und unter "ausweg", was der Sachbearbeiter tun kann.
     python3 tools/modelle.py zeigen
-        Die Zuteilung in Worten.
+        Die Zuteilung in Worten, dazu der Effort der Führung in jedem Zug (effortLevel in .claude/settings.json).
 
 Die Zuteilung steht an einer Stelle: .claude/modelle.json. Der Kopf der Skills und Agenten (model:, effort:) stimmt damit
 überein, das prüft ein Selbsttest. Die Rückfallreihe ist Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5.
@@ -24,6 +31,19 @@ Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundst
   - Steht ein Modell nicht in availableModels, nimmt Claude Code ein anderes und zeigt das nur kurz am Bildschirm an
     («Model … is restricted by your organization's settings. Using … instead.»), ohne den Auftrag anzuhalten. Deshalb fragt
     die Führung vorher diesen Plan ab und verlangt nur freigeschaltete Modelle.
+  - Rechnet das Modell eines Subagenten Nutzungsguthaben ab und ist es nicht das Modell der Sitzung, fragt Claude Code bei
+    einem claude.ai-Konto nach. Ohne Fenster für die Rückfrage (etwa in der Oberfläche) weist es den Start ab: «This model
+    bills usage credits, and claude.ai asks about them only for this chat's own model. …» (Fehlerart
+    subagent_model_bills_credits_unasked). Deshalb startet die Führung den Auftrag einmal auf dem Modell der Sitzung neu.
+  - Gesehen am 01.12.2026 mit dem echten Claude Code 2.1.333 (Skriptbetrieb): Endet ein Subagent an einem Fehler der
+    Schnittstelle (etwa am Nutzungslimit), endet der Aufruf des Agent-Werkzeugs mit dem Fehler «Agent terminated early due
+    to an API error: … (error type rate_limit, HTTP 429, request id …, model sent to the API: claude-fable-5-2)». Das Modell
+    darin ist der Beleg, womit der Subagent bis zum Abbruch lief (gesendet_aus_fehler). Die Abweisung wegen
+    Nutzungsguthaben kam in diesem Konto nicht: Claude Code startete den Subagenten auf Fable 5.2, die Sitzung lief auf Opus 5.5.
+  - Gesehen am 01.12.2026 in Lauf 3 mit dem echten Claude Code 2.1.333: Der Effort im Kopf des Skills ermittlung (effort: high)
+    gilt nur für den Zug, in dem /ermittlung aufgerufen wird. Jeder spätere Zug der Führung (geweckt von der Meldung eines
+    Subagenten) lief mit dem Standard von Claude Code (medium). Deshalb setzt die Einstellung des Projekts (.claude/settings.json)
+    effortLevel auf den Effort der Führung aus der Zuteilung; abweichungen prüft das (EFFORT_EINSTELLUNG).
 
 Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
 """
@@ -57,12 +77,42 @@ LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage 
 # Programm 2.1.332 gelesen am 30.11.2026: «There's an issue with the selected model (…). It may not exist or you may not have access
 # to it.» und, bei Bedrock, Vertex oder Foundry, «The model … is not available on your … deployment.»
 NICHT_VERFUEGBAR_TEXT = re.compile(r"There['’]s an issue with the selected model|The model [^\n]{1,120}? is not available on your [^.\n]{0,40}deployment")
+# Claude Code weist den Start eines Subagenten ab, dessen Modell Nutzungsguthaben abrechnet und nicht das Modell der Sitzung ist,
+# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.333 gelesen am 01.12.2026 (Fehlerart subagent_model_bills_credits_unasked,
+# Ort subagent_launch): «This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent
+# on the chat's model instead, or ask the person to switch this chat to that model first.» Gezählt wird der erste Satz oder die
+# Fehlerart, nicht das Wort «credits»: Ein Bericht, der Guthaben erwähnt, ist keine Abweisung.
+GUTHABEN_TEXT = re.compile(r"This model bills usage credits\b.{0,80}?only for this chat['’]s own model|subagent_model_bills_credits_unasked", re.S)
+GUTHABEN_GRUND = ("Das verlangte Modell rechnet Nutzungsguthaben ab und ist nicht das Modell der Sitzung. Dafür fragt Claude Code den Menschen; "
+                  "ohne Fenster für diese Rückfrage (etwa in der Oberfläche) weist es den Start ab. Der Subagent hat nicht gearbeitet.")
 KURZ = 600
+# Der Fehler des Agent-Werkzeugs, wenn ein Subagent an einem Fehler der Schnittstelle endet. Gesehen am 01.12.2026 mit Claude Code
+# 2.1.333: «Agent terminated early due to an API error: You've hit your Fable limit · resets Dec 5, 1pm (UTC). Switch to another model
+# to continue. (error type rate_limit, HTTP 429, request id req_…, model sent to the API: claude-fable-5-2)». Laut Programm steht der
+# letzte Teil nur da, wenn die Schnittstelle einen Status oder eine Kennung der Anfrage meldete. Gezählt wird das Modell nur in diesem
+# Fehler, nie in einer Antwort: Ein Subagent, der den Satz zitiert, belegt kein Modell.
+API_FEHLER_TEXT = re.compile(r"Agent terminated early due to an API error\b")
+GESENDET_TEXT = re.compile(r"\bmodel sent to the API: (claude-[A-Za-z0-9._-]+(?:\[[^\]\s]{1,20}\])?)\)")
 # Fehlerarten, die Claude Code im Ereignis StopFailure nennt (Hauptsitzung), auf die Arten dieses Arbeitsplatzes abgebildet
 STOP_ARTEN = {"rate_limit": "nutzungslimit", "billing_error": "nutzungslimit", "overloaded": "ueberlastet",
               "model_not_found": "nicht_verfuegbar", "server_error": "fehler", "unknown": "fehler"}
 ARTEN = {"nutzungslimit": "Nutzungslimit erreicht", "nicht_verfuegbar": "Modell nicht verfügbar",
+         "guthaben": "Start abgewiesen wegen Nutzungsguthaben",
          "ueberlastet": "Modell überlastet", "fehler": "Fehler der Schnittstelle"}
+# Läuft die Gegenprüfung nach einem Rückfall auf dem Grundmodell der Analysten, steht das so in der ersten Zeile ihres Auftrags und im
+# Sitzungsprotokoll (der Hook sucht genau diesen Wortlaut)
+NICHT_UNABHAENGIG = "die Gegenprüfung ist darauf nicht unabhängig (gleiches Grundmodell wie die Analysten)"
+# Der Effort der Führung in jedem Zug. Der Kopf des Skills ermittlung (effort: high) gilt nur für den Zug, in dem /ermittlung
+# aufgerufen wird; jeder spätere Zug (geweckt von der Meldung eines Subagenten) nimmt die Einstellung, ohne sie den Standard von
+# Claude Code. Gesehen am 01.12.2026 in Lauf 3 (Claude Code 2.1.333, Hauptsitzung auf Opus 5.5): laut Sitzungsprotokoll PreToolUse
+# der Hauptsitzung 15-mal high und 19-mal medium, Stop 1-mal high und 8-mal medium. Mit "effortLevel": "high" in .claude/settings.json
+# hielt der Hook bei einem kurzen Aufruf der Hauptsitzung high fest, ohne diese Einstellung medium (Effort-Probe desselben Tages)
+FUEHRUNG = "fuehrung"
+EINSTELLUNG_DATEI = ".claude/settings.json"
+EFFORT_EINSTELLUNG = "effortLevel"
+# Die erste Zeile eines Auftrags bei einem Wechsel: «Modellwechsel: <alt> → <neu>. Grund: …» (wechsel_zeile, Skill ermittlung).
+# Gelesen wird nur <alt>, das Modell, von dem gewechselt wurde (von_aus_wechsel)
+WECHSEL_ZEILE = re.compile(r"^\s*Modellwechsel\s*:\s*(?P<von>[^\n→]+?)\s*(?:→|->)", re.I)
 
 
 def laden(datei: Path | None = None) -> dict:
@@ -90,6 +140,44 @@ def aus_angabe(z: dict, angabe: object) -> str | None:
         if angabe in (modell, d.get("alias")):
             return modell
     return angabe
+
+
+def kennung(z: dict, angabe: object) -> str | None:
+    """Die Modell-ID zu einem Modell, wie die Führung es nennt: als Kennung (auch mit einem Zusatz wie «[1m]»), als Kürzel
+    oder als Name («Fable 5.2», «Claude Fable 5.2»). Ein unbekanntes Modell bleibt, wie es genannt ist (ohne Zusatz).
+    tools/modelle.py naechstes und plan lesen damit jede Angabe zu Modellen (--nach, --versucht, --analysten, --sitzung):
+    Vor Paket AA galt «Fable 5.2» oder «claude-fable-5-2[1m]» als anderes Modell als claude-fable-5-2, und der Rückfall
+    konnte das abgebrochene Modell ein zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen."""
+    if not isinstance(angabe, str) or not angabe.strip():
+        return None
+    roh = angabe.strip()
+    ohne = re.sub(r"\[[^\]]*\]$", "", roh)
+    wort = re.sub(r"^claude\s+", "", roh.lower())
+    for modell, d in (z.get("modelle") or {}).items():
+        if ohne in (modell, d.get("alias")) or wort == str(d.get("name") or "").lower():
+            return modell
+    return ohne
+
+
+def kennungen(z: dict, angaben: object) -> list[str]:
+    """kennung für eine Liste von Angaben. Leere Angaben fallen weg."""
+    return [k for k in (kennung(z, m) for m in angaben or ()) if k]
+
+
+def von_aus_wechsel(z: dict, zeile: object) -> str | None:
+    """Das Modell, von dem die erste Zeile eines Auftrags wechselt: «Modellwechsel: A → B. Grund: …» ergibt die Kennung von A, in
+    jeder Schreibweise (kennung). Nur ein Modell der Zuteilung zählt, sonst None. Der Sitzungs-Hook nimmt es als «von» eines
+    Rückfalls, wenn das Protokoll keinen Abbruch eines vorigen Versuchs belegt: In Lauf 3 der Probe vom 01.12.2026 begann die zweite
+    Gegenprüfung mit «Modellwechsel: Fable 5.2 → Sonnet 5.5. Grund: You've hit your Fable limit …», ihr voriger Versuch auf Sonnet 5.5
+    war beendet, und der Hook nahm die Zuteilung (Opus 5.5) als «von»: «Rückfall von Opus 5.5 auf Sonnet 5.5», mit einem Grund, der
+    zu Fable gehört."""
+    if not isinstance(zeile, str):
+        return None
+    m = WECHSEL_ZEILE.match(zeile)
+    if not m:
+        return None
+    von = kennung(z, m.group("von"))
+    return von if von in (z.get("modelle") or {}) else None
 
 
 def grundmodell(z: dict, modell: str | None) -> str:
@@ -175,8 +263,15 @@ def kopf_agent(typ: str, projekt: Path | None = None) -> dict[str, str]:
     return kopf((projekt or PROJEKT) / ".claude" / "agents" / f"{typ}.md")
 
 
+def effort_einstellung(projekt: Path | None = None) -> str | None:
+    """effortLevel aus der Einstellung des Projekts (.claude/settings.json), oder None."""
+    wert = einstellungen((projekt or PROJEKT) / EINSTELLUNG_DATEI).get(EFFORT_EINSTELLUNG)
+    return wert if isinstance(wert, str) and wert else None
+
+
 def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
-    """Wo der Kopf einer Datei nicht zur Zuteilung passt. Leer heisst: alles stimmt."""
+    """Wo der Kopf einer Datei nicht zur Zuteilung passt, und ob die Einstellung des Projekts den Effort der Führung setzt
+    (EFFORT_EINSTELLUNG, für jeden Zug der Führung). Leer heisst: alles stimmt."""
     aus = []
     for aufgabe, a in z["aufgaben"].items():
         if a.get("art") not in ("agent", "skill"):
@@ -185,6 +280,12 @@ def abweichungen(z: dict, projekt: Path | None = None) -> list[str]:
         for feld, soll in (("model", a["modell"]), ("effort", a["effort"])):
             if k.get(feld) != soll:
                 aus.append(f"{a['datei']}: {feld} ist {k.get(feld) or 'nicht gesetzt'}, die Zuteilung sagt {soll} ({aufgabe})")
+    fuehrung = z["aufgaben"].get(FUEHRUNG)
+    if fuehrung:
+        wert = effort_einstellung(projekt)
+        if wert != fuehrung["effort"]:
+            aus.append(f"{EINSTELLUNG_DATEI}: {EFFORT_EINSTELLUNG} ist {wert or 'nicht gesetzt'}, die Zuteilung sagt {fuehrung['effort']} "
+                       f"({FUEHRUNG}; sonst gilt dieser Effort nur im ersten Zug der Führung)")
     return aus
 
 
@@ -251,7 +352,9 @@ def waehlen(z: dict, aufgabe: str, liste: list, versucht: tuple | list | set = (
 
 
 def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
-    """Der Plan für alle Aufgaben. Die Gegenprüfung richtet sich nach den Modellen der Analysten: den gegebenen oder den geplanten."""
+    """Der Plan für alle Aufgaben. Die Gegenprüfung richtet sich nach den Modellen der Analysten: den gegebenen (in jeder
+    Schreibweise, siehe kennung) oder den geplanten."""
+    analysten = kennungen(z, analysten)
     aus = [waehlen(z, a, liste) for a in z["aufgaben"] if not z["aufgaben"][a].get("unabhaengig_von")]
     geplant = [p["modell"] for p in aus if p["aufgabe"] in ANALYSTEN and p["modell"]]
     for a in z["aufgaben"]:
@@ -261,30 +364,126 @@ def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
     return sorted(aus, key=lambda p: reihenfolge.index(p["aufgabe"]))
 
 
-def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None) -> dict:
+def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None,
+              sitzung: str | None = None) -> dict:
     """Nach einem Abbruch auf ``nach``: das nächste Modell der Versuchsreihe. Was dort davor steht und was schon versucht ist, kommt
     nicht mehr in Frage: Jede Stufe wird höchstens einmal versucht. Die Zeile «Modellwechsel: …» schreibt die Führung hier selbst,
-    mit der Meldung des Abbruchs als Grund."""
+    mit der Meldung des Abbruchs als Grund. Mit ``sitzung`` (dem Modell der Sitzung) gilt der Rückfall nach einer Abweisung wegen
+    Nutzungsguthaben: siehe auf_sitzung. Jede Angabe zu Modellen gilt in jeder Schreibweise (kennung): Sonst liesse «--nach
+    "Fable 5.2"» oder «--versucht fable» das abgebrochene Modell ein zweites Mal zu."""
+    nach = kennung(z, nach) or str(nach)
+    versucht = kennungen(z, versucht)
+    analysten = kennungen(z, analysten)
     if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
         analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
+    if sitzung:
+        return auf_sitzung(z, aufgabe, nach, sitzung, liste, versucht, analysten)
     reihe = versuchsreihe(z, aufgabe, tuple(analysten or ()))
-    nach = aus_angabe(z, nach) or nach
     gesperrt = set(versucht or []) | {nach}
     if nach in reihe:
         gesperrt |= set(reihe[:reihe.index(nach)])
     return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach, "wechsel_zeile": None}
 
 
+def auf_sitzung(z: dict, aufgabe: str, nach: str, sitzung: str, liste: list, versucht: list | None = None,
+                analysten: list | None = None) -> dict:
+    """Nach der Abweisung «This model bills usage credits …» auf ``nach``: derselbe Auftrag einmal auf dem Modell der Sitzung.
+
+    Claude Code lässt dann nur das Modell der Sitzung zu, und das Agent-Werkzeug nimmt es nur als Kürzel. Nennt schon der Kopf der
+    Agentendatei das Modell der Sitzung, startet der Auftrag ohne model. Sonst gibt es keinen Ersatz: Ist das Modell der Sitzung das
+    abgewiesene selbst (dann stimmt die Angabe dazu nicht), für diesen Auftrag schon versucht, nicht in der Zuteilung, ohne Kürzel
+    (Mythos 5.2) oder an diesem Arbeitsplatz nicht freigeschaltet, ist "modell" null, und "ausweg" sagt, was der Sachbearbeiter tun
+    kann. Effort nach den Regeln von effort_fuer. Für die Gegenprüfung: Hat das Modell der Sitzung das Grundmodell der Analysten, ist
+    sie darauf nicht unabhängig ("unabhaengig": false), und Grund und erste Zeile sagen das. ``nach``, ``versucht`` und ``analysten``
+    kommen als Kennungen (naechstes liest sie mit kennung)."""
+    a = z["aufgaben"][aufgabe]
+    agent = a.get("art") == "agent"
+    sitzung = kennung(z, sitzung) or ""
+    kuerzel = alias(z, sitzung)
+    vom_kopf = sitzung == a["modell"]            # der Kopf der Agentendatei nennt das Modell der Sitzung schon
+    falsche_angabe = sitzung == nach
+    if falsche_angabe:
+        # Auf dem Modell der Sitzung weist Claude Code keinen Start ab (die Abrechnungsfamilie muss verschieden sein, README «Was
+        # Claude Code dazu kann»): Die Angabe zum Modell der Sitzung stimmt nicht. Ein Neustart darauf wäre derselbe Start
+        hindernis = (f"Die Sitzung soll auf {name(z, sitzung)} laufen, doch Claude Code wies den Start darauf ab, und auf dem Modell der "
+                     "Sitzung weist es keinen Start ab. Die Angabe zum Modell der Sitzung kann nicht stimmen")
+    elif sitzung in set(versucht or []):
+        hindernis = f"{name(z, sitzung)} ist für diesen Auftrag schon versucht"
+    elif sitzung not in (z.get("modelle") or {}):
+        hindernis = (f"{name(z, sitzung)} steht nicht in der Zuteilung (.claude/modelle.json), und ein Modell ausserhalb der Rückfallreihe "
+                     "verlangt die Führung nicht")
+    elif agent and not kuerzel and not vom_kopf:
+        hindernis = f"{name(z, sitzung)} ist {NICHT_ANGEBBAR}"
+    elif not erlaubt(sitzung, liste):
+        hindernis = f"{name(z, sitzung)} ist {NICHT_FREI}"
+    else:
+        hindernis = None
+    wahl = None if hindernis else sitzung
+    effort = effort_fuer(z, aufgabe, wahl) if wahl else a["effort"]
+    unabhaengig = None
+    if a.get("unabhaengig_von") == "analysten":
+        fremd = {grundmodell(z, m) for m in analysten or () if m}
+        unabhaengig = wahl is not None and grundmodell(z, wahl) not in fremd
+    grund = (f"Start auf {name(z, nach)} abgewiesen: Das Modell rechnet Nutzungsguthaben ab, und ohne Rückfrage lässt Claude Code nur "
+             f"das Modell der Sitzung ({name(z, sitzung)}) zu")
+    aus = {"aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "modell": wahl, "name": name(z, wahl) if wahl else None,
+           "effort": effort, "zugeteilt": a["modell"], "zugeteilter_effort": a["effort"], "rueckfall": bool(wahl and wahl != a["modell"]),
+           "agent_model": kuerzel if agent and wahl and not vom_kopf else None,
+           "agent_effort": effort if agent and wahl else None,
+           "uebersprungen": [], "nach": nach, "anlass": "guthaben", "sitzung": sitzung,
+           **({"unabhaengig": unabhaengig} if unabhaengig is not None else {})}
+    if wahl:
+        aus["grund"] = grund + ". Neustart darauf" + (f"; {NICHT_UNABHAENGIG}" if unabhaengig is False else "") + "."
+        aus["wechsel_zeile"] = f"Modellwechsel: {name(z, nach)} → {name(z, wahl)}. Grund: {aus['grund']}"
+    else:
+        aus["grund"] = f"{grund}. {hindernis}: kein Ersatz."
+        aus["wechsel_zeile"] = None
+        pruefen = "prüft mit /model, auf welchem Modell die Sitzung läuft, und stellt sie" if falsche_angabe else "stellt die Sitzung mit /model"
+        aus["ausweg"] = (f"Der Sachbearbeiter {pruefen} auf {name(z, nach)} um; dann startet derselbe Auftrag einmal "
+                         "neu, wie zuvor verlangt. Sonst kommt der Auftrag als Lücke in den Rapport, mit diesem Grund.")
+    return aus
+
+
 # --------------------------------------------------------------------------- Verlauf und Abbruch lesen
 
-def abbruch_aus_text(text: object) -> dict | None:
+def abbruch_aus_text(text: object, abweisung: bool = True) -> dict | None:
     """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist («nutzungslimit») oder
-    dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
-    anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
+    dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»), und im Fehler des Agent-Werkzeugs die Abweisung des Starts
+    wegen Nutzungsguthaben («guthaben», mit dem Grund in Worten). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
+    anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen).
+
+    ``abweisung=False``: Der Text stammt von einem Subagenten, der gearbeitet hat (eine beendete Antwort mit Kennung, sein letztes
+    Wort beim Ende). Die Abweisung kommt laut Programm nur als Fehler beim Start, bevor ein Subagent läuft: Zitiert er die Meldung
+    (etwa als Auffälligkeit aus einem Forum), ist das keine Abweisung."""
     if not isinstance(text, str) or not text.strip() or len(text.strip()) > KURZ:
         return None
+    if abweisung and GUTHABEN_TEXT.search(text):
+        return {"art": "guthaben", "meldung": " ".join(text.split())[:300], "grund": GUTHABEN_GRUND}
     art = "nutzungslimit" if LIMIT_TEXT.search(text) else "nicht_verfuegbar" if NICHT_VERFUEGBAR_TEXT.search(text) else None
     return {"art": art, "meldung": " ".join(text.split())[:300]} if art else None
+
+
+def gesendet_aus_fehler(text: object) -> str | None:
+    """Das Modell, das laut dem Fehler des Agent-Werkzeugs an die API ging («… model sent to the API: claude-fable-5-2)»). Nur im Fehler
+    «Agent terminated early due to an API error: …», sonst nichts. Das ist ein Beleg, womit der Subagent bis zum Abbruch lief."""
+    if not isinstance(text, str) or not API_FEHLER_TEXT.search(text):
+        return None
+    m = GESENDET_TEXT.search(text)
+    return m.group(1)[:120] if m else None
+
+
+def familie_aus_meldung(z: dict, text: object) -> str | None:
+    """Die Modellfamilie, die eine Meldung von Claude Code zum Nutzungslimit nennt: «You've hit your Fable limit · …» ergibt «Fable».
+    Nur das erste Wort eines Namens der Zuteilung zählt (Mythos, Fable, Opus, Sonnet): «your session limit» oder «your monthly spend
+    limit» nennen kein Modell. Das ist eine Angabe «laut Meldung», schwächer als «verwendet»: Sie nennt eine Familie, keine Kennung,
+    und kein Modell hat geantwortet (die Meldung trägt das Modell «<synthetic>», gesehen am 01.12.2026 mit Claude Code 2.1.333)."""
+    if not isinstance(text, str) or not LIMIT_TEXT.search(text):
+        return None
+    familien = {str(d.get("name") or "").split(" ")[0] for d in (z.get("modelle") or {}).values()} - {""}
+    for m in re.finditer(r"\byour ([A-Z][A-Za-z]{1,30})(?: [0-9.]{1,6})? limit\b", text):
+        if m.group(1) in familien:
+            return m.group(1)
+    return None
 
 
 def _art_der_fehlerzeile(e: dict) -> str:
@@ -368,7 +567,7 @@ def satz(z: dict, liste: list) -> str:
             f"{', '.join(frei) if frei else '(keines freigeschaltet)'}.")
 
 
-def zeigen(z: dict, liste: list) -> str:
+def zeigen(z: dict, liste: list, projekt: Path | None = None) -> str:
     zeilen = [f"Rückfallreihe: {' → '.join(name(z, m) for m in z['reihe'])}"]
     for p in plan(z, liste):
         a = z["aufgaben"][p["aufgabe"]]
@@ -379,6 +578,13 @@ def zeigen(z: dict, liste: list) -> str:
         if p.get("unabhaengig") is False:
             stand += " NICHT UNABHÄNGIG: gleiches Grundmodell wie die Analysten"
         zeilen.append(f"  {a['titel']:<22} {a['wer']:<34} {stand}")
+    fuehrung = z["aufgaben"].get(FUEHRUNG)
+    if fuehrung:
+        # Der Kopf des Skills setzt den Effort nur für den ersten Zug der Führung, die Einstellung des Projekts für jeden weiteren
+        wert = effort_einstellung(projekt)
+        zeilen.append(f"Effort der Führung in jedem Zug: {EFFORT_EINSTELLUNG} {wert} in {EINSTELLUNG_DATEI}" if wert == fuehrung["effort"] else
+                      f"ACHTUNG: {EFFORT_EINSTELLUNG} in {EINSTELLUNG_DATEI} ist {wert or 'nicht gesetzt'}, die Zuteilung sagt "
+                      f"{fuehrung['effort']}. Nach dem ersten Zug arbeitet die Führung dann mit diesem Wert oder dem Standard von Claude Code.")
     return "\n".join(zeilen)
 
 
@@ -397,23 +603,36 @@ def main(argv: list[str]) -> int:
     unter = p.add_subparsers(dest="befehl", required=True)
     pl = unter.add_parser("plan")
     pl.add_argument("--analysten", default="")
+    pl.add_argument("--aufgabe", default="", help="nur der Eintrag dieser Aufgabe, etwa gegenpruefer")
     n = unter.add_parser("naechstes")
     n.add_argument("aufgabe")
     n.add_argument("--nach", required=True)
     n.add_argument("--versucht", default="")
     n.add_argument("--analysten", default="")
+    n.add_argument("--sitzung", default="", help="Modell der Sitzung, nach der Abweisung «This model bills usage credits …»")
     unter.add_parser("zeigen")
     a = p.parse_args(argv)
     z = laden()
     liste = freigeschaltet()
     if a.befehl == "plan":
-        print(json.dumps({"reihe": z["reihe"], "freigeschaltet": liste or "alle", "plan": plan(z, liste, _liste(a.analysten) or None)},
-                         ensure_ascii=False, indent=1))
+        eintraege = plan(z, liste, _liste(a.analysten) or None)
+        if a.aufgabe.strip():
+            if a.aufgabe.strip() not in z["aufgaben"]:
+                print(f"FEHLER: Aufgabe {a.aufgabe.strip()} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
+                return 2
+            print(json.dumps(next(p for p in eintraege if p["aufgabe"] == a.aufgabe.strip()), ensure_ascii=False, indent=1))
+        else:
+            print(json.dumps({"reihe": z["reihe"], "freigeschaltet": liste or "alle", "plan": eintraege}, ensure_ascii=False, indent=1))
     elif a.befehl == "naechstes":
         if a.aufgabe not in z["aufgaben"]:
             print(f"FEHLER: Aufgabe {a.aufgabe} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
             return 2
-        print(json.dumps(naechstes(z, a.aufgabe, a.nach, liste, _liste(a.versucht), _liste(a.analysten)), ensure_ascii=False, indent=1))
+        if a.sitzung.strip() and z["aufgaben"][a.aufgabe].get("art") != "agent":
+            print(f"FEHLER: --sitzung gilt nur für Aufgaben, die als Subagent starten. {a.aufgabe} startet nicht über das Agent-Werkzeug.",
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(naechstes(z, a.aufgabe, a.nach, liste, _liste(a.versucht), _liste(a.analysten), a.sitzung.strip() or None),
+                         ensure_ascii=False, indent=1))
     else:
         print(zeigen(z, liste))
     return 0

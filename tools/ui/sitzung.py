@@ -26,8 +26,15 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
     Werkzeugen der Erlaubt-Liste nicht mehr zu fragen. Das entscheidet der Sachbearbeiter, mit dem Geheimnis. Aktive
     Massnahmen und alles ausserhalb der Liste fragen weiter einzeln.
   - Das Geheimnis der Oberfläche steht nie in der Umgebung der Sitzung.
-  - Anhalten beendet den Prozess (SIGTERM: Claude Code bricht den laufenden Schritt ab und beendet laufende Befehle).
-    Fortsetzen nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
+  - Anhalten beendet den Prozess mit Popen.terminate(). Unter Linux und macOS ist das SIGTERM (Claude Code bricht den laufenden
+    Schritt ab und beendet laufende Befehle), nach 15 Sekunden ohne Ende SIGKILL. Unter Windows ist terminate() wie kill()
+    TerminateProcess: Der Prozess endet sofort, ohne Frist (subprocess, Zweig für Windows: kill = terminate). Fortsetzen
+    nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
+  - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
+    am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0.
+    Dass niemand mehr die Ausgabe liest, erkennt Claude Code so, wie die Oberfläche es startet, mit keinem Wert (Einzelauftrag im
+    Skriptbetrieb, siehe HINTERGRUND_FRIST). Stoppt Claude Code einen Auftrag oder bricht er ab, steht das im Chat, bei «Wer
+    arbeitet woran» und, für einen Stopp, im Sitzungsprotokoll (_aufgabe).
   - Meldet Claude Code beim Start, dass das Gateway des Projekts nicht geladen ist, beendet die Oberfläche die Sitzung:
     Dann sind die Einstellungen des Projekts nicht geladen, und Berechtigungen und Protokoll gälten nicht. Die Dokumentation
     kündigt an, dass der Skriptbetrieb sie künftig von sich aus weglässt («--bare» als Vorgabe für «-p»).
@@ -83,6 +90,50 @@ PFLICHT_SERVER = ("osint",)     # ohne das Gateway des Projekts läuft keine ges
 CLOUD = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (es fehlt: {fehlt}). Ohne sie gelten Berechtigungen, Gateway und "
                 "Protokoll nicht. Die Oberfläche hat die Sitzung deshalb beendet, bevor sie etwas tun konnte. Die Ermittlung bitte am Terminal starten.")
+# Im Skriptbetrieb (-p) stoppt Claude Code Aufträge, die im Hintergrund weiterlaufen, eine Frist nach dem letzten Zug der Führung.
+# Gesehen am 01.12.2026 mit Claude Code 2.1.333 (Lauf 2 der Probe von Paket AA, Befehl wie hier: claude -p … --output-format
+# stream-json --verbose): Claude Code verschob den rapportfuehrer nach etwa zwei Minuten selbst in den Hintergrund (task_updated mit
+# is_backgrounded), die Führung beendete ihren Zug, und 10 Minuten danach stoppte Claude Code den Subagenten mitten in der Arbeit
+# (task_updated mit status killed, task_notification mit status stopped). Am Fehlerkanal stand: «Background tasks still running 10m
+# after the last turn (subagent "…"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Im Programm
+# (2.1.333): function era(){return s.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??n9n} mit n9n=600000, und die Frist greift nur bei era()>0.
+# Die Oberfläche setzt 6 Stunden (HINTERGRUND_STANDARD; Entscheid 14 von Paket AA, 01.12.2026; bis dahin 0, ohne Frist). Damit
+# stoppt Claude Code einen Subagenten im Hintergrund erst 6 Stunden nach dem letzten Zug der Führung statt nach 10 Minuten; mit 0
+# stoppte es ihn nie. Vorher beenden kann der Sachbearbeiter die Sitzung jederzeit mit «Anhalten».
+# Begründet war Entscheid 14 mit der Erkennung eines verschwundenen Lesers (Meldung «Nothing reads the output any more; stopping
+# background tasks …»), die bei 0 aus ist: function IGs(){return era()>0&&S("tengu_lonely_heron",!0)}. Für die Oberfläche trägt
+# dieser Grund nicht: So wie sie Claude Code startet, ist die Erkennung mit jedem Wert aus, mit 21600000 wie mit 0. Im Programm
+# (2.1.333, gelesen am 01.12.2026 mit grep -a) liest park() den Leser über re=this.hostGoneAt() mit hostGoneAt:_n und
+# lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null, die Abfrage des Lesers über
+# probeHost:Xm(mc,lo&&!s.CLAUDE_CODE_REMOTE). Dabei ist function wF(){return n().host.launchOptions.singleShotPrintSession()}, und
+# das setzt runHeadless vor dem Start der Schleife mit let de=typeof n!=="string" und onr(nnr({hasStreamingInput:de,sdkUrl:D.sdkUrl}))
+# auf function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}. Die Oberfläche gibt den Auftrag als Argument von -p, ohne
+# --input-format stream-json und ohne --sdk-url (starten): Der Auftrag ist eine Zeichenkette, singleShotPrintSession ist wahr, lo
+# falsch, und _n() liefert immer null. Nur die Frist z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V
+# hängt nicht an lo. Auch die anderen beiden Wege, auf denen Claude Code ohne Leser endet, gelten hier nicht: Bei EPIPE an der
+# Ausgabe beendet es sich nur in einer interaktiven Sitzung (wKa mit if(!Cl())return), und die Prüfung auf eine verwaiste Sitzung
+# (armOrphanCheck) läuft nur mit einem Terminal an der Eingabe (hier stdin=DEVNULL). Endet der Server der Oberfläche ohne geordnetes
+# Ende (Absturz, SIGKILL), läuft alles_anhalten nicht, und die Sitzung arbeitet unbeobachtet weiter, bis sie von selbst endet; jede
+# Rückfrage wird abgelehnt. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft.
+# Eine Erkennung gäbe es nur mit fortlaufender Eingabe (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere
+# Änderung. Ob 6 Stunden bleiben, entscheidet der Eigentümer mit diesem Befund neu (Entscheid 14; Empfehlung: als Obergrenze für Aufträge
+# im Hintergrund lassen, und dass eine Ermittlung nach einem Absturz der Oberfläche weiterläuft, in einem späteren Paket angehen, etwa
+# den Prozess an den Server binden). In Lauf 3 (01.12.2026, mit 21600000) blieb der rapportfuehrer im Hintergrund länger als 10 Minuten
+# nach dem Zug der Führung am Werk und wurde nicht gestoppt.
+HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
+HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
+# Claude Code liest die Frist als ganze Zahl ab 0 (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM mit NM=N.int({min:0}); der Leser nimmt
+# parseInt, wenn der Wert keine Exponent- oder Tausenderschreibweise ist). Was es nicht lesen kann, etwa «-1» oder «unendlich», wird zu
+# undefined, und era() nimmt über ?? wieder n9n=600000, also 10 Minuten; «6h» liest parseInt als 6 Millisekunden. Ein eigener Wert
+# gilt deshalb nur, wenn er aus Ziffern besteht (Millisekunden), sonst gilt HINTERGRUND_STANDARD. Auch 0 ist ein eigener Wert: Wer
+# ihn setzt, wählt die Sitzung ohne Frist. Die Erkennung des fehlenden Lesers ist in der Oberfläche ohnehin aus (siehe oben).
+HINTERGRUND_WERT = re.compile(r"[0-9]+")
+# Ereignisse, mit denen Claude Code im Strom über Aufträge an Subagenten berichtet (gesehen in derselben Probe), und ihr Ausgang
+AUFGABE_EREIGNISSE = ("task_started", "task_updated", "task_notification")
+AUFGABE_GESTOPPT = ("killed", "stopped")
+AUFGABE_GESCHEITERT = ("failed",)
+AUFGABE_FERTIG = ("completed",)
+ENDE_STAENDE = ("gestoppt", "abgebrochen", "angehalten")      # so steht ein Analyst in «Wer arbeitet woran», dessen Auftrag so endete
 
 
 def programm() -> list[str] | None:
@@ -144,6 +195,24 @@ def abrechnung(umgebung: dict | None = None) -> dict:
     return {"art": "anmeldung", "variable": "",
             "text": "Abrechnung: über die Anmeldung von Claude Code auf diesem Rechner. Mit einem Abo zählt die Ermittlung gegen dessen Kontingent, "
                     "mit einem Console-Konto wird nach Verbrauch abgerechnet. Welche Anmeldung gilt, zeigt «/status» in Claude Code."}
+
+
+def sitzungs_umgebung(basis: dict | None = None) -> dict:
+    """Die Umgebung einer gesteuerten Sitzung: wie am Terminal, damit Schlüssel und Anmeldung gelten. Das Geheimnis der Oberfläche
+    steht nie in der Umgebung, also auch hier nicht. Die Kennzeichen einer umgebenden Sitzung fallen weg, lange Rückfragen dürfen
+    warten, und Aufträge im Hintergrund stoppt Claude Code erst 6 Stunden nach dem letzten Zug der Führung (HINTERGRUND_FRIST auf
+    HINTERGRUND_STANDARD; bis zum 01.12.2026 galten die 10 Minuten von Claude Code, danach kurz 0). Dass niemand mehr die Ausgabe
+    liest, erkennt Claude Code bei einer Sitzung der Oberfläche mit keinem dieser Werte (Kommentar bei HINTERGRUND_FRIST). Hat der Sachbearbeiter
+    die Frist in seiner Umgebung selbst gesetzt, bleibt sein Wert, wenn er aus Ziffern besteht (Millisekunden), auch 0: Er kommt von
+    dort wie Schlüssel und Anmeldung, Claude Code nennt die Variable in seiner Meldung, und wer sie setzt, will diese Grenze. Stoppt
+    Claude Code deshalb einen Auftrag, steht das im Chat. Ein leerer oder anderer Wert gilt als nicht gesetzt: Claude Code nähme sonst
+    wieder seine 10 Minuten (siehe HINTERGRUND_WERT)."""
+    u = os.environ if basis is None else basis
+    umgebung = {**{k: v for k, v in u.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")},
+                "CLAUDE_PROJECT_DIR": str(PROJEKT), "MCP_TOOL_TIMEOUT": str((WARTEZEIT + 120) * 1000)}
+    if not HINTERGRUND_WERT.fullmatch(str(umgebung.get(HINTERGRUND_FRIST) or "").strip()):
+        umgebung[HINTERGRUND_FRIST] = HINTERGRUND_STANDARD
+    return umgebung
 
 
 def kurz(wert: object, n: int = 160) -> str:
@@ -312,6 +381,10 @@ class Sitzung:
         self.nummer = 0
         self.wer: dict[str, dict] = {}
         self.auftraege: dict[str, str] = {}     # tool_use_id eines Subagenten-Auftrags -> Name des Analysten
+        self.auftrag_kurz: dict[str, str] = {}  # tool_use_id eines Subagenten-Auftrags -> seine Beschreibung (description)
+        self.im_hintergrund: set[str] = set()   # Aufträge, die im Hintergrund weiterlaufen: Ihr Ende meldet Claude Code eigens
+        self.aufgaben: dict[str, dict] = {}     # task_id, unter der Claude Code einen Auftrag führt -> Auftrag, Stand, Eintrag im Verlauf
+        self.auftrag_ende: dict[str, str] = {}  # tool_use_id eines Auftrags, dessen Ende schon im Verlauf steht -> wie er endete
         self.aufrufe: dict[str, dict] = {}      # tool_use_id eines Werkzeugaufrufs -> sein Eintrag im Verlauf
         self.fragen_offen: list[dict] = []      # Rückfragen, die auf den Sachbearbeiter warten, in der Reihenfolge ihres Eingangs
         self.wartend: list[dict] = []           # Nachrichten des Sachbearbeiters, die auf das Ende des laufenden Auftrags warten
@@ -388,14 +461,14 @@ class Sitzung:
             konfiguration.write_text(json.dumps({"mcpServers": {"oberflaeche": {
                 "command": bedienung_modul.python(), "args": ["-X", "utf8", str(PROJEKT / "tools" / "ui" / "rueckfrage.py")],
                 "env": {"OSINT_RUECKFRAGE_PORT": str(self.port), "OSINT_RUECKFRAGE_KARTE": self.karte, "OSINT_RUECKFRAGE_FALL": self.fall}}}}), encoding="utf-8")
+            # Der Auftrag als Argument, ohne fortlaufende Eingabe und ohne sdk-url: Für Claude Code ein Einzelauftrag im Skriptbetrieb
+            # (singleShotPrintSession), und die Erkennung eines fehlenden Lesers ist aus, welche Frist auch gilt (HINTERGRUND_FRIST)
             befehl = [*claude, "-p", auftrag, "--output-format", "stream-json", "--verbose",
                       "--permission-prompt-tool", RUECKFRAGE_WERKZEUG, "--mcp-config", str(konfiguration)]
             if fortsetzen and self.kennung:
                 befehl += ["--resume", self.kennung]
-            # Die Umgebung der Sitzung: wie am Terminal, damit Schlüssel und Anmeldung gelten. Das Geheimnis der Oberfläche steht nie
-            # in der Umgebung, also auch hier nicht. Die Kennzeichen einer umgebenden Sitzung fallen weg, lange Rückfragen dürfen warten.
-            umgebung = {**{k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")},
-                        "CLAUDE_PROJECT_DIR": str(PROJEKT), "MCP_TOOL_TIMEOUT": str((WARTEZEIT + 120) * 1000)}
+            # Die Umgebung der Sitzung: wie am Terminal, ohne das Geheimnis, mit 6 Stunden Frist für Aufträge im Hintergrund (sitzungs_umgebung)
+            umgebung = sitzungs_umgebung()
             self.gewollt_beendet = False
             self.meldung, self.abbruch, self.unterlagen = "", "", ""
             try:
@@ -564,6 +637,7 @@ class Sitzung:
 
     def ereignis(self, e: dict) -> None:
         art = e.get("type")
+        vermerk: dict | None = None
         with self.sperre:
             if e.get("session_id") and not self.kennung:
                 self.kennung = str(e["session_id"])
@@ -592,6 +666,8 @@ class Sitzung:
                 return
             if self.abbruch:        # nach dem Abbruch zählt nichts mehr, was die Sitzung noch ausgibt
                 return
+            if art == "system" and e.get("subtype") in AUFGABE_EREIGNISSE:
+                vermerk, sitzung_ = self._aufgabe(e), self.kennung
             if art == "assistant":
                 wer = self._wer(e)
                 stand = self.wer.setdefault(wer, {"name": wer, "stand": "arbeitet", "zuletzt": "", "schritte": 0})
@@ -603,6 +679,7 @@ class Sitzung:
                         if name in ("Task", "Agent") and isinstance(eingabe, dict):
                             analyst = str(eingabe.get("subagent_type") or eingabe.get("description") or "subagent")
                             self.auftraege[str(block.get("id") or "")] = analyst
+                            self.auftrag_kurz[str(block.get("id") or "")] = str(eingabe.get("description") or "")
                             self.wer.setdefault(analyst, {"name": analyst, "stand": "beauftragt", "zuletzt": kurz(eingabe.get("description") or "", 80), "schritte": 0})
                             self.notieren(wer, f"beauftragt {analyst}: {kurz(eingabe.get('description') or '', 200)}", "auftrag")
                             continue
@@ -624,10 +701,7 @@ class Sitzung:
                         continue
                     kennung = str(block.get("tool_use_id") or "")
                     if kennung in self.auftraege:
-                        analyst = self.auftraege[kennung]
-                        if analyst in self.wer:
-                            self.wer[analyst]["stand"] = "fertig"
-                        self.notieren(analyst, "hat seinen Auftrag abgeschlossen.", "auftrag")
+                        self._auftrag_ergebnis(kennung, block, e)
                     eintrag = self.aufrufe.pop(kennung, None)
                     if eintrag is not None:
                         inhalt = block.get("content")
@@ -655,8 +729,8 @@ class Sitzung:
                 self.status = "fehler" if fehler else "beendet"
                 antwort = str(e.get("result") or "").strip()
                 self.meldung = kurz(antwort or ("Die Sitzung endete mit einem Fehler." if fehler else "Die Sitzung ist zu Ende."), 500)
-                for stand in self.wer.values():
-                    stand["stand"] = "fertig" if not fehler else stand["stand"]
+                for stand in self.wer.values():     # ein Auftrag, den Claude Code gestoppt oder abgebrochen hat, bleibt so stehen
+                    stand["stand"] = "fertig" if not fehler and stand["stand"] not in ENDE_STAENDE else stand["stand"]
                 if antwort and antwort != self.letzte_antwort:
                     self.notieren("hauptsitzung", antwort, "fehler" if fehler else "claude")
                 self.notieren("oberfläche", "Der Auftrag ist zu Ende." if not fehler else "Die Sitzung endete mit einem Fehler.", "fehler" if fehler else "oberflaeche")
@@ -664,9 +738,103 @@ class Sitzung:
                     self.festhalten("fehler", "Claude Code meldet das Ende der Sitzung mit einem Fehler"
                                     + (f" ({kurz(e.get('subtype'), 60)})" if e.get("subtype") else "") + ".", kurz(antwort, 1500))
                 kennung, text = self.kennung, antwort
+        if vermerk:
+            # Einen Auftrag, den Claude Code gestoppt hat, sieht kein Hook (Lauf 2 der Probe vom 01.12.2026: kein SubagentStop, kein
+            # StopFailure). Die Oberfläche sieht es hier und hält es im Sitzungsprotokoll fest, mit der Kennung des Auftrags: So nennt das
+            # Ermittlungsprotokoll den Ausgang beim Auftrag (Abschnitt 6) statt «ohne Ende im Protokoll»
+            self.bedienung.vermerken(self.fall, vermerk.pop("schritt"), vermerk.pop("angabe"), sitzung=sitzung_, **vermerk)
         if art == "result" and text:
             # Die Antwort gehört ins Sitzungsprotokoll: Der Hook hält Aufträge und Werkzeugaufrufe fest, die Antwort sonst niemand
             self.bedienung.vermerken(self.fall, "Antwort der Ermittlung", kurz(text, 1500), sitzung=kennung)
+
+    def _auftrag_ergebnis(self, kennung: str, block: dict, e: dict) -> None:
+        """Das Ergebnis des Aufrufs, mit dem die Führung einen Subagenten beauftragt hat. Bis zum Nachtrag 2 zu Paket AA (01.12.2026)
+        hiess jedes Ergebnis «hat seinen Auftrag abgeschlossen», auch die Meldung, dass der Subagent im Hintergrund weiterarbeitet, und
+        ein Fehler. In Lauf 2 der Probe stand das so beim rapportfuehrer, zehn Minuten bevor Claude Code ihn stoppte."""
+        analyst = self.auftraege[kennung]
+        stand = self.wer.setdefault(analyst, {"name": analyst, "stand": "arbeitet", "zuletzt": "", "schritte": 0})
+        ergebnis = e.get("tool_use_result") if isinstance(e.get("tool_use_result"), dict) else {}
+        if ergebnis.get("status") == "async_launched":
+            # Im Hintergrund gestartet, oder Claude Code hat den Subagenten dorthin verschoben (Lauf 2: nach etwa zwei Minuten). Sein Ende
+            # meldet Claude Code eigens (task_notification, siehe _aufgabe)
+            self.im_hintergrund.add(kennung)
+            if kennung not in self.auftrag_ende:
+                stand["stand"] = "arbeitet"
+                self.notieren(analyst, "arbeitet im Hintergrund weiter. Claude Code meldet, wenn der Auftrag zu Ende ist.", "auftrag")
+            return
+        if kennung in self.auftrag_ende:        # wie der Auftrag endete, steht schon im Verlauf (_aufgabe)
+            return
+        if block.get("is_error"):
+            inhalt = block.get("content")
+            text = (inhalt if isinstance(inhalt, str) else
+                    " ".join(str(b.get("text") or "") for b in inhalt if isinstance(b, dict)) if isinstance(inhalt, list) else "")
+            self.auftrag_ende[kennung] = stand["stand"] = "abgebrochen"
+            self.notieren(analyst, "Der Auftrag endete mit einem Fehler" + (f": {kurz(text, 600)}" if text.strip() else "."), "fehler", wichtig=True)
+            return
+        self.auftrag_ende[kennung] = stand["stand"] = "fertig"
+        self.notieren(analyst, "hat seinen Auftrag abgeschlossen.", "auftrag")
+
+    def _aufgabe(self, e: dict) -> dict | None:
+        """Was Claude Code im Strom über einen Auftrag an einen Subagenten meldet. Gesehen am 01.12.2026 mit Claude Code 2.1.333 (Lauf 2
+        der Probe von Paket AA): task_started nennt task_id, tool_use_id, description und subagent_type; task_updated ändert den Stand
+        (patch mit status, error, is_backgrounded); task_notification meldet das Ende (status, summary, tool_use_id). Stoppt Claude Code
+        einen Auftrag (task_updated mit status killed, task_notification mit status stopped) oder bricht er ab (failed), steht das im
+        Chat und bei «Wer arbeitet woran». Bis dahin las die Oberfläche diese Ereignisse nicht: Der Stopp in Lauf 2 wäre für den
+        Sachbearbeiter unsichtbar gewesen. Rückgabe: was ins Sitzungsprotokoll gehört (ein Stopp, von dem kein Hook erfährt), sonst None."""
+        tid = str(e.get("task_id") or "")
+        if not tid:
+            return None
+        a = self.aufgaben.setdefault(tid, {"auftrag": "", "beschreibung": "", "analyst": "", "typ": "", "status": [], "fehler": "", "eintrag": None,
+                                           "vermerkt": False})
+        if e.get("tool_use_id"):
+            a["auftrag"] = str(e["tool_use_id"])
+        if e.get("subtype") == "task_started":
+            a["beschreibung"], a["analyst"], a["typ"] = (str(e.get(k) or "") for k in ("description", "subagent_type", "task_type"))
+            return None
+        quelle = e.get("patch") if e.get("subtype") == "task_updated" else e
+        status = str(quelle.get("status") or "") if isinstance(quelle, dict) else ""
+        kennung = a["auftrag"]
+        if kennung not in self.auftraege and a["typ"] != "local_agent":
+            return None         # kein Auftrag an einen Subagenten (Claude Code führt etwa auch Befehle im Hintergrund als Aufgabe)
+        analyst = self.auftraege.get(kennung) or a["analyst"] or "subagent"
+        stand = self.wer.setdefault(analyst, {"name": analyst, "stand": "arbeitet", "zuletzt": "", "schritte": 0})
+        if status in AUFGABE_FERTIG:
+            # Das Ende eines Auftrags im Hintergrund. Einen Auftrag im Vordergrund meldet das Ergebnis seines Aufrufs (_auftrag_ergebnis)
+            if kennung in self.im_hintergrund and kennung not in self.auftrag_ende:
+                self.auftrag_ende[kennung] = stand["stand"] = "fertig"
+                self.notieren(analyst, "hat seinen Auftrag abgeschlossen.", "auftrag")
+            return None
+        if status not in AUFGABE_GESTOPPT + AUFGABE_GESCHEITERT:
+            return None         # ohne Stand (etwa nur is_backgrounded): Das Ergebnis des Aufrufs sagt «arbeitet im Hintergrund weiter»
+        if status not in a["status"]:
+            a["status"].append(status)
+        fehler = quelle.get("error") if e.get("subtype") == "task_updated" else e.get("summary") if status in AUFGABE_GESCHEITERT else ""
+        if fehler and not a["fehler"]:
+            a["fehler"] = str(fehler)
+        gestoppt = any(s in AUFGABE_GESTOPPT for s in a["status"])
+        wie = "angehalten" if self.gewollt_beendet else "gestoppt" if gestoppt else "abgebrochen"
+        beschreibung = self.auftrag_kurz.get(kennung) or a["beschreibung"]
+        auftrag = f"Auftrag «{beschreibung}»" if beschreibung else "Auftrag"
+        laut = f"Status laut Claude Code: {', '.join(a['status'])}"
+        if wie == "angehalten":
+            text, art = f"Mit dem Anhalten der Ermittlung endete auch der {auftrag} ({laut}).", "oberflaeche"
+        elif wie == "gestoppt":
+            text, art = (f"Claude Code hat den {auftrag} gestoppt, bevor er fertig war ({laut}). Der Subagent hat seine Arbeit nicht abgeschlossen, und "
+                         "seine Rückmeldung an die Ermittlung fehlt. Einen Grund nennt Claude Code, wenn überhaupt, am Fehlerkanal (Fehlerprotokoll)."), "fehler"
+        else:
+            text, art = f"Claude Code hat den {auftrag} abgebrochen ({laut})" + (f": {kurz(a['fehler'], 600)}" if a["fehler"] else "."), "fehler"
+        stand["stand"] = wie
+        if kennung:
+            self.auftrag_ende[kennung] = wie
+        if a["eintrag"] is None:
+            a["eintrag"] = self.notieren(analyst, text, art, **({"wichtig": True} if art == "fehler" else {}))
+        else:       # dasselbe Ende, ein zweites Ereignis (in Lauf 2: erst task_updated, dann task_notification): ein Eintrag, ergänzt
+            self.aendern(a["eintrag"], text=text, art=art, wer=analyst)
+        if wie == "abgebrochen" or a["vermerkt"] or not kennung:
+            return None         # einen Abbruch hält der Hook selbst fest (StopFailure, Fehler des Agent-Werkzeugs)
+        a["vermerkt"] = True
+        return {"schritt": "Auftrag gestoppt", "angabe": f"{analyst}: {auftrag} ({laut})" + (", beim Anhalten der Ermittlung" if wie == "angehalten" else ""),
+                "tool_use_id": kennung, "auftrag_ende": {"status": list(a["status"]), "anlass": "angehalten" if wie == "angehalten" else "claude_code"}}
 
     # ---- Anhalten
     def anhalten(self) -> None:
