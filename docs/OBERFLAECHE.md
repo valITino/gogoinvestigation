@@ -952,7 +952,9 @@ oder ausgeschaltet. Darüber stehen drei Zahlen, eine Suche (Name der Quelle, Va
 nach Stand. Die Zeile einer Quelle nennt ihren Namen, den Stand und, bedienbar, die Knöpfe. Unter «Einzelheiten und
 Schlüssel» (bei einer Quelle ohne Schlüssel «Einzelheiten») stehen je Quelle zuerst der Name der Variablen und ob ein
 Schlüssel eingetragen ist (bis zum 01.12.2026 stand das in jeder Zeile), dann ihre Werkzeuge, nötige Freigaben, Hinweise
-und woher der Schlüssel kommt. Im Modus «nur lesen» ist das alles.
+und woher der Schlüssel kommt. Zuunterst steht unter «Lokale Listen» der Stand der Etikettenliste für Krypto-Adressen:
+Stand, Datum («vom 05.11.2026»), Zahl der Einträge, Prüfsumme und, solange sie fehlen, der Hinweis auf die Massenlisten
+(Zahlen mit Tausenderzeichen, bis zum 01.12.2026 «vom 2026-11-05» und «481322 Adressen»). Im Modus «nur lesen» ist das alles.
 
 Bedienbar kommt dazu:
 
@@ -968,9 +970,12 @@ Bedienbar kommt dazu:
 **Nach dem Eintragen.** Die Meldung oben («Der Schlüssel für VirusTotal ist eingetragen …») bleibt stehen, bis sie
 jemand schliesst, und trägt den Knopf **«Testabfrage starten»**: Er schickt die Testabfrage der Zeile ab wie ein Klick
 darauf, mit ihrer Rückfrage, wenn sie ein knappes Kontingent kostet. Bis in diesem Browserfenster eine Testabfrage dieser
-Quelle gelingt, steht in ihrer Zeile neben dem Stand **«! eingetragen, noch nicht getestet»**. Gemerkt wird dafür nur der
-Name der Quelle, nie der Schlüssel, und nur im Skript des Fensters, nicht im Speicher des Browsers: Lädt das Fenster neu
-(F5), ist die Marke weg. Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet («Läuft … seit 0:12», das
+Quelle gelingt, steht in ihrer Zeile neben dem Stand **«! eingetragen, noch nicht getestet»**, auch nach dem Neuladen des
+Fensters (F5). Gemerkt wird dafür nur der Name der Quelle, nie der Schlüssel, im Speicher dieses Browserfensters
+(`sessionStorage`, Eintrag `quellen-ungetestet`: Er gilt nur für dieses Fenster und verschwindet mit ihm). Die Marke steht
+nur bei einer Quelle, die eine Testabfrage hat. Bei einer ohne (RapidAPI Telegram) kommt die Meldung ohne den Knopf, und
+gemerkt wird nichts. Fehlt der Schlüssel wieder, ist auch die Marke weg. Eine ausgeschaltete Quelle zeigt sie erst nach
+dem Einschalten wieder. Was eine Testabfrage, «Kontingent» oder ein Schalter zurückmeldet («Läuft … seit 0:12», das
 Ergebnis, ein Fehler), steht unter der Zeile; Name, Stand und Knöpfe bleiben, wo sie sind (wie «PDF erzeugen» auf
 «Ergebnisse»). Die Rückfrage vor einer knappen Testabfrage hat die Frage als Titel («Die Testabfrage bei Chainabuse
 ausführen?»), darunter, was sie kostet.
@@ -1038,8 +1043,8 @@ Die Seite «Arbeitsplatz» hat vier Blöcke, in dieser Reihenfolge (seit dem 01.
 |---|---|
 | **Dieses Fenster** | Der Modus: «bedienbar» (dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern), «Dieses Fenster liest nur» (die Oberfläche ist bedienbar, aber dieses Fenster hat das Geheimnis des Starts nicht) oder «nur lesen». Die Fassung des Arbeitsplatzes, wie am Fuss der Leiste, mit dem Hinweis, wenn im Repository eine neuere liegt. Darunter «Schutz dieser Oberfläche». |
 | **Was läuft** | Die Oberfläche, laufende Ermittlungen, Web-Check, Robin und Tor, wenn der Arbeitsplatz es als Proxy nutzt. |
-| **Alles abschalten** | Bedienbar der Knopf. Die Befehle für das Terminal stehen zugeklappt unter «Am Terminal». |
-| **Gefahrenbereich** | Ein Block mit rotem Rand: «Arbeitsplatz löschen» und «Vollständig deinstallieren», je eingeklappt wie bisher. Auch hier stehen die Befehle unter «Am Terminal». Pfade (Sicherung, Ablage, Projektordner) stehen in Festbreite. |
+| **Alles abschalten** | Bedienbar der Knopf. Die Befehle für das Terminal stehen zugeklappt unter «Am Terminal», jeder auf einer Zeile: Ein Befehl bricht nie zwischen «python3» und dem Werkzeug um. |
+| **Gefahrenbereich** | Ein Block mit rotem Rand: «Arbeitsplatz löschen» und «Vollständig deinstallieren», je eingeklappt wie bisher. Auch hier stehen die Befehle unter «Am Terminal». Pfade (Sicherung, Ablage, Projektordner) stehen in Festbreite, auch im Grund, weshalb sich der Arbeitsplatz nicht löschen lässt. |
 
 Im Modus «nur lesen» zeigt die Seite dieselben Blöcke ohne Knöpfe und sagt, wo es geht: in der bedienbaren Oberfläche
 oder am Terminal.
@@ -1118,7 +1123,7 @@ Wer auch das entfernen will: «Vollständig deinstallieren», gleich darunter.
 nur löschen, solange in ihm nichts abgefragt wurde. Dieselbe Regel gilt hier: Was abgefragt wurde, verlässt den Rechner
 nicht, es zieht in die Sicherung um. Wer auch die Sicherung nicht mehr braucht, entfernt sie selbst und bewusst.
 
-**Wann der Abschnitt keinen Knopf zeigt.** Dann steht an seiner Stelle der Grund, und es lässt sich nichts auslösen:
+**Wann der Abschnitt keinen Knopf zeigt.** Dann steht an seiner Stelle der Grund (Pfade darin in Festbreite), und es lässt sich nichts auslösen:
 
 | Grund | Warum das anhält |
 |---|---|
@@ -1224,8 +1229,9 @@ geklappt» ebenfalls.
 
 **Die Seite**
 
-- Eine Zeile mit drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen. Gibt es
-  Fehler in diesem Lauf, steht ihre Zahl rot mit «✕» (bis zum 01.12.2026 drei Kacheln).
+- Eine Zeile mit drei Zahlen: Fehler und Hinweise in diesem Lauf der Oberfläche, Einträge aus früheren Läufen
+  («✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 2 Einträge aus früheren Läufen»). Gibt es Fehler in diesem
+  Lauf, steht ihre Zahl rot mit «✕» (bis zum 01.12.2026 drei Kacheln).
 - **Alles kopieren** legt das ganze Protokoll als Text in die Zwischenablage. **Als Datei speichern** gibt denselben
   Text als Datei, mit Datum und Zeit im Namen (`fehlerprotokoll-20261119-141022.txt`). Der Text beginnt mit einem Kopf:
   Datum, System, Version von Python, ob Claude Code bereit ist, was die Bereiche bedeuten und wie bereinigt wurde. So

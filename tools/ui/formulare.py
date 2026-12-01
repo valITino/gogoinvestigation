@@ -874,7 +874,9 @@ ABSCHALTEN_FRAGE = ("Alles abschalten? Laufende Ermittlungen werden angehalten, 
 
 
 def am_terminal(inhalt: str) -> str:
-    """Befehle für das Terminal, eine Stufe tiefer: zugeklappt unter «Am Terminal» (Bauplan 6.5 und 8.2, details.mehr)."""
+    """Befehle für das Terminal, eine Stufe tiefer: zugeklappt unter «Am Terminal» (Bauplan 6.5 und 8.2, details.mehr). Jeder Befehl in `inhalt`
+    steht als <code class="zusammen"> und bricht nicht um: Bis zum 01.12.2026 stand bei 700 px «python3» am Ende einer Zeile und
+    «tools/loeschen.py» am Anfang der nächsten."""
     return f'<details class="mehr am-terminal"><summary>Am Terminal</summary>{inhalt}</details>'
 
 
@@ -916,8 +918,9 @@ def arbeitsplatz_seite(bedienung) -> str:
             + "<h2>Was läuft</h2><div data-ohne-leiste>" + tabelle(["Was", "Stand"], zeilen, "Was läuft") + "</div>"      # eine Handvoll Zeilen: ohne Filter und CSV
             + "<h2>Alles abschalten</h2>" + knopf
             + "<p class='klein'>Tor läuft dabei weiter, wenn der Arbeitsplatz es als Proxy nutzt: Es gehört zum System und braucht euer Passwort. Docker selbst bleibt an.</p>"
-            + am_terminal(f"<p class='klein'>Am Terminal schaltet <code>{dienste.PY} tools/dienste.py aus</code> auch Tor ab, <code>{dienste.PY} tools/dienste.py ein</code> "
-                          f"schaltet Web-Check und Tor wieder ein. Die Oberfläche startet wieder mit <code>{dienste.PY} tools/oberflaeche.py</code>.</p>")
+            + am_terminal(f"<p class='klein'>Am Terminal schaltet <code class=\"zusammen\">{dienste.PY} tools/dienste.py aus</code> auch Tor ab, "
+                          f"<code class=\"zusammen\">{dienste.PY} tools/dienste.py ein</code> schaltet Web-Check und Tor wieder ein. Die Oberfläche startet "
+                          f"wieder mit <code class=\"zusammen\">{dienste.PY} tools/oberflaeche.py</code>.</p>")
             # Der Gefahrenbereich: was den Arbeitsplatz von diesem Rechner entfernt, zuunterst und je eingeklappt (Bauplan 8, Regel 5)
             + '<section class="gefahrzone" aria-label="Gefahrenbereich">'
             + arbeitsplatz_loeschen(bedienung, stand)
@@ -939,15 +942,15 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
     if bedienung is None:
         return (kopf + "<p class='klein'>Den Arbeitsplatz von diesem Rechner entfernen kann nur der Sachbearbeiter: in der bedienbaren Oberfläche "
                 "oder am Terminal.</p>"
-                + am_terminal(f"<p class='klein'>Löschen: <code>{loeschen.PY} tools/loeschen.py alles</code>. Was dabei geschähe, zeigt "
-                              f"<code>{loeschen.PY} tools/loeschen.py</code>, ohne etwas zu ändern.</p>"))
+                + am_terminal(f"<p class='klein'>Löschen: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py alles</code>. Was dabei geschähe, zeigt "
+                              f"<code class=\"zusammen\">{loeschen.PY} tools/loeschen.py</code>, ohne etwas zu ändern.</p>"))
     p = loeschen.plan(mit_oberflaeche=False, laeuft=stand, ablage=bedienung.ablage)      # die Seite nennt die Ablage dieser Oberfläche, nicht die Vorgabe
     plan = ("<div data-ohne-leiste>"
             + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + pfade_fest(wie)]
                                                  for zeichen, was, wie in loeschen.plan_zeilen(p)], "Was gelöscht wird") + "</div>")
     bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {pfade_fest(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
-    if p["hindernis"]:
-        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht löschen: {esc(p["hindernis"])}</p>'
+    if p["hindernis"]:       # Pfade darin in Festbreite (Bauplan 5.3). Bis zum 01.12.2026 standen Projektordner und Ablage hier in der Schrift des Textes
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht löschen: {pfade_fest(p["hindernis"])}</p>'
     else:
         knopf = formular("arbeitsplatz_loeschen", '<div class="felder-raster">'
                          + feld("bestaetigung", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
@@ -959,7 +962,7 @@ def arbeitsplatz_loeschen(bedienung, stand: dict | None = None) -> str:
             "bleibt alles, wie es ist. Fallakten und Protokolle sind Beweismittel: Einen Weg, sie ohne Sicherung zu löschen, gibt es nicht.</p>"
             + plan + "<h3>Was bleibt</h3>" + bleibt + knopf
             + "<p class='klein'>Nur abschalten, ohne etwas zu löschen: «Alles abschalten» oben.</p>"
-            + am_terminal(f"<p class='klein'>Dasselbe am Terminal: <code>{loeschen.PY} tools/loeschen.py alles</code>.</p>")
+            + am_terminal(f"<p class='klein'>Dasselbe am Terminal: <code class=\"zusammen\">{loeschen.PY} tools/loeschen.py alles</code>.</p>")
             + "</details>")
 
 
@@ -1020,8 +1023,8 @@ def arbeitsplatz_deinstallieren(bedienung, stand: dict | None = None) -> str:
             + tabelle(["Was", "Was geschieht"], [[esc(was), ('<span class="marke z-kritisch">Achtung</span> ' if zeichen == loeschen.FEHLT else "") + mit_befehl(wie)]
                                                  for zeichen, was, wie in loeschen.plan_zeilen_deinstallieren(p)], "Was entfernt wird") + "</div>")
     bleibt = "<ul>" + "".join(f"<li><b>{esc(was)}:</b> {mit_befehl(wo)}</li>" for was, wo in p["bleibt"]) + "</ul>"
-    if p["hindernis"]:
-        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {esc(p["hindernis"])}</p>'
+    if p["hindernis"]:       # Pfade in Festbreite wie bei «Arbeitsplatz löschen»
+        knopf = f'<p class="banner">So lässt sich der Arbeitsplatz nicht deinstallieren: {pfade_fest(p["hindernis"])}</p>'
     else:
         knopf = formular("arbeitsplatz_deinstallieren", '<div class="felder-raster">'
                          + feld("ordnername", f"Zur Bestätigung den Namen des Projektordners eintippen: {p['name']}", pflicht=True, platzhalter=p["name"], breit=True)
@@ -1115,12 +1118,14 @@ def fehler_seite(bedienung) -> str:
     buch = bedienung.fehlerbuch
     eintraege, zahl = buch.liste(), buch.zahl()
     frueher = sum(1 for e in eintraege if e["lauf"] != buch.lauf)
-    # Die drei Zahlen in einer Zeile (Bauplan 8.2), bis zum 01.12.2026 drei Kacheln. Gibt es Fehler in diesem Lauf, tragen sie Zeichen und Farbe
+    # Die drei Zahlen in einer Zeile (Bauplan 8.2), bis zum 01.12.2026 drei Kacheln. Gibt es Fehler in diesem Lauf, tragen sie Zeichen und Farbe.
+    # Im Satz richtet sich das Wort nach der Zahl («1 Hinweis», «2 Hinweise»): Beim Bau stand «1 Hinweise», «1 Einträge», wie unter einer Kachel
     h = [FEHLER_UNTER, '<div data-fehlerprotokoll>',
          '<p class="fehler-zahlen">' + '<span class="trenner" aria-hidden="true"> · </span>'.join(
-             f'<span class="fehler-zahl{" z-kritisch" if n and rot else ""}"><b>{"✕ " if n and rot else ""}{daten.ds.zahl(n)}</b> {esc(name)}</span>'
-             for n, name, rot in ((zahl["fehler"], "Fehler in diesem Lauf", True), (zahl["hinweise"], "Hinweise in diesem Lauf", False),
-                                  (frueher, "Einträge aus früheren Läufen", False))) + "</p>"]
+             f'<span class="fehler-zahl{" z-kritisch" if n and rot else ""}"><b>{"✕ " if n and rot else ""}{daten.ds.zahl(n)}</b> {esc(eins if n == 1 else mehr)}</span>'
+             for n, eins, mehr, rot in ((zahl["fehler"], "Fehler in diesem Lauf", "Fehler in diesem Lauf", True),
+                                        (zahl["hinweise"], "Hinweis in diesem Lauf", "Hinweise in diesem Lauf", False),
+                                        (frueher, "Eintrag aus früheren Läufen", "Einträge aus früheren Läufen", False))) + "</p>"]
     if not eintraege:
         h.append('<p class="fehler-leer"><b>Keine Einträge.</b> Seit dem Start der Oberfläche ist nichts schiefgegangen, und aus früheren Läufen liegt nichts vor.</p>')
     else:
@@ -1228,8 +1233,13 @@ def quellen_seite(bedienung) -> str:
     from gateway import krypto_listen as kl
     try:
         liste = kl.laden()
-        stand = (f"Stand {esc(liste.stand['stand'])} vom {esc(liste.stand['datum'])}, {daten.ds.zahl(liste.stand['eintraege'])} Einträge ({esc(liste.stand['umfang'])}), "
-                 f"Prüfsumme <span class='mono'>{esc(liste.stand['sha256'])}</span>." + (f" {pfade_fest(liste.hinweis)}" if liste.hinweis else ""))
+        # Ein Datumsformat und Zahlen mit Tausenderzeichen (Bauplan 5.3), nur in der Darstellung: Bis zum 01.12.2026 stand hier «vom 2026-11-05» und
+        # im Hinweis «481322 Adressen». Der Hinweis selbst kommt Wort für Wort aus gateway/krypto_listen.py
+        datum = str(liste.stand["datum"])
+        datum = f'<time datetime="{esc(datum)}">{esc(daten.ds.zeit(datum)[0])}</time>' if re.fullmatch(r"\d{4}-\d\d-\d\d", datum) else esc(datum)
+        hinweis = re.sub(r"\b\d{5,}(?= Adressen\b)", lambda m: daten.ds.zahl(int(m.group())), liste.hinweis or "")
+        stand = (f"Stand {esc(liste.stand['stand'])} vom {datum}, {daten.ds.zahl(liste.stand['eintraege'])} Einträge ({esc(liste.stand['umfang'])}), "
+                 f"Prüfsumme <span class='mono'>{esc(liste.stand['sha256'])}</span>." + (f" {pfade_fest(hinweis)}" if hinweis else ""))
     except kl.Listenfehler as e:
         stand = f'<span class="marke z-kritisch">nicht verwendbar</span> {esc(e)}'
     if bedienung is None:

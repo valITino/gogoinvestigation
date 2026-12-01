@@ -23,9 +23,10 @@ const zustand = { fall: null, ansicht: "", adresse: "", lauf: 0, spurStand: 0, s
   rueckfrage: "", rueckfrageKennung: "", rueckfrageTimer: null,      // das HTML des Rückfrage-Fensters und die Kennung der Rückfrage darin
   fehler: { zahl: 0, gesehen: 0, lauf: "", gemeldet: 0 },      // Fehlerprotokoll: Fehler in diesem Lauf, wie viele davon schon gesehen sind, was dieses Fenster selbst gemeldet hat
   quellen: { filter: "", suche: "", offen: new Set() },        // Seite «Quellen»: Filter, Suche und was aufgeklappt ist, bleiben über ein Speichern hinweg
-  // Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht mit Erfolg getestet wurde. Nur Namen von Quellen, nie ein Schlüssel, und nur in
-  // dieser Variablen: nicht im Speicher des Browsers. Lädt das Fenster neu (F5), ist die Liste leer
-  ungetestet: new Set(),
+  // Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht mit Erfolg getestet wurde (Bauplan 8.2: «bis in diesem Fenster ein Test gelang»).
+  // Nur Namen von Quellen, nie ein Schlüssel. Sie stehen auch im Speicher dieses Fensters (sessionStorage «quellen-ungetestet», ungetestetMerken), damit
+  // die Marke ein Neuladen (F5) übersteht. Bis zum 01.12.2026 war sie danach weg, obwohl nichts getestet war
+  ungetestet: ungetestetLesen(),
   kopf: { html: "", lage: null, nav: null, titel: "", timer: null },      // was …/kopf zuletzt geliefert hat: Fallband, Lage, Angaben für die Leiste
   ort: { fall: null },        // der Fall, den Leiste und Pfad zeigen: der offene, oder der, zu dem ein Dokument auf dem Bildschirm «Pseudonymisieren» gehört
   fach: "", fachNeu: 0,       // das Fach rechts: zu (leer), «spur» oder «chat», und wie viele Einträge der Arbeitsspur seit dem Schliessen dazukamen
@@ -305,6 +306,7 @@ async function formularSenden(form) {
     if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);
     else if (aktion === "quelle_schluessel" && angaben.entfernen) zustand.ungetestet.delete(angaben.quelle);
     else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);
+    if (aktion === "quelle_schluessel") ungetestetMerken();
     const gelungen = (daten.aufgenommen !== false || daten.angelegt === true) && daten.gelungen !== false && daten.uebernommen !== false;
     const danach = gelungen ? (form.dataset.danach || "") : "";
     if (gelungen && bereich && (form.classList.contains("mit-auswahl") || form.classList.contains("aufnehmen"))) delete zustand.auswahl[auswahlName(bereich)];
@@ -1186,17 +1188,27 @@ function quellenEinrichten(wurzel) {
   const suche = $("[data-quellen-suche]", seite), zahl = $("[data-quellen-zahl]", seite), nichts = $("[data-quellen-nichts]", seite);
   suche.value = merk.suche;
   const texte = new Map(eintraege.map(li => [li, (li.dataset.suche + " " + $(".quelle-zweck", li).textContent).toLocaleLowerCase("de-CH")]));
+  const mitFormularen = Boolean($("form", seite));       // bedienbar: Jede Zeile, die bereit ist und eine Testabfrage kennt, hat ihr Formular
+  let vergessen = false;
   for (const li of eintraege) {
     const mehr = $("details.quelle-mehr", li);
     mehr.open = merk.offen.has(li.dataset.name);
     mehr.addEventListener("toggle", () => { if (mehr.open) merk.offen.add(li.dataset.name); else merk.offen.delete(li.dataset.name); });
     const oeffnen = $("[data-schluessel-oeffnen]", li), feld = $("input[name=wert]", li);
     if (oeffnen && feld) oeffnen.addEventListener("click", () => { mehr.open = true; feld.focus(); feld.scrollIntoView({ block: "nearest" }); });
-    // Ein Schlüssel, in diesem Fenster eingetragen und noch nicht mit Erfolg getestet: Zeichen und Wort neben dem Stand (Bauplan 8.2)
-    if (zustand.ungetestet.has(li.dataset.name) && li.dataset.stand !== "fehlt") {
+    // Ein Schlüssel, in diesem Fenster eingetragen und noch nicht mit Erfolg getestet: Zeichen und Wort neben dem Stand (Bauplan 8.2). Nur, wo die Zeile
+    // eine Testabfrage hat: Bis zum 01.12.2026 verlangte die Marke auch bei einer Quelle ohne Testabfrage (RapidAPI Telegram) einen Test und blieb stehen.
+    // Vergessen wird der Name, wenn der Schlüssel fehlt oder die Quelle bereit ist und keine Testabfrage kennt. Eine ausgeschaltete behält ihn
+    if (!zustand.ungetestet.has(li.dataset.name)) continue;
+    const test = $$('form[data-aktion="quelle_testen"]', li).some(f => !$('input[name="kontingent"]', f));
+    if (test && li.dataset.stand !== "fehlt") {
       $(".quelle-kopf > .marke", li).after(el("span", { klasse: "marke z-warnung", "data-ungetestet": "" }, "! eingetragen, noch nicht getestet"));
+    } else if (li.dataset.stand === "fehlt" || (mitFormularen && li.dataset.stand === "bereit" && !test)) {
+      zustand.ungetestet.delete(li.dataset.name);
+      vergessen = true;
     }
   }
+  if (vergessen) ungetestetMerken();
   const filtern = () => {
     const q = suche.value.trim().toLocaleLowerCase("de-CH");
     let n = 0;
@@ -1229,9 +1241,29 @@ function quelleTestForm(name) {
   return li ? $$('form[data-aktion="quelle_testen"]', li).find(f => !$('input[name="kontingent"]', f)) || null : null;
 }
 
+function ungetestetLesen() {
+  // Die Quellen «noch nicht getestet» aus dem Speicher dieses Fensters (ungetestetMerken). Was keine Liste kurzer Texte ist, wird verworfen
+  const namen = new Set();
+  try {
+    const gelesen = JSON.parse(sessionStorage.getItem("quellen-ungetestet") || "[]");
+    if (Array.isArray(gelesen)) for (const n of gelesen) if (typeof n === "string" && n.length <= 80) namen.add(n);
+  } catch (e) { /* ohne Speicher gilt die Marke bis zum Neuladen */ }
+  return namen;
+}
+
+function ungetestetMerken() {
+  // Im Speicher dieses Fensters (sessionStorage) stehen nur die Namen der Quellen, wie der Server sie nach «Schlüssel eintragen» zurückgibt
+  // (daten.quelle), nie ein Schlüssel. Ist die Liste leer, verschwindet der Eintrag
+  try {
+    if (zustand.ungetestet.size) sessionStorage.setItem("quellen-ungetestet", JSON.stringify(Array.from(zustand.ungetestet)));
+    else sessionStorage.removeItem("quellen-ungetestet");
+  } catch (e) { /* siehe ungetestetLesen */ }
+}
+
 function quelleGetestet(name) {
   // Eine Testabfrage gelang: Die Quelle ist nicht mehr «noch nicht getestet», die Marke geht sofort, ohne Neuladen
   zustand.ungetestet.delete(name);
+  ungetestetMerken();
   const li = $$("#mitte li.quelle").find(x => x.dataset.name === name);
   if (li) for (const m of $$("[data-ungetestet]", li)) m.remove();
 }

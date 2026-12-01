@@ -11078,7 +11078,10 @@ def _():
     assert 'const fuellbar = (x) => Boolean(x.name) && x.type !== "password" && x.type !== "hidden" && x.type !== "file";' in teil \
         and teil.count("if (!fuellbar(x)) continue;") == 1 and ".filter(fuellbar)" in teil and teil.count("getipptFelder(wurzel, (") == 2, \
         "Lesen, Setzen und das Wiedererkennen eines Formulars gehen nicht alle über dieselbe Auswahl der Felder"
-    assert sorted(set(re.findall(r'(?:session|local)Storage\.setItem\("([^"]+)"', skript))) == ["chat-schritte", "fach", "farbe", "fehler-gesehen", "geheimnis"]
+    # «quellen-ungetestet» (Schritt B4): nur die Namen von Quellen, deren Schlüssel in diesem Fenster eingetragen und noch nicht getestet ist. Was genau
+    # darin steht, prüft der Test zu Schritt B4
+    assert sorted(set(re.findall(r'(?:session|local)Storage\.setItem\("([^"]+)"', skript))) == ["chat-schritte", "fach", "farbe", "fehler-gesehen", "geheimnis",
+                                                                                                  "quellen-ungetestet"]
     assert "document.cookie" not in skript
     lad = skript[skript.index("async function laden() {"):skript.index("async function kopfLaden(fall) {")]
     for stueck in ("const getippt = gleiche ? getipptLesen(mitte) : null;", "einsetzen(mitte, daten.html);", "bedienungEinrichten(mitte);", "getipptSetzen(mitte, getippt);",
@@ -11099,8 +11102,9 @@ def _():
 
 @test("Oberfläche, Quellen, Arbeitsplatz, Fehlerprotokoll, Begriffe und Favicon (Bauplan 8.2, Schritt B4): der Name der Variablen unter «Einzelheiten und "
       "Schlüssel», die Rückmeldung der Knöpfe unter der Zeile, die Auskunft bei laufender Ermittlung, die Frage als Titel vor einer knappen Testabfrage; "
-      "Arbeitsplatz in den Blöcken «Dieses Fenster», «Was läuft», «Alles abschalten» und Gefahrenbereich, Befehle unter «Am Terminal», Pfade in Festbreite; "
-      "die Zahlen des Fehlerprotokolls in einer Zeile; #/begriffe mit den Tabellen «Begriffe» und «Zeichen» (wie in der Doku) über einen lesenden Weg; "
+      "Datum und Zahlen der «Lokalen Listen» nach 5.3; Arbeitsplatz in den Blöcken «Dieses Fenster», «Was läuft», «Alles abschalten» und Gefahrenbereich, "
+      "Befehle unter «Am Terminal» und jeder Befehl als .zusammen, Pfade in Festbreite, auch im Banner eines Hindernisses; die Zahlen des Fehlerprotokolls in "
+      "einer Zeile, das Wort nach der Zahl («1 Hinweis»); #/begriffe mit den Tabellen «Begriffe» und «Zeichen» (wie in der Doku) über einen lesenden Weg; "
       "ein eigenes Favicon ohne Schrift unter unveränderter CSP; «abgelehnt» in der Arbeitsspur gelb")
 def _():
     import types
@@ -11156,19 +11160,46 @@ def _():
         # Die Auskunft, wenn eine Ermittlung läuft, die diese Oberfläche gestartet hat. Sonst und im Modus «nur lesen» nicht
         assert auskunft in Seite(ui_formulare.quellen_seite(laufend)).text and auskunft not in Seite(bedienbar_).text and auskunft not in Seite(ui_formulare.quellen_seite(None)).text
         assert f'<p class="banner auskunft" data-laufend>{auskunft}</p>' in ui_formulare.quellen_seite(laufend)
+        # «Lokale Listen»: ein Datumsformat und Zahlen mit Tausenderzeichen (Bauplan 5.3), nur in der Darstellung. Bis zum 01.12.2026 stand dort
+        # «vom 2026-11-05» und «481322 Adressen». Erst mit der Liste im Repo, dann mit einem Stand, dem die Massenlisten fehlen (der Wortlaut bleibt)
+        from gateway import krypto_listen as ui_listen
+        datum_ = ui_listen.laden().stand["datum"]
+        listen_ = bedienbar_.split("<h2>Lokale Listen</h2>", 1)[1]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d", datum_) and f' vom <time datetime="{datum_}">{datum_[8:]}.{datum_[5:7]}.{datum_[:4]}</time>, ' in listen_ \
+            and f"vom {datum_}" not in listen_, listen_[:300]
+        echt_laden = ui_listen.laden
+        hinweis_ = "Die Massenlisten (481322 Adressen: Reserve-Adressen einer Börse) sind nicht geladen. Nachholen: python3 tools/listen.py laden"
+        try:
+            ui_listen.laden = lambda: types.SimpleNamespace(hinweis=hinweis_, stand={"stand": "83754852bd65", "datum": "2026-11-05", "eintraege": 31718,
+                                                                                     "umfang": "Kern", "sha256": "ab" * 32})
+            for seite_ in (ui_formulare.quellen_seite(ruhig), ui_formulare.quellen_seite(None)):
+                listen_ = seite_.split("<h2>Lokale Listen</h2>", 1)[1]
+                text_ = " ".join(Seite(listen_).text.split())
+                assert ("Stand 83754852bd65 vom 05.11.2026, 31'718 Einträge (Kern)" in text_ and "Die Massenlisten (481'322 Adressen: Reserve-Adressen einer Börse) "
+                        "sind nicht geladen. Nachholen: python3 tools/listen.py laden" in text_ and "2026-11-05," not in text_ and "481322" not in text_), text_
+                assert '<code class="zusammen">python3 tools/listen.py laden</code>' in listen_
+        finally:
+            ui_listen.laden = echt_laden
         # Die Rückfrage vor einer knappen Testabfrage: Die Frage steht vorn und wird so der Titel des Fensters (app.js, fragen: die erste Frage bis 110 Zeichen)
         frage_ = ui_formulare.quellen_knoepfe({"name": "Chainabuse", "eingerichtet": True, "schluessel": "X", "gesetzt": True, "aus_umgebung": False, "schaltbar": False,
                                                 "aus": False}).split('data-frage="', 1)[1].split('"', 1)[0]
         titel_ = re.match(r"^(.{3,110}?\?)\s+([\s\S]+)$", html_unescape(frage_))
         assert titel_ and titel_.group(1) == "Die Testabfrage bei Chainabuse ausführen?" and "10 Aufrufe im Monat" in titel_.group(2), frage_
-        # Das Skript: «noch nicht getestet» nur als Name der Quelle in einer Variablen, die Meldung nach dem Eintragen mit dem Knopf, sie bleibt stehen
+        # Das Skript: «noch nicht getestet» nur als Name der Quelle, im Skript und im Speicher dieses Fensters (übersteht F5), die Meldung nach dem
+        # Eintragen mit dem Knopf, sie bleibt stehen. Die Marke nur, wo die Zeile eine Testabfrage hat
         js = lesen(PROJEKT / "tools" / "ui" / "app.js")
-        for stueck in ("ungetestet: new Set(),", 'const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";',
+        for stueck in ("ungetestet: ungetestetLesen(),", 'const neuerSchluessel = aktion === "quelle_schluessel" && !angaben.entfernen && daten.quelle ? daten.quelle : "";',
+                       'if (aktion === "quelle_schluessel") ungetestetMerken();', "zustand.ungetestet.delete(name);\n  ungetestetMerken();",
+                       'sessionStorage.setItem("quellen-ungetestet", JSON.stringify(Array.from(zustand.ungetestet)));',
+                       "if (test && li.dataset.stand !== \"fehlt\") {", 'else if (li.dataset.stand === "fehlt" || (mitFormularen && li.dataset.stand === "bereit" && !test)) {',
                        "if (neuerSchluessel) zustand.ungetestet.add(neuerSchluessel);", 'else if (aktion === "quelle_testen" && daten.gelungen === true && !angaben.kontingent) quelleGetestet(angaben.quelle);',
                        'hinweisZeigen(daten.meldung, "erfolg", daten, form ? { text: "Testabfrage starten", tun: () => {', "m.frist = fehler || einzelheiten || knopf ? 0 : 8000;",
                        '"! eingetragen, noch nicht getestet"', "if (neuerSchluessel) schluesselGemeldet(neuerSchluessel, daten);"):
             assert stueck in js, f"app.js: {stueck} fehlt"
         assert len(re.findall(r"zustand\.ungetestet\.add\(", js)) == 1, "in die Liste kommt nur der Name, den der Server für den eingetragenen Schlüssel zurückgibt"
+        # In den Speicher des Fensters kommt nur diese Liste, an genau einer Stelle, und nie in den dauerhaften Speicher (localStorage)
+        assert re.findall(r'(?:session|local)Storage\.setItem\("quellen-ungetestet", ([^;]*)\);', js) == ["JSON.stringify(Array.from(zustand.ungetestet))"] \
+            and 'localStorage.setItem("quellen-ungetestet"' not in js and js.count('"quellen-ungetestet"') == 3, "der Speicher hält nur die Namen der Liste"
         # ---- 2. Arbeitsplatz: vier Blöcke in dieser Reihenfolge, der Gefahrenbereich zuletzt um beide Abschnitte, Befehle unter «Am Terminal»
         echt = dienste.stand
         try:
@@ -11190,6 +11221,19 @@ def _():
                                 "tools/oberflaeche.py</code>" if b_ else "tools/loeschen.py</code>"):
                     assert befehl_ in terminal and befehl_ not in ohne, (modus, befehl_)
                 assert text.count('<details class="mehr am-terminal">') == 3, (modus, text.count('<details class="mehr am-terminal">'))
+                # Jeder Befehl auf der Seite bricht nicht um (<code class="zusammen">): Bis zum 01.12.2026 stand unter «Am Terminal» bei 700 px «python3»
+                # am Ende einer Zeile und «tools/loeschen.py» am Anfang der nächsten
+                codes_ = re.findall(r"<code[^>]*>", text)
+                assert len(codes_) >= 5 and all(c == '<code class="zusammen">' for c in codes_), (modus, sorted(set(codes_)))
+            # Was das Löschen verhindert, nennt Pfade (Projektordner, Ablage): im Banner in Festbreite wie überall auf der Seite (Bauplan 5.3)
+            drin = PROJEKT / "ablage-im-projekt"
+            text = ui_formulare.arbeitsplatz_seite(types.SimpleNamespace(ermittlungen={}, ablage=drin))
+            banner_ = re.findall(r'<p class="banner">So lässt sich der Arbeitsplatz nicht (löschen|deinstallieren): (.*?)</p>', text)
+            assert [w for w, _ in banner_] == ["löschen", "deinstallieren"], banner_
+            for _, inhalt_ in banner_:
+                frei_ = re.sub(r'<span class="mono pfad">[^<]*</span>', "", inhalt_)
+                assert '<span class="mono pfad">' in inhalt_ and html_escape(str(PROJEKT)) not in frei_ and "<code" not in frei_, inhalt_
+            assert 'name="bestaetigung"' not in text and 'name="ordnername"' not in text, "mit einem Hindernis kein Formular"
             # Pfade in Festbreite (Bauplan 5.3), der Wortlaut bleibt Zeichen für Zeichen
             text = ui_formulare.arbeitsplatz_seite(types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4"))
             sicherung = html_escape(str(Path.home() / loeschen.SICHERUNG))
@@ -11212,19 +11256,29 @@ def _():
         # Vor «von Hand» steht ein Pfad in Festbreite, dahinter gehört er zu einem Befehl
         assert ui_formulare.befehle_zusammen("bleibt: /tmp/s. Von Hand: rm -rf /tmp/s") == \
             'bleibt: <span class="mono pfad">/tmp/s</span>. Von Hand: rm <span class="zusammen">-rf</span> /tmp/s'
-        # ---- 3. Fehlerprotokoll: drei Zahlen in einer Zeile, keine Kacheln mehr. Fehler in diesem Lauf mit Zeichen und Farbe
+        # ---- 3. Fehlerprotokoll: drei Zahlen in einer Zeile, keine Kacheln mehr. Fehler in diesem Lauf mit Zeichen und Farbe. Im Satz richtet sich
+        # das Wort nach der Zahl: «1 Hinweis», «1 Eintrag», sonst «Hinweise», «Einträge» (beim Bau stand «1 Hinweise in diesem Lauf»)
         from tools.ui import fehlerbuch as ui_fehlerbuch
-        with tempfile.TemporaryDirectory(prefix="b4-fehler-", dir=PROJEKT.parent) as ordner_:
-            buch = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261201-091500")
-            leer_ = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
-            buch.eintragen("Oberfläche", "fehler", "Probe")
-            buch.eintragen("Aktion", "hinweis", "Probe 2")
-            voll_ = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
-        for html_, rot in ((leer_, False), (voll_, True)):
+        stufen_ = {}
+        for stufe_, frueher_n, dieser_n in (("leer", 0, 0), ("eins", 0, 1), ("frueher-eins", 1, 1), ("mehr", 2, 2)):
+            with tempfile.TemporaryDirectory(prefix="b4-fehler-", dir=PROJEKT.parent) as ordner_:
+                frueher_ = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261130-160500")
+                for i in range(frueher_n):
+                    frueher_.eintragen("Werkzeug", "hinweis", f"Probe früher {i}")
+                buch = ui_fehlerbuch.Fehlerbuch(Path(ordner_), "oberflaeche-20261201-091500")       # liest die Einträge des früheren Laufs aus der Datei
+                for i in range(dieser_n):
+                    buch.eintragen("Oberfläche", "fehler", f"Probe {i}")
+                    buch.eintragen("Aktion", "hinweis", f"Probe Hinweis {i}")
+                stufen_[stufe_] = ui_formulare.fehler_seite(types.SimpleNamespace(fehlerbuch=buch))
+        erwartet_ = {"leer": "0 Fehler in diesem Lauf · 0 Hinweise in diesem Lauf · 0 Einträge aus früheren Läufen",
+                     "eins": "✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 0 Einträge aus früheren Läufen",
+                     "frueher-eins": "✕ 1 Fehler in diesem Lauf · 1 Hinweis in diesem Lauf · 1 Eintrag aus früheren Läufen",
+                     "mehr": "✕ 2 Fehler in diesem Lauf · 2 Hinweise in diesem Lauf · 2 Einträge aus früheren Läufen"}
+        for stufe_, html_ in stufen_.items():
             zeile_ = re.search(r'<p class="fehler-zahlen">(.*?)</p>', html_).group(1)
-            assert "kachel" not in html_ and Seite(zeile_).text.replace("\n", "") == (("✕ 1" if rot else "0") + " Fehler in diesem Lauf · " + ("1" if rot else "0")
-                                                                                        + " Hinweise in diesem Lauf · 0 Einträge aus früheren Läufen"), Seite(zeile_).text
-            assert ('<span class="fehler-zahl z-kritisch"><b>✕ 1</b> Fehler in diesem Lauf</span>' in zeile_) == rot
+            assert "kachel" not in html_ and Seite(zeile_).text.replace("\n", "") == erwartet_[stufe_], (stufe_, Seite(zeile_).text)
+            rot = stufe_ != "leer"
+            assert ('<span class="fehler-zahl z-kritisch"><b>✕ ' in zeile_) == rot and zeile_.count("z-kritisch") == (1 if rot else 0), (stufe_, zeile_)
         # ---- 4. Begriffe und Zeichen: über einen lesenden Weg, auch im Modus «nur lesen». Die Tabelle der Zeichen steht gleich in der Doku
         server = ui_server.starten(0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -18018,9 +18072,10 @@ def _():
 
 @test("Oberfläche im Browser, «Quellen» und «Arbeitsplatz» (Schritt B4): Die Rückmeldung einer Testabfrage («Läuft …», ein Fehler) steht unter der Zeile, "
       "die Knöpfe bleiben, wo sie sind (1440 und 700 px). Nach «Schlüssel eintragen» bleibt die Meldung stehen und trägt «Testabfrage starten», die Zeile "
-      "«! eingetragen, noch nicht getestet», bis eine Testabfrage gelingt, auch über das Neuladen. Ein Fenster ohne Geheimnis sagt im Block «Dieses Fenster», "
-      "dass es nur liest. Ein Pfad in einer Zelle bricht um, statt die Tabelle breiter zu machen (700 px). In Chromium, wo einer da ist; Gegenproben mit der "
-      "Rückmeldung im Formular (wie bis zum 01.12.2026), ohne das Ende der Marke und mit einem Pfad ohne Umbruch")
+      "«! eingetragen, noch nicht getestet», bis eine Testabfrage gelingt, auch über das Neuladen des Fensters (F5), nur bei Quellen mit Testabfrage. "
+      "Ein Fenster ohne Geheimnis sagt im Block «Dieses Fenster», dass es nur liest. Ein Pfad in einer Zelle bricht um, statt die Tabelle breiter zu machen "
+      "(700 px). Befehle unter «Am Terminal» auf einer Zeile (700 px). In Chromium, wo einer da ist; Gegenproben mit der Rückmeldung im Formular (wie bis "
+      "zum 01.12.2026), ohne das Ende der Marke, ohne den Speicher des Fensters, mit einem Pfad ohne Umbruch und mit Befehlen ohne .zusammen")
 def _():
     import types
     from tools.ui import formulare as ui_formulare
@@ -18033,7 +18088,8 @@ def _():
     # Die Teile des Skripts, die hier laufen, so wie sie in app.js stehen. `senden` sendet nichts (window.SENDEN), `laden` setzt die Seite neu ein,
     # die der Test vorgibt (window.NEU), und richtet sie ein wie das Skript: So steht die Seite nach «Schlüssel eintragen» neu da
     teile = "\n".join([stueck(r"^const \$ = .*?\n(?=const zustand)"),
-                       'const zustand = { auswahl: {}, quellen: { filter: "", suche: "", offen: new Set() }, ungetestet: new Set(), bedienung: false, geheimnis: "" };',
+                       stueck(r"^function ungetestetLesen\(.*?\n}\n"), stueck(r"^function ungetestetMerken\(.*?\n}\n"),
+                       'const zustand = { auswahl: {}, quellen: { filter: "", suche: "", offen: new Set() }, ungetestet: ungetestetLesen(), bedienung: false, geheimnis: "" };',
                        "const bedienbar = () => Boolean(zustand.bedienung && zustand.geheimnis);", "const senden = () => window.SENDEN();",
                        "const laden = async () => { const m = document.getElementById('mitte'); m.innerHTML = window.NEU; quellenEinrichten(m); fensterModus(m); };",
                        stueck(r"^const SYMBOLE = \{.*?\n\};\n"), stueck(r"^function symbol\(.*?\n}\n"), stueck(r"^const meldungen = \[\];$"),
@@ -18047,16 +18103,29 @@ def _():
         return
     ui_vorbereiten()
     stellvertreter = types.SimpleNamespace(ermittlungen={}, ablage=PROJEKT.parent / "ablage-b4")
-    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY",)}
+    alt = {n: os.environ.pop(n, None) for n in ("VIRUSTOTAL_API_KEY", "RAPIDAPI_KEY")}
     try:
         ohne_html = ui_formulare.quellen_seite(stellvertreter)
-        os.environ["VIRUSTOTAL_API_KEY"] = "-".join(("ERFUNDEN", "B4", "0001"))       # erfunden: Die Seite nennt nie einen Wert, nur den Namen der Variablen
+        # erfunden: Die Seite nennt nie einen Wert, nur den Namen der Variablen. RapidAPI Telegram hat einen Schlüssel, aber keine Testabfrage
+        os.environ["VIRUSTOTAL_API_KEY"] = "-".join(("ERFUNDEN", "B4", "0001"))
+        os.environ["RAPIDAPI_KEY"] = "-".join(("ERFUNDEN", "B4", "0002"))
         mit_html = ui_formulare.quellen_seite(stellvertreter)
     finally:
         os.environ.pop("VIRUSTOTAL_API_KEY", None)
+        os.environ.pop("RAPIDAPI_KEY", None)
         os.environ.update({n: w for n, w in alt.items() if w is not None})
-    assert "ERFUNDEN" not in mit_html and 'data-name="VirusTotal"' in mit_html
+    assert "ERFUNDEN" not in mit_html and 'data-name="VirusTotal"' in mit_html and 'data-name="RapidAPI Telegram"' in ohne_html
+    assert next(q for q in ui_daten.QUELLEN if q.name == "RapidAPI Telegram").test is None, "RapidAPI Telegram hat inzwischen eine Testabfrage: eine andere Quelle wählen"
     platz_html = ui_formulare.MODUS_BEDIENBAR
+    # Die Seite «Arbeitsplatz» im Modus «nur lesen», mit ihren Befehlen unter «Am Terminal»
+    from tools import dienste
+    echt_stand = dienste.stand
+    try:
+        dienste.stand = lambda mit_oberflaeche=True: {"docker": {"installiert": True, "laeuft": True, "vor": []}, "webcheck": "laeuft", "robin": [], "robin_ablage": None,
+                                                      "tor": {"gehoert": False, "laeuft": False}, "oberflaechen": None}
+        platz_lesen_html = ui_formulare.arbeitsplatz_seite(None)
+    finally:
+        dienste.stand = echt_stand
     seite_html = ui_server.SEITE.replace('<script src="/app.js"></script>', "")
     for name, inhalt in (("basis.css", ui_server.STIL), ("app.css", lesen(REPO / "tools" / "ui" / "app.css")),
                          ("bedienung.css", lesen(REPO / "tools" / "ui" / "bedienung.css"))):
@@ -18093,12 +18162,17 @@ def _():
                 assert "exceptionDetails" not in r, (ausdruck[:120], r["exceptionDetails"])
                 return r["result"].get("value")
 
-            def laden(breite: int, inhalt: str, ersatz: str = "") -> None:
+            def laden(breite: int, inhalt: str, ersatz: str = "", speicher: dict | None = None) -> None:
+                # Das Fenster lädt neu: Seite und Skript von vorn. Der Speicher dieses Fensters (sessionStorage) ist hier eine Nachbildung mit dem Inhalt
+                # `speicher`, denn about:blank hat keinen eigenen. B4.speicher.inhalt() zeigt, was das Skript hineingelegt hat
                 b.rufen("Emulation.setDeviceMetricsOverride", {"width": breite, "height": 900, "deviceScaleFactor": 1, "mobile": False}, s)
                 werten("document.open(); document.write(" + json.dumps(seite_html) + "); document.close(); true")
                 werten("document.getElementById('mitte').innerHTML = " + json.dumps(inhalt) + "; true")
-                werten("window.B4 = (() => {\n" + teile + "\n" + ersatz + "\nquellenEinrichten(document.getElementById('mitte'));\n"
-                       "return { formularSenden, fensterModus, zustand, meldungen, laden };\n})(); true")
+                nachbildung = ("const sessionStorage = (() => { const d = new Map(Object.entries(" + json.dumps(speicher or {}) + ")); return { getItem: (k) => "
+                               "(d.has(k) ? d.get(k) : null), setItem: (k, v) => { d.set(k, String(v)); }, removeItem: (k) => { d.delete(k); }, "
+                               "inhalt: () => Object.fromEntries(d) }; })();")
+                werten("window.B4 = (() => {\n" + nachbildung + "\n" + teile + "\n" + ersatz + "\nquellenEinrichten(document.getElementById('mitte'));\n"
+                       "return { formularSenden, fensterModus, zustand, meldungen, laden, speicher: sessionStorage };\n})(); true")
 
             def lage(name: str) -> dict:
                 return werten(f"({lage_js})({json.dumps(name)})")
@@ -18164,6 +18238,51 @@ def _():
             testabfrage("VirusTotal", "gut")
             assert lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], "Gegenprobe: Ohne quelleGetestet bleibt die Marke"
 
+            # 2b. Die Marke übersteht ein Neuladen (F5), denn «bis in diesem Fenster ein Test gelang» (Bauplan 8.2): Im Speicher des Fensters steht nur
+            # der Name der Quelle, nie der Schlüssel. Nach der gelungenen Testabfrage ist der Eintrag weg
+            eintragen()
+            speicher_ = werten("B4.speicher.inhalt()")
+            assert speicher_ == {"quellen-ungetestet": '["VirusTotal"]'} and "erfunden-nur-im-test" not in json.dumps(speicher_), speicher_
+            laden(1440, mit_html, speicher=speicher_)
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"] and lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"], \
+                ("nach dem Neuladen", lage("VirusTotal")["marken"])
+            testabfrage("VirusTotal", "gut")
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("B4.speicher.inhalt()") == {}, werten("B4.speicher.inhalt()")
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "nach Test und Neuladen bleibt die Marke weg"
+            # Gegenprobe: Merkt sich das Skript die Namen nur in seiner Variablen (so bis zum 01.12.2026), ist die Marke nach dem Neuladen weg
+            eintragen("ungetestetMerken = () => {};")
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"], "Gegenprobe: ohne den Speicher des Fensters übersteht die Marke kein Neuladen"
+            # Was im Speicher keine Liste kurzer Texte ist, wird verworfen: ein Objekt ganz, in einer Liste eine Zahl und ein überlanger Text
+            laden(1440, mit_html, speicher={"quellen-ungetestet": '{"VirusTotal": 1}'})
+            assert werten("[...B4.zustand.ungetestet]") == [] and lage("VirusTotal")["marken"] == ["✓ bereit"]
+            laden(1440, mit_html, speicher={"quellen-ungetestet": json.dumps(["VirusTotal", 42, "x" * 200])})
+            assert werten("[...B4.zustand.ungetestet]") == ["VirusTotal"], werten("[...B4.zustand.ungetestet]")
+
+            # 2c. Eine Quelle ohne Testabfrage (RapidAPI Telegram): keine Marke, die einen Test verlangt, den es nicht gibt, die Meldung ohne den Knopf,
+            # und nichts bleibt gemerkt. Bis zum 01.12.2026 stand die Marke dort bis zum Neuladen
+            laden(1440, ohne_html)
+            werten("window.NEU = " + json.dumps(mit_html) + "; true")
+            werten("(async () => { const li = [...document.querySelectorAll('li.quelle')].find(x => x.dataset.name === 'RapidAPI Telegram'); "
+                   "li.querySelector('input[name=\"wert\"]').value = 'erfunden-nur-im-test'; "
+                   "window.SENDEN = () => Promise.resolve({ quelle: 'RapidAPI Telegram', meldung: 'Der Schlüssel für RapidAPI Telegram ist eingetragen (RAPIDAPI_KEY).' }); "
+                   "await B4.formularSenden(li.querySelector('form[data-aktion=\"quelle_schluessel\"]')); return true; })()")
+            rapid_ = lage("RapidAPI Telegram")
+            assert rapid_["marken"] == ["✓ bereit"] and werten("[...B4.zustand.ungetestet]") == [] and werten("B4.speicher.inhalt()") == {}, \
+                (rapid_["marken"], werten("[...B4.zustand.ungetestet]"), werten("B4.speicher.inhalt()"))
+            meldung = werten("(() => ({ text: [...document.querySelectorAll('#hinweis .meldung')].map(m => m.textContent).join('|'), "
+                             "knopf: document.querySelectorAll('#hinweis .meldung button[data-testabfrage]').length }))()")
+            assert "RapidAPI Telegram ist eingetragen" in meldung["text"] and meldung["knopf"] == 0, meldung
+            # Eine ausgeschaltete Quelle behält den Namen: Die Marke kommt nach dem Einschalten (die Zeile hat dann wieder ihre Testabfrage)
+            aus_ = mit_html.replace('data-stand="bereit" data-name="VirusTotal"', 'data-stand="aus" data-name="VirusTotal"')
+            aus_ = re.sub(r'(data-name="VirusTotal".*?)<form [^>]*data-aktion="quelle_testen".*?</form>', r"\1", aus_, count=1, flags=re.S)
+            assert aus_ != mit_html
+            laden(1440, aus_, speicher={"quellen-ungetestet": '["VirusTotal"]'})
+            assert lage("VirusTotal")["marken"] == ["✓ bereit"] and werten("B4.speicher.inhalt()") == {"quellen-ungetestet": '["VirusTotal"]'}
+            laden(1440, mit_html, speicher=werten("B4.speicher.inhalt()"))
+            assert lage("VirusTotal")["marken"] == ["✓ bereit", "! eingetragen, noch nicht getestet"]
+
             # 3. «Dieses Fenster» auf «Arbeitsplatz»: Ohne das Geheimnis des Starts liest es nur, mit ihm bleibt «bedienbar»
             for geheimnis, erwartet in (("", "Dieses Fenster liest nur: Bedienen lässt sich die Oberfläche aus dem Fenster, das sie beim Start geöffnet hat."),
                                         ("x", "bedienbar: Dieses Fenster hat die Oberfläche beim Start geöffnet und kann ändern.")):
@@ -18183,6 +18302,18 @@ def _():
             werten("document.head.append(Object.assign(document.createElement('style'), { textContent: 'td .mono.pfad{white-space:nowrap;overflow-wrap:normal}' })); true")
             tabelle_, mitte_ = werten(breiten)
             assert tabelle_ > mitte_, ("Gegenprobe: Ein Pfad ohne Umbruch macht die Tabelle breiter als die Mitte", tabelle_, mitte_)
+
+            # 5. Die Befehle unter «Am Terminal» stehen je auf einer Zeile, auch bei 700 px (bis zum 01.12.2026 «python3» am Zeilenende, «tools/loeschen.py»
+            # am Anfang der nächsten). Gegenprobe: ohne .zusammen und in einer schmalen Spalte bricht ein Befehl um, und die Messung sieht es
+            zeilen_js = ("(() => { for (const d of document.querySelectorAll('#mitte details.am-terminal')) d.open = true; "
+                         "return [...document.querySelectorAll('#mitte details.am-terminal code')].map(c => [c.textContent, "
+                         "new Set([...c.getClientRects()].filter(r => r.width > 0.5).map(r => Math.round(r.top))).size]); })()")
+            laden(700, platz_lesen_html)
+            befehle_ = werten(zeilen_js)
+            assert len(befehle_) >= 5 and all(n == 1 for _, n in befehle_), befehle_
+            werten("for (const c of document.querySelectorAll('#mitte details.am-terminal code')) c.classList.remove('zusammen'); "
+                   "document.head.append(Object.assign(document.createElement('style'), { textContent: '#mitte details.am-terminal p{max-width:16ch}' })); true")
+            assert any(n > 1 for _, n in werten(zeilen_js)), "Gegenprobe: Ohne .zusammen bricht ein Befehl um"
         finally:
             b.schliessen()
 

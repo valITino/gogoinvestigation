@@ -2690,6 +2690,38 @@ PowerShell 7:
   bisher). Die Bilder `docs/bilder/oberflaeche-*.png` der bedienbaren Oberfläche sind nicht neu. Ein Bildschirmleser, Windows
   und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne Browser nur, dass seine Teile des Skripts da
   sind).
+- Nachbesserung zu Schritt B4 nach einer unabhängigen Prüfung (01.12.2026). Sechs Mängel, alle bestätigt und behoben.
+  (1) Unter «Am Terminal» auf «Arbeitsplatz» brach ein Befehl bei 700 px um («python3» am Zeilenende, «tools/loeschen.py»
+  am Anfang der nächsten), schon vor B4. Jetzt steht jeder Befehl der Seite als `<code class="zusammen">`. Die Messung des
+  Eintrags davor lief mit zugeklappten Aufklappern und sah das nicht. (2) «! eingetragen, noch nicht getestet» verlangte
+  auch bei einer Quelle ohne Testabfrage (RapidAPI Telegram) einen Test und blieb bis zum Neuladen stehen. Jetzt steht die
+  Marke nur, wo die Zeile eine Testabfrage hat; sonst kommt die Meldung ohne den Knopf, und gemerkt wird nichts. (3) Die
+  Marke überstand kein Neuladen (F5), obwohl der Bauplan sie zeigt, «bis in diesem Fenster ein Test gelang». Jetzt stehen
+  die Namen der Quellen auch im Speicher dieses Browserfensters (`sessionStorage`, Eintrag `quellen-ungetestet`), nie ein
+  Schlüssel; Unlesbares darin wird verworfen. Der Test zu Schritt B3 lässt diesen einen Eintrag mehr zu, der zu B4 prüft, was
+  darin steht. (4) Das Fehlerprotokoll sagte «1 Hinweise in diesem Lauf», «1 Einträge aus früheren Läufen». Jetzt richtet
+  sich das Wort nach der Zahl. (5) Der Grund, weshalb sich der Arbeitsplatz nicht löschen oder deinstallieren lässt, nennt
+  Pfade (Projektordner, Ablage): jetzt in Festbreite wie überall auf der Seite. (6) «Lokale Listen» auf «Quellen» nannte
+  «vom 2026-11-05» und «481322 Adressen», schon vor B4: jetzt «vom 05.11.2026» und «481'322 Adressen», nur in der
+  Darstellung (der Hinweis kommt Wort für Wort aus dem Gateway). Die zwei Selbsttests zu Schritt B4 prüfen das mit, der in
+  Chromium mit Gegenproben im Test (Befehle ohne `.zusammen`, Marke ohne den Speicher des Fensters).
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; die bedienbaren
+  Ansichten als Attrappen wie im Eintrag davor, ein Neuladen mit F5 im Browser nachgestellt, jede Anfrage ausser GET und
+  HEAD abgebrochen): 220 Selbsttests bestanden. 15 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, ohne
+  Rücknahme die Tests zu B3 und B4 grün. Vorher und nachher, hell und dunkel, bei 1440 und 700 px: «Arbeitsplatz» lesend
+  mit allem aufgeklappt (vorher bei 700 px «python3 tools/loeschen.py» über zwei Zeilen, nachher kein Befehl über mehr
+  als eine Zeile), bedienbar mit und ohne Hindernis (vorher der Pfad im Banner in der Schrift des Textes, nachher in
+  Festbreite), «Quellen» nach dem Eintragen bei VirusTotal und RapidAPI Telegram (vorher beide mit Marke, nach F5 beide
+  ohne und der Speicher leer; nachher die Marke nur bei VirusTotal, nach F5 noch da, im Speicher `["VirusTotal"]`), das
+  Fehlerprotokoll mit je einem und je zwei Einträgen, «Lokale Listen», dazu der Druck. Messung bei 1440 und 700 px in je
+  232 Ansichten: kein Querüberlauf, keine Kennung und kein Befehl über mehr als eine Zeile. Mit Tab durch
+  «Quellen» (Marke nach F5, Meldung mit Knopf), «Arbeitsplatz» mit und ohne Hindernis, «Fehlerprotokoll» und «Begriffe und
+  Zeichen», bedienbar, hell und dunkel, bei 1440 und 700 px (560 Ziele): Jedes hat einen sichtbaren Rahmen, steht im
+  Fenster und liegt unter nichts. Der Musterfall blieb bytegleich.
+  **Nicht geprüft:** die bedienbare Oberfläche selbst (wie im Eintrag davor), ein echter Schlüssel und eine echte
+  Testabfrage. Im Druckbild ohne das Ereignis «beforeprint» bleiben die Aufklapper zu; dass der Druck sie öffnet, steht im
+  Skript (laut Code, nicht im Druckdialog gesehen). Der Speicher des Fensters in Firefox und Safari, ein Bildschirmleser,
+  Windows und macOS.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
