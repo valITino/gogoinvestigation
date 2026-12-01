@@ -326,6 +326,8 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
         agenten    je Subagent (agent_id) Modell und Effort, mit der Angabe, ob sie belegt («verwendet») oder nur «verlangt» sind
         haupt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf dem die Sitzung zu dieser Zeit stand: das zuletzt
                    belegte, oder nach einem Wechsel (PostModelSwitch) das neue, oder vor der ersten Antwort das Modell beim Start
+        eingestellt_bei  je Eintrag der Hauptsitzung (Sitzung, Nr.) das Modell, auf das die Sitzung eingestellt war: beim Start
+                   (SessionStart) oder zuletzt mit einem Wechsel (PostModelSwitch). Leer, wenn das Protokoll keines nennt
 
     «verwendet» heisst: Claude Code hat es festgehalten, im Verlauf des Subagenten, in der Antwort des Agent-Werkzeugs oder beim
     Werkzeugaufruf (effort). Was nur im Aufruf oder im Kopf der Agentendatei steht, heisst «verlangt». Was aus haupt_bei kommt, heisst
@@ -338,6 +340,7 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
     haupt: dict[str, dict] = {}
     agenten: dict[str, dict] = {}
     haupt_bei: dict[tuple, str] = {}
+    eingestellt_bei: dict[tuple, str] = {}
     for sid, zeilen in je.items():
         zeilen = sorted(zeilen, key=lambda z: z.get("nr") or 0)
         h = {"sitzung": sid, "start": [], "modelle": [], "effort": [], "wechsel": [], "abbrueche": []}
@@ -347,7 +350,7 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
         eigene: list[dict] = []
         wartend: dict[str, list[dict]] = {}
         bekannt: set[str] = set()
-        aktuell = ""
+        aktuell = eingestellt = ""
         for z in zeilen:
             aid = str(z.get("agent_id") or "")
             if aid:
@@ -356,6 +359,7 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
                 if z.get("ereignis") == "SessionStart":
                     _dazu(h["start"], z.get("modell_start"))
                     aktuell = z.get("modell_start") or aktuell
+                    eingestellt = z.get("modell_start") or eingestellt
                 elif z.get("modell") and z.get("ereignis") not in ("PostModelSwitch", "SubagentStop"):
                     _dazu(h["modelle"], z["modell"])
                     aktuell = z["modell"]
@@ -363,10 +367,13 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
                 if z.get("ereignis") == "PostModelSwitch":
                     h["wechsel"].append(z)
                     aktuell = z.get("modell") or ""     # ab hier gilt das neue Modell; ohne Angabe ist nichts mehr bekannt
+                    eingestellt = z.get("modell") or ""
                 if z.get("ereignis") == "StopFailure":
                     h["abbrueche"].append(z)
                 if aktuell:
                     haupt_bei[(sid, z.get("nr"))] = aktuell
+                if eingestellt:
+                    eingestellt_bei[(sid, z.get("nr"))] = eingestellt
             if z.get("ereignis") == "PreToolUse" and z.get("werkzeug") in AUFTRAG and isinstance(z.get("auftrag"), dict):
                 erg = (ergebnisse.get(z.get("tool_use_id")) or {}).get("auftrag_ergebnis") or {}
                 a = {**z["auftrag"], "zeit_utc": z.get("zeit_utc"), "sitzung": sid, "nr": z.get("nr"), "durch": z.get("agent") or "hauptsitzung",
@@ -421,7 +428,7 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
         if any(h[k] for k in ("start", "modelle", "effort", "wechsel", "abbrueche")):
             haupt[sid] = h
     auftraege.sort(key=lambda a: (a.get("zeit_utc") or "", a["sitzung"], a.get("nr") or 0))
-    return {"auftraege": auftraege, "haupt": haupt, "agenten": agenten, "haupt_bei": haupt_bei}
+    return {"auftraege": auftraege, "haupt": haupt, "agenten": agenten, "haupt_bei": haupt_bei, "eingestellt_bei": eingestellt_bei}
 
 
 def modelle_kurz(mz: dict, zuteilung: dict) -> str:
@@ -573,23 +580,58 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
     vorher_je = {(a["sitzung"], a.get("nr")): a for a in mz["auftraege"]}
     nachgeholt = {(a["sitzung"], a.get("vorher_nr")) for a in wechsel if a.get("vorher_nr")}
     abgewiesen = [a for a in mz["auftraege"] if a["ausgang"] == "abgewiesen" and (a["sitzung"], a.get("nr")) not in nachgeholt]
+    # Derselbe Auftrag noch einmal auf demselben Modell, nach einem Abbruch seines vorigen Versuchs (der Hook verknüpft sie über vorher_nr):
+    # nach einer Abweisung der Ausweg, wenn der Sachbearbeiter die Sitzung umgestellt hat (Skill ermittlung, «Modelle und Effort», Ziff. 6)
+    wiederholt = {(a["sitzung"], a.get("vorher_nr")): a for a in mz["auftraege"] if a.get("vorher_nr") and not a.get("rueckfall")}
+    gleich = lambda m, n: bool(m and n) and modellwerkzeug.kennung(zuteilung, m) == modellwerkzeug.kennung(zuteilung, n)    # noqa: E731
+    ausgang_wort = {"beendet": "beendet", "abgebrochen": "abgebrochen", "abgewiesen": "wieder abgewiesen", "offen": "ohne Ende im Protokoll"}
 
     def in_worten(a: dict) -> str:
-        """Nach einer Abweisung wegen Nutzungsguthaben: was geschah, in Worten. Sonst nichts."""
+        """Nach einer Abweisung wegen Nutzungsguthaben: was geschah, in Worten. Sonst nichts. «Auf dem Modell der Sitzung» steht nur,
+        wenn das Protokoll das Modell der Sitzung zu dieser Zeit belegt und es das Modell des Neustarts ist: eingestellt beim Start oder
+        mit /model, oder das, auf dem die Sitzung zuletzt arbeitete. Bis zum 30.11.2026 stand es ohne diesen Vergleich da."""
         vorher = vorher_je.get((a["sitzung"], a.get("vorher_nr"))) or {}
         if vorher.get("ausgang") != "abgewiesen":
             return ""
         punkt = "" if str(a["rueckfall"].get("grund") or "").endswith(".") else "."
-        return (f"{punkt} In Worten: {(vorher.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND} Deshalb lief derselbe "
-                f"Auftrag auf dem Modell der Sitzung ({name(a['rueckfall'].get('auf'))}).")
+        auf = a["rueckfall"].get("auf")
+        schluessel = (a["sitzung"], a.get("nr"))
+        eingestellt, zuletzt = (mz.get("eingestellt_bei") or {}).get(schluessel), mz["haupt_bei"].get(schluessel)
+        gelaufen = a["ausgang"] in ("beendet", "abgebrochen")
+        if gleich(auf, eingestellt) or gleich(auf, zuletzt):
+            folge = (f"Deshalb lief derselbe Auftrag auf dem Modell der Sitzung ({name(auf)})." if gelaufen
+                     else f"Deshalb wurde derselbe Auftrag auf dem Modell der Sitzung ({name(auf)}) neu verlangt.")
+        else:
+            folge = f"Danach lief derselbe Auftrag auf {name(auf)}." if gelaufen else f"Danach wurde derselbe Auftrag auf {name(auf)} neu verlangt."
+            teile = ([f"eingestellt: {name(eingestellt)}"] if eingestellt else []) + \
+                ([f"zuletzt belegt: {name(zuletzt)}"] if zuletzt and not gleich(zuletzt, eingestellt) else [])
+            folge += (f" Das ist nicht das Modell der Sitzung, soweit das Protokoll es belegt ({'; '.join(teile)})." if teile
+                      else " Auf welchem Modell die Sitzung zu dieser Zeit stand, belegt das Protokoll nicht.")
+        return f"{punkt} In Worten: {(vorher.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND} {folge}"
+
+    def nach_abweisung(a: dict) -> str:
+        """Was nach einer Abweisung ohne Rückfall auf ein anderes Modell geschah: derselbe Auftrag noch einmal auf demselben Modell
+        (nach Umstellung der Sitzung, wenn das Protokoll sie belegt), oder nichts. Bis zum 30.11.2026 hiess auch der Neustart nach dem
+        Ausweg «Lücke»."""
+        b = wiederholt.get((a["sitzung"], a.get("nr")))
+        if not b:
+            return "Ein Neustart auf einem anderen Modell steht nicht im Protokoll. Ohne Neustart ist der Auftrag eine Lücke."
+        neu = (f"auf {name(b.get('modell'))} neu verlangt ({lokal(b.get('zeit_utc'))}; Ausgang: "
+               f"{ausgang_wort.get(b['ausgang'], b['ausgang'])})")
+        umgestellt = [w for w in (mz["haupt"].get(a["sitzung"]) or {}).get("wechsel") or []
+                      if (a.get("nr") or 0) < (w.get("nr") or 0) < (b.get("nr") or 0) and gleich(w.get("modell"), b.get("modell"))]
+        if umgestellt:
+            return (f"Danach wurde die Sitzung auf {name(umgestellt[-1].get('modell'))} umgestellt ({lokal(umgestellt[-1].get('zeit_utc'))}), "
+                    f"und derselbe Auftrag wurde {neu}.")
+        return f"Danach wurde derselbe Auftrag {neu}. Eine Umstellung der Sitzung auf {name(b.get('modell'))} steht nicht im Protokoll."
     h.append("<h3>Wechsel des Modells</h3>")
     if wechsel or abweichungen or abgewiesen or any(x["wechsel"] or x["abbrueche"] for x in mz["haupt"].values()):
         h.append("<ul>" + "".join(
             f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: Rückfall von {esc(name(a['rueckfall'].get('von')))} auf "
             f"{esc(name(a['rueckfall'].get('auf')))}. Grund: {esc(a['rueckfall'].get('grund') or '?')}{esc(in_worten(a))}</li>" for a in wechsel)
             + "".join(f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: Start auf {esc(name(a.get('modell')))} abgewiesen "
-                      f"wegen Nutzungsguthaben. {esc((a.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND)} Ein Neustart auf "
-                      "einem anderen Modell steht nicht im Protokoll. Ohne Neustart ist der Auftrag eine Lücke.</li>" for a in abgewiesen)
+                      f"wegen Nutzungsguthaben. {esc((a.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND)} "
+                      f"{esc(nach_abweisung(a))}</li>" for a in abgewiesen)
             + "".join(f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: verlangt war {esc(name(a.get('modell')))}, "
                       f"gearbeitet hat {esc(', '.join(name(m) for m in a['verwendet']))} ({esc(a.get('modell_beleg') or '')}). Claude Code ist "
                       "ausgewichen, etwa weil das verlangte Modell an diesem Arbeitsplatz nicht freigeschaltet ist.</li>" for a in abweichungen)

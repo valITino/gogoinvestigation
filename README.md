@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 216 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 218 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1187,6 +1187,12 @@ des Auftrags nennt den Grund. Hat das Modell der Sitzung kein Kürzel (Mythos 5.
 versucht, gibt es keinen Ersatz: Ihr stellt die Sitzung mit `/model` auf das abgewiesene Modell um, oder der Auftrag
 kommt als Lücke in den Rapport. Läuft die Gegenprüfung so auf dem Grundmodell der Analysten (etwa Fable 5.2 nach
 Mythos 5.2), ist sie nicht unabhängig, und Protokoll und Übergabe sagen das. Die Zuteilung selbst bleibt unverändert.
+Jede Angabe zu einem Modell (`--nach`, `--versucht`, `--analysten`, `--sitzung`, auch bei `plan --analysten`) nimmt
+das Werkzeug als Kennung (`claude-fable-5-2`, auch mit einem Zusatz wie `[1m]`), als Kürzel (`fable`) oder als Name
+(«Fable 5.2»): Bis zum 30.11.2026 galt nur die Kennung, und eine andere Schreibweise konnte das abgewiesene Modell ein
+zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen. Abschnitt 6 des Ermittlungsprotokolls
+schreibt «auf dem Modell der Sitzung» nur, wenn das Protokoll dieses Modell zu der Zeit belegt (beim Start der Sitzung,
+mit `/model` oder als das, auf dem sie zuletzt arbeitete), und nennt einen Neustart nach Umstellung der Sitzung.
 
 Fällt eine Aufgabe auf Opus 5.5 oder Sonnet 5.5 zurück, steigt ihr Effort um eine Stufe, höchstens bis `xhigh`. Die
 Gegenprüfung versucht zuerst die Modelle mit anderem Grundmodell als die Analysten, danach die übrigen: Liefen die
@@ -1264,8 +1270,12 @@ Rechners):
   und gehört es zu einer anderen Abrechnungsfamilie als das Modell der Sitzung, ist das Konto ein claude.ai-Konto und
   gibt es kein Fenster für die Rückfrage, weist Claude Code den Start ab: Fehlerart
   `subagent_model_bills_credits_unasked`, Meldung «This model bills usage credits, and claude.ai asks about them only for
-  this chat's own model. …». Der Sitzungs-Hook hält das als Abbruch der Art «Start abgewiesen wegen Nutzungsguthaben»
-  fest, mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6.
+  this chat's own model. …». Das sind nicht alle Bedingungen: Im Programm 2.1.332 (Funktion `YOl`, aufgerufen beim Start
+  eines Subagenten) gilt die Abweisung zudem nur, wenn eine Schaltung des Anbieters (`tengu_humming_mountain`) ein ist,
+  dem Namen nach serverseitig gesetzt und hier nicht geprüft, und nicht für eine Abspaltung (Fork) der Sitzung, die ihr
+  Modell erbt. Der Sitzungs-Hook hält die Abweisung als Abbruch der Art «Start abgewiesen wegen Nutzungsguthaben» fest,
+  mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6. Zitiert ein Subagent, der gearbeitet hat,
+  die Meldung (etwa aus einem Forum), ist das keine Abweisung: Sie kommt laut Programm nur als Fehler beim Start.
 - Hooks bekommen den Effort des laufenden Zugs (`effort.level`), `SessionStart` das Modell der Sitzung, `SubagentStop`
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
   Agent-Werkzeugs nennt `resolvedModel`. Im Verlauf steht je Antwort `message.model`, `requestedModel`, `effort` und
@@ -1654,7 +1664,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 216 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 218 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2391,7 +2401,7 @@ PowerShell 7:
   Werkzeuge. Der Test ruft `plan`, `naechstes` und `zeigen` zusätzlich mit dieser Kodierung auf, auch unter Linux.
   **Gesehen** (Linux, Prüfumgebung, Kodierung cp1252 nachgestellt): ohne die Korrektur Abbruch und Test rot, mit ihr grün.
   **Nicht geprüft:** Windows selbst (dort läuft die CI).
-- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 30.11.2026. Vier Selbsttests gelten dem: die
+- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 30.11.2026. Sechs Selbsttests gelten dem: die
   Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
   Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.332 wörtlich, in Hüllen,
   wie sie ein Fehler des Agent-Werkzeugs haben kann, und die Fehlerart allein; kein Treffer für einen Bericht mit dem Wort
@@ -2401,18 +2411,29 @@ PowerShell 7:
   (Abbruch mit Art und Grund aus einem Fehler als Zeichenkette und als Objekt, Rückfall mit Grund und «nicht
   unabhängig», Abschnitt 6 in Worten, ein Nutzungslimit unverändert) und `tools/graf_proben.py` (`-h` und `--help`
   zeigen die Hilfe, eine andere Option endet mit Rückgabewert 2, und kein Ordner entsteht; bis dahin legte `--help`
-  einen Ordner dieses Namens an). In 18 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
+  einen Ordner dieses Namens an). Nach einer unabhängigen Prüfung kamen zwei dazu: jede Angabe zu einem Modell in jeder
+  Schreibweise (`--nach "Fable 5.2"` oder mit `[1m]` verlangte bis dahin das abgewiesene Modell noch einmal,
+  `--analysten fable` liess eine Gegenprüfung auf Fable 5.2 «unabhängig» heissen, `--versucht sonnet` liess Sonnet 5.5
+  ohne `--sitzung` ein zweites Mal zu; dazu Grund und Ausweg, wenn das Modell der Sitzung das abgewiesene selbst ist
+  oder nicht in der Zuteilung steht, Skill, README und Doku der Oberfläche), und Hook und Abschnitt 6 nach einer
+  Abweisung (ein Subagent, der gearbeitet hat und die Meldung zitiert, ist nicht «abgewiesen»; «auf dem Modell der
+  Sitzung» nur mit Beleg, sonst das belegte Modell oder «nicht belegt»; «lief» nur, wenn der Neustart lief; ein Neustart
+  nach Umstellung der Sitzung ist keine Lücke). In 37 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
   mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall ist unverändert.
-  **Gesehen** (30.11.2026, Linux, Prüfumgebung): 216 von 216 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
-  (`git status` leer), Abschnitt 6 für eine gestellte Abweisung als Text, die Ausgabe von `naechstes --sitzung` für
-  die Gegenprüfung (Fable 5.2, «nicht unabhängig») und für den `rapportfuehrer` bei einer Sitzung auf Mythos 5.2 (kein
-  Ersatz, Ausweg für den Sachbearbeiter).
+  **Gesehen** (30.11.2026, Linux, Prüfumgebung): 218 von 218 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
+  (`git status` leer), Abschnitt 6 für gestellte Abweisungen als Text (Neustart auf einem anderen Modell als dem der
+  Sitzung, Neustart nach Umstellung der Sitzung), die Ausgabe von `naechstes --sitzung` für die Gegenprüfung (Fable 5.2,
+  «nicht unabhängig», auch mit `--analysten fable`), für `--nach "Fable 5.2" --sitzung fable` (kein Ersatz, die Angabe
+  zum Modell der Sitzung kann nicht stimmen) und für den `rapportfuehrer` bei einer Sitzung auf Mythos 5.2 (kein Ersatz,
+  Ausweg für den Sachbearbeiter), im Programm von Claude Code 2.1.332 die Bedingung der Abweisung (Funktion `YOl`, mit
+  der Schaltung `tengu_humming_mountain` und ohne Fork) und den Befehl `/model` für den Betrieb ohne Fenster.
   **Nicht geprüft:** die Abweisung an einem echten Konto und in einer echten Hook-Eingabe (Wortlaut, Fehlerart und
   Bedingung nur im Programm gelesen; in welcher Hülle der Hook den Fehler sieht, ist nicht belegt, deshalb erkennt er
-  ihn in mehreren), welches Modell Claude Code während `/ermittlung` (Kopf `model: claude-mythos-5-2`) als Modell der
-  Sitzung zählt (das des Skills oder das der Sitzung), welche Modelle ausser Fable die Liste des Anbieters führt, eine
-  Ermittlung mit dem echten Claude Code, die diesen Rückfall ausführt, Windows und macOS (dort laufen die Selbsttests
-  in der CI).
+  ihn in mehreren), ob die Schaltung `tengu_humming_mountain` für dieses Konto ein ist, welches Modell Claude Code
+  während `/ermittlung` (Kopf `model: claude-mythos-5-2`) als Modell der Sitzung zählt (das des Skills oder das der
+  Sitzung), welche Modelle ausser Fable die Liste des Anbieters führt, ob eine Nachricht «/model …» in der Oberfläche
+  die Sitzung umstellt, eine Ermittlung mit dem echten Claude Code, die diesen Rückfall ausführt, Windows und macOS
+  (dort laufen die Selbsttests in der CI).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

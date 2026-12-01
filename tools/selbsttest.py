@@ -2290,6 +2290,8 @@ def _():
     auftrag2 = {"subagent_type": "gegenpruefer", "model": g["agent_model"], "effort": g["agent_effort"], "prompt": f"{g['wechsel_zeile']}\n{MFALL}"}
     auftrag3 = {"subagent_type": "rapportfuehrer", "prompt": f"Fall: {MFALL}"}    # Kopf Fable 5.2, Sitzung auf Mythos 5.2: kein Ersatz
     for e in (
+        # Das Modell der Sitzung steht im Protokoll: Nur so darf Abschnitt 6 sagen, der Neustart sei darauf gelaufen
+        {"hook_event_name": "SessionStart", "source": "startup", "model": fable},
         {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "gu1", "tool_input": auftrag1},
         # Der Fehler des Agent-Werkzeugs als Zeichenkette mit Vorsatz, wie Claude Code ihn bei anderen Abbrüchen meldet
         {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "gu1", "tool_input": auftrag1, "error": f"Error: {GUTHABEN_MELDUNG}"},
@@ -2297,6 +2299,7 @@ def _():
         {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": "gg2"},
         {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "gu2", "tool_input": auftrag2,
          "tool_response": {"status": "completed", "agentId": "gg2", "resolvedModel": fable, "content": [{"type": "text", "text": "Urteile geschrieben."}]}},
+        {"hook_event_name": "PostModelSwitch", "from_model": fable, "to_model": mythos, "source": "command"},
         {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "gu3", "tool_input": auftrag3},
         # als Objekt mit Meldung
         {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "gu3", "tool_input": auftrag3, "error": {"message": GUTHABEN_MELDUNG}},
@@ -2336,6 +2339,177 @@ def _():
     assert [a["ausgang"] for a in mo["auftraege"]] == ["abgebrochen", "beendet", "offen", "beendet"], [a["ausgang"] for a in mo["auftraege"]]
     text = protokollwerkzeug.modelle_abschnitt(mo, zt, ohne)
     assert "Nutzungsguthaben" not in text and "In Worten" not in text and "nicht gestartet" not in text, text[-600:]
+
+
+@test("Modelle: Jede Angabe zu einem Modell gilt in jeder Schreibweise (Kennung, mit Zusatz, Kürzel, Name). So verlangt der Rückfall nie "
+      "das abgewiesene oder abgebrochene Modell ein zweites Mal, die Gegenprüfung auf dem Grundmodell der Analysten heisst nie "
+      "«unabhängig», und Grund und Ausweg stimmen auch in Randfällen")
+def _():
+    w = modellwerkzeug
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    mythos, fable, opus, sonnet = z["reihe"]
+    alle = list(z["reihe"])
+    schreibweisen = {m: [s for s in (m, f"{m}[1m]", z["modelle"][m]["alias"], z["modelle"][m]["name"], f"Claude {z['modelle'][m]['name']}",
+                                     f" {z['modelle'][m]['name'].lower()} ") if s] for m in alle}
+    for m, liste_ in schreibweisen.items():
+        for s in liste_:
+            assert w.kennung(z, s) == m, (s, w.kennung(z, s), m)
+    assert w.kennung(z, "claude-haiku-5-5[1m]") == "claude-haiku-5-5" and w.kennung(z, " ") is None and w.kennungen(z, ["", "fable"]) == [fable]
+    # --nach in jeder Schreibweise. Weg mit --sitzung: Die Sitzung soll auf Fable 5.2 laufen, abgewiesen wurde Fable 5.2: kein Neustart
+    # darauf. Bis zum 30.11.2026 verlangte «--nach "Fable 5.2"» oder «claude-fable-5-2[1m]» genau das abgewiesene Modell noch einmal
+    for s in schreibweisen[fable]:
+        n = w.naechstes(z, "blockchain-analyst", s, alle, sitzung="fable")
+        assert (n["modell"], n["agent_model"], n["nach"], n["wechsel_zeile"]) == (None, None, fable, None), (s, n)
+        assert "Die Angabe zum Modell der Sitzung kann nicht stimmen" in n["grund"] and "schon versucht" not in n["grund"], (s, n["grund"])
+        assert n["ausweg"].startswith("Der Sachbearbeiter prüft mit /model, auf welchem Modell die Sitzung läuft, und stellt sie auf Fable 5.2 um"), n
+        # Weg ohne --sitzung (Abbruch): nach Fable 5.2 nie zurück auf Mythos 5.2 und nie wieder auf Fable 5.2
+        assert w.naechstes(z, "blockchain-analyst", s, alle)["modell"] == opus, s
+    # --versucht in jeder Schreibweise, auch ohne --sitzung: Die Gegenprüfung (Analysten auf Opus 5.5) hat Sonnet 5.5 schon versucht
+    for s in schreibweisen[sonnet]:
+        g = w.naechstes(z, "gegenpruefer", fable, alle, versucht=[s], analysten=[opus])
+        assert (g["modell"], g["unabhaengig"]) == (opus, False), (s, g)
+        assert w.naechstes(z, "rapportfuehrer", fable, alle, versucht=[s], sitzung=sonnet)["modell"] is None, s
+    # Zweite Abweisung (Skill ermittlung, Ziff. 6): Auch der Neustart auf dem Modell der Sitzung wurde abgewiesen. Kein dritter Start
+    n = w.naechstes(z, "blockchain-analyst", "Fable 5.2", alle, versucht=["opus"], sitzung="claude-fable-5-2[1m]")
+    assert n["modell"] is None and n["ausweg"], n
+    # --analysten in jeder Schreibweise, in beiden Wegen und im Plan. Bis zum 30.11.2026 hiess die Gegenprüfung auf Fable 5.2 nach
+    # «--analysten fable» unabhängig, und ohne --sitzung kam Fable 5.2 vor Sonnet 5.5
+    for s in schreibweisen[fable] + schreibweisen[mythos]:
+        g = w.naechstes(z, "gegenpruefer", opus, alle, analysten=[s], sitzung="fable")
+        assert (g["modell"], g["unabhaengig"]) == (fable, False) and w.NICHT_UNABHAENGIG in g["wechsel_zeile"], (s, g)
+        g = w.naechstes(z, "gegenpruefer", opus, [fable, sonnet], analysten=[s])
+        assert (g["modell"], g["unabhaengig"]) == (sonnet, True), (s, g)
+        p_ = {p["aufgabe"]: p for p in w.plan(z, [fable], [s])}["gegenpruefer"]
+        assert (p_["modell"], p_["unabhaengig"]) == (fable, False), (s, p_)
+    werkzeug = [sys.executable, str(PROJEKT / "tools" / "modelle.py")]
+    r = subprocess.run(werkzeug + ["naechstes", "gegenpruefer", "--nach", "opus", "--sitzung", "fable", "--analysten", "fable"],
+                       capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
+    aus = json.loads(r.stdout)
+    assert r.returncode == 0 and aus["unabhaengig"] is False and w.NICHT_UNABHAENGIG in aus["wechsel_zeile"], r.stdout[:400]
+    # Randfälle: ein Modell ausserhalb der Zuteilung heisst so (nicht «im Aufruf nicht angebbar», Haiku hat ein Kürzel)
+    for s in ("claude-haiku-5-5", "haiku-9", "unbekannt"):
+        n = w.naechstes(z, "blockchain-analyst", "fable", alle, sitzung=s)
+        assert n["modell"] is None and "steht nicht in der Zuteilung (.claude/modelle.json)" in n["grund"] and w.NICHT_ANGEBBAR not in n["grund"], n
+        assert n["ausweg"].startswith("Der Sachbearbeiter stellt die Sitzung mit /model auf Fable 5.2 um"), n
+    # Skill, README und Doku der Oberfläche
+    skill = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
+    for stueck in ("Wird auch der Neustart wegen Nutzungsguthaben abgewiesen, führst du diese Ziff. 6 noch einmal aus",
+                   "Bricht der Neustart dagegen ab (Nutzungslimit, Modell nicht verfügbar), gilt für ihn Ziff. 3 mit `--versucht`"):
+        assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
+    assert "Wird auch der Neustart abgewiesen oder bricht er ab, gilt für ihn Ziff. 3" not in skill, "eine zweite Abweisung ist kein Fall für Ziff. 3"
+    readme = " ".join(lesen(REPO / "README.md").split())
+    for stueck in ("Das sind nicht alle Bedingungen: Im Programm 2.1.332 (Funktion `YOl`", "(`tengu_humming_mountain`)",
+                   "nicht für eine Abspaltung (Fork) der Sitzung", "Jede Angabe zu einem Modell (`--nach`, `--versucht`, `--analysten`, `--sitzung`"):
+        assert stueck in readme, f"README nennt «{stueck}» nicht"
+    doku = " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
+    for stueck in ("Ob eine Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft",
+                   "setzt die Ermittlung deshalb an einem Terminal fort"):
+        assert stueck in doku, f"docs/OBERFLAECHE.md nennt «{stueck}» nicht"
+
+
+@test("Sitzungs-Hook und Ermittlungsprotokoll nach einer Abweisung wegen Nutzungsguthaben: Ein Subagent, der gearbeitet hat, ist nie "
+      "«abgewiesen», auch wenn er die Meldung zitiert. «Auf dem Modell der Sitzung» steht nur, wenn das Protokoll es belegt, und ein "
+      "Neustart nach Umstellung der Sitzung ist keine Lücke")
+def _():
+    from html import unescape as html_unescape
+    w = modellwerkzeug
+    mythos, fable, opus, sonnet = (einrichten.MODELLE[n] for n in ("mythos", "fable", "opus", "sonnet"))
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    zt = protokollwerkzeug.zuteilung_laden()
+    ordner = PROJEKT / "verlaeufe" / "modelle-guthaben-belegt"
+    ordner.mkdir(parents=True, exist_ok=True)
+    haupt_verlauf = ordner / "haupt.jsonl"       # die Hauptsitzung arbeitet auf Mythos 5.2 (etwa im Skill ermittlung)
+    haupt_verlauf.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "model": mythos,
+                                                                        "content": [{"type": "text", "text": "Plan"}]}}) + "\n", encoding="utf-8")
+    lesen_ = {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": "h0", "tool_input": {"file_path": "README.md"},
+              "transcript_path": str(haupt_verlauf)}
+
+    def spielen(sid: str, ereignisse: tuple) -> tuple[list[dict], dict, str]:
+        for e in ereignisse:
+            assert hook("protokoll_hook.py", {"session_id": sid, **e})[0] == 0, e
+        zeilen = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl")
+        mz = protokollwerkzeug.modelle_auswerten(zeilen)
+        return zeilen, mz, " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(mz, zt, zeilen))).split())
+
+    def start(tid: str, auftrag: dict) -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": tid, "tool_input": auftrag}
+
+    def abgewiesen(tid: str, auftrag: dict) -> dict:
+        return {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": tid, "tool_input": auftrag, "error": f"Error: {GUTHABEN_MELDUNG}"}
+
+    def beendet(tid: str, auftrag: dict, kennung: str, modell: str) -> dict:
+        return {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": tid, "tool_input": auftrag,
+                "tool_response": {"status": "completed", "agentId": kennung, "resolvedModel": modell, "content": [{"type": "text", "text": "Erledigt."}]}}
+
+    # 1. Ein Analyst, der gearbeitet hat, zitiert die Meldung als Auffälligkeit aus einem Forum: keine Abweisung, weder in seiner
+    #    Antwort (mit Kennung und Ausgang) noch in seinem letzten Wort beim Ende. Ohne Kennung und Ausgang bleibt sie eine Abweisung
+    zitat = f"Befundmeldung abgelegt (arbeitsstand/darkweb.md). Auffälligkeit: Ein Forenbeitrag enthielt den Satz «{GUTHABEN_MELDUNG}»"
+    assert len(zitat) < w.KURZ and w.abbruch_aus_text(zitat)["art"] == "guthaben", "kurz genug: Nur die Herkunft entscheidet"
+    assert w.abbruch_aus_text(zitat, abweisung=False) is None and w.abbruch_aus_text(LIMIT_MELDUNG, abweisung=False)["art"] == "nutzungslimit"
+    d = {"subagent_type": "darkweb-analyst", "prompt": f"Fall: {MFALL}"}
+    zeilen, mz, text = spielen("modelle-guthaben-zitat", (
+        start("zf1", d),
+        {"hook_event_name": "SubagentStart", "agent_type": "darkweb-analyst", "agent_id": "ff1"},
+        {"hook_event_name": "SubagentStop", "agent_type": "darkweb-analyst", "agent_id": "ff1", "last_assistant_message": zitat},
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "zf1", "tool_input": d,
+         "tool_response": {"status": "completed", "agentId": "ff1", "resolvedModel": mythos, "content": [{"type": "text", "text": zitat}]}},
+        start("zf2", d),
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "zf2", "tool_input": d, "tool_response": GUTHABEN_MELDUNG},
+        # Beendet, aber ohne Kennung in der Antwort: Er hat gearbeitet, das Zitat ist keine Abweisung
+        start("zf3", d),
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "zf3", "tool_input": d,
+         "tool_response": {"status": "completed", "content": [{"type": "text", "text": zitat}]}},
+    ))
+    je = {(x["ereignis"], x.get("tool_use_id") or x.get("agent_id")): x for x in zeilen}
+    assert "abbruch" not in je[("SubagentStop", "ff1")], je[("SubagentStop", "ff1")]
+    assert je[("PostToolUse", "zf1")]["auftrag_ergebnis"] == {"agent_id": "ff1", "status": "completed", "modell": mythos}, je[("PostToolUse", "zf1")]
+    assert je[("PostToolUse", "zf2")]["auftrag_ergebnis"]["abbruch"]["art"] == "guthaben", je[("PostToolUse", "zf2")]
+    assert je[("PostToolUse", "zf3")]["auftrag_ergebnis"] == {"status": "completed"}, je[("PostToolUse", "zf3")]
+    assert [a["ausgang"] for a in mz["auftraege"]] == ["beendet", "abgewiesen", "beendet"], [a["ausgang"] for a in mz["auftraege"]]
+    assert text.count("⊘ nicht gestartet") == 1, text[-1200:]
+    # 2. Neustart auf einem anderen Modell als dem der Sitzung (die Führung nannte das Modell der Sitzung falsch): Abschnitt 6 sagt nicht
+    #    «auf dem Modell der Sitzung», sondern nennt, was das Protokoll belegt. Bis zum 30.11.2026 stand der Satz ohne Vergleich da
+    r = {"subagent_type": "rapportfuehrer", "prompt": f"Fall: {MFALL}"}
+    s_ = w.naechstes(z, "rapportfuehrer", fable, list(z["reihe"]), sitzung=sonnet)
+    r2 = {"subagent_type": "rapportfuehrer", "model": s_["agent_model"], "effort": s_["agent_effort"], "prompt": f"{s_['wechsel_zeile']}\nFall: {MFALL}"}
+    _, mz, text = spielen("modelle-guthaben-andere-sitzung", (
+        {"hook_event_name": "SessionStart", "source": "startup", "model": opus}, lesen_,
+        start("c1", r), abgewiesen("c1", r), start("c2", r2), beendet("c2", r2, "rc2", sonnet)))
+    assert [a["ausgang"] for a in mz["auftraege"]] == ["abgewiesen", "beendet"] and mz["auftraege"][1]["rueckfall"]["auf"] == sonnet, mz["auftraege"]
+    assert ("In Worten: " + w.GUTHABEN_GRUND + " Danach lief derselbe Auftrag auf Sonnet 5.5. Das ist nicht das Modell der Sitzung, soweit das "
+            "Protokoll es belegt (eingestellt: Opus 5.5; zuletzt belegt: Mythos 5.2).") in text, text[-1500:]
+    assert "auf dem Modell der Sitzung (Sonnet 5.5)" not in text, text[-1500:]
+    # Belegt das Protokoll das Modell der Sitzung (eingestellt beim Start), stimmt der Satz, auch wenn die Sitzung zuletzt auf einem anderen
+    # Modell arbeitete
+    g = w.naechstes(z, "gegenpruefer", opus, list(z["reihe"]), analysten=[mythos], sitzung=fable)
+    a1 = {"subagent_type": "gegenpruefer", "prompt": MFALL}
+    a2 = {"subagent_type": "gegenpruefer", "model": g["agent_model"], "effort": g["agent_effort"], "prompt": f"{g['wechsel_zeile']}\n{MFALL}"}
+    _, mz, text = spielen("modelle-guthaben-eingestellt", (
+        {"hook_event_name": "SessionStart", "source": "startup", "model": f"{fable}[1m]"}, lesen_,
+        start("e1", a1), abgewiesen("e1", a1), start("e2", a2), beendet("e2", a2, "ge2", fable)))
+    assert "Deshalb lief derselbe Auftrag auf dem Modell der Sitzung (Fable 5.2)." in text and "Das ist nicht das Modell der Sitzung" not in text, text[-1500:]
+    # Ohne Beleg für das Modell der Sitzung, und der Neustart selbst wieder abgewiesen: «neu verlangt», nicht «lief»
+    _, mz, text = spielen("modelle-guthaben-unbelegt", (start("u1", r), abgewiesen("u1", r), start("u2", r2), abgewiesen("u2", r2)))
+    assert [a["ausgang"] for a in mz["auftraege"]] == ["abgewiesen", "abgewiesen"], mz["auftraege"]
+    assert ("Danach wurde derselbe Auftrag auf Sonnet 5.5 neu verlangt. Auf welchem Modell die Sitzung zu dieser Zeit stand, belegt das "
+            "Protokoll nicht.") in text and "Danach lief derselbe Auftrag" not in text, text[-1500:]
+    assert ("rapportfuehrer: Start auf Sonnet 5.5 abgewiesen wegen Nutzungsguthaben. " + w.GUTHABEN_GRUND + " Ein Neustart auf einem anderen "
+            "Modell steht nicht im Protokoll. Ohne Neustart ist der Auftrag eine Lücke.") in text, text[-1500:]
+    # 3. Der Ausweg: Der Sachbearbeiter stellt die Sitzung auf das abgewiesene Modell um, derselbe Auftrag startet darauf neu. Das ist
+    #    keine Lücke. Bis zum 30.11.2026 hiess es auch dann «Ohne Neustart ist der Auftrag eine Lücke»
+    _, mz, text = spielen("modelle-guthaben-ausweg", (
+        {"hook_event_name": "SessionStart", "source": "startup", "model": mythos},
+        start("b1", r), abgewiesen("b1", r),
+        {"hook_event_name": "PostModelSwitch", "from_model": mythos, "to_model": fable, "source": "command"},
+        start("b2", r), {"hook_event_name": "SubagentStart", "agent_type": "rapportfuehrer", "agent_id": "rb2"}, beendet("b2", r, "rb2", fable)))
+    assert [a["ausgang"] for a in mz["auftraege"]] == ["abgewiesen", "beendet"] and not mz["auftraege"][1].get("rueckfall"), mz["auftraege"]
+    assert re.search(r"rapportfuehrer: Start auf Fable 5\.2 abgewiesen wegen Nutzungsguthaben\. [^«]*? Danach wurde die Sitzung auf Fable 5\.2 "
+                     r"umgestellt \([0-9.: ]+\), und derselbe Auftrag wurde auf Fable 5\.2 neu verlangt \([0-9.: ]+; Ausgang: beendet\)\.", text), text[-1500:]
+    assert "Ohne Neustart ist der Auftrag eine Lücke" not in text, text[-1500:]
+    # Derselbe Neustart ohne Umstellung im Protokoll: so gesagt, ohne «umgestellt»
+    _, mz, text = spielen("modelle-guthaben-ohne-umstellung", (start("o1", r), abgewiesen("o1", r), start("o2", r), beendet("o2", r, "ro2", fable)))
+    assert re.search(r"Danach wurde derselbe Auftrag auf Fable 5\.2 neu verlangt \([0-9.: ]+; Ausgang: beendet\)\. Eine Umstellung der Sitzung "
+                     r"auf Fable 5\.2 steht nicht im Protokoll\.", text) and "umgestellt" not in text and "Ohne Neustart" not in text, text[-1500:]
 
 
 @test("Prüfung der Einrichtung: zeigt Modell und Effort je Aufgabe, die freigeschaltete Rückfallreihe, und prüft im Testaufruf jedes ihrer Modelle")

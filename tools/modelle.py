@@ -112,6 +112,28 @@ def aus_angabe(z: dict, angabe: object) -> str | None:
     return angabe
 
 
+def kennung(z: dict, angabe: object) -> str | None:
+    """Die Modell-ID zu einem Modell, wie die Führung es nennt: als Kennung (auch mit einem Zusatz wie «[1m]»), als Kürzel
+    oder als Name («Fable 5.2», «Claude Fable 5.2»). Ein unbekanntes Modell bleibt, wie es genannt ist (ohne Zusatz).
+    tools/modelle.py naechstes und plan lesen damit jede Angabe zu Modellen (--nach, --versucht, --analysten, --sitzung):
+    Bis zum 30.11.2026 galt «Fable 5.2» oder «claude-fable-5-2[1m]» als anderes Modell als claude-fable-5-2, und der Rückfall
+    konnte das abgebrochene Modell ein zweites Mal verlangen oder eine Gegenprüfung auf Fable 5.2 «unabhängig» nennen."""
+    if not isinstance(angabe, str) or not angabe.strip():
+        return None
+    roh = angabe.strip()
+    ohne = re.sub(r"\[[^\]]*\]$", "", roh)
+    wort = re.sub(r"^claude\s+", "", roh.lower())
+    for modell, d in (z.get("modelle") or {}).items():
+        if ohne in (modell, d.get("alias")) or wort == str(d.get("name") or "").lower():
+            return modell
+    return ohne
+
+
+def kennungen(z: dict, angaben: object) -> list[str]:
+    """kennung für eine Liste von Angaben. Leere Angaben fallen weg."""
+    return [k for k in (kennung(z, m) for m in angaben or ()) if k]
+
+
 def grundmodell(z: dict, modell: str | None) -> str:
     return ((z.get("modelle") or {}).get(modell or "") or {}).get("grundmodell") or str(modell)
 
@@ -271,7 +293,9 @@ def waehlen(z: dict, aufgabe: str, liste: list, versucht: tuple | list | set = (
 
 
 def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
-    """Der Plan für alle Aufgaben. Die Gegenprüfung richtet sich nach den Modellen der Analysten: den gegebenen oder den geplanten."""
+    """Der Plan für alle Aufgaben. Die Gegenprüfung richtet sich nach den Modellen der Analysten: den gegebenen (in jeder
+    Schreibweise, siehe kennung) oder den geplanten."""
+    analysten = kennungen(z, analysten)
     aus = [waehlen(z, a, liste) for a in z["aufgaben"] if not z["aufgaben"][a].get("unabhaengig_von")]
     geplant = [p["modell"] for p in aus if p["aufgabe"] in ANALYSTEN and p["modell"]]
     for a in z["aufgaben"]:
@@ -286,10 +310,13 @@ def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | No
     """Nach einem Abbruch auf ``nach``: das nächste Modell der Versuchsreihe. Was dort davor steht und was schon versucht ist, kommt
     nicht mehr in Frage: Jede Stufe wird höchstens einmal versucht. Die Zeile «Modellwechsel: …» schreibt die Führung hier selbst,
     mit der Meldung des Abbruchs als Grund. Mit ``sitzung`` (dem Modell der Sitzung) gilt der Rückfall nach einer Abweisung wegen
-    Nutzungsguthaben: siehe auf_sitzung."""
+    Nutzungsguthaben: siehe auf_sitzung. Jede Angabe zu Modellen gilt in jeder Schreibweise (kennung): Sonst liesse «--nach
+    "Fable 5.2"» oder «--versucht fable» das abgebrochene Modell ein zweites Mal zu."""
+    nach = kennung(z, nach) or str(nach)
+    versucht = kennungen(z, versucht)
+    analysten = kennungen(z, analysten)
     if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
         analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
-    nach = aus_angabe(z, nach) or nach
     if sitzung:
         return auf_sitzung(z, aufgabe, nach, sitzung, liste, versucht, analysten)
     reihe = versuchsreihe(z, aufgabe, tuple(analysten or ()))
@@ -299,38 +326,33 @@ def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | No
     return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach, "wechsel_zeile": None}
 
 
-def sitzungsmodell(z: dict, angabe: object) -> str | None:
-    """Die Modell-ID zum Modell der Sitzung, wie die Führung es nennt: als Kennung (auch mit einem Zusatz wie «[1m]»), als Kürzel
-    oder als Name («Fable 5.2», «Claude Fable 5.2»). Ein unbekanntes Modell bleibt, wie es genannt ist."""
-    if not isinstance(angabe, str) or not angabe.strip():
-        return None
-    roh = angabe.strip()
-    ohne = re.sub(r"\[[^\]]*\]$", "", roh)
-    wort = re.sub(r"^claude\s+", "", roh.lower())
-    for modell, d in (z.get("modelle") or {}).items():
-        if ohne in (modell, d.get("alias")) or wort == str(d.get("name") or "").lower():
-            return modell
-    return ohne
-
-
 def auf_sitzung(z: dict, aufgabe: str, nach: str, sitzung: str, liste: list, versucht: list | None = None,
                 analysten: list | None = None) -> dict:
     """Nach der Abweisung «This model bills usage credits …» auf ``nach``: derselbe Auftrag einmal auf dem Modell der Sitzung.
 
     Claude Code lässt dann nur das Modell der Sitzung zu, und das Agent-Werkzeug nimmt es nur als Kürzel. Nennt schon der Kopf der
-    Agentendatei das Modell der Sitzung, startet der Auftrag ohne model. Sonst gibt es keinen Ersatz: Hat das Modell der Sitzung kein
-    Kürzel (Mythos 5.2), ist es an diesem Arbeitsplatz nicht freigeschaltet oder für diesen Auftrag schon versucht, ist "modell" null,
-    und "ausweg" sagt, was der Sachbearbeiter tun kann. Effort nach den Regeln von effort_fuer. Für die Gegenprüfung: Hat das Modell
-    der Sitzung das Grundmodell der Analysten, ist sie darauf nicht unabhängig ("unabhaengig": false), und Grund und erste Zeile
-    sagen das."""
+    Agentendatei das Modell der Sitzung, startet der Auftrag ohne model. Sonst gibt es keinen Ersatz: Ist das Modell der Sitzung das
+    abgewiesene selbst (dann stimmt die Angabe dazu nicht), für diesen Auftrag schon versucht, nicht in der Zuteilung, ohne Kürzel
+    (Mythos 5.2) oder an diesem Arbeitsplatz nicht freigeschaltet, ist "modell" null, und "ausweg" sagt, was der Sachbearbeiter tun
+    kann. Effort nach den Regeln von effort_fuer. Für die Gegenprüfung: Hat das Modell der Sitzung das Grundmodell der Analysten, ist
+    sie darauf nicht unabhängig ("unabhaengig": false), und Grund und erste Zeile sagen das. ``nach``, ``versucht`` und ``analysten``
+    kommen als Kennungen (naechstes liest sie mit kennung)."""
     a = z["aufgaben"][aufgabe]
     agent = a.get("art") == "agent"
-    sitzung = sitzungsmodell(z, sitzung) or ""
+    sitzung = kennung(z, sitzung) or ""
     kuerzel = alias(z, sitzung)
     vom_kopf = sitzung == a["modell"]            # der Kopf der Agentendatei nennt das Modell der Sitzung schon
-    # Frühere Versuche in jeder Schreibweise (Kürzel, Kennung, Name): Sonst liesse «--versucht fable» Fable 5.2 ein zweites Mal zu
-    if sitzung in {sitzungsmodell(z, v) for v in versucht or []} | {nach}:
+    falsche_angabe = sitzung == nach
+    if falsche_angabe:
+        # Auf dem Modell der Sitzung weist Claude Code keinen Start ab (die Abrechnungsfamilie muss verschieden sein, README «Was
+        # Claude Code dazu kann»): Die Angabe zum Modell der Sitzung stimmt nicht. Ein Neustart darauf wäre derselbe Start
+        hindernis = (f"Die Sitzung soll auf {name(z, sitzung)} laufen, doch Claude Code wies den Start darauf ab, und auf dem Modell der "
+                     "Sitzung weist es keinen Start ab. Die Angabe zum Modell der Sitzung kann nicht stimmen")
+    elif sitzung in set(versucht or []):
         hindernis = f"{name(z, sitzung)} ist für diesen Auftrag schon versucht"
+    elif sitzung not in (z.get("modelle") or {}):
+        hindernis = (f"{name(z, sitzung)} steht nicht in der Zuteilung (.claude/modelle.json), und ein Modell ausserhalb der Rückfallreihe "
+                     "verlangt die Führung nicht")
     elif agent and not kuerzel and not vom_kopf:
         hindernis = f"{name(z, sitzung)} ist {NICHT_ANGEBBAR}"
     elif not erlaubt(sitzung, liste):
@@ -357,21 +379,26 @@ def auf_sitzung(z: dict, aufgabe: str, nach: str, sitzung: str, liste: list, ver
     else:
         aus["grund"] = f"{grund}. {hindernis}: kein Ersatz."
         aus["wechsel_zeile"] = None
-        aus["ausweg"] = (f"Der Sachbearbeiter stellt die Sitzung mit /model auf {name(z, nach)} um; dann startet derselbe Auftrag einmal "
+        pruefen = "prüft mit /model, auf welchem Modell die Sitzung läuft, und stellt sie" if falsche_angabe else "stellt die Sitzung mit /model"
+        aus["ausweg"] = (f"Der Sachbearbeiter {pruefen} auf {name(z, nach)} um; dann startet derselbe Auftrag einmal "
                          "neu, wie zuvor verlangt. Sonst kommt der Auftrag als Lücke in den Rapport, mit diesem Grund.")
     return aus
 
 
 # --------------------------------------------------------------------------- Verlauf und Abbruch lesen
 
-def abbruch_aus_text(text: object) -> dict | None:
+def abbruch_aus_text(text: object, abweisung: bool = True) -> dict | None:
     """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist («nutzungslimit») oder
     dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»), und im Fehler des Agent-Werkzeugs die Abweisung des Starts
     wegen Nutzungsguthaben («guthaben», mit dem Grund in Worten). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
-    anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
+    anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen).
+
+    ``abweisung=False``: Der Text stammt von einem Subagenten, der gearbeitet hat (eine beendete Antwort mit Kennung, sein letztes
+    Wort beim Ende). Die Abweisung kommt laut Programm nur als Fehler beim Start, bevor ein Subagent läuft: Zitiert er die Meldung
+    (etwa als Auffälligkeit aus einem Forum), ist das keine Abweisung."""
     if not isinstance(text, str) or not text.strip() or len(text.strip()) > KURZ:
         return None
-    if GUTHABEN_TEXT.search(text):
+    if abweisung and GUTHABEN_TEXT.search(text):
         return {"art": "guthaben", "meldung": " ".join(text.split())[:300], "grund": GUTHABEN_GRUND}
     art = "nutzungslimit" if LIMIT_TEXT.search(text) else "nicht_verfuegbar" if NICHT_VERFUEGBAR_TEXT.search(text) else None
     return {"art": art, "meldung": " ".join(text.split())[:300]} if art else None

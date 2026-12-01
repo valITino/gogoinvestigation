@@ -88,9 +88,12 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
      versucht ist), verlangst du kein anderes Modell. Du fragst den Sachbearbeiter (eine Frage, wie oben) mit dem Text aus
      `ausweg`: Stellt er die Sitzung mit `/model` auf das abgewiesene Modell um, startest du den Auftrag einmal neu wie zuvor.
      Sonst, oder ohne Antwort, kommt der Auftrag als Lücke in den Rapport, mit dem `grund` aus der Ausgabe.
-   - Jede Stufe einmal: Wird auch der Neustart abgewiesen oder bricht er ab, gilt für ihn Ziff. 3 mit `--versucht`, und das
-     Modell der Sitzung steht dann unter `--versucht`. Die Zuteilung (Modelle und Effort in `.claude/modelle.json`) bleibt,
-     wie sie ist: Der Rückfall gilt nur für diesen einen Auftrag.
+   - Jede Stufe einmal: Wird auch der Neustart wegen Nutzungsguthaben abgewiesen, führst du diese Ziff. 6 noch einmal aus,
+     mit `--nach <Modell des Neustarts>`, `--sitzung` wie zuvor und dem zuerst abgewiesenen Modell unter `--versucht`: Die
+     Ausgabe nennt dann kein Modell, sondern den `ausweg` (die Angabe zum Modell der Sitzung stimmt nicht). Bricht der
+     Neustart dagegen ab (Nutzungslimit, Modell nicht verfügbar), gilt für ihn Ziff. 3 mit `--versucht`, und das Modell der
+     Sitzung steht dann unter `--versucht`. Die Zuteilung (Modelle und Effort in `.claude/modelle.json`) bleibt, wie sie
+     ist: Der Rückfall gilt nur für diesen einen Auftrag.
 
 Das Sitzungsprotokoll hält zu jedem Auftrag fest, welches Modell und welcher Effort verlangt waren, womit der Subagent laut
 Claude Code tatsächlich gearbeitet hat, und jeden Wechsel mit Grund. Dafür tust du nichts ausser den Schritten oben.

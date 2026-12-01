@@ -1170,6 +1170,13 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   das Modell der Sitzung ist. Es weist den Start dann ab («This model bills usage credits …»). Die Führung startet den
   Auftrag einmal auf dem Modell der Sitzung neu, oder sie fragt den Sachbearbeiter, wenn das nicht geht. Das
   Ermittlungsprotokoll nennt jede solche Abweisung in Abschnitt 6 (README, «Modelle und Effort»).
+  Der Ausweg, den die Führung dann nennt («Sitzung mit `/model` auf … umstellen»), hat hier keinen Knopf. Ob eine
+  Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft: Das Programm von Claude Code 2.1.332
+  führt einen Befehl `/model` für den Betrieb ohne Fenster (`supportsNonInteractive`), ob er über `--resume` für die
+  folgenden Aufträge gilt, ist nicht belegt. Wer den Auftrag nachholen will, setzt die Ermittlung deshalb an einem
+  Terminal fort: im Projektordner `claude`, dann `/ermittlung <Fall-ID>`. Die Führung nimmt auf, was schon vorliegt
+  (Skill `ermittlung`, Phase 0, Ziff. 6). Am Terminal hat Claude Code ein Fenster und fragt laut Programm nach, statt
+  abzuweisen (an einem echten Konto nicht geprüft). Sonst kommt der Auftrag als Lücke in den Rapport.
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.

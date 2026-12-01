@@ -172,7 +172,9 @@ def fehler_text(fehler: object) -> str:
 def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
     """Was Claude Code nach dem Start eines Subagenten zurückgab: seine Kennung, das Modell laut Claude Code, und ob die Antwort
     nur die Meldung eines erschöpften Kontingents ist. Im Fehler des Agent-Werkzeugs steht auch die Abweisung des Starts wegen
-    Nutzungsguthaben («This model bills usage credits …»): Dann hat der Subagent nicht gearbeitet."""
+    Nutzungsguthaben («This model bills usage credits …»): Dann hat der Subagent nicht gearbeitet. Nennt die Antwort seine Kennung
+    oder ist er beendet oder im Hintergrund gestartet, hat er gearbeitet: Zitiert seine Antwort die Meldung, ist das keine
+    Abweisung (die kommt laut Programm nur als Fehler beim Start)."""
     aus: dict = {}
     inhalt = antwort
     if isinstance(antwort, dict):
@@ -182,7 +184,8 @@ def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
         if isinstance(antwort.get("modelsUsed"), list):
             aus["modelle"] = [m for m in antwort["modelsUsed"] if isinstance(m, str)][:10]
         inhalt = antwort.get("content")
-    abbruch = modelle.abbruch_aus_text(text_aus(inhalt)) or modelle.abbruch_aus_text(fehler_text(fehler))
+    gearbeitet = bool(aus.get("agent_id")) or aus.get("status") in ("completed", "async_launched")
+    abbruch = modelle.abbruch_aus_text(text_aus(inhalt), abweisung=not gearbeitet) or modelle.abbruch_aus_text(fehler_text(fehler))
     if abbruch:
         aus["abbruch"] = abbruch
     return aus
@@ -457,7 +460,8 @@ def main() -> int:
         verlauf = modelle.verlauf_lesen(ereignis.get("agent_transcript_path"), 20_000_000)
         if verlauf["modelle"] or verlauf["effort"]:
             eintrag["verlauf"] = {k: verlauf[k] for k in ("modelle", "verlangt", "effort") if verlauf[k]}
-        abbruch = verlauf["abbruch"] or modelle.abbruch_aus_text(ereignis.get("last_assistant_message"))
+        # Ein Subagent, der endet, hat gearbeitet: Sein letztes Wort ist nie die Abweisung des Starts, auch wenn es sie zitiert
+        abbruch = verlauf["abbruch"] or modelle.abbruch_aus_text(ereignis.get("last_assistant_message"), abweisung=False)
         if abbruch:
             eintrag["abbruch"] = abbruch
     elif art == "SessionStart":       # das Modell, mit dem die Sitzung beginnt; geantwortet hat damit noch keines
