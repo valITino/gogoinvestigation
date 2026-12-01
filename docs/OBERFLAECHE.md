@@ -773,7 +773,8 @@ der Leiste:
   Daten, ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt.
 - **Protokoll der Sitzung:** Zahl der Einträge, was verlangt, aber nicht ausgeführt wurde, und seit dem 30.11.2026 in
   einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
-  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit). Einzelheiten stehen im
+  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit oder einer Abweisung wegen Nutzungsguthaben).
+  Einzelheiten stehen im
   Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort».
 - **Alles mitnehmen:** drei Archive (ZIP).
 
@@ -1164,7 +1165,11 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
 - **Abbruch ohne Einstellungen des Projekts.** Claude Code meldet beim Start, welche MCP-Server es geladen hat. Fehlt
   darunter das Gateway des Projekts (`osint`), sind die Einstellungen des Projekts nicht geladen, und Berechtigungen
   und Protokoll gälten nicht. Die Oberfläche beendet die Sitzung dann sofort und sagt es.
-- **Modelle.** Kein Schalter für das Modell. Es bleibt, wie das Projekt es festlegt.
+- **Modelle.** Kein Schalter für das Modell. Es bleibt, wie das Projekt es festlegt. Weil die Sitzung hier kein Fenster
+  hat, kann Claude Code nicht nachfragen, wenn ein Subagent ein Modell verlangt, das Nutzungsguthaben abrechnet und nicht
+  das Modell der Sitzung ist. Es weist den Start dann ab («This model bills usage credits …»). Die Führung startet den
+  Auftrag einmal auf dem Modell der Sitzung neu, oder sie fragt den Sachbearbeiter, wenn das nicht geht. Das
+  Ermittlungsprotokoll nennt jede solche Abweisung in Abschnitt 6 (README, «Modelle und Effort»).
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.

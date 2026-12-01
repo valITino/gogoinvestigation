@@ -73,6 +73,24 @@ gilt die Rückfallreihe Mythos 5.2, Fable 5.2, Opus 5.5, Sonnet 5.5. Die Zuteilu
 5. **Trifft das Limit dich selbst**, endet dein Zug mit der Meldung von Claude Code. Der Sachbearbeiter schreibt dann «weiter»
    (nicht noch einmal `/ermittlung`): Die Sitzung arbeitet auf ihrem eigenen Modell (Fable 5.2) weiter, und du fährst nach
    Phase 0, Ziff. 6 dort fort, wo die Arbeit liegt. Ist auch dieses Modell erschöpft, wählt er mit `/model` das nächste der Reihe.
+6. **Start abgewiesen wegen Nutzungsguthaben.** Endet der Aufruf des Agent-Werkzeugs mit «This model bills usage credits, and
+   claude.ai asks about them only for this chat's own model. …», hat Claude Code den Subagenten gar nicht gestartet: Sein Modell
+   rechnet Nutzungsguthaben ab und ist nicht das Modell der Sitzung, und ohne Fenster für die Rückfrage (etwa in der Oberfläche)
+   lässt Claude Code nur das Modell der Sitzung zu. Das ist kein Nutzungslimit: Ziff. 3 gilt hier nicht. Du führst aus:
+   `python3 tools/modelle.py naechstes <Aufgabe> --nach <abgewiesenes Modell> --sitzung <Modell der Sitzung> [--versucht <frühere Modelle>]`
+   (für den `gegenpruefer` dazu `--analysten` wie in Ziff. 4). Das Modell der Sitzung ist das, auf dem du gerade arbeitest:
+   Claude Code nennt dir seine Kennung (etwa `claude-fable-5-2`).
+   - Nennt die Ausgabe ein Modell, startest du **denselben Auftrag** einmal neu, mit `model` aus `agent_model` (ist es `null`,
+     ohne `model`: Dann nennt schon der Kopf der Agentendatei das Modell der Sitzung) und `effort` aus `agent_effort`. Die
+     erste Zeile des Auftrags ist die `wechsel_zeile`, unverändert. Nennt die Ausgabe `"unabhaengig": false`, ist die
+     Gegenprüfung nicht unabhängig: Das sagst du in der Übergabe.
+   - Nennt die Ausgabe kein Modell (`"modell": null`, etwa weil Mythos 5.2 kein Kürzel hat oder das Modell der Sitzung schon
+     versucht ist), verlangst du kein anderes Modell. Du fragst den Sachbearbeiter (eine Frage, wie oben) mit dem Text aus
+     `ausweg`: Stellt er die Sitzung mit `/model` auf das abgewiesene Modell um, startest du den Auftrag einmal neu wie zuvor.
+     Sonst, oder ohne Antwort, kommt der Auftrag als Lücke in den Rapport, mit dem `grund` aus der Ausgabe.
+   - Jede Stufe einmal: Wird auch der Neustart abgewiesen oder bricht er ab, gilt für ihn Ziff. 3 mit `--versucht`, und das
+     Modell der Sitzung steht dann unter `--versucht`. Die Zuteilung (Modelle und Effort in `.claude/modelle.json`) bleibt,
+     wie sie ist: Der Rückfall gilt nur für diesen einen Auftrag.
 
 Das Sitzungsprotokoll hält zu jedem Auftrag fest, welches Modell und welcher Effort verlangt waren, womit der Subagent laut
 Claude Code tatsächlich gearbeitet hat, und jeden Wechsel mit Grund. Dafür tust du nichts ausser den Schritten oben.
@@ -184,7 +202,8 @@ Zeige dem Sachbearbeiter den Plan in höchstens zehn Zeilen und fahre fort.
 ## Phase 3: Ermitteln
 
 Starte die Analysten gleichzeitig, jeden mit `effort` und, wo der Plan es nennt, `model` (siehe «Modelle und Effort»).
-Bricht einer wegen eines Nutzungslimits ab, startest du seinen Auftrag nach Ziff. 3 dort neu. Jeder Auftrag ist in sich
+Bricht einer wegen eines Nutzungslimits ab, startest du seinen Auftrag nach Ziff. 3 dort neu. Weist Claude Code den Start wegen
+Nutzungsguthaben ab, gilt Ziff. 6. Jeder Auftrag ist in sich
 vollständig, denn der Analyst kennt dein Gespräch nicht:
 
 ```
@@ -264,7 +283,8 @@ unveränderte behalten ihr Urteil. Lücken, die inzwischen geschlossen sind, ber
 
 ## Phase 7: Gegenprüfung
 
-Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4. Sein Auftrag besteht nur aus der
+Beauftrage den `gegenpruefer`, mit Modell und Effort nach «Modelle und Effort», Ziff. 4 (nach einer Abweisung wegen
+Nutzungsguthaben Ziff. 6). Sein Auftrag besteht nur aus der
 Fall-ID (davor die Zeile `Modellwechsel: …`, wenn der Plan eine `wechsel_zeile` nennt oder er nach einem Abbruch neu startet). Er bekommt bewusst keine
 Zusammenfassung von dir, damit er unvoreingenommen prüft. Er liefert je Befund ein Urteil.
 

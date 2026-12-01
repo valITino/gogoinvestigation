@@ -2,7 +2,8 @@
 """Sitzungsprotokoll. Hält fest, was in einer Claude-Code-Sitzung verlangt und ausgeführt wurde:
 Eingaben des Sachbearbeiters, jeder Werkzeugaufruf (auch der Subagenten), Start und Ende der
 Subagenten, welches Sprachmodell mit welchem Effort verlangt war und welches gearbeitet hat, und
-jeden Wechsel des Modells mit Grund (Nutzungslimit, Modell nicht freigeschaltet). Schreibt nach
+jeden Wechsel des Modells mit Grund (Nutzungslimit, Modell nicht freigeschaltet, Start abgewiesen
+wegen Nutzungsguthaben). Schreibt nach
 protokoll/sitzungen/<Sitzung>.jsonl, hash-verkettet.
 
 Das Abfrageprotokoll der Fallakte führt das Gateway selbst. Dieser Hook ergänzt es um das
@@ -148,6 +149,8 @@ def auftrag_angaben(eingabe: object) -> dict:
     erste = auftrag.strip().splitlines()[0] if isinstance(auftrag, str) and auftrag.strip() else ""
     if erste.lower().startswith("modellwechsel"):      # die Führung nennt den Grund eines Neustarts in der ersten Zeile
         a["wechsel_angabe"] = erste[:300]
+        if modelle.NICHT_UNABHAENGIG in erste:        # die Gegenprüfung läuft auf dem Grundmodell der Analysten (tools/modelle.py)
+            a["unabhaengig"] = False
     return a
 
 
@@ -159,9 +162,17 @@ def text_aus(inhalt: object) -> str:
     return ""
 
 
+def fehler_text(fehler: object) -> str:
+    """Der Text eines Fehlers, wie Claude Code ihn dem Hook gibt: meist eine Zeichenkette («Error: …»), sonst ein Objekt mit Meldung."""
+    if isinstance(fehler, dict):
+        return text_aus(fehler.get("message") or fehler.get("error") or fehler.get("content"))
+    return text_aus(fehler)
+
+
 def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
     """Was Claude Code nach dem Start eines Subagenten zurückgab: seine Kennung, das Modell laut Claude Code, und ob die Antwort
-    nur die Meldung eines erschöpften Kontingents ist."""
+    nur die Meldung eines erschöpften Kontingents ist. Im Fehler des Agent-Werkzeugs steht auch die Abweisung des Starts wegen
+    Nutzungsguthaben («This model bills usage credits …»): Dann hat der Subagent nicht gearbeitet."""
     aus: dict = {}
     inhalt = antwort
     if isinstance(antwort, dict):
@@ -171,7 +182,7 @@ def auftrag_ergebnis(antwort: object, fehler: object) -> dict:
         if isinstance(antwort.get("modelsUsed"), list):
             aus["modelle"] = [m for m in antwort["modelsUsed"] if isinstance(m, str)][:10]
         inhalt = antwort.get("content")
-    abbruch = modelle.abbruch_aus_text(text_aus(inhalt)) or modelle.abbruch_aus_text(fehler if isinstance(fehler, str) else "")
+    abbruch = modelle.abbruch_aus_text(text_aus(inhalt)) or modelle.abbruch_aus_text(fehler_text(fehler))
     if abbruch:
         aus["abbruch"] = abbruch
     return aus
@@ -200,7 +211,8 @@ def _abbruch_nach(frueher: dict, bisher: list[dict]) -> dict | None:
 def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
     """Weicht das verlangte Modell von der Zuteilung oder vom vorigen Versuch derselben Aufgabe ab, hält der Eintrag den Wechsel
     fest: von welchem Modell, auf welches, und weshalb. Der Grund kommt aus dem Protokoll (Abbruch des vorigen Versuchs, Modell
-    nicht freigeschaltet), sonst aus der ersten Zeile des Auftrags."""
+    nicht freigeschaltet, Start abgewiesen wegen Nutzungsguthaben), sonst aus der ersten Zeile des Auftrags. Nennt diese Zeile die
+    Gegenprüfung «nicht unabhängig», steht das beim Grund."""
     a = eintrag["auftrag"]
     neu = a.get("modell")
     if not neu:
@@ -224,7 +236,11 @@ def rueckfall_bestimmen(eintrag: dict, bisher: list[dict]) -> None:
         angabe = a.get("wechsel_angabe") or ""
         teil = re.split(r"Grund\s*:", angabe, maxsplit=1)
         angabe = (teil[1] if len(teil) == 2 else angabe).strip()
-        a["rueckfall"] = {"von": von, "auf": neu, "grund": grund or angabe or "Die Führung nannte keinen Grund."}
+        grund = grund or angabe or "Die Führung nannte keinen Grund."
+        if a.get("unabhaengig") is False and modelle.NICHT_UNABHAENGIG not in grund:
+            zusatz = modelle.NICHT_UNABHAENGIG
+            grund = f"{grund} {zusatz[0].upper()}{zusatz[1:]}." if grund.endswith(".") else f"{grund}; {zusatz}"
+        a["rueckfall"] = {"von": von, "auf": neu, "grund": grund}
 
 
 def fall_erkennen(ereignis: dict, text: str) -> str | None:

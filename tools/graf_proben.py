@@ -4,6 +4,7 @@ ein grosser Zusammenhang, mehrere getrennte Gruppen, viele Indikatoren ohne Verb
 Beschriftungen. Die Selbsttests prüfen den Graf an diesen Lagen. Wer am Graf arbeitet, kann sie als Seiten ansehen:
 
     python3 tools/graf_proben.py <Ordner>          schreibt je Lage eine HTML-Datei (in sich geschlossen, ohne Skripte)
+    python3 tools/graf_proben.py -h | --help       zeigt diese Hilfe
 
 Alle Werte sind erfunden: Adressen aus den Bereichen für Dokumentation (RFC 5737), Domains unter .example,
 Prüfsummen und Adressen aus einem festen Zufallsgenerator. Gleicher Aufruf, gleiche Lagen.
@@ -192,6 +193,13 @@ def probeseite(name: str, knoten: list[dict], kanten: list[dict]) -> str:
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print(__doc__)
+        return 2
+    if argv[0].startswith("-"):
+        # Eine Option ist kein Zielordner. Bis zum 30.11.2026 legte «--help» einen Ordner dieses Namens an
+        if argv[0] in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        print(f"Unbekannte Option: {argv[0]}\n{__doc__}", file=sys.stderr)
         return 2
     ziel = Path(argv[0])
     ziel.mkdir(parents=True, exist_ok=True)

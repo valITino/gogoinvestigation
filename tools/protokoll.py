@@ -402,8 +402,10 @@ def modelle_auswerten(sitzung: list[dict]) -> dict:
             # Claude Code ist ausgewichen: Geantwortet hat ein anderes Modell als verlangt (etwa weil das verlangte nicht freigeschaltet ist),
             # oder es wechselte mitten im Lauf
             a["abweichung"] = bool(verwendet and a.get("modell") and (a["modell"] not in verwendet or len(verwendet) > 1))
+            # «abgewiesen»: Claude Code hat den Start abgewiesen (Nutzungsguthaben), der Subagent hat nie gearbeitet
             a.update({"verwendet": verwendet, "modell_beleg": beleg, "effort_verwendet": efforts, "abbruch": abbruch,
-                      "ausgang": "abgebrochen" if abbruch else "beendet" if stop or (a["abgeschlossen"] and not asynchron) else "offen"})
+                      "ausgang": ("abgewiesen" if (abbruch or {}).get("art") == "guthaben" else "abgebrochen") if abbruch
+                      else "beendet" if stop or (a["abgeschlossen"] and not asynchron) else "offen"})
             if a.get("agent_id"):
                 agenten[str(a["agent_id"])] = {
                     "modell": verwendet[-1] if verwendet else a.get("modell"), "modell_art": "verwendet" if verwendet else "verlangt",
@@ -546,6 +548,11 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
                 ab = a.get("abbruch") or {}
                 ausgang = (f"<span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>✕ abgebrochen</span> "
                            f"{esc(modellwerkzeug.ARTEN.get(ab.get('art'), 'Abbruch'))}" + (f": {esc(ab.get('meldung'))}" if ab.get("meldung") else ""))
+            elif a["ausgang"] == "abgewiesen":
+                ab = a.get("abbruch") or {}
+                ausgang = (f"<span class='marke'><span class='punkt' style='background:var(--kritisch)'></span>⊘ nicht gestartet</span> "
+                           f"{esc(modellwerkzeug.ARTEN['guthaben'])}. {esc(ab.get('grund') or modellwerkzeug.GUTHABEN_GRUND)}"
+                           + (f" Meldung von Claude Code: «{esc(ab.get('meldung'))}»" if ab.get("meldung") else ""))
             elif a["ausgang"] == "beendet":
                 ausgang = "<span class='marke'><span class='punkt' style='background:var(--gut)'></span>✓ beendet</span>"
             else:
@@ -562,11 +569,27 @@ def modelle_abschnitt(mz: dict, zuteilung: dict, sitzung: list[dict]) -> str:
 
     wechsel = [a for a in mz["auftraege"] if a.get("rueckfall")]
     abweichungen = [a for a in mz["auftraege"] if a.get("abweichung")]
+    # Ein Start, den Claude Code wegen Nutzungsguthaben abwies: in Worten beim Rückfall, der darauf folgte, oder für sich, wenn keiner folgte
+    vorher_je = {(a["sitzung"], a.get("nr")): a for a in mz["auftraege"]}
+    nachgeholt = {(a["sitzung"], a.get("vorher_nr")) for a in wechsel if a.get("vorher_nr")}
+    abgewiesen = [a for a in mz["auftraege"] if a["ausgang"] == "abgewiesen" and (a["sitzung"], a.get("nr")) not in nachgeholt]
+
+    def in_worten(a: dict) -> str:
+        """Nach einer Abweisung wegen Nutzungsguthaben: was geschah, in Worten. Sonst nichts."""
+        vorher = vorher_je.get((a["sitzung"], a.get("vorher_nr"))) or {}
+        if vorher.get("ausgang") != "abgewiesen":
+            return ""
+        punkt = "" if str(a["rueckfall"].get("grund") or "").endswith(".") else "."
+        return (f"{punkt} In Worten: {(vorher.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND} Deshalb lief derselbe "
+                f"Auftrag auf dem Modell der Sitzung ({name(a['rueckfall'].get('auf'))}).")
     h.append("<h3>Wechsel des Modells</h3>")
-    if wechsel or abweichungen or any(x["wechsel"] or x["abbrueche"] for x in mz["haupt"].values()):
+    if wechsel or abweichungen or abgewiesen or any(x["wechsel"] or x["abbrueche"] for x in mz["haupt"].values()):
         h.append("<ul>" + "".join(
             f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: Rückfall von {esc(name(a['rueckfall'].get('von')))} auf "
-            f"{esc(name(a['rueckfall'].get('auf')))}. Grund: {esc(a['rueckfall'].get('grund') or '?')}</li>" for a in wechsel)
+            f"{esc(name(a['rueckfall'].get('auf')))}. Grund: {esc(a['rueckfall'].get('grund') or '?')}{esc(in_worten(a))}</li>" for a in wechsel)
+            + "".join(f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: Start auf {esc(name(a.get('modell')))} abgewiesen "
+                      f"wegen Nutzungsguthaben. {esc((a.get('abbruch') or {}).get('grund') or modellwerkzeug.GUTHABEN_GRUND)} Ein Neustart auf "
+                      "einem anderen Modell steht nicht im Protokoll. Ohne Neustart ist der Auftrag eine Lücke.</li>" for a in abgewiesen)
             + "".join(f"<li>{esc(lokal(a.get('zeit_utc')))}, {esc(a.get('aufgabe') or '?')}: verlangt war {esc(name(a.get('modell')))}, "
                       f"gearbeitet hat {esc(', '.join(name(m) for m in a['verwendet']))} ({esc(a.get('modell_beleg') or '')}). Claude Code ist "
                       "ausgewichen, etwa weil das verlangte Modell an diesem Arbeitsplatz nicht freigeschaltet ist.</li>" for a in abweichungen)

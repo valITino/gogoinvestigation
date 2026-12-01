@@ -2166,6 +2166,178 @@ def _():
     assert "Sprachmodelle: " in lesen(PROJEKT / "tools" / "ui" / "seiten.py") and "modelle_kurz(" in lesen(PROJEKT / "tools" / "ui" / "seiten.py")
 
 
+# Der Wortlaut aus dem Programm von Claude Code 2.1.332 (gelesen am 30.11.2026, Fehlerart subagent_model_bills_credits_unasked)
+GUTHABEN_MELDUNG = ("This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent on the "
+                    "chat's model instead, or ask the person to switch this chat to that model first.")
+
+
+@test("Modelle: Die Abweisung «This model bills usage credits» ist eine eigene Abbruchart mit Grund, auch im Fehler des Agent-Werkzeugs, "
+      "und ein Bericht, der Guthaben oder credits nennt, ist keine")
+def _():
+    w = modellwerkzeug
+    # Der echte Wortlaut, wörtlich
+    a = w.abbruch_aus_text(GUTHABEN_MELDUNG)
+    assert a == {"art": "guthaben", "meldung": GUTHABEN_MELDUNG, "grund": w.GUTHABEN_GRUND}, a
+    assert w.ARTEN["guthaben"] == "Start abgewiesen wegen Nutzungsguthaben" and "Nutzungsguthaben" in w.GUTHABEN_GRUND
+    # So, wie der Hook den Fehler des Agent-Werkzeugs sehen kann: mit Vorsatz, in einer Hülle, umbrochen, mit typografischem Apostroph,
+    # oder nur mit der Fehlerart
+    for huelle in (f"Error: {GUTHABEN_MELDUNG}", f"<tool_use_error>{GUTHABEN_MELDUNG}</tool_use_error>",
+                   f"Agent launch failed: {GUTHABEN_MELDUNG} (error type subagent_model_bills_credits_unasked)",
+                   GUTHABEN_MELDUNG.replace(", and claude.ai", ",\nand claude.ai").replace("chat's own", "chat’s own"),
+                   "Error: subagent_model_bills_credits_unasked"):
+        assert (w.abbruch_aus_text(huelle) or {}).get("art") == "guthaben", huelle
+    # Keine falschen Treffer: das Wort «credits» in einem Bericht, ein Satzanfang allein, eine lange Antwort, die die Meldung zitiert
+    for text in ("Befundmeldung: Die Quelle verlangt credits für jede Abfrage. Unsere usage credits reichen bis Monatsende.",
+                 "Etherscan: You have no credits left for this API key.", "This model bills usage credits.",
+                 "Befund. " * 100 + GUTHABEN_MELDUNG):
+        assert w.abbruch_aus_text(text) is None, text[:120]
+    # Die übrigen Arten bleiben, wie sie waren: ohne Grund, und ein Nutzungslimit ist keine Abweisung
+    assert w.abbruch_aus_text(LIMIT_MELDUNG) == {"art": "nutzungslimit", "meldung": LIMIT_MELDUNG}
+    assert w.abbruch_aus_text("You're out of usage credits · resets 1pm (UTC)")["art"] == "nutzungslimit"
+    assert w.abbruch_aus_text("There's an issue with the selected model (claude-opus-5-5).")["art"] == "nicht_verfuegbar"
+
+
+@test("Modelle: Nach der Abweisung wegen Nutzungsguthaben startet der Auftrag einmal auf dem Modell der Sitzung (naechstes --sitzung). "
+      "Ohne Kürzel kein Ersatz, sondern ein Ausweg für den Sachbearbeiter, und die Gegenprüfung darauf heisst «nicht unabhängig»")
+def _():
+    w = modellwerkzeug
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    mythos, fable, opus, sonnet = z["reihe"]
+    alle = list(z["reihe"])
+    # Kürzel vorhanden: Der Analyst (Kopf Mythos 5.2) wurde auf Opus 5.5 abgewiesen, die Sitzung läuft auf Fable 5.2
+    n = w.naechstes(z, "blockchain-analyst", "opus", alle, sitzung=fable)
+    assert (n["modell"], n["agent_model"], n["agent_effort"], n["anlass"], n["nach"], n["sitzung"], n["rueckfall"]) == \
+        (fable, "fable", "high", "guthaben", opus, fable, True), n
+    assert n["grund"] == ("Start auf Opus 5.5 abgewiesen: Das Modell rechnet Nutzungsguthaben ab, und ohne Rückfrage lässt Claude Code nur das "
+                          "Modell der Sitzung (Fable 5.2) zu. Neustart darauf."), n["grund"]
+    assert n["wechsel_zeile"] == f"Modellwechsel: Opus 5.5 → Fable 5.2. Grund: {n['grund']}" and "ausweg" not in n, n
+    # Effort nach den bestehenden Regeln: auf Opus 5.5 und Sonnet 5.5 eine Stufe höher. Das Modell der Sitzung auch als Kennung mit
+    # Zusatz oder als Name
+    n = w.naechstes(z, "socmint-analyst", fable, alle, sitzung="claude-opus-5-5[1m]")
+    assert (n["modell"], n["agent_model"], n["agent_effort"]) == (opus, "opus", "xhigh"), n
+    n = w.naechstes(z, "rapportfuehrer", fable, alle, sitzung="Sonnet 5.5")
+    assert (n["modell"], n["agent_model"], n["agent_effort"]) == (sonnet, "sonnet", "xhigh"), n
+    # Nennt der Kopf das Modell der Sitzung schon, startet der Auftrag ohne model
+    n = w.naechstes(z, "rapportfuehrer", opus, alle, sitzung="fable")
+    assert (n["modell"], n["agent_model"], n["agent_effort"], n["rueckfall"]) == (fable, None, "high", False), n
+    n = w.naechstes(z, "infrastruktur-analyst", "fable", alle, sitzung=mythos)
+    assert (n["modell"], n["agent_model"], n["agent_effort"]) == (mythos, None, "high"), n
+    # Kein Kürzel: Die Sitzung läuft auf Mythos 5.2, der rapportfuehrer (Kopf Fable 5.2) wurde abgewiesen. Kein stiller Ersatz
+    n = w.naechstes(z, "rapportfuehrer", fable, alle, sitzung="Claude Mythos 5.2")
+    assert (n["modell"], n["agent_model"], n["agent_effort"], n["wechsel_zeile"]) == (None, None, None, None), n
+    assert w.NICHT_ANGEBBAR in n["grund"] and n["grund"].endswith(": kein Ersatz."), n["grund"]
+    assert n["ausweg"].startswith("Der Sachbearbeiter stellt die Sitzung mit /model auf Fable 5.2 um") and "Lücke in den Rapport" in n["ausweg"], n
+    n = w.naechstes(z, "infrastruktur-analyst", "fable", alle[1:], sitzung=mythos)
+    assert n["modell"] is None and w.NICHT_FREI in n["grund"], "ein Modell, das nicht freigeschaltet ist, wird nicht verlangt"
+    # Keine Schleife: Ist das Modell der Sitzung schon versucht oder selbst abgewiesen, kommt nichts mehr
+    n = w.naechstes(z, "blockchain-analyst", sonnet, alle, versucht=[mythos, opus, fable], sitzung=fable)
+    assert n["modell"] is None and "schon versucht" in n["grund"] and n["ausweg"], n
+    assert w.naechstes(z, "blockchain-analyst", fable, alle, sitzung=fable)["modell"] is None
+    assert w.naechstes(z, "blockchain-analyst", sonnet, alle, versucht=["opus", "fable"], sitzung=fable)["modell"] is None, \
+        "frühere Versuche zählen auch als Kürzel"
+    # Gegenprüfung: Opus 5.5 (Kopf) abgewiesen, Sitzung auf Fable 5.2, Analysten auf Mythos 5.2: dasselbe Grundmodell, nicht unabhängig
+    g = w.naechstes(z, "gegenpruefer", opus, alle, analysten=[mythos], sitzung=fable)
+    assert (g["modell"], g["agent_model"], g["agent_effort"], g["unabhaengig"]) == (fable, "fable", "xhigh", False), g
+    assert g["grund"].endswith(f"Neustart darauf; {w.NICHT_UNABHAENGIG}.") and w.NICHT_UNABHAENGIG in g["wechsel_zeile"], g
+    assert w.naechstes(z, "gegenpruefer", opus, alle, sitzung=fable)["unabhaengig"] is False, "ohne --analysten gelten die geplanten (Mythos 5.2)"
+    g = w.naechstes(z, "gegenpruefer", sonnet, alle, analysten=[opus], sitzung=fable)
+    assert (g["modell"], g["unabhaengig"]) == (fable, True) and w.NICHT_UNABHAENGIG not in g["grund"], g
+    g = w.naechstes(z, "gegenpruefer", opus, alle, analysten=[mythos], sitzung=mythos)
+    assert (g["modell"], g["unabhaengig"], g["agent_model"]) == (None, False, None), g
+    # Ohne --sitzung bleibt der Rückfall der Reihe, wie er war
+    n = w.naechstes(z, "gegenpruefer", opus, alle, analysten=[mythos])
+    assert (n["modell"], n["wechsel_zeile"]) == (sonnet, None) and "anlass" not in n, n
+    # Nie ein Kürzel, das das Agent-Werkzeug nicht kennt, und nie das abgewiesene Modell
+    for aufgabe in ("gegenpruefer", "rapportfuehrer", "infrastruktur-analyst"):
+        for s in alle + ["claude-haiku-5-5", "unbekannt"]:
+            for nach in alle:
+                for liste in (alle, alle[1:]):
+                    p_ = w.naechstes(z, aufgabe, nach, liste, analysten=[mythos], sitzung=s)
+                    assert p_["agent_model"] in (None, "sonnet", "opus", "haiku", "fable") and (p_["modell"] is None or p_["modell"] != nach), p_
+                    assert (p_["modell"] is None) == bool(p_.get("ausweg")), p_
+    # Die Befehlszeile, wie die Führung sie aufruft
+    werkzeug = [sys.executable, str(PROJEKT / "tools" / "modelle.py")]
+    r = subprocess.run(werkzeug + ["naechstes", "gegenpruefer", "--nach", "opus", "--sitzung", fable, "--analysten", mythos],
+                       capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PROJECT_DIR": str(PROJEKT)})
+    aus = json.loads(r.stdout)
+    assert r.returncode == 0 and (aus["agent_model"], aus["agent_effort"], aus["unabhaengig"], aus["anlass"]) == ("fable", "xhigh", False, "guthaben"), r.stdout[:400]
+    r = subprocess.run(werkzeug + ["naechstes", "protokoll", "--nach", fable, "--sitzung", opus], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 2 and "nur für Aufgaben, die als Subagent starten" in r.stderr, (r.returncode, r.stderr[-300:])
+    # Skill, README und Doku sagen, was die Führung tut
+    skill = " ".join(lesen(PROJEKT / ".claude" / "skills" / "ermittlung" / "SKILL.md").split())
+    for stueck in ("Start abgewiesen wegen Nutzungsguthaben", "This model bills usage credits", "--sitzung <Modell der Sitzung>", "ausweg",
+                   "als Lücke in den Rapport, mit dem `grund`", "Die Zuteilung (Modelle und Effort in `.claude/modelle.json`) bleibt", "Ziff. 6"):
+        assert stueck in skill, f"Der Skill ermittlung nennt «{stueck}» nicht"
+    readme = " ".join(lesen(REPO / "README.md").split())
+    for stueck in ("Start abgewiesen wegen Nutzungsguthaben.", "--sitzung <Modell der Sitzung>", "subagent_model_bills_credits_unasked",
+                   "Nutzungsguthaben (usage credits) sind"):
+        assert stueck in readme, f"README nennt «{stueck}» nicht"
+    assert "This model bills usage credits" in " ".join(lesen(REPO / "docs" / "OBERFLAECHE.md").split())
+    # Die Zuteilung selbst bleibt: Kein Kopf weicht ab
+    assert w.abweichungen(z, PROJEKT) == []
+
+
+@test("Sitzungs-Hook und Ermittlungsprotokoll: Die Abweisung wegen Nutzungsguthaben ist ein Abbruch mit eigener Art und Grund, der Neustart "
+      "auf dem Modell der Sitzung ein Rückfall mit diesem Grund, und Abschnitt 6 nennt beides in Worten")
+def _():
+    from html import unescape as html_unescape
+    w = modellwerkzeug
+    mythos, fable, opus = (einrichten.MODELLE[n] for n in ("mythos", "fable", "opus"))
+    z = w.laden(PROJEKT / ".claude" / "modelle.json")
+    sid = "modelle-guthaben"
+    g = w.naechstes(z, "gegenpruefer", opus, list(z["reihe"]), analysten=[mythos], sitzung=fable)
+    auftrag1 = {"subagent_type": "gegenpruefer", "prompt": MFALL}           # ohne Angaben: Kopf, Opus 5.5
+    auftrag2 = {"subagent_type": "gegenpruefer", "model": g["agent_model"], "effort": g["agent_effort"], "prompt": f"{g['wechsel_zeile']}\n{MFALL}"}
+    auftrag3 = {"subagent_type": "rapportfuehrer", "prompt": f"Fall: {MFALL}"}    # Kopf Fable 5.2, Sitzung auf Mythos 5.2: kein Ersatz
+    for e in (
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "gu1", "tool_input": auftrag1},
+        # Der Fehler des Agent-Werkzeugs als Zeichenkette mit Vorsatz, wie Claude Code ihn bei anderen Abbrüchen meldet
+        {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "gu1", "tool_input": auftrag1, "error": f"Error: {GUTHABEN_MELDUNG}"},
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "gu2", "tool_input": auftrag2},
+        {"hook_event_name": "SubagentStart", "agent_type": "gegenpruefer", "agent_id": "gg2"},
+        {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "gu2", "tool_input": auftrag2,
+         "tool_response": {"status": "completed", "agentId": "gg2", "resolvedModel": fable, "content": [{"type": "text", "text": "Urteile geschrieben."}]}},
+        {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "gu3", "tool_input": auftrag3},
+        # als Objekt mit Meldung
+        {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent", "tool_use_id": "gu3", "tool_input": auftrag3, "error": {"message": GUTHABEN_MELDUNG}},
+    ):
+        assert hook("protokoll_hook.py", {"session_id": sid, **e})[0] == 0, e
+    zeilen = jsonl_lesen(PROJEKT / "protokoll" / "sitzungen" / f"{sid}.jsonl")
+    je = {(x["ereignis"], x.get("tool_use_id")): x for x in zeilen}
+    e1 = je[("PostToolUseFailure", "gu1")]["auftrag_ergebnis"]
+    assert e1 == {"abbruch": {"art": "guthaben", "meldung": f"Error: {GUTHABEN_MELDUNG}", "grund": w.GUTHABEN_GRUND}}, e1
+    assert je[("PostToolUseFailure", "gu3")]["auftrag_ergebnis"]["abbruch"] == {"art": "guthaben", "meldung": GUTHABEN_MELDUNG, "grund": w.GUTHABEN_GRUND}
+    a1, a2 = je[("PreToolUse", "gu1")]["auftrag"], je[("PreToolUse", "gu2")]["auftrag"]
+    assert (a1["modell"], a1["modell_herkunft"]) == (opus, "Kopf des Agenten") and "rueckfall" not in a1, a1
+    assert (a2["modell"], a2["effort"], a2["vorher_nr"], a2["unabhaengig"]) == (fable, "xhigh", je[("PreToolUse", "gu1")]["nr"], False), a2
+    # Die Meldung endet mit einem Punkt: Der Zusatz zur Unabhängigkeit folgt als eigener Satz
+    unabhaengig = f"{w.NICHT_UNABHAENGIG[0].upper()}{w.NICHT_UNABHAENGIG[1:]}."
+    assert a2["rueckfall"] == {"von": opus, "auf": fable, "grund": f"Start abgewiesen wegen Nutzungsguthaben: Error: {GUTHABEN_MELDUNG} {unabhaengig}"}, a2
+    vorher = hashlib.sha256(f"sitzung|{sid}".encode()).hexdigest()
+    for x in zeilen:
+        assert x["vorher"] == vorher and kette(x["vorher"], x) == x["kette"], f"Kette gebrochen bei {x['nr']}"
+        vorher = x["kette"]
+    # Ermittlungsprotokoll, Abschnitt 6
+    zt = protokollwerkzeug.zuteilung_laden()
+    mz = protokollwerkzeug.modelle_auswerten(zeilen)
+    b1, b2, b3 = mz["auftraege"]
+    assert (b1["ausgang"], b1["verwendet"], b2["ausgang"], b2["verwendet"], b3["ausgang"]) == ("abgewiesen", [], "beendet", [fable], "abgewiesen"), mz["auftraege"]
+    text = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", protokollwerkzeug.modelle_abschnitt(mz, zt, zeilen))).split())
+    for stueck in (f"⊘ nicht gestartet Start abgewiesen wegen Nutzungsguthaben. {w.GUTHABEN_GRUND} Meldung von Claude Code: «Error: This model bills",
+                   f"Rückfall von Opus 5.5 auf Fable 5.2. Grund: Start abgewiesen wegen Nutzungsguthaben: Error: {GUTHABEN_MELDUNG} {unabhaengig}",
+                   f"{unabhaengig} In Worten: {w.GUTHABEN_GRUND} Deshalb lief derselbe Auftrag auf dem Modell der Sitzung (Fable 5.2).",
+                   f"rapportfuehrer: Start auf Fable 5.2 abgewiesen wegen Nutzungsguthaben. {w.GUTHABEN_GRUND} Ein Neustart auf einem "
+                   "anderen Modell steht nicht im Protokoll. Ohne Neustart ist der Auftrag eine Lücke."):
+        assert stueck in text, f"Abschnitt 6 nennt «{stueck[:90]}…» nicht:\n{text[-1500:]}"
+    assert "gegenpruefer: Start auf Opus 5.5 abgewiesen" not in text, "eine Abweisung mit Neustart ist keine Lücke"
+    # Ein Nutzungslimit bleibt «abgebrochen», ohne die Worte zur Abweisung: Abschnitt 6 ändert sich dort nicht
+    ohne = modell_sitzung("modelle-guthaben-ohne")
+    mo = protokollwerkzeug.modelle_auswerten(ohne)
+    assert [a["ausgang"] for a in mo["auftraege"]] == ["abgebrochen", "beendet", "offen", "beendet"], [a["ausgang"] for a in mo["auftraege"]]
+    text = protokollwerkzeug.modelle_abschnitt(mo, zt, ohne)
+    assert "Nutzungsguthaben" not in text and "In Worten" not in text and "nicht gestartet" not in text, text[-600:]
+
+
 @test("Prüfung der Einrichtung: zeigt Modell und Effort je Aufgabe, die freigeschaltete Rückfallreihe, und prüft im Testaufruf jedes ihrer Modelle")
 def _():
     from tools import pruefen
@@ -16628,6 +16800,26 @@ def _():
     assert all(not nabe for art, ids, nabe in gruppen if len(ids.split()) == 2), "eine gewöhnliche Linie hat kein data-nabe"
     app = lesen(REPO / "tools" / "ui" / "app.js")
     assert "return aus.has(nabe) || ids.filter(i => i !== nabe).every(i => aus.has(i));" in app
+
+
+@test("Graf-Proben: Eine Option ist kein Zielordner. -h und --help zeigen die Hilfe (Rückgabewert 0), eine andere Option zeigt sie mit "
+      "Rückgabewert 2, und kein Ordner entsteht. Bis zum 30.11.2026 legte «--help» einen Ordner dieses Namens an")
+def _():
+    from tools import graf_proben
+    skript = str(PROJEKT / "tools" / "graf_proben.py")
+    umgebung = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    with tempfile.TemporaryDirectory() as t:
+        for argument, code in (("-h", 0), ("--help", 0), ("--hilfe", 2), ("-x", 2), ("-", 2)):
+            r = subprocess.run([sys.executable, skript, argument], cwd=t, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               env=umgebung, timeout=120)
+            assert r.returncode == code, (argument, r.returncode, r.stdout[-200:], r.stderr[-300:])
+            assert "graf_proben.py <Ordner>" in (r.stdout if code == 0 else r.stderr), (argument, r.stdout[:200], r.stderr[:200])
+            assert code == 0 or argument in r.stderr, f"{argument}: Die Meldung nennt die unbekannte Option nicht"
+            assert not list(Path(t).iterdir()), f"{argument}: Es entstand {[p.name for p in Path(t).iterdir()]}"
+        # Ein Ordner wird weiter angelegt und gefüllt
+        r = subprocess.run([sys.executable, skript, "lagen"], cwd=t, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=umgebung, timeout=600)
+        assert r.returncode == 0 and len(list((Path(t) / "lagen").glob("graf_*.html"))) == len(graf_proben.lagen()), (r.returncode, r.stderr[-300:])
 
 
 class Chromium:

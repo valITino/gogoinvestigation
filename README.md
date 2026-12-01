@@ -121,7 +121,8 @@ Die Ergebnisse einer Ermittlung:
 
 Gleiche Befunde ergeben immer dasselbe Bild, auch in einer anderen Python-Version (ein Selbsttest vergleicht eine feste
 Prüfsumme über alle erfundenen Lagen). Wer am Graf arbeitet: `python3 tools/graf_proben.py <Ordner>` schreibt die
-erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren, Naben, Spinne, Kette) als Seiten zum Ansehen. Ändert sich das
+erfundenen Lagen der Selbsttests (10 bis 80 Indikatoren, Naben, Spinne, Kette) als Seiten zum Ansehen (`--help` zeigt
+die Hilfe). Ändert sich das
 Bild gewollt, gehört die neue Prüfsumme in `GRAF_PRUEFSUMME` in `tools/selbsttest.py`.
 
 ## Einrichten
@@ -231,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 212 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 216 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1158,7 +1159,8 @@ Die Zuteilung ist eine Empfehlung an den Eigentümer des Repos. Wer sie ändert,
 Kopf der betroffenen Datei, sonst schlägt der Selbsttest an.
 
 **Rückfall.** Kann ein Modell nicht arbeiten, übernimmt das nächste der Reihe **Mythos 5.2 → Fable 5.2 → Opus 5.5 →
-Sonnet 5.5**. Das geschieht in zwei Fällen:
+Sonnet 5.5**. Das geschieht in zwei Fällen (einen dritten, die Abweisung wegen Nutzungsguthaben, beschreibt der Absatz
+danach):
 
 - *Das Modell ist an diesem Arbeitsplatz nicht freigeschaltet.* Das sieht die Führung schon beim Planen:
   `python3 tools/modelle.py plan` nennt je Aufgabe das erste freigeschaltete Modell der Reihe und was übersprungen
@@ -1170,6 +1172,21 @@ Sonnet 5.5**. Das geschieht in zwei Fällen:
   `python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell>` und startet denselben Auftrag mit dem nächsten Modell
   neu, jede Stufe einmal. Die erste Zeile des neuen Auftrags nennt den Grund. Ist die Reihe erschöpft, kommt die
   Aufgabe als Lücke in den Rapport.
+
+**Start abgewiesen wegen Nutzungsguthaben.** Nutzungsguthaben (usage credits) sind ein Guthaben des Kontos, über das
+manche Modelle abgerechnet werden: laut Programm von Claude Code immer Fable, andere nach einer Liste des Anbieters.
+Verlangt ein Subagent ein solches
+Modell und ist es nicht das Modell der Sitzung, fragt Claude Code bei einem claude.ai-Konto erst den Menschen. Kann es
+nicht fragen, weil es kein Fenster gibt (so in der Oberfläche), startet es den Subagenten gar nicht und meldet: «This
+model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent on the chat's
+model instead, or ask the person to switch this chat to that model first.» Das ist kein Nutzungslimit, und das nächste
+Modell der Reihe hülfe nicht. Die Führung fragt deshalb
+`python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> --sitzung <Modell der Sitzung>` und startet denselben
+Auftrag einmal auf dem Modell der Sitzung neu, mit dessen Kürzel und dem Effort nach den Regeln unten. Die erste Zeile
+des Auftrags nennt den Grund. Hat das Modell der Sitzung kein Kürzel (Mythos 5.2) oder ist es für diesen Auftrag schon
+versucht, gibt es keinen Ersatz: Ihr stellt die Sitzung mit `/model` auf das abgewiesene Modell um, oder der Auftrag
+kommt als Lücke in den Rapport. Läuft die Gegenprüfung so auf dem Grundmodell der Analysten (etwa Fable 5.2 nach
+Mythos 5.2), ist sie nicht unabhängig, und Protokoll und Übergabe sagen das. Die Zuteilung selbst bleibt unverändert.
 
 Fällt eine Aufgabe auf Opus 5.5 oder Sonnet 5.5 zurück, steigt ihr Effort um eine Stufe, höchstens bis `xhigh`. Die
 Gegenprüfung versucht zuerst die Modelle mit anderem Grundmodell als die Analysten, danach die übrigen: Liefen die
@@ -1243,6 +1260,12 @@ Rechners):
   läuft weiter. Ob das Modell der Führung davon etwas erfährt, ist nicht geprüft.
 - Darf das Konto ein Modell nicht nutzen, endet der Aufruf mit der Fehlerart `model_not_found` und der Meldung «There's
   an issue with the selected model (…). It may not exist or you may not have access to it.»
+- Rechnet das verlangte Modell eines Subagenten Nutzungsguthaben ab (Fable immer, andere nach einer Liste des Anbieters)
+  und gehört es zu einer anderen Abrechnungsfamilie als das Modell der Sitzung, ist das Konto ein claude.ai-Konto und
+  gibt es kein Fenster für die Rückfrage, weist Claude Code den Start ab: Fehlerart
+  `subagent_model_bills_credits_unasked`, Meldung «This model bills usage credits, and claude.ai asks about them only for
+  this chat's own model. …». Der Sitzungs-Hook hält das als Abbruch der Art «Start abgewiesen wegen Nutzungsguthaben»
+  fest, mit dem Grund in Worten, das Ermittlungsprotokoll nennt es in Abschnitt 6.
 - Hooks bekommen den Effort des laufenden Zugs (`effort.level`), `SessionStart` das Modell der Sitzung, `SubagentStop`
   den Pfad zum Verlauf des Subagenten, `StopFailure` die Art eines Abbruchs (etwa `rate_limit`). Die Antwort des
   Agent-Werkzeugs nennt `resolvedModel`. Im Verlauf steht je Antwort `message.model`, `requestedModel`, `effort` und
@@ -1559,6 +1582,7 @@ Was ihr wissen müsst:
 | Windows: `osint` verbindet nicht, Meldung nennt `${OSINT_PYTHON}` oder `python3` | Das Terminal kennt die Variable `OSINT_PYTHON` noch nicht, oder sie zeigt ins Leere | neues Terminal öffnen. Hilft das nicht: `.\setup.cmd` |
 | `/ermittlung` bricht sofort ab, Claude Code meldet, das Modell sei nicht verfügbar | Mythos 5.2 ist freigeschaltet, das Konto hat aber keinen Zugang | `./setup.sh --ohne-mythos`. Vorab prüfen: `python3 tools/pruefen.py --live` |
 | Claude Code meldet beim Start eines Analysten, er laufe auf einem anderen Modell als verlangt | Das verlangte Modell ist nicht freigeschaltet | Die Führung verlangt nach dem Plan nur freigeschaltete Modelle. Kommt es trotzdem vor, steht es im Ermittlungsprotokoll, Abschnitt 6, als Abweichung. Wer Mythos hat: `./setup.sh --mythos` |
+| Der Start eines Subagenten endet mit «This model bills usage credits, and claude.ai asks about them only for this chat's own model» | Das Modell des Subagenten rechnet Nutzungsguthaben ab, und ohne Fenster (etwa in der Oberfläche) lässt Claude Code nur das Modell der Sitzung zu | nichts: Die Führung startet den Auftrag einmal auf dem Modell der Sitzung neu. Geht das nicht (Mythos 5.2 hat kein Kürzel), fragt sie euch: Sitzung mit `/model` umstellen, oder der Auftrag kommt als Lücke in den Rapport, siehe [Modelle und Effort](#modelle-und-effort) |
 | Ein Analyst antwortet nur mit «You've hit your … limit … Switch to another model» | Das Nutzungslimit dieses Modells ist erreicht | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Trifft es die Führung selbst: «weiter» schreiben, siehe [Modelle und Effort](#modelle-und-effort) |
 | Ein Analyst antwortet nur mit «There's an issue with the selected model (…). It may not exist or you may not have access to it.» | Das Konto darf dieses Modell nicht nutzen (oder es gibt es unter diesem Namen nicht), obwohl `availableModels` es zulässt | nichts: Die Führung startet den Auftrag mit dem nächsten Modell der Reihe neu. Dauerhaft: `python3 tools/pruefen.py --live` zeigt, welche Modelle das Konto nutzen darf; ein Modell, das es nicht darf, aus der Liste nehmen (bei Mythos: `--ohne-mythos`) |
 | `/model` lehnt ein Modell ab | Das Projekt lässt nur die Rückfallreihe zu (Fable 5.2, Opus 5.5, Sonnet 5.5, Mythos 5.2 wenn freigeschaltet) | gewollt. Weitere Modelle: `availableModels` in `~/.claude/settings.json` ergänzen |
@@ -1630,7 +1654,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 212 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 216 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2367,6 +2391,28 @@ PowerShell 7:
   Werkzeuge. Der Test ruft `plan`, `naechstes` und `zeigen` zusätzlich mit dieser Kodierung auf, auch unter Linux.
   **Gesehen** (Linux, Prüfumgebung, Kodierung cp1252 nachgestellt): ohne die Korrektur Abbruch und Test rot, mit ihr grün.
   **Nicht geprüft:** Windows selbst (dort läuft die CI).
+- Paket AA, Abweisung wegen Nutzungsguthaben und Hilfe der Graf-Proben, Stand 30.11.2026. Vier Selbsttests gelten dem: die
+  Erkennung der Abweisung «This model bills usage credits …» als eigene Abbruchart «Start abgewiesen wegen
+  Nutzungsguthaben» mit dem Grund in Worten (der Wortlaut aus dem Programm von Claude Code 2.1.332 wörtlich, in Hüllen,
+  wie sie ein Fehler des Agent-Werkzeugs haben kann, und die Fehlerart allein; kein Treffer für einen Bericht mit dem Wort
+  «credits», für den Satzanfang allein und für eine lange Antwort), `tools/modelle.py naechstes … --sitzung` (Kürzel
+  vorhanden, Kopf nennt das Modell der Sitzung schon, kein Kürzel, nicht freigeschaltet, schon versucht, Effort nach den
+  Regeln, Gegenprüfung «nicht unabhängig», Befehlszeile, Skill und Doku), Sitzungs-Hook und Ermittlungsprotokoll
+  (Abbruch mit Art und Grund aus einem Fehler als Zeichenkette und als Objekt, Rückfall mit Grund und «nicht
+  unabhängig», Abschnitt 6 in Worten, ein Nutzungslimit unverändert) und `tools/graf_proben.py` (`-h` und `--help`
+  zeigen die Hilfe, eine andere Option endet mit Rückgabewert 2, und kein Ordner entsteht; bis dahin legte `--help`
+  einen Ordner dieses Namens an). In 18 Gegenproben war je eine Korrektur zurückgenommen: Jede machte
+  mindestens einen dieser Tests rot, der unveränderte Stand blieb grün. Der Musterfall ist unverändert.
+  **Gesehen** (30.11.2026, Linux, Prüfumgebung): 216 von 216 Selbsttests bestanden, der Musterfall nach dem Neubau bytegleich
+  (`git status` leer), Abschnitt 6 für eine gestellte Abweisung als Text, die Ausgabe von `naechstes --sitzung` für
+  die Gegenprüfung (Fable 5.2, «nicht unabhängig») und für den `rapportfuehrer` bei einer Sitzung auf Mythos 5.2 (kein
+  Ersatz, Ausweg für den Sachbearbeiter).
+  **Nicht geprüft:** die Abweisung an einem echten Konto und in einer echten Hook-Eingabe (Wortlaut, Fehlerart und
+  Bedingung nur im Programm gelesen; in welcher Hülle der Hook den Fehler sieht, ist nicht belegt, deshalb erkennt er
+  ihn in mehreren), welches Modell Claude Code während `/ermittlung` (Kopf `model: claude-mythos-5-2`) als Modell der
+  Sitzung zählt (das des Skills oder das der Sitzung), welche Modelle ausser Fable die Liste des Anbieters führt, eine
+  Ermittlung mit dem echten Claude Code, die diesen Rückfall ausführt, Windows und macOS (dort laufen die Selbsttests
+  in der CI).
 - Was nur ein Mensch tun darf (Freigabe, Beleg von Hand, Pseudonymisieren, Zurückführen, die bedienbare Oberfläche),
   verlangt ein echtes Terminal für Ein- und Ausgabe (`plattform.terminal`). Unter Windows genügt die übliche Abfrage
   dafür nicht: Python hält dort auch das Gerät NUL für ein Terminal, und `tools/reidentifizieren.py` lief bis zum

@@ -8,6 +8,10 @@
     python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> [--versucht M,M] [--analysten M,M]
         Nach einem Abbruch (Nutzungslimit erreicht, Modell nicht verfügbar): das nächste Modell der Reihe, als JSON.
         Jede Stufe wird höchstens einmal versucht. Ohne weiteres Modell: "modell": null.
+    python3 tools/modelle.py naechstes <Aufgabe> --nach <Modell> --sitzung <Modell der Sitzung> [--versucht M,M] [--analysten M,M]
+        Nach der Abweisung «This model bills usage credits …» (Abbruchart «guthaben»): derselbe Auftrag einmal auf dem Modell der
+        Sitzung, als JSON mit agent_model, agent_effort, grund und wechsel_zeile. Hat das Modell der Sitzung kein Kürzel oder ist
+        es schon versucht: "modell": null und unter "ausweg", was der Sachbearbeiter tun kann.
     python3 tools/modelle.py zeigen
         Die Zuteilung in Worten.
 
@@ -24,6 +28,10 @@ Was Claude Code dazu kann (geprüft an Claude Code 2.1.332 am 30.11.2026, Fundst
   - Steht ein Modell nicht in availableModels, nimmt Claude Code ein anderes und zeigt das nur kurz am Bildschirm an
     («Model … is restricted by your organization's settings. Using … instead.»), ohne den Auftrag anzuhalten. Deshalb fragt
     die Führung vorher diesen Plan ab und verlangt nur freigeschaltete Modelle.
+  - Rechnet das Modell eines Subagenten Nutzungsguthaben ab und ist es nicht das Modell der Sitzung, fragt Claude Code bei
+    einem claude.ai-Konto nach. Ohne Fenster für die Rückfrage (etwa in der Oberfläche) weist es den Start ab: «This model
+    bills usage credits, and claude.ai asks about them only for this chat's own model. …» (Fehlerart
+    subagent_model_bills_credits_unasked). Deshalb startet die Führung den Auftrag einmal auf dem Modell der Sitzung neu.
 
 Nur Standardbibliothek: Auch der Sitzungs-Hook und die Einrichtung (vor dem Anlegen der .venv) verwenden dieses Modul.
 """
@@ -57,12 +65,24 @@ LIMIT_TEXT = re.compile(r"You've hit your [^.\n]{0,80}limit|You're out of usage 
 # Programm 2.1.332 gelesen am 30.11.2026: «There's an issue with the selected model (…). It may not exist or you may not have access
 # to it.» und, bei Bedrock, Vertex oder Foundry, «The model … is not available on your … deployment.»
 NICHT_VERFUEGBAR_TEXT = re.compile(r"There['’]s an issue with the selected model|The model [^\n]{1,120}? is not available on your [^.\n]{0,40}deployment")
+# Claude Code weist den Start eines Subagenten ab, dessen Modell Nutzungsguthaben abrechnet und nicht das Modell der Sitzung ist,
+# wenn es den Menschen nicht fragen kann. Aus dem Programm 2.1.332 gelesen am 30.11.2026 (Fehlerart subagent_model_bills_credits_unasked,
+# Ort subagent_launch): «This model bills usage credits, and claude.ai asks about them only for this chat's own model. Start the agent
+# on the chat's model instead, or ask the person to switch this chat to that model first.» Gezählt wird der erste Satz oder die
+# Fehlerart, nicht das Wort «credits»: Ein Bericht, der Guthaben erwähnt, ist keine Abweisung.
+GUTHABEN_TEXT = re.compile(r"This model bills usage credits\b.{0,80}?only for this chat['’]s own model|subagent_model_bills_credits_unasked", re.S)
+GUTHABEN_GRUND = ("Das verlangte Modell rechnet Nutzungsguthaben ab und ist nicht das Modell der Sitzung. Dafür fragt Claude Code den Menschen; "
+                  "ohne Fenster für diese Rückfrage (etwa in der Oberfläche) weist es den Start ab. Der Subagent hat nicht gearbeitet.")
 KURZ = 600
 # Fehlerarten, die Claude Code im Ereignis StopFailure nennt (Hauptsitzung), auf die Arten dieses Arbeitsplatzes abgebildet
 STOP_ARTEN = {"rate_limit": "nutzungslimit", "billing_error": "nutzungslimit", "overloaded": "ueberlastet",
               "model_not_found": "nicht_verfuegbar", "server_error": "fehler", "unknown": "fehler"}
 ARTEN = {"nutzungslimit": "Nutzungslimit erreicht", "nicht_verfuegbar": "Modell nicht verfügbar",
+         "guthaben": "Start abgewiesen wegen Nutzungsguthaben",
          "ueberlastet": "Modell überlastet", "fehler": "Fehler der Schnittstelle"}
+# Läuft die Gegenprüfung nach einem Rückfall auf dem Grundmodell der Analysten, steht das so in der ersten Zeile ihres Auftrags und im
+# Sitzungsprotokoll (der Hook sucht genau diesen Wortlaut)
+NICHT_UNABHAENGIG = "die Gegenprüfung ist darauf nicht unabhängig (gleiches Grundmodell wie die Analysten)"
 
 
 def laden(datei: Path | None = None) -> dict:
@@ -261,28 +281,98 @@ def plan(z: dict, liste: list, analysten: list | None = None) -> list[dict]:
     return sorted(aus, key=lambda p: reihenfolge.index(p["aufgabe"]))
 
 
-def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None) -> dict:
+def naechstes(z: dict, aufgabe: str, nach: str, liste: list, versucht: list | None = None, analysten: list | None = None,
+              sitzung: str | None = None) -> dict:
     """Nach einem Abbruch auf ``nach``: das nächste Modell der Versuchsreihe. Was dort davor steht und was schon versucht ist, kommt
     nicht mehr in Frage: Jede Stufe wird höchstens einmal versucht. Die Zeile «Modellwechsel: …» schreibt die Führung hier selbst,
-    mit der Meldung des Abbruchs als Grund."""
+    mit der Meldung des Abbruchs als Grund. Mit ``sitzung`` (dem Modell der Sitzung) gilt der Rückfall nach einer Abweisung wegen
+    Nutzungsguthaben: siehe auf_sitzung."""
     if z["aufgaben"][aufgabe].get("unabhaengig_von") and not analysten:
         analysten = [p["modell"] for p in plan(z, liste) if p["aufgabe"] in ANALYSTEN and p["modell"]]
-    reihe = versuchsreihe(z, aufgabe, tuple(analysten or ()))
     nach = aus_angabe(z, nach) or nach
+    if sitzung:
+        return auf_sitzung(z, aufgabe, nach, sitzung, liste, versucht, analysten)
+    reihe = versuchsreihe(z, aufgabe, tuple(analysten or ()))
     gesperrt = set(versucht or []) | {nach}
     if nach in reihe:
         gesperrt |= set(reihe[:reihe.index(nach)])
     return {**waehlen(z, aufgabe, liste, tuple(gesperrt), tuple(analysten or ())), "nach": nach, "wechsel_zeile": None}
 
 
+def sitzungsmodell(z: dict, angabe: object) -> str | None:
+    """Die Modell-ID zum Modell der Sitzung, wie die Führung es nennt: als Kennung (auch mit einem Zusatz wie «[1m]»), als Kürzel
+    oder als Name («Fable 5.2», «Claude Fable 5.2»). Ein unbekanntes Modell bleibt, wie es genannt ist."""
+    if not isinstance(angabe, str) or not angabe.strip():
+        return None
+    roh = angabe.strip()
+    ohne = re.sub(r"\[[^\]]*\]$", "", roh)
+    wort = re.sub(r"^claude\s+", "", roh.lower())
+    for modell, d in (z.get("modelle") or {}).items():
+        if ohne in (modell, d.get("alias")) or wort == str(d.get("name") or "").lower():
+            return modell
+    return ohne
+
+
+def auf_sitzung(z: dict, aufgabe: str, nach: str, sitzung: str, liste: list, versucht: list | None = None,
+                analysten: list | None = None) -> dict:
+    """Nach der Abweisung «This model bills usage credits …» auf ``nach``: derselbe Auftrag einmal auf dem Modell der Sitzung.
+
+    Claude Code lässt dann nur das Modell der Sitzung zu, und das Agent-Werkzeug nimmt es nur als Kürzel. Nennt schon der Kopf der
+    Agentendatei das Modell der Sitzung, startet der Auftrag ohne model. Sonst gibt es keinen Ersatz: Hat das Modell der Sitzung kein
+    Kürzel (Mythos 5.2), ist es an diesem Arbeitsplatz nicht freigeschaltet oder für diesen Auftrag schon versucht, ist "modell" null,
+    und "ausweg" sagt, was der Sachbearbeiter tun kann. Effort nach den Regeln von effort_fuer. Für die Gegenprüfung: Hat das Modell
+    der Sitzung das Grundmodell der Analysten, ist sie darauf nicht unabhängig ("unabhaengig": false), und Grund und erste Zeile
+    sagen das."""
+    a = z["aufgaben"][aufgabe]
+    agent = a.get("art") == "agent"
+    sitzung = sitzungsmodell(z, sitzung) or ""
+    kuerzel = alias(z, sitzung)
+    vom_kopf = sitzung == a["modell"]            # der Kopf der Agentendatei nennt das Modell der Sitzung schon
+    # Frühere Versuche in jeder Schreibweise (Kürzel, Kennung, Name): Sonst liesse «--versucht fable» Fable 5.2 ein zweites Mal zu
+    if sitzung in {sitzungsmodell(z, v) for v in versucht or []} | {nach}:
+        hindernis = f"{name(z, sitzung)} ist für diesen Auftrag schon versucht"
+    elif agent and not kuerzel and not vom_kopf:
+        hindernis = f"{name(z, sitzung)} ist {NICHT_ANGEBBAR}"
+    elif not erlaubt(sitzung, liste):
+        hindernis = f"{name(z, sitzung)} ist {NICHT_FREI}"
+    else:
+        hindernis = None
+    wahl = None if hindernis else sitzung
+    effort = effort_fuer(z, aufgabe, wahl) if wahl else a["effort"]
+    unabhaengig = None
+    if a.get("unabhaengig_von") == "analysten":
+        fremd = {grundmodell(z, m) for m in analysten or () if m}
+        unabhaengig = wahl is not None and grundmodell(z, wahl) not in fremd
+    grund = (f"Start auf {name(z, nach)} abgewiesen: Das Modell rechnet Nutzungsguthaben ab, und ohne Rückfrage lässt Claude Code nur "
+             f"das Modell der Sitzung ({name(z, sitzung)}) zu")
+    aus = {"aufgabe": aufgabe, "titel": a["titel"], "wer": a["wer"], "art": a["art"], "modell": wahl, "name": name(z, wahl) if wahl else None,
+           "effort": effort, "zugeteilt": a["modell"], "zugeteilter_effort": a["effort"], "rueckfall": bool(wahl and wahl != a["modell"]),
+           "agent_model": kuerzel if agent and wahl and not vom_kopf else None,
+           "agent_effort": effort if agent and wahl else None,
+           "uebersprungen": [], "nach": nach, "anlass": "guthaben", "sitzung": sitzung,
+           **({"unabhaengig": unabhaengig} if unabhaengig is not None else {})}
+    if wahl:
+        aus["grund"] = grund + ". Neustart darauf" + (f"; {NICHT_UNABHAENGIG}" if unabhaengig is False else "") + "."
+        aus["wechsel_zeile"] = f"Modellwechsel: {name(z, nach)} → {name(z, wahl)}. Grund: {aus['grund']}"
+    else:
+        aus["grund"] = f"{grund}. {hindernis}: kein Ersatz."
+        aus["wechsel_zeile"] = None
+        aus["ausweg"] = (f"Der Sachbearbeiter stellt die Sitzung mit /model auf {name(z, nach)} um; dann startet derselbe Auftrag einmal "
+                         "neu, wie zuvor verlangt. Sonst kommt der Auftrag als Lücke in den Rapport, mit diesem Grund.")
+    return aus
+
+
 # --------------------------------------------------------------------------- Verlauf und Abbruch lesen
 
 def abbruch_aus_text(text: object) -> dict | None:
     """Erkennt in der Antwort eines Subagenten die Meldung von Claude Code, dass sein Kontingent erschöpft ist («nutzungslimit») oder
-    dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
+    dass das Konto das Modell nicht nutzen darf («nicht_verfuegbar»), und im Fehler des Agent-Werkzeugs die Abweisung des Starts
+    wegen Nutzungsguthaben («guthaben», mit dem Grund in Worten). Nur eine kurze Antwort zählt: Der Subagent hat dann nichts
     anderes mehr gesagt. Andere Abbrüche erkennt nur der Verlauf (verlauf_lesen)."""
     if not isinstance(text, str) or not text.strip() or len(text.strip()) > KURZ:
         return None
+    if GUTHABEN_TEXT.search(text):
+        return {"art": "guthaben", "meldung": " ".join(text.split())[:300], "grund": GUTHABEN_GRUND}
     art = "nutzungslimit" if LIMIT_TEXT.search(text) else "nicht_verfuegbar" if NICHT_VERFUEGBAR_TEXT.search(text) else None
     return {"art": art, "meldung": " ".join(text.split())[:300]} if art else None
 
@@ -402,6 +492,7 @@ def main(argv: list[str]) -> int:
     n.add_argument("--nach", required=True)
     n.add_argument("--versucht", default="")
     n.add_argument("--analysten", default="")
+    n.add_argument("--sitzung", default="", help="Modell der Sitzung, nach der Abweisung «This model bills usage credits …»")
     unter.add_parser("zeigen")
     a = p.parse_args(argv)
     z = laden()
@@ -413,7 +504,12 @@ def main(argv: list[str]) -> int:
         if a.aufgabe not in z["aufgaben"]:
             print(f"FEHLER: Aufgabe {a.aufgabe} unbekannt. Bekannt: {', '.join(z['aufgaben'])}", file=sys.stderr)
             return 2
-        print(json.dumps(naechstes(z, a.aufgabe, a.nach, liste, _liste(a.versucht), _liste(a.analysten)), ensure_ascii=False, indent=1))
+        if a.sitzung.strip() and z["aufgaben"][a.aufgabe].get("art") != "agent":
+            print(f"FEHLER: --sitzung gilt nur für Aufgaben, die als Subagent starten. {a.aufgabe} startet nicht über das Agent-Werkzeug.",
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(naechstes(z, a.aufgabe, a.nach, liste, _liste(a.versucht), _liste(a.analysten), a.sitzung.strip() or None),
+                         ensure_ascii=False, indent=1))
     else:
         print(zeigen(z, liste))
     return 0
