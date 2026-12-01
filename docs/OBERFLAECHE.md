@@ -781,6 +781,21 @@ hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Ge
 - **Meldungen zu den Dokumenten.** Meldet die Ermittlung eine geschützte Angabe, die noch im Klartext dasteht
   (`arbeitsstand/klartext.json`), zeigt die Ansicht die Stellen: Dokument, Zeile und Art der Angabe, nie die Angabe
   selbst. Von dort führt ein Knopf zu den Akten, wo sich das Dokument nachbessern lässt (siehe «Dokument nachbessern»).
+- **Aufträge an Subagenten.** «beauftragt …» steht, wenn die Führung einen Analysten beauftragt. Arbeitet er im
+  Hintergrund weiter (so gestartet, oder Claude Code hat ihn dorthin verschoben), steht «arbeitet im Hintergrund
+  weiter», und «hat seinen Auftrag abgeschlossen» erst, wenn Claude Code das Ende meldet. Bis zum 01.12.2026 hiess schon
+  der Start im Hintergrund «abgeschlossen», ebenso ein Aufruf, der mit einem Fehler endete. Stoppt Claude Code einen
+  Auftrag oder bricht er ab, steht das hervorgehoben im Verlauf, in Worten: «Claude Code hat den Auftrag … gestoppt,
+  bevor er fertig war» oder «Claude Code hat den Auftrag … abgebrochen: …» mit der Meldung von Claude Code, dazu der
+  Status, den Claude Code nennt (`killed`, `stopped`, `failed`). Bei «Wer arbeitet woran» steht der Analyst dann auf
+  «gestoppt» oder «abgebrochen», auch nach dem Ende der Sitzung. Einen Stopp hält die Oberfläche zudem im
+  Sitzungsprotokoll fest («Auftrag gestoppt», durch «Claude Code», mit der Kennung des Auftrags): Kein Hook erfährt
+  davon, und das Ermittlungsprotokoll nennt ihn in Abschnitt 6 «■ gestoppt» statt «ohne Ende im Protokoll». Einen
+  Abbruch hält der Hook selbst fest. Endet ein Auftrag, weil der Sachbearbeiter die Ermittlung anhält, heisst es «Mit
+  dem Anhalten der Ermittlung endete auch der Auftrag …». Die Oberfläche liest dafür die Ereignisse `task_started`,
+  `task_updated` und `task_notification` aus der Ausgabe von Claude Code, wie sie Lauf 2 der Probe von Paket AA zeigte
+  (Claude Code 2.1.333, 01.12.2026). Was Claude Code als Befehl im Hintergrund führt, ist kein Auftrag und erscheint
+  so nicht.
 - **Am Ende.** Hat die Ermittlung Befunde und einen Rapport hinterlassen, erzeugt die Oberfläche Ermittlungsprotokoll,
   PDF und Datenblätter und bietet «Ergebnisse ansehen» an.
 
@@ -900,7 +915,8 @@ der Leiste:
   Einträge des Sitzungsprotokolls, was verlangt, aber nicht ausgeführt wurde, Dateien mit dem Verlauf aus dem Chat und die
   Einträge der Protokollkette mit ihrem Stand. Dazu, wenn es sie gibt, die Aufrufe ohne Abschluss und seit dem 30.11.2026
   in einem Satz, mit welchem Sprachmodell und Effort die Hauptsitzung arbeitete, wie viele Aufträge an Subagenten gingen
-  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit). Einzelheiten stehen im
+  und jeder Rückfall auf ein anderes Modell (etwa nach einem Nutzungslimit oder einer Abweisung wegen
+  Nutzungsguthaben). Einzelheiten stehen im
   Ermittlungsprotokoll, Abschnitt 6 «Sprachmodelle und Effort». Ein Vorleseprogramm liest jede Zeile als Satz («Verlangt,
   aber nicht ausgeführt: 2 Aufrufe. Davon …»).
 
@@ -1359,7 +1375,45 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
 - **Abbruch ohne Einstellungen des Projekts.** Claude Code meldet beim Start, welche MCP-Server es geladen hat. Fehlt
   darunter das Gateway des Projekts (`osint`), sind die Einstellungen des Projekts nicht geladen, und Berechtigungen
   und Protokoll gälten nicht. Die Oberfläche beendet die Sitzung dann sofort und sagt es.
-- **Modelle.** Kein Schalter für das Modell. Es bleibt, wie das Projekt es festlegt.
+- **Modelle.** Kein Schalter für das Modell. Es bleibt, wie das Projekt es festlegt. Weil die Sitzung hier kein Fenster
+  hat, kann Claude Code nicht nachfragen, wenn ein Subagent ein Modell verlangt, das Nutzungsguthaben abrechnet und nicht
+  das Modell der Sitzung ist. Es weist den Start dann ab («This model bills usage credits …»). Die Führung startet den
+  Auftrag einmal auf dem Modell der Sitzung neu, oder sie fragt den Sachbearbeiter, wenn das nicht geht. Das
+  Ermittlungsprotokoll nennt jede solche Abweisung in Abschnitt 6 (README, «Modelle und Effort»).
+  Der Ausweg, den die Führung dann nennt («Sitzung mit `/model` auf … umstellen»), hat hier keinen Knopf. Ob eine
+  Nachricht «/model …» in der Oberfläche die Sitzung umstellt, ist nicht geprüft: Das Programm von Claude Code
+  2.1.333 (gelesen am 01.12.2026) führt einen Befehl `/model` für den Betrieb ohne Fenster (`supportsNonInteractive`),
+  ob er über `--resume` für die folgenden Aufträge gilt, ist nicht belegt. Wer den Auftrag nachholen will, setzt die
+  Ermittlung deshalb an einem Terminal fort: im Projektordner `claude`, dann `/ermittlung <Fall-ID>`. Die Führung
+  nimmt auf, was schon vorliegt (Skill `ermittlung`, Phase 0, Ziff. 6). Am Terminal hat Claude Code ein Fenster und
+  fragt laut Programm nach, statt abzuweisen (an einem echten Konto nicht geprüft). Sonst kommt der Auftrag als Lücke
+  in den Rapport.
+  Eine Probe mit dem echten Claude Code 2.1.333 im selben Betrieb (`claude -p`, am Terminal, nicht über die
+  Oberfläche, 01.12.2026) zeigte zweierlei. Der Sitzungs-Hook bekommt beim Start der Sitzung (`SessionStart`) kein
+  Modell. In der Ausgabe von Claude Code, die die Oberfläche liest, steht es (Eintrag `init`, in der Probe
+  `claude-fable-5-2`), ins Sitzungsprotokoll kommt es so aber nicht: Abschnitt 6 des Ermittlungsprotokolls nennt
+  dann das Modell aus der Einstellung des Projekts als «verlangt (Einstellung des Projekts)» und nach einem Abbruch
+  die Modellfamilie aus der Meldung als «laut Meldung», beides nie als «verwendet».
+  Und ein Subagent mit `model: "fable"` startete auf Fable 5.2, obwohl die Sitzung auf Opus 5.5 lief: Die Abweisung
+  kam in diesem Konto nicht, stattdessen beendete ihn das Nutzungslimit, und der Fehler des Agent-Werkzeugs nannte
+  das Modell, das an die API ging. Die Abweisung selbst ist an einem echten Konto weiterhin nicht gesehen.
+  Lauf 2 (01.12.2026, `/ermittlung` an einem erfundenen Fall mit demselben Befehl, am Terminal, Hauptsitzung auf
+  Opus 5.5) zeigte den Rückfall. Bei beiden Analysten lief der Rückfall über zwei Stufen: Mythos 5.2 ist hier nicht
+  freigeschaltet, also verlangte die Führung gleich Fable 5.2; Fable 5.2 war am Nutzungslimit, also startete sie
+  denselben Auftrag auf Opus 5.5 neu. Beim `rapportfuehrer` (Zuteilung Fable 5.2) war es eine Stufe: Fable 5.2 am
+  Nutzungslimit, dann Opus 5.5. Die erste Zeile jedes Neustarts nannte den Grund («Modellwechsel: Fable 5.2 → Opus 5.5.
+  Grund: You've hit your Fable limit · …», bei den Analysten mit «Vorher: Mythos 5.2 an diesem Arbeitsplatz nicht
+  freigeschaltet.»), und Abschnitt 6 des Ermittlungsprotokolls zeigte jede Stufe. Derselbe Lauf zeigte, dass Claude
+  Code einen Subagenten im Hintergrund nach 10 Minuten stoppt (siehe «Aufträge im Hintergrund»).
+  Lauf 3 (01.12.2026, wie Lauf 2, dazu die Frist von 6 Stunden wie in der Oberfläche) lief in rund 49 Minuten bis zu
+  Abschlussrapport und Ermittlungsprotokoll. Die Analysten liefen wie in Lauf 2 über zwei Stufen auf Opus 5.5, der
+  `rapportfuehrer` über eine. Die Gegenprüfung (Zuteilung Opus 5.5) verlangte die Führung nach dem Plan auf Fable 5.2,
+  weil die Analysten auf Opus 5.5 liefen; Fable 5.2 war am Nutzungslimit, also lief sie auf Sonnet 5.5 (`xhigh`),
+  unabhängig, in zwei Runden, und widerlegte keine Aussage. Die Führung selbst arbeitete nur im
+  ersten Zug mit dem Effort des Skills (`high`), in jedem späteren mit `medium`, dem Standard von Claude Code: Seither setzt
+  `.claude/settings.json` `"effortLevel": "high"` (README, «Modelle und Effort»). Die zweite Runde der Gegenprüfung begann
+  wieder mit «Modellwechsel: Fable 5.2 → Sonnet 5.5. …», und das Sitzungsprotokoll nannte dazu einen Rückfall von Opus 5.5;
+  seither gilt das Modell aus dieser Zeile.
 - **Vorgaben und Nachrichten.** Vorgaben folgen der Fall-ID im ersten Auftrag als eigener Absatz. Eine Nachricht geht
   als neuer Auftrag an dieselbe Sitzung (`--resume <Sitzung>`). Unterbricht sie einen laufenden Auftrag, beendet die
   Oberfläche zuerst den Prozess und setzt die Sitzung dann mit der Nachricht fort.
@@ -1384,6 +1438,51 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
 - **Anhalten und fortsetzen.** Anhalten beendet den Prozess. Claude Code bricht dabei den laufenden Schritt ab. Was bis
   dahin abgefragt wurde, steht im Protokoll. Fortsetzen nimmt dieselbe Sitzung wieder auf (`--resume`) und gibt ihr
   den Auftrag weiterzumachen.
+- **Aufträge im Hintergrund.** Im Skriptbetrieb stoppt Claude Code einen Subagenten, der im Hintergrund arbeitet,
+  10 Minuten nach dem letzten Zug der Führung. Gesehen am 01.12.2026 in Lauf 2 der Probe von Paket AA (Claude Code
+  2.1.333, derselbe Befehl wie hier, am Terminal): Claude Code verschob den `rapportfuehrer` nach etwa zwei Minuten
+  selbst in den Hintergrund, die Führung beendete ihren Zug, und zehn Minuten danach stoppte Claude Code ihn mitten in
+  der Arbeit, mit der Meldung «Background tasks still running 10m after the last turn (…); stopping them. Set
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.» Eine Ermittlung aus der Oberfläche hätte so jeden
+  Subagenten verloren, der länger als 10 Minuten nach dem letzten Zug der Führung arbeitet. Deshalb setzt die Oberfläche
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000` in der Umgebung der Sitzung, also 6 Stunden (in Millisekunden): Claude
+  Code stoppt einen Subagenten im Hintergrund dann erst 6 Stunden nach dem letzten Zug der Führung. Vorher beenden kann
+  der Sachbearbeiter die Sitzung jederzeit mit «Anhalten». Nach Lauf 2 setzte die Oberfläche zuerst 0 (ohne Frist); seit Entscheid 14
+  von Paket AA (01.12.2026) gelten 6 Stunden. Begründet war der Entscheid damit, dass Claude Code nur mit einer Frist
+  über 0 merkt, dass niemand mehr liest; für die Oberfläche trägt das nicht (unten). Ein Wert, den der Sachbearbeiter
+  in seiner Umgebung selbst gesetzt hat, bleibt, wenn er aus Ziffern
+  besteht (Millisekunden), auch 0: Er kommt von dort wie Schlüssel und Anmeldung, und wer ihn setzt, will diese Grenze.
+  Mit 0 wartet die Sitzung ohne Frist, bis ihre Aufträge fertig sind.
+  Ein leerer oder anderer Wert gilt als nicht gesetzt, dann gelten die 6 Stunden: Claude Code liest die Variable als
+  ganze Zahl ab 0, verwirft etwa «-1» oder «unendlich» und nähme dann wieder seine 10 Minuten. Wie die Frist wirkt, ist
+  im Programm gelesen (`era()`, die Frist greift nur bei einem Wert über 0), an echten Läufen gesehen mit den 10 Minuten
+  (Lauf 2, Stopp) und mit den 6 Stunden (Lauf 3, kein Stopp, unten). Stoppt Claude Code einen Auftrag, steht das im Chat
+  (siehe «Ermittlung und Chat»).
+  Dass niemand mehr die Ausgabe liest, erkennt Claude Code in einer Sitzung der Oberfläche nicht, mit den 6 Stunden
+  genauso wie mit 0. Die Erkennung (samt dem Stopp mit der Meldung «Nothing reads the output any more; stopping
+  background tasks») gibt es nur in einer Sitzung mit fortlaufender Eingabe (`--input-format stream-json`) oder mit
+  `--sdk-url`, und dort nur bei einer Frist über 0 (im Programm `IGs()`). Die Oberfläche gibt den Auftrag als Argument
+  von `-p`, ohne beides. Im Programm (2.1.333, mit `grep -a`) kommt der fehlende Leser in `park()`, wo die Sitzung auf
+  ihre Aufträge wartet, aus `lo=!wF()&&!(n instanceof cx),_n=()=>lo&&Fe.inputClosed&&IGs()?kKa():null`; `wF()` ist
+  `singleShotPrintSession()`, beim Start gesetzt auf `function nnr({hasStreamingInput:e,sdkUrl:t}){return!e&&!t}`. Bei
+  einem Auftrag als Argument ohne `--sdk-url` ist `lo` falsch, und `_n()` liefert immer null; nur die Frist
+  (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Beim normalen
+  Beenden («Alles abschalten», Strg+C im Terminal der Oberfläche, `tools/dienste.py aus`, unter Linux und macOS auch
+  SIGTERM an den Server) hält der Server jede laufende Ermittlung an, bevor er endet (`alles_anhalten`): Er lehnt ihre
+  offenen Rückfragen ab, beendet den Prozess von Claude Code (`Popen.terminate()`: unter Linux und macOS SIGTERM, nach
+  15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit TerminateProcess, ohne Frist) und vermerkt «Ermittlung angehalten»
+  mit dem Grund im Sitzungsprotokoll; fortsetzen lässt sie sich nach dem nächsten Start (gelesen in `tools/oberflaeche.py`,
+  `tools/ui/bedienung.py` und `tools/ui/sitzung.py` am 01.12.2026, nicht ausgeführt). Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
+  selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht
+  erreicht. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Das
+  ist im Programm gelesen, nicht gesehen. Entscheid 14 liegt dem Eigentümer mit diesem Befund wieder vor, mit der
+  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
+  der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
+  Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
+  In Lauf 3 der Probe von Paket AA (01.12.2026, derselbe Befehl am Terminal, mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`)
+  verschob Claude Code den `rapportfuehrer` nach zwei Minuten in den Hintergrund. Er meldete sich etwa zwölf Minuten nach
+  dem Ende des Zugs der Führung fertig, also später als die 10 Minuten, nach denen Claude Code ihn in Lauf 2 stoppte. Danach
+  setzte die Führung ihn viermal mit `SendMessage` fort, und Claude Code stoppte ihn nie.
 - **Wer woran arbeitet** liest die Oberfläche aus der JSON-Ausgabe: je Analyst der letzte Werkzeugaufruf und die Zahl
   der Schritte. Beleg und Ergebnis einer Abfrage liest sie aus der Antwort des Werkzeugs.
 
@@ -1476,8 +1575,11 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
 ## Grenzen
 
 - **Die Steuerung von Claude Code ist nur gegen ein Programm geprüft, das Claude Code spielt.** Mit dem echten Claude
-  Code ist weder die Form seiner JSON-Ausgabe noch der Weg der Rückfrage gesehen, und keine Ermittlung ist je aus der
-  Oberfläche gelaufen. Dasselbe gilt für den Chat: dass Vorgaben nach der Fall-ID beim Skill ankommen, dass `--resume`
+  Code ist der Weg der Rückfrage nicht gesehen, und keine Ermittlung ist je aus der Oberfläche gelaufen. Die
+  JSON-Ausgabe desselben Befehls ist seit Lauf 2 der Probe von Paket AA gesehen (01.12.2026, am Terminal): Ihr sind die
+  Ereignisse zu Aufträgen entnommen, die die Oberfläche seither liest (`task_started`, `task_updated`,
+  `task_notification`, das Ergebnis `async_launched`). Ob die Oberfläche jedes übrige Ereignis so liest, wie es dort
+  steht, ist nicht im Einzelnen geprüft. Dasselbe gilt für den Chat: dass Vorgaben nach der Fall-ID beim Skill ankommen, dass `--resume`
   mit einer Nachricht die Sitzung fortsetzt und dass die Erlaubt-Regeln für die Arbeitsdateien eines Falls greifen.
   Schalter, Antwortform der Rückfrage und die Meldung der MCP-Server beim Start folgen der Dokumentation (gelesen am
   16.11.2026). Nicht nachgelesen ist, ob die Variable `MCP_TOOL_TIMEOUT` eine Rückfrage wirklich 30 Minuten warten

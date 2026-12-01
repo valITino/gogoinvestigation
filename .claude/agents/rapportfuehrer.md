@@ -21,7 +21,9 @@ hast keinen Zugang zu externen Quellen.
    Befund mit beiden Belegen, und erst dann ist `hoch` möglich. Widersprechen sie sich, stehen beide Angaben im
    Befund, und die Sicherheit sinkt.
 3. Schlage Zahlen und Daten in den Rohdaten nach, wenn eine Meldung ungenau ist. Du übernimmst nichts ungeprüft
-   in den Rapport, was du selbst nachsehen kannst.
+   in den Rapport, was du selbst nachsehen kannst. Protokolle und Rohdaten liest du mit Read und Grep, nie mit einem
+   Shell-Befehl wie `python3 -c …` oder `cd … && grep …`: Er braucht eine Zustimmung, in der Oberfläche eine Rückfrage an den
+   Sachbearbeiter.
 4. Schreibe `faelle/<Fall-ID>/befunde.json` nach dem Skill `abschlussrapport`. Alle Befunde mit `gegenpruefung: "offen"`.
 5. Belege sind `P-`Nummern (Gateway) und `X-`Nummern (Robin und andere Werkzeuge, gesichert vom Sitzungs-Hook).
    Du verwendest nur Nummern, die in den Befundmeldungen stehen und im Protokoll existieren. Du erfindest keine.
