@@ -261,7 +261,9 @@ function fragen(frage, ja, gefahr) {
 const auswahlName = (bereich) => bereich.dataset.auswahl + ":" + (bereich.dataset.ziel || bereich.dataset.fall || "");
 
 async function formularSenden(form) {
-  const feld = $(".ergebnis", form) || form.appendChild(el("div", { klasse: "ergebnis" }));
+  // Die Rückmeldung steht im Formular, oder in dem Feld, das es mit data-ergebnis nennt: so bei «PDF erzeugen» in der Zeile einer Unterlage,
+  // wo sie unter der Zeile steht und nicht zwischen den Knöpfen (formulare.formular, Merkmal `ergebnis`)
+  const feld = (form.dataset.ergebnis && document.getElementById(form.dataset.ergebnis)) || $(".ergebnis", form) || form.appendChild(el("div", { klasse: "ergebnis" }));
   const angaben = {};
   for (const [name, wert] of new FormData(form).entries()) if (!(wert instanceof File)) angaben[name] = wert;
   for (const kasten of $$("input[type=checkbox]", form)) angaben[kasten.name] = kasten.checked ? "1" : "";

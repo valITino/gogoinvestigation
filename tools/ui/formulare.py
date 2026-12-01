@@ -67,17 +67,25 @@ def wahl(name: str, text: str, werte: list[tuple[str, str]], gewaehlt: str = "",
 LANGE_AKTIONEN = ("dokumente", "quelle_testen")       # Schritte, die Minuten dauern können: Unterlagen und PDF erzeugen, eine Quelle testen
 
 
+def ergebnis_feld(kennung: str = "") -> str:
+    """Das Feld, in dem das Skript «Läuft …» und das Ergebnis eines Formulars zeigt. Mit `kennung` steht es ausserhalb des Formulars (siehe formular)."""
+    return f'<div class="ergebnis"{f" id={chr(34)}{esc(kennung)}{chr(34)}" if kennung else ""} aria-live="polite"></div>'
+
+
 def formular(aktion: str, inhalt: str, knopf: str, *, verborgen: dict | None = None, danach: str = "", klasse: str = "", frage: str = "",
-             gefahr: bool = False) -> str:
+             gefahr: bool = False, ergebnis: str = "") -> str:
     """Ein Formular der Bedienung. `danach`: Adresse, die nach Erfolg geöffnet wird. `frage`: Rückfrage vor dem Absenden.
     `gefahr`: Die Rückfrage gilt einem Schritt, der etwas entfernt oder beendet. Ihr Knopf zum Bestätigen ist dann rot, und der Fokus
-    steht auf «Abbrechen». Ein Schritt aus LANGE_AKTIONEN trägt data-lang: Solange er läuft, sagt das Skript dazu, dass es dauern kann."""
+    steht auf «Abbrechen». Ein Schritt aus LANGE_AKTIONEN trägt data-lang: Solange er läuft, sagt das Skript dazu, dass es dauern kann.
+    `ergebnis`: die Kennung eines Felds ausserhalb des Formulars (ergebnis_feld), in dem seine Rückmeldung steht (data-ergebnis). Das Formular
+    hat dann kein eigenes. So steht die Rückmeldung eines Knopfs, der in einer Zeile neben anderen steht, unter der Zeile, nicht zwischen den Knöpfen"""
     fest = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in (verborgen or {}).items())
     return (f'<form class="aktion {esc(klasse)}" data-aktion="{esc(aktion)}"{f" data-danach={chr(34)}{esc(danach)}{chr(34)}" if danach else ""}'
             f'{f" data-frage={chr(34)}{esc(frage)}{chr(34)}" if frage else ""}{" data-gefahr" if gefahr and frage else ""}'
+            f'{f" data-ergebnis={chr(34)}{esc(ergebnis)}{chr(34)}" if ergebnis else ""}'
             f'{" data-lang" if aktion in LANGE_AKTIONEN else ""}>{fest}{inhalt}'
             f'<div class="knoepfe"><button type="submit">{esc(knopf)}</button></div>'
-            '<div class="ergebnis" aria-live="polite"></div></form>')
+            + ("" if ergebnis else ergebnis_feld()) + "</form>")
 
 
 def ablage_zeile(bedienung) -> str:

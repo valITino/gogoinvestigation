@@ -452,6 +452,13 @@ ul.unterlagen>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:
 .unterlage-knoepfe{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
 .unterlage-knoepfe .knopf,.unterlage-knoepfe button{min-height:28px;padding:3px 10px;font-size:var(--g-2);font-weight:500}
 .unterlage-knoepfe form.aktion.klein-form,.unterlage-knoepfe form.aktion .knoepfe{margin:0}
+/* Die Rückmeldung von «PDF erzeugen» («Läuft … seit 0:42», ein Fehler) steht nach den Knöpfen der Zeile (data-ergebnis) und bekommt eine eigene
+   Zeile darunter: «Läuft …» rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze Breite. Name, Stand und Knöpfe bleiben, wo sie
+   sind. Bis zum 01.12.2026 stand sie im Formular zwischen «Ansehen» und «HTML holen» und schob «PDF erzeugen» über die Zeile. Leer ist sie weg
+   (.ergebnis:empty in bedienung.css) */
+ul.unterlagen>li>.ergebnis{flex-basis:100%;min-width:0;text-align:right}
+ul.unterlagen>li>.ergebnis>*{margin:0}
+ul.unterlagen>li>.ergebnis>.banner{text-align:left}
 /* Das Protokoll der Sitzung: vier Zahlen als Feldliste, der erklärende Satz leise darunter wie die Hilfe eines Formularfelds */
 dl.sitzung-felder{max-width:980px}
 .feld-wert b{font-weight:650;font-variant-numeric:tabular-nums}
@@ -527,8 +534,9 @@ dl.sitzung-felder{max-width:980px}
   ul.baum details>summary{list-style:none}
   iframe.dokument{height:auto}
   .rapport-rahmen.seitlich{display:block}
-  /* «Ergebnisse» auf Papier: Name und Stand jeder Unterlage. Ihre Knöpfe tun dort nichts. Ein Archiv steht mit seinem Namen da, ohne Rahmen */
-  .unterlage-knoepfe{display:none}
+  /* «Ergebnisse» auf Papier: Name und Stand jeder Unterlage. Ihre Knöpfe und deren Rückmeldung tun dort nichts. Ein Archiv steht mit seinem Namen
+     da, ohne Rahmen */
+  .unterlage-knoepfe,ul.unterlagen>li>.ergebnis{display:none}
   ul.archive a.knopf{min-height:0;padding:0;border:0;justify-content:flex-start}
   ul.archive a.knopf .sym{display:none}
   .hilfe{display:none}

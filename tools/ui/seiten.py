@@ -1243,10 +1243,11 @@ def unterlagen_stand(dokumente: list[dict], bedienbar: bool = False) -> str:
     return f'<p class="kennzeile stand-satz"><span class="marke {marke[0]}">{esc(marke[1])}</span> {esc(satz)}</p>'
 
 
-def _unterlage(name: str, stand: str, knoepfe: list[str]) -> str:
-    """Eine Zeile der Unterlagen: links Name und Stand, rechts die Knöpfe."""
+def _unterlage(name: str, stand: str, knoepfe: list[str], ergebnis: str = "") -> str:
+    """Eine Zeile der Unterlagen: links Name und Stand, rechts die Knöpfe. `ergebnis`: das Feld für die Rückmeldung eines Knopfs der Zeile
+    («PDF erzeugen»). Es steht nach den Knöpfen und bekommt, sobald es etwas zeigt, eine eigene Zeile darunter (app.css)"""
     return (f'<li><div class="unterlage-name"><b>{esc(name)}</b> {stand}</div>'
-            f'<div class="unterlage-knoepfe">{"".join(knoepfe)}</div></li>')
+            f'<div class="unterlage-knoepfe">{"".join(knoepfe)}</div>{ergebnis}</li>')
 
 
 def _feld(name: str, wert: str, hilfe: str = "") -> str:
@@ -1273,17 +1274,22 @@ def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
     h = [f'<div class="seitenkopf"><div><h1>Ergebnisse</h1>{unterlagen_stand(dokumente, bedienbar)}</div>{erzeugen}</div>']
     zeilen = []
     for d in dokumente:
-        knoepfe = []
+        knoepfe, rueckmeldung = [], ""
         if d["html"]:
             knoepfe.append(f'<a class="knopf" href="{pfad(fall.id, "dokument", d["name"])}">Ansehen</a>')
             if d["pdf"]:
                 knoepfe.append(_holen(f"/fall/{fid}/dokument/{d['name']}.pdf", "PDF holen"))
             elif bedienbar:     # das bestehende Formular «Dokumente» mit was=pdf: Es erzeugt die PDF aus den gespeicherten Dokumenten
-                knoepfe.append(formulare.formular("dokumente", "", "PDF erzeugen", verborgen={"fall": fall.id, "was": "pdf"}, danach="neu-laden", klasse="klein-form"))
+                # Seine Rückmeldung («Läuft … seit 0:42», ein Fehler) steht unter der Zeile, nicht im Formular: Bis zum 01.12.2026 stand sie dort,
+                # zwischen «Ansehen» und «HTML holen», und schob «PDF erzeugen» über die Zeile
+                kennung = f"ergebnis-pdf-{d['name']}"
+                knoepfe.append(formulare.formular("dokumente", "", "PDF erzeugen", verborgen={"fall": fall.id, "was": "pdf"}, danach="neu-laden",
+                                                  klasse="klein-form", ergebnis=kennung))
+                rueckmeldung = formulare.ergebnis_feld(kennung)
             else:
                 knoepfe.append(kein_pdf(KEIN_PDF))
             knoepfe.append(_holen(f"/fall/{fid}/dokument/{d['name']}.html?holen=1", "HTML holen"))
-        zeilen.append(_unterlage(d["titel"], unterlage_marke(d), knoepfe))
+        zeilen.append(_unterlage(d["titel"], unterlage_marke(d), knoepfe, rueckmeldung))
     for name, titel, ansicht in (("indikatoren.csv", "Indikatorliste", "indikatoren"), ("Ermittlungsprotokoll.csv", "Ermittlungsprotokoll als Tabelle", "")):
         da = (fall.pfad / "rapport" / name).is_file()
         zeilen.append(_unterlage(titel, '<span class="marke z-gut">✓ vorhanden</span>' if da else '<span class="marke z-leer">○ noch nicht erzeugt</span>',

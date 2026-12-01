@@ -517,7 +517,9 @@ weder den Akten-Eingang noch den Chat.
 Solange ein Schritt läuft, steht unter seinem Knopf «Läuft …» und daneben die Zeit seit dem Start («seit 0:42»), jede
 Sekunde nachgeführt. Schritte, die Minuten dauern können (Unterlagen und PDF erzeugen, Kette prüfen, die Testabfrage einer
 Quelle), sagen dazu «Das kann einige Minuten dauern.». Ihr Formular trägt dafür das Merkmal `data-lang`. Ein
-Vorleseprogramm liest die Zeit nicht jede Sekunde vor: Sie ist als Zeitgeber ausgezeichnet (`role="timer"`).
+Vorleseprogramm liest die Zeit nicht jede Sekunde vor: Sie ist als Zeitgeber ausgezeichnet (`role="timer"`). Steht der
+Knopf in einer Zeile neben anderen («PDF erzeugen» unter «Ergebnisse»), steht die Rückmeldung unter der Zeile: Das Formular
+nennt ihr Feld mit dem Merkmal `data-ergebnis`.
 
 ### Akten-Eingang
 
@@ -796,8 +798,10 @@ der Leiste:
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand und den Knöpfen «Ansehen», «PDF
   holen», «HTML holen». Fehlt das PDF, steht in der Zeile «PDF erzeugen» (das Formular «Dokumente» mit `was=pdf`, wie
   «alle als PDF» unter «Bedienen»: `tools/pdf.py` erzeugt die PDF zu Abschlussrapport und Ermittlungsprotokoll,
-  `tools/anhang.py` die Datenblätter neu, mit PDF). Dazu die Indikatorliste (ansehen unter «Indikatoren») und das
-  Protokoll als CSV und die Befunde als JSON.
+  `tools/anhang.py` die Datenblätter neu, mit PDF). Was «PDF erzeugen» zurückmeldet, steht unter der Zeile: «Läuft …»
+  mit der Zeit rechtsbündig unter den Knöpfen, ein Fehler als Banner über die ganze Breite. Name, Stand und Knöpfe bleiben
+  dabei, wo sie sind. Dazu die Indikatorliste (ansehen unter «Indikatoren») und das Protokoll als CSV und die Befunde als
+  JSON.
 - **Alles mitnehmen:** drei Archive (ZIP), darunter die Wege «Einzeln erzeugen und Kette prüfen» (nach «Bedienen») und
   «Rapport zurückführen (lokal, Klartext)».
 - **Protokoll der Sitzung:** eine Feldliste. Links der Name, rechts die Zahl, darunter leise der Satz, der sie erklärt:
