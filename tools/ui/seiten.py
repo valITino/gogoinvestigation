@@ -805,6 +805,7 @@ def uebersicht(fall: daten.Fall, lage: dict | None = None, bedienbar: bool = Fal
     if not alle:
         teile.append('<p class="nichts"><span class="z-gut">✓</span> Keine offenen Punkte.</p>')
     h.append("".join(teile) + "</section>")
+    h.append(kernaussagen_block(fall))
     pflicht = pflichtquellen_html(fall, knapp=True)
     if pflicht:
         h.append(pflicht)
@@ -834,6 +835,35 @@ def uebersicht(fall: daten.Fall, lage: dict | None = None, bedienbar: bool = Fal
             f'<a href="{pfad(fall.id, ziel)}">{text}</a>' for text, ziel in (("Abklärung von Hand erfassen", "bedienen"), ("Unterlagen einzeln erzeugen", "bedienen"),
                                                                             ("Zurückführen", "zurueck"), ("Fall löschen", "bedienen"))) + "</p>")
     return "\n".join(h)
+
+
+def kernaussagen_block(fall: daten.Fall) -> str:
+    """Die Kernaussagen aus befunde.json in der Fallübersicht (Bauplan 4.4 und 8.2): je Aussage ihr Text, die Sicherheit als Art-Marke im Wortlaut
+    des Rapports («Sicherheit ●●○ mittel», wie die Karte eines Befunds) und die Verweise auf die Befunde, die sie tragen, an ihre Stelle im Rapport.
+    Nennt eine Aussage Belege, stehen sie als Verweise dabei, wie im Rapport. Ohne Befunde oder ohne Kernaussagen steht ein Leerzustand da, der sagt,
+    weshalb. Der Text kommt aus befunde.json und geht durch esc()."""
+    b = fall.befunde()
+    if b is None:
+        leer = "Noch keine Kernaussagen: Es gibt noch keine Befunde. Beides schreibt der Rapportführer am Ende der Ermittlung."
+    elif b.get("_fehler"):
+        leer = "Die Befunde lassen sich nicht lesen. Der Grund steht unter «Offene Punkte»."
+    elif not b.get("kernaussagen"):
+        leer = "Die Befunde nennen keine Kernaussage."
+    else:
+        leer = ""
+    if leer:
+        return f'<section class="kernaussagen"><h2>Kernaussagen</h2><p class="leer">{esc(leer)}</p></section>'
+    titel = {f.get("id"): f.get("titel") or "" for f in b.get("befunde") or []}
+    zeilen = []
+    for k in b["kernaussagen"]:
+        verweise = [f'<a class="beleg" href="{pfad(fall.id, "rapport", x)}"' + (f' data-schild="{esc(x)} · {esc(titel[x])}"' if titel.get(x) else "") + f">{esc(x)}</a>"
+                    for x in k.get("befunde") or []]
+        verweise += [f'<a class="beleg" href="{pfad(fall.id, "beleg", x)}">{esc(x)}</a>' for x in k.get("belege") or []]
+        zeilen.append(f'<li><p class="ka-text">{esc(k.get("text", ""))}</p><p class="ka-zeile">'
+                      f'<span class="marke art">Sicherheit {esc(rapport.SICHERHEIT.get(k.get("sicherheit"), "?"))}</span>'
+                      + (f' <span class="ka-verweise">{" ".join(verweise)}</span>' if verweise else "") + "</p></li>")
+    return (f'<section class="kernaussagen"><h2>Kernaussagen ({len(zeilen)})</h2><ul class="kernaussagen-liste">{"".join(zeilen)}</ul>'
+            f'<p class="klein">Wie im Abschlussrapport unter «1 Das Wichtigste in Kürze». Ein Verweis führt zum Befund im Rapport.</p></section>')
 
 
 # Die drei Gruppen der offenen Punkte, in der Reihenfolge der Fallübersicht
@@ -882,16 +912,26 @@ def _punkte(fall: daten.Fall) -> list[tuple[str, str]]:
     return punkte
 
 
+def spaltenfilter(spalte: str, inhalt: str, nur_filter: bool = False) -> str:
+    """Eine Tabelle mit einem Filter nach einer ihrer Spalten (Bauplan 8.2): Das Skript zählt die Werte dieser Spalte und setzt darüber je Wert einen
+    Knopf mit der Zahl («! Bösartig 6»), dazu «alle». `spalte` ist der Kopf der Spalte im Wortlaut. `nur_filter`: Über der Tabelle steht nur dieser
+    Filter, keine Tabellenleiste mit Filterfeld (die Suche hat ihr eigenes Feld). Ohne Skript steht die Tabelle, wie sie ist."""
+    return f'<div class="spaltenfilter-bereich" data-spaltenfilter="{esc(spalte)}"{" data-nur-spaltenfilter" if nur_filter else ""}>{inhalt}</div>'
+
+
 def indikatoren_seite(fall: daten.Fall) -> str:
+    """Die Indikatoren des Falls: je Zeile Nummer, Bewertung des Teams, Typ, Wert, Rolle, Herkunft und die Zahl der Protokolleinträge, die zu ihm
+    gehören. Die Bewertung steht vorn (Bauplan 8.2): Danach filtert die Liste, mit der Zahl je Bewertung."""
     zeilen = []
     for i in fall.indikatoren():
         name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])
-        zeilen.append([f'<a href="{pfad(fall.id, "indikator", i.get("id", ""))}">{esc(i.get("id", ""))}</a>', esc(TYPEN.get(i.get("typ"), ("?",))[0]),
-                       f'<span class="mono">{esc(i.get("wert", ""))}</span>', esc(i.get("rolle") or ""), esc(i.get("herkunft") or ""),
-                       f'<span class="marke z-{i.get("bewertung") or "unbekannt"}">{esc(zeichen)} {esc(name)}</span>', str(len(fall.zu_indikator(i)))])
+        zeilen.append([f'<a href="{pfad(fall.id, "indikator", i.get("id", ""))}">{esc(i.get("id", ""))}</a>',
+                       f'<span class="marke z-{esc(i.get("bewertung") or "unbekannt")}">{esc(zeichen)} {esc(name)}</span>', esc(TYPEN.get(i.get("typ"), ("?",))[0]),
+                       f'<span class="mono">{esc(i.get("wert", ""))}</span>', esc(i.get("rolle") or ""), esc(i.get("herkunft") or ""), str(len(fall.zu_indikator(i)))])
     return ("<h1>Indikatoren</h1><p class='unter'>Jede Zeile führt zum Datenblatt: alles, was irgendeine Quelle zu diesem Indikator geliefert hat. "
-            "Die Werte stehen als Text da und sind nie anklickbar.</p>"
-            + (tabelle(["Nr.", "Typ", "Wert", "Rolle", "Herkunft", "Bewertung des Teams", "Protokolleinträge"], zeilen, "Indikatoren") if zeilen else '<p class="klein">Noch keine Indikatoren.</p>'))
+            "Die Werte stehen als Text da und sind nie anklickbar. Die Bewertung ist die des Teams.</p>"
+            + (spaltenfilter("Bewertung", tabelle(["Nr.", "Bewertung", "Typ", "Wert", "Rolle", "Herkunft", "Protokolleinträge"], zeilen, "Indikatoren"))
+               if zeilen else '<p class="klein">Noch keine Indikatoren.</p>'))
 
 
 def befund_karte(f: dict, fall_id: str) -> str:
@@ -903,8 +943,66 @@ def befund_karte(f: dict, fall_id: str) -> str:
             f'<p>{esc(f.get("text") or "")}</p><p class="klein">Belege: {belege} · <a href="{pfad(fall_id, "rapport", f.get("id", ""))}">im Rapport</a></p></div>')
 
 
+def zeit_zusammen(text: str) -> str:
+    """Nur für die Oberfläche: Der Wert der Quelle neben einer Zeit («(Original: 2026-09-30T06:18:00Z)») bricht nie an seinen Bindestrichen oder
+    Doppelpunkten (Stilregel zu .zusammen). Umbrechen darf er nach «Original:» und zwischen Datum und Uhrzeit (vor dem «T», dort ohne Zeichen, mit
+    <wbr>). Bis zum 01.12.2026 stand er in den schmalen Spalten «Datum» und «Zeit» der Tabellen «Berichte» und «Scans» eines Datenblatts über drei
+    Zeilen («(Original:» / «2026-09-» / «30T06:18:00Z)»). Ganz zusammengehalten machte er dafür Tabellen breiter: Beim Bau rollten so vier Tabellen von
+    Belegen bei 1440 px für sich seitlich. Das Markup von wert_html bleibt, wie es ist: Es geht in die Datenblätter der Akte. Der Text bleibt Zeichen für
+    Zeichen derselbe."""
+    def teile(m: re.Match) -> str:
+        wert = m.group(1)
+        d = re.fullmatch(r"(\d{4}-\d{2}-\d{2})([T ])(.+)", wert)
+        if d:
+            datum, trenner, rest = d.groups()
+            inhalt = (f'<span class="zusammen">{datum}</span>' + (" " if trenner == " " else "<wbr>")
+                      + f'<span class="zusammen">{"" if trenner == " " else "T"}{rest})</span>')
+        else:
+            inhalt = f'<span class="zusammen">{wert})</span>'
+        return f'<span class="orig">(Original: {inhalt}</span>'
+    return re.sub(r'<span class="orig">\(Original: ([^<]*)\)</span>', teile, text)
+
+
+def blatt_kern(fall: daten.Fall, d: dict) -> str:
+    """Der Kopf eines Datenblatts in der Oberfläche (Bauplan 8.2): der Wert gross, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Danach,
+    ohne Überschrift, der Kern: die Bewertung des Teams, was befragt wurde (Quellen und Belege, je Ergebnis die Zahl, aus d["befragt"], gezählt wie die
+    Tabelle «Befragte Quellen») und die Befunde, die den Indikator nennen, als kurze Verweise an ihre Stelle im Rapport. Die Sprungmarken zu den
+    Abschnitten setzt das Skript darunter (app.js, blattEinrichten)."""
+    i, kennung = d["indikator"], str(d["indikator"].get("id") or "")
+    name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])
+    kopf_ = (f'<div class="seitenkopf blatt-kopf"><div><h1 id="{esc(kennung)}" class="blatt-titel"><span class="blatt-nr">{esc(kennung)}</span> '
+             f'<span class="mono blatt-wert">{esc(i.get("wert", ""))}</span></h1>'
+             f'<p class="kennzeile">{esc(TYPEN.get(i.get("typ"), ("Sonstiges",))[0])} · {esc(i.get("rolle") or "ohne Rolle")} · Herkunft: {esc(i.get("herkunft") or "–")}</p></div></div>')
+    befragt = d["befragt"]
+    quellen = len({str(b["quelle"] or "") for b in befragt if b["quelle"]})
+    zahlen: dict[str, int] = {}
+    for b in befragt:
+        zahlen[str(b["ergebnis"])] = zahlen.get(str(b["ergebnis"]), 0) + 1
+    # je Ergebnis Zeichen, Zahl und Wort, in der Reihenfolge von ERGEBNIS. Ein Ergebnis, das die Oberfläche nicht kennt, steht mit «?» und seinem Namen
+    teile = []
+    for wert in [*ERGEBNIS, *sorted(set(zahlen) - set(ERGEBNIS))]:
+        if zahlen.get(wert):
+            z, wort, farbe = ERGEBNIS.get(wert, ("?", wert, "neutral"))
+            teile.append(f'<span class="kern-ergebnis"><span class="z-{farbe}" aria-hidden="true">{z}</span> {zahlen[wert]} {esc(wort)}</span>')
+    if befragt:
+        befragt_html = (f'<span class="kern-zahl">{quellen} {"Quelle" if quellen == 1 else "Quellen"} · {len(befragt)} {"Beleg" if len(befragt) == 1 else "Belege"}</span>'
+                        f'<span class="kern-zeile">{" · ".join(teile)}</span>')
+    else:
+        befragt_html = '<span class="kern-zahl">keine Quelle</span>'
+    befunde = [f'<a class="beleg" href="{pfad(fall.id, "rapport", f.get("id", ""))}" data-schild="{esc(f.get("id", ""))} · {esc(f.get("titel", ""))}">{esc(f.get("id", ""))}</a>'
+               for f in d["befunde"]]
+    felder = [("Bewertung des Teams" + hilfe(ART_ERKLAERT["bewertung"]),
+               f'<span class="marke z-{esc(i.get("bewertung") or "unbekannt")}">{esc(zeichen)} {esc(name)}</span>'),
+              ("Befragt", befragt_html),
+              ("Befunde", '<span class="kern-zeile">' + " ".join(befunde) + "</span>" if befunde else '<span class="kern-zahl">keiner nennt ihn</span>')]
+    return (kopf_ + '<div class="blatt-kern"><dl class="kern">' + "".join(f"<div><dt>{n}</dt><dd>{w}</dd></div>" for n, w in felder) + "</dl>"
+            '<p class="klein">Alles darunter sind Angaben der Quellen. Die Oberfläche deutet sie nicht.</p></div>')
+
+
 def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
-    """Das Datenblatt eines Indikators. `fuer_akte`: ohne Verweise in die Oberfläche, für den Anhang."""
+    """Das Datenblatt eines Indikators. `fuer_akte`: ohne Verweise in die Oberfläche, für den Anhang. Sein Kopf bleibt, wie er bis zum 01.12.2026 war
+    (der Anhang des Musterfalls wird in der CI verglichen). Die Oberfläche zeigt den Kopf nach Bauplan 8.2 (blatt_kern). Abschnitte, ihre Reihenfolge
+    und ihr Wortlaut, «keine Angabe.» und «Gefragt wurden: …» sind in beiden dieselben."""
     d = fall.datenblatt(kennung)
     i = d["indikator"]
     name, _, zeichen, _ = STATUS.get(i.get("bewertung"), STATUS["unbekannt"])
@@ -915,15 +1013,20 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
     h = [f'<h1 id="{esc(kennung)}">{esc(kennung)} · <span class="mono">{esc(i.get("wert", ""))}</span></h1>',
          f'<p class="unter">{esc(TYPEN.get(i.get("typ"), ("Sonstiges",))[0])} · {esc(i.get("rolle") or "ohne Rolle")} · Herkunft: {esc(i.get("herkunft") or "–")}</p>',
          f'<p><span class="marke art" title="{esc(ART_ERKLAERT["bewertung"])}">Bewertung des Teams</span> <span class="marke z-{esc(i.get("bewertung") or "unbekannt")}">{esc(zeichen)} {esc(name)}</span> '
-         '<span class="klein">Alles darunter sind Angaben der Quellen. Die Oberfläche deutet sie nicht.</span></p>']
+         '<span class="klein">Alles darunter sind Angaben der Quellen. Die Oberfläche deutet sie nicht.</span></p>'] if fuer_akte else [blatt_kern(fall, d)]
     gefragt = ", ".join(f"{esc(b['quelle'])} ({esc(daten.ZUSTAND.get(b['ergebnis'], b['ergebnis']))}, {esc(b['beleg'])})" for b in d["befragt"] if b["art"] != "auswertung")
+
+    def leer(kopf_: str, satz: str) -> None:
+        """Ein Abschnitt ohne Angabe. In der Oberfläche stehen Titel und Satz in einer Zeile (Stilregel zu .abschnitt-leer, Bauplan 8.2), Wortlaut und
+        Reihenfolge bleiben. In der Akte stehen sie wie bisher untereinander"""
+        h.extend([kopf_, satz] if fuer_akte else [f'<div class="abschnitt-leer">{kopf_}\n{satz}</div>'])
     for titel, felder in d["abschnitte"]:
-        h.append(f"<h2>{esc(titel)}</h2>")
         einzel = [f for f in felder if any(isinstance(w.angabe, ds.Angabe) for w in f.werte)]
         listen = [(f, w) for f in felder for w in f.werte if isinstance(w.angabe, ds.Liste)]
         if not einzel and not listen:
-            h.append(f'<p class="keine">keine Angabe. <span class="klein">Gefragt wurden: {gefragt or "keine Quelle"}.</span></p>')
+            leer(f"<h2>{esc(titel)}</h2>", f'<p class="keine">keine Angabe. <span class="klein">Gefragt wurden: {gefragt or "keine Quelle"}.</span></p>')
             continue
+        h.append(f"<h2>{esc(titel)}</h2>")
         if einzel:
             zeilen = []
             for f in einzel:
@@ -937,23 +1040,28 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
         for f, w in listen:
             h.append(f"<h3>{esc(f.name)}{hilfe(w.angabe.hilfe)} <span class='klein'>{esc(w.quelle)} · {beleg_verweis(w.beleg)} · {zeit(w.zeit)} · {len(w.angabe.zeilen)} Zeilen</span></h3>"
                      + f'<div data-beleg="{esc(w.beleg)}">' + liste_html(w.angabe, f"{kennung} {f.name} {w.quelle}", fall.id) + "</div>")
-    h.append("<h2>Befragte Quellen</h2>")
     zeiten = {e["id"]: e.get("zeit_utc") for e in fall.eintraege()}
 
     def aus_cache(b: dict) -> str:
         if not b["aus_cache"]:
             return ""
         return f' <span class="marke z-neutral" title="Die Quelle wurde nicht erneut gefragt.">aus dem Fall-Cache</span> <span class="klein">ursprünglich {beleg_verweis(b["aus_cache"])} vom {zeit(zeiten.get(b["aus_cache"]))}</span>'
-    h.append(tabelle(["Beleg", "Quelle", "Werkzeug", "Ziel", "Ergebnis", "Abfragezeit"],
-                     [[beleg_verweis(b["beleg"]), esc(b["quelle"] or ""), f'<span class="mono">{esc(b["werkzeug"] or "")}</span>', f'<span class="mono">{esc(b["ziel"] or "")}</span>',
-                       ergebnis_marke(b) + aus_cache(b) + (f' <span class="klein">{esc(b["fehler"])}</span>' if b["fehler"] else ""), zeit(b["zeit"])] for b in d["befragt"]],
-                     f"{kennung} Befragte Quellen") if d["befragt"] else '<p class="keine">Zu diesem Indikator wurde keine Quelle befragt.</p>')
-    h.append("<h2>Befunde, die den Indikator nennen</h2>")
-    h.append("".join(befund_karte(f, fall.id) if not fuer_akte else
-                     f'<div class="karte art-{esc(f.get("art") or "")}"><h4>{esc(f.get("id", ""))} · {esc(f.get("titel", ""))}</h4><div class="zeile"><span class="marke art">{esc(ART.get(f.get("art"), "?"))}</span>'
-                     f'<span class="marke">Sicherheit {esc(rapport.SICHERHEIT.get(f.get("sicherheit"), "?"))}</span></div><p>{esc(f.get("text") or "")}</p>'
-                     f'<p class="klein">Belege: {esc(" ".join(f.get("belege") or []) or "–")}</p></div>' for f in d["befunde"])
-             or '<p class="keine">Kein Befund nennt diesen Indikator.</p>')
+    if d["befragt"]:
+        h.append("<h2>Befragte Quellen</h2>")
+        h.append(tabelle(["Beleg", "Quelle", "Werkzeug", "Ziel", "Ergebnis", "Abfragezeit"],
+                         [[beleg_verweis(b["beleg"]), esc(b["quelle"] or ""), f'<span class="mono">{esc(b["werkzeug"] or "")}</span>', f'<span class="mono">{esc(b["ziel"] or "")}</span>',
+                           ergebnis_marke(b) + aus_cache(b) + (f' <span class="klein">{esc(b["fehler"])}</span>' if b["fehler"] else ""), zeit(b["zeit"])] for b in d["befragt"]],
+                         f"{kennung} Befragte Quellen"))
+    else:
+        leer("<h2>Befragte Quellen</h2>", '<p class="keine">Zu diesem Indikator wurde keine Quelle befragt.</p>')
+    if d["befunde"]:
+        h.append("<h2>Befunde, die den Indikator nennen</h2>")
+        h.append("".join(befund_karte(f, fall.id) if not fuer_akte else
+                         f'<div class="karte art-{esc(f.get("art") or "")}"><h4>{esc(f.get("id", ""))} · {esc(f.get("titel", ""))}</h4><div class="zeile"><span class="marke art">{esc(ART.get(f.get("art"), "?"))}</span>'
+                         f'<span class="marke">Sicherheit {esc(rapport.SICHERHEIT.get(f.get("sicherheit"), "?"))}</span></div><p>{esc(f.get("text") or "")}</p>'
+                         f'<p class="klein">Belege: {esc(" ".join(f.get("belege") or []) or "–")}</p></div>' for f in d["befunde"]))
+    else:
+        leer("<h2>Befunde, die den Indikator nennen</h2>", '<p class="keine">Kein Befund nennt diesen Indikator.</p>')
     if d["beziehungen"]:
         werte = {x.get("id"): x.get("wert") for x in fall.indikatoren()}
         h.append("<h2>Beziehungen laut Team</h2>" + tabelle(
@@ -961,7 +1069,7 @@ def datenblatt(fall: daten.Fall, kennung: str, fuer_akte: bool = False) -> str:
             [[f'{esc(r["von"])} <span class="mono">{esc(rapport.kuerzen(werte.get(r["von"], ""), 40))}</span>', esc(r.get("art", "")),
               f'{esc(r["nach"])} <span class="mono">{esc(rapport.kuerzen(werte.get(r["nach"], ""), 40))}</span>', esc(rapport.SICHERHEIT.get(r.get("sicherheit"), "?")),
               " ".join(beleg_verweis(b) for b in r.get("belege") or []) or "ohne Beleg (Hypothese)"] for r in d["beziehungen"]], f"{kennung} Beziehungen"))
-    return "\n".join(h)
+    return "\n".join(h) if fuer_akte else zeit_zusammen("\n".join(h))
 
 
 # So viele Zeichen in Festbreite (13 px) fasst das Ziel im Kopf eines Eintrags über zwei Spalten des Rasters bei jeder Breite: zwei Spalten zu
@@ -1067,19 +1175,25 @@ def beleg_seite(fall: daten.Fall, beleg: str) -> str:
     return (f'<div class="seitenkopf"><div><h1>{esc(beleg)} · {esc(blatt.titel)}</h1><p class="kennzeile">{ergebnis_marke(e, fall.pfad)} {kette_marke(fall, e)}</p></div>'
             f'<p class="blaettern nicht-drucken">{blaettern}</p></div>{beleg_bezug(fall, beleg)}{eintrag_kopf(fall, e, wer, ergebnis=False)}'
             f"<h2>Was die Quelle sagt</h2><p class='klein'>Feststellungen der Quelle, geordnet vom Darsteller. Jeder Wert stammt aus der Rohdatei. "
-            f"Wer mit der Maus auf einem Wert bleibt, sieht die Stelle.</p>{blatt_html(blatt, roh, fall.id, beleg)}"
+            f"Wer mit der Maus auf einem Wert bleibt, sieht die Stelle.</p>{zeit_zusammen(blatt_html(blatt, roh, fall.id, beleg))}"
             f"<h2>Rohdatei</h2>{roh_vermerk(fall, e, roh, marke=False) or '<p class=klein>keine</p>'}"
             + (f'<p><a href="{pfad(fall.id, "roh", beleg)}">Rohdatei ansehen</a></p>' if roh is not None and roh.form != "fehlt" else ""))
 
 
 def roh_seite(fall: daten.Fall, beleg: str) -> str:
+    """Eine Rohdatei (Bauplan 8.2): im Seitenkopf, ob sie zur Protokollkette passt, als Zustandsmarke, daneben Quelle, Ziel und Form, rechts der Weg
+    zum Beleg. Dann sofort der Inhalt. Der Kopf des Eintrags (Rohdatei, Grösse, Prüfsumme, die Prüfung in Worten, der Protokolleintrag) steht
+    zugeklappt darüber. Gedruckt steht er offen da (app.js klappt vor dem Druck jedes Feld auf)."""
     e = fall.eintrag(beleg)
     roh = fall.roh_zu(e)
     if roh is None:
         return f'<h1>{esc(beleg)}</h1><p>Zu diesem Eintrag gibt es keine Rohdatei.</p>'
     form = {"json": "JSON, als Baum", "text": "Text", "csv": "CSV, als Tabelle", "bild": "Bild", "fehlt": "fehlt"}[roh.form]
-    return (f'<h1>Rohdatei zu {esc(beleg)}</h1><p class="unter">{esc(e.get("quelle") or "")} · <span class="mono">{esc(e.get("ziel") or "")}</span> · {form} · '
-            f'<a href="{pfad(fall.id, "beleg", beleg)}">zum Beleg</a></p>{roh_vermerk(fall, e, roh)}{eintrag_kopf(fall, e)}<h2>Inhalt</h2>'
+    return (f'<div class="seitenkopf"><div><h1>Rohdatei zu {esc(beleg)}</h1><p class="kennzeile roh-kennzeile">{kette_marke(fall, e)} '
+            f'<span>{esc(e.get("quelle") or "")} · <span class="mono">{esc(e.get("ziel") or "")}</span> · {form}</span></p></div>'
+            f'<p class="blaettern nicht-drucken"><a href="{pfad(fall.id, "beleg", beleg)}">zum Beleg</a></p></div>'
+            f'<details class="rohkopf"><summary>Eintrag im Protokoll und Prüfsumme</summary>{roh_vermerk(fall, e, roh, marke=False)}{eintrag_kopf(fall, e)}</details>'
+            '<h2>Inhalt</h2>'
             + ('<p class="banner">Die Rohdatei fehlt in der Fallakte.</p>' if roh.form == "fehlt" else rohdatei_inhalt(roh, fall.id)))
 
 
@@ -1157,7 +1271,9 @@ def suche_seite(fall: daten.Fall, frage: str) -> str:
         return kopf_ + '<p class="klein">Mindestens zwei Zeichen eingeben.</p>'
     treffer = fall.suche(frage)
     zeilen = [[esc(t["wo"]), f'<a href="{pfad(fall.id, *t["ziel"].split("/"))}">{esc(t["titel"])}</a>', esc(t["auszug"])] for t in treffer]
-    return kopf_ + f"<p>{len(treffer)} Treffer für «{esc(frage)}».</p>" + (tabelle(["Wo", "Treffer", "Auszug"], zeilen, "Suche") if zeilen else "")
+    # Über den Treffern nur der Filter nach «Wo», mit der Zahl je Ort (Bauplan 8.2). Ein zweites Filterfeld über der Tabelle gibt es nicht: Das Feld oben sucht
+    return kopf_ + f"<p>{len(treffer)} Treffer für «{esc(frage)}».</p>" + (spaltenfilter("Wo", tabelle(["Wo", "Treffer", "Auszug"], zeilen, "Suche"), nur_filter=True)
+                                                                         if zeilen else "")
 
 
 def dokumente_seite(fall: daten.Fall) -> str:

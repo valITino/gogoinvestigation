@@ -231,7 +231,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 214 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 216 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -711,8 +711,9 @@ Schritten, Freigaben und Protokollkette. Rechts das Fach, zu, bis man es öffnet
 laufend nachgeführt, filterbar nach Abfragen, «kein Treffer», Fehlschlägen, Auswertungen und Freigaben) und, wenn die
 Oberfläche bedienbar ist, der Chat zur Ermittlung. In schmalen Fenstern liegen Leiste und Fach als Lade über der Mitte.
 
-**Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte und die Abdeckung
-Indikator × Quelle. «Kein Treffer», Fehlschlag und «nicht abgefragt» sind so sichtbar wie ein Treffer:
+**Fallübersicht.** Kennzahlen aus denselben Funktionen wie im Abschlussrapport, offene Punkte, die Kernaussagen des
+Rapports (je mit Sicherheit und dem Weg zu den Befunden) und die Abdeckung Indikator × Quelle. «Kein Treffer», Fehlschlag
+und «nicht abgefragt» sind so sichtbar wie ein Treffer:
 
 ![Abdeckung: welche Quelle zu welchem Indikator gefragt wurde](docs/bilder/oberflaeche-abdeckung.png)
 
@@ -725,22 +726,26 @@ Rohdatei aufklappen, den Graf verschieben und vergrössern, die Zeitachse eineng
 
 ![Rapport: Beziehungsgraf zum Verschieben und Vergrössern](docs/bilder/oberflaeche-graf.png)
 
-**Datenblatt je Indikator.** Alles, was irgendeine Quelle geliefert hat, in festen Abschnitten je Art des
-Indikators. Jede Angabe nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. Hat keine Quelle etwas
-geliefert, steht «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Verschiedenes, steht «Widerspruch» dabei.
+**Datenblatt je Indikator.** Zuoberst der Wert gross, darunter der Kern: die Bewertung des Teams, wie viele Quellen und
+Belege befragt wurden und mit welchem Ergebnis, und die Befunde, die den Indikator nennen. Sprungmarken führen zu jedem
+Abschnitt. Dann alles, was irgendeine Quelle geliefert hat, in festen Abschnitten je Art des Indikators. Jede Angabe
+nennt Quelle, Abfragezeit, Beleg und Stelle in der Rohdatei. Hat keine Quelle etwas geliefert, steht der Abschnitt auf
+einer Zeile mit «keine Angabe» und wer gefragt wurde. Nennen zwei Quellen Verschiedenes, steht «Widerspruch» dabei. Die
+Liste der Indikatoren lässt sich nach der Bewertung filtern, mit der Zahl je Bewertung.
 
-![Datenblatt einer Domain, mit einem Widerspruch zwischen zwei Quellen](docs/bilder/oberflaeche-datenblatt.png)
+![Datenblatt einer Domain: der Wert gross, darunter der Kern und die Sprungmarken zu den Abschnitten](docs/bilder/oberflaeche-datenblatt.png)
 
 **Belege, Beleg und Rohdatei.** Die Ansicht «Belege» zeigt jeden Eintrag des Protokolls, die neuesten zuerst, auch
 Fehlschläge und abgelehnte Abfragen, die keine Rohdatei haben. Kommen während einer Ermittlung Einträge dazu, holt sie
 die Ansicht nach. Je Abfrage der Protokolleintrag und die Antwort der
 Quelle, geordnet von einem Darsteller: benannte Felder in festen Abschnitten, alles Übrige unter «Weitere Angaben der
 Quelle». Keine Angabe geht verloren. Zuoberst steht, ob die Rohdatei noch zur Protokollkette passt, zu welchem
-Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben, mit Prüfsumme.
+Indikator der Beleg gehört und welcher Befund ihn anführt. Die Rohdatei steht daneben: zuoberst, ob sie zur Kette passt,
+dann gleich ihr Inhalt, Prüfsumme und Protokolleintrag zum Aufklappen.
 
 ![Beleg: die Antwort von Shodan, geordnet vom Darsteller](docs/bilder/oberflaeche-beleg.png)
 
-![Rohdatei mit Prüfsumme und Kettenprüfung](docs/bilder/oberflaeche-rohdatei.png)
+![Rohdatei: zuoberst, ob sie zur Kette passt, dann gleich ihr Inhalt](docs/bilder/oberflaeche-rohdatei.png)
 
 Bei Robin (Dark Web) sagt der Beleg, was die Antwort belegt: wie viele Treffer, wie viele Seiten gelesen, oder dass nichts
 ausgeführt wurde. Zu jeder gelesenen Seite steht, ob ihre Adresse vorher gegen die Sperrliste geprüft war, mit dem Beleg
@@ -749,7 +754,8 @@ nie anklickbar.
 
 ![Beleg von Robin: gelesene Seiten mit dem Stand der Sperrliste. Der Aufruf lief ohne Freigabe, der Beleg sagt es (erfundene Adressen)](docs/bilder/oberflaeche-robin.png)
 
-**Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Unter «Ergebnisse» stehen
+**Suche und Ergebnisse.** Die Suche geht über den ganzen Fall, samt Rohdaten. Die Treffer lassen sich nach ihrem Ort filtern
+(Indikator, Befund, Protokoll, Rohdaten). Unter «Ergebnisse» stehen
 Abschlussrapport, Ermittlungsprotokoll und Datenblätter, als HTML und PDF, mit dem Vermerk, ob sie noch zum Stand
 der Daten passen, und alles zusammen als Archiv. Jede Tabelle lässt sich sortieren, filtern und als CSV ausgeben (nicht
 auf Bildschirmen mit echten Angaben), Kennungen brechen nicht um, lange Werte stehen in der Mitte gekürzt und ganz im
@@ -1632,7 +1638,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 214 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 216 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -2495,6 +2501,42 @@ PowerShell 7:
   lief durch `formularSenden`, nur `senden` war ersetzt, es ging nichts an den Server. Firefox, Safari, ein
   Bildschirmleser, Windows und macOS (dort laufen die Selbsttests in der CI, der neue Test braucht Chromium und prüft
   ohne ihn nur das Skript).
+- Lieferung B, Schritt B2 des Bauplans (gebaut am 01.12.2026): «Datenblatt», «Indikatoren», «Rohdatei», «Suche» und die
+  Kernaussagen in der Fallübersicht. Das Datenblatt zeigt zuoberst den Wert gross, die Nummer klein davor, darunter den
+  Kern: die Bewertung des Teams, was befragt wurde («6 Quellen · 12 Belege», je Ergebnis die Zahl, gezählt wie die Tabelle
+  «Befragte Quellen») und die Befunde, die den Indikator nennen, als kurze Verweise. Sprungmarken führen zu jedem Abschnitt,
+  ohne die Adresse zu ändern. Ein Abschnitt ohne Angabe steht auf einer Zeile, Wortlaut und Reihenfolge der Abschnitte
+  bleiben. Datum und Uhrzeit der Quelle neben einer Zeit («(Original: 2026-09-30T06:18:00Z)») brechen nicht mehr an ihren
+  Bindestrichen um, nur nach «Original:» und zwischen Datum und Uhrzeit. Bis dahin stand in den Tabellen «Berichte» und
+  «Scans» eines Datenblatts «2026-09-» / «30T06:18:00Z)». Die Datenblätter der Akte bleiben Byte für Byte, wie sie waren.
+  Die Liste der Indikatoren hat die Spalten Nr., Bewertung, Typ, Wert, Rolle, Herkunft, Protokolleinträge und darüber
+  einen Filter je Bewertung mit der Zahl. Er gilt zusammen mit dem Filterfeld der Tabelle. Gedruckt passt die Liste jetzt
+  auf die Breite einer A4-Seite. Die Rohdatei sagt im Seitenkopf als Zustandsmarke, ob sie zur Kette passt, dann folgt
+  gleich ihr Inhalt, der Kopf des Eintrags ist zugeklappt (gedruckt offen). Über den Treffern der Suche steht ein Filter
+  je Ort mit der Zahl, keine Tabellenleiste mehr. Die Fallübersicht zeigt nach den offenen Punkten die Kernaussagen des
+  Rapports mit der Sicherheit und den Verweisen auf die Befunde. Ohne Befunde, ohne Kernaussage oder mit unlesbarer
+  `befunde.json` sagt ein Satz, weshalb da nichts steht. Zwei Selbsttests gelten dem, einer davon in Chromium.
+  **Gesehen** (01.12.2026, Linux, Prüfumgebung, Chromium ohne Fenster, Modus «nur lesen», am Musterfall; den Leerzustand
+  der Kernaussagen zeigte der Browser mit der Fallübersicht einer Kopie des Musterfalls ohne `befunde.json`, an die Stelle
+  der lesenden Antwort gesetzt): 216 Selbsttests bestanden. 17 Gegenproben, in jeder eine Korrektur zurückgenommen: alle
+  rot, ohne Rücknahme beide Tests grün. Bilder vorher und nachher von Fallübersicht, Indikatoren, den Datenblättern I-01,
+  I-05, I-07 und I-11, Rohdatei und Suche, hell und dunkel, bei 1440 und 700 px, dazu der Druck. Messung bei 1440 und
+  700 px in je 231 Ansichten: kein Querüberlauf, keine Kennung über mehr als eine Zeile. Bei 1440 px rollen dieselben neun
+  Ansichten eine Tabelle für sich seitlich wie vorher, die Tabellen «Berichte» und «Scans» sind dabei schmaler geworden
+  (1225 statt 1238 px, 1432 statt 1447 px). Mit Tab durch Fallübersicht, Indikatoren, Datenblatt, Rohdatei und Suche, hell
+  und dunkel (597 Ziele bei 1440 px, 532 bei 700 px): Jedes hat einen sichtbaren Rahmen, steht im Fenster und liegt unter
+  nichts. Druck: Fallübersicht, Indikatoren, Datenblatt I-05 und I-07, Rohdatei und Suche ragen in der Druckansicht
+  (688 px) nicht über den Rand, die Indikatoren vorher um 146 px. Befund zu Bauplan 5.5 und 10.2 Nr. 8: Die eingefrorene
+  Kopie `faelle/MUSTER-2026-001/rapport/Datenblaetter.html` rollt auch unmittelbar im Browser geöffnet (`file://`, ohne
+  Oberfläche). Ihr Stil setzt zuerst `html,body{height:100%}` und `body{overflow:hidden}`, am Ende aber
+  `html,body{height:auto}` und `body{overflow:visible}` (`tools/anhang.py`, ZUSATZ), und das gilt: Bei 1440 × 900 ist
+  der Inhalt 65'078 px hoch, nach dem Mausrad steht die Seite bei 1200 px, nach der Taste Ende bei 64'452 px (unten
+  65'352 px). Bei 700 × 900 ebenso. Eine Korrektur ist nicht nötig, der Musterfall bleibt.
+  **Nicht geprüft:** Die Datenblätter I-01 und I-11 sind in der Druckansicht breiter als die Seite (165 und 251 px, vor
+  diesem Schritt 180 und 251 px). Ein PDF davon ist nicht erzeugt (am 30.11.2026 stand die Tabelle eines Datenblatts im
+  PDF innerhalb der Seite). Die bedienbare Oberfläche: Angesehen ist nur «nur lesen». Datenblatt, Indikatoren, Rohdatei,
+  Suche und der Block «Kernaussagen» sind bedienbar dasselbe HTML (laut Code). Firefox, Safari, ein Bildschirmleser,
+  Windows und macOS (dort laufen die Selbsttests in der CI, der Test in Chromium prüft ohne einen Browser nichts).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

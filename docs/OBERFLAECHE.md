@@ -181,7 +181,11 @@ zur Abdeckung weiter unten, Befunde zum Rapport. Eine Zeile darunter nennt die A
 Massnahmen. Dann die **offenen Punkte** in drei Gruppen: Mängel (Protokollkette, fehlende oder fehlerhafte Befunde, Mängel der
 Prüfregeln), «Fehlgeschlagen, abgelehnt, nicht ausgeführt» (mit dem Beleg als Verweis) und Hinweise (Hinweise der Prüfregeln,
 Befunde ohne Gegenprüfung, Unterlagen, die älter sind als die Daten). Je Gruppe stehen fünf Zeilen da, der Rest hinter
-«alle n zeigen». Mit einer Vorgabe folgen die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
+«alle n zeigen». Dann die **Kernaussagen** aus `befunde.json`, wie im Abschlussrapport unter «1 Das Wichtigste in Kürze»:
+je Aussage der Text, die Sicherheit als Marke im Wortlaut des Rapports («Sicherheit ●●○ mittel») und die Befunde, die sie
+tragen, als Verweise an ihre Stelle im Rapport (das Schild nennt den Titel des Befunds). Gibt es noch keine Befunde, keine
+Kernaussage oder lässt sich `befunde.json` nicht lesen, sagt ein Satz, weshalb da nichts steht. Mit einer Vorgabe folgen
+die Pflichtquellen, zuletzt die **Abdeckung**: eine Tabelle Indikator × Quelle.
 Bedienbar steht am Fuss, was unter «Bedienen» sonst noch geht. Jede Zelle der Abdeckung zeigt einen von sieben
 Zuständen, als Zeichen und als Wort:
 
@@ -229,7 +233,19 @@ Generator mit derselben `befunde.json` auf. Dazu kommt:
 
 ### 3. Datenblatt je Indikator
 
-Alles, was irgendeine Quelle zu diesem Indikator geliefert hat, in festen Abschnitten. Die Reihenfolge ist je Art
+Die Liste **Indikatoren** zeigt je Indikator Nummer, Bewertung des Teams, Typ, Wert, Rolle, Herkunft und die Zahl der
+Protokolleinträge, die zu ihm gehören. Darüber steht je Bewertung ein Filter mit der Zahl (im Musterfall «! Bösartig 6»,
+«~ Verdächtig 6», «✓ Unauffällig 1»), davor «alle». Er gilt zusammen mit dem Filterfeld der Tabelle. Jede Zeile führt zum
+Datenblatt. Gedruckt passt die Liste auf die Breite einer A4-Seite.
+
+Das Datenblatt beginnt mit dem Wert gross in Festbreite, die Nummer klein davor, darunter Typ, Rolle und Herkunft. Dann,
+ohne eigene Überschrift, der **Kern**: die Bewertung des Teams, was befragt wurde (bei I-01 im Musterfall «6 Quellen ·
+12 Belege» und darunter je Ergebnis die Zahl, «● 12 Treffer», gezählt wie die Tabelle «Befragte Quellen») und die Befunde,
+die den Indikator nennen, als kurze Verweise an ihre Stelle im Rapport. Darunter die **Sprungmarken**: je Abschnitt ein Verweis,
+der an den Abschnitt rollt und die Adresse lässt, wie sie ist. Vor einem Abschnitt ohne Angabe steht «○». Im Anhang für
+die Akte bleibt der Kopf, wie er war: Nummer und Wert als Titel, die Bewertung des Teams darunter.
+
+Danach alles, was irgendeine Quelle zu diesem Indikator geliefert hat, in festen Abschnitten. Die Reihenfolge ist je Art
 des Indikators immer dieselbe:
 
 | Art | Abschnitte in dieser Reihenfolge |
@@ -253,7 +269,12 @@ Jede Angabe trägt vier Dinge: die Quelle, die Abfragezeit, den Beleg und die St
 (zum Beispiel `/data/attributes/country`). Mit dem Beleg und der Stelle lässt sich jeder Wert in der Rohdatei nachschlagen.
 
 - **Keine Angabe.** Hat keine Quelle zu einem Abschnitt etwas geliefert, steht «keine Angabe», und dahinter, welche
-  Quellen gefragt wurden, mit Ergebnis und Beleg.
+  Quellen gefragt wurden, mit Ergebnis und Beleg. In der Oberfläche steht ein solcher Abschnitt auf einer Zeile: links
+  sein Titel, daneben der Satz. Ebenso «Befragte Quellen» und «Befunde, die den Indikator nennen», wenn sie leer sind.
+- **Zeiten.** Neben einer Zeit steht der Wert der Quelle («(Original: 2026-09-30T06:18:00Z)»). Er bricht nie an seinen
+  Bindestrichen um, nur nach «Original:» und zwischen Datum und Uhrzeit, auch in schmalen Spalten wie «Datum» und «Zeit»
+  der Tabellen «Berichte» und «Scans». Bis zum 01.12.2026 brach dort das Datum mitten durch («2026-09-» / «30T06:18:00Z)»).
+  Auf Papier darf er umbrechen.
 - **Widerspruch.** Nennen zwei Quellen für dasselbe Feld Verschiedenes, steht «Widerspruch» dabei. Verglichen werden
   einzelne Werte: Zahlen als Zahl (AS64500 und 64500 sind dasselbe), Zeiten als Zeitpunkt, Texte ohne Gross- und
   Kleinschreibung und ohne Satzzeichen. Steckt der eine Text ganz im andern («Beispiel Hosting AG» und
@@ -283,14 +304,19 @@ Quelle sagt, und die Rohdatei. Ergebnis und Kettenprüfung stehen als Marke nur 
 Ergebnis nicht nochmals, und bei der Rohdatei steht die Prüfung in Worten. Der Weg zurück heisst beim Namen, zum Beispiel
 «zurück zu Beleg P-0007».
 
-Je Abfrage der Protokolleintrag, die Rohdatei, ihre Grösse, ihre Prüfsumme und die Auskunft, ob sie noch zur
-Protokollkette passt. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder als Bild, CSV als Tabelle.
+Die **Rohdatei** (`…/roh/<Beleg>`) nennt im Seitenkopf als Zustandsmarke, ob sie noch zur Protokollkette passt, daneben
+Quelle, Ziel und Form, rechts den Weg zum Beleg. Dann folgt gleich ihr Inhalt. Darüber, zugeklappt unter «Eintrag im
+Protokoll und Prüfsumme»: die Rohdatei mit Grösse, Prüfsumme laut Protokoll und der Prüfung in Worten, und der
+Protokolleintrag. Gedruckt steht beides offen da. JSON steht als Baum zum Aufklappen da, HTML und DOM als Text, Bilder
+als Bild, CSV als Tabelle.
 Eine Rohdatei, die nach der Abfrage verändert wurde, ist rot markiert: in der Ansicht, in der Fallübersicht und in der Arbeitsspur.
 
 ### 5. Suche
 
 Sucht im ganzen Fall: Indikatoren, Befunde, Protokoll (Quelle, Werkzeug, Ziel, Zweck, Fehlermeldung) und den Inhalt
-der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle.
+der Rohdateien. Gross- und Kleinschreibung spielen keine Rolle. Über den Treffern steht je Ort ein Filter mit der Zahl
+(im Musterfall für «203.0.113.7»: «Indikator 1», «Befund 6», «Protokoll 17», «Rohdaten 22»), davor «alle». Ein zweites
+Filterfeld gibt es dort nicht: Das Suchfeld ist der Filter. «CSV» steht leise am Fuss der Treffer.
 
 ### 6. Ergebnisse
 
