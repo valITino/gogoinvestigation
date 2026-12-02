@@ -311,7 +311,10 @@ def main() -> int:
         pass
     finally:
         schluss.set()
-        if bedienung is not None:           # eine Sitzung ohne Oberfläche könnte niemanden mehr fragen: anhalten, fortsetzen geht später
+        # Eine Sitzung ohne Oberfläche könnte niemanden mehr fragen: anhalten, samt dem ganzen Baum von Claude Code (Sitzung.anhalten,
+        # tools/ui/prozesswache.py), fortsetzen geht später. Endet die Oberfläche, ohne hierher zu kommen (Absturz, SIGKILL), tut
+        # das die Prozesswache
+        if bedienung is not None:
             faelle = bedienung.alles_anhalten("Die Oberfläche wurde beendet")
             if faelle:
                 print(f"\nErmittlung angehalten: {', '.join(faelle)}. Fortsetzen: Oberfläche starten, dort «Ermittlung».")

@@ -515,6 +515,8 @@ def oberflaeche_beenden(warten: float = 20.0, aufraeumen: float = 60.0) -> list[
             lage = _lage(o)
         hart = lage == "da"
         if hart:
+            # Eine laufende Ermittlung endet dabei mit: unter Windows mit /T als Teil des Baums der Oberfläche, unter Linux und macOS
+            # durch ihre Prozesswache, die das Ende der Oberfläche bemerkt (tools/ui/prozesswache.py)
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 if WINDOWS:
                     subprocess.run(["taskkill", "/PID", str(o["pid"]), "/T", "/F"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

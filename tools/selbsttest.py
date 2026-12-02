@@ -12265,7 +12265,7 @@ from email.message import EmailMessage  # noqa: E402
 from gateway.akte import eingang_stand, freigabe_erteilt  # noqa: E402
 from tools import oberflaeche as oberflaeche_start  # noqa: E402
 from tools.pii_pruefung import NichtLesbar as PiiNichtLesbar, mail_lesen as pii_mail_lesen, text_aus as pii_text_aus  # noqa: E402
-from tools.ui import bedienung as ui_bedienung, paket as ui_paket, rueckfrage as ui_rueckfrage, sitzung as ui_sitzung  # noqa: E402
+from tools.ui import bedienung as ui_bedienung, paket as ui_paket, prozesswache as ui_prozesswache, rueckfrage as ui_rueckfrage, sitzung as ui_sitzung  # noqa: E402
 
 BEDIEN: dict = {}
 FALSCHE_SITZUNG = "11111111-2222-4333-8444-555555555555"
@@ -13808,9 +13808,11 @@ def _():
     assert "hebt die Frist auf" not in quelltext and 'umgebung[HINTERGRUND_FRIST] = "0"' not in quelltext
     # Was die Oberfläche beim normalen Beenden mit einer laufenden Sitzung tut, im Code (gelesen am 01.12.2026, Nachtrag 3 zu Paket AA): Der Server
     # hält im finally jede Ermittlung an (auch nach SIGTERM und nach «tools/dienste.py aus»), «Alles abschalten» ebenso; das Anhalten lehnt offene
-    # Rückfragen ab und beendet Claude Code mit Popen.terminate(), nach 15 Sekunden mit kill(). Unter Linux und macOS ist das SIGTERM, dann SIGKILL;
-    # unter Windows sind beide TerminateProcess, der Prozess endet sofort (Prüfung des Nachtrags 3: Die Doku nannte nur die Signale). Die Doku sagt
-    # das in einem Satz, je Plattform, und sie nennt Entscheid 14 so, wie der Eigentümer ihn jetzt vor sich hat
+    # Rückfragen ab. Bis Paket AE beendete es Claude Code mit Popen.terminate(), nach 15 Sekunden mit kill(): unter Linux und macOS SIGTERM, dann
+    # SIGKILL, unter Windows beide TerminateProcess, und überall nur den obersten Prozess. Seit Paket AE (02.12.2026, Auftrag des Eigentümers)
+    # beendet es den ganzen Baum (tools/ui/prozesswache.py, beenden): unter Linux und macOS zuerst Popen.terminate() an Claude Code allein mit
+    # 15 Sekunden Frist, dann SIGTERM an seine Prozessgruppe, nach 3 Sekunden SIGKILL an die Gruppe; unter Windows taskkill /T /F. Wie es wirkt,
+    # prüfen die Tests «Prozessbaum». Die Doku sagt das in einem Satz, je Plattform, und sie sagt, dass Entscheid 14 damit beantwortet ist
     start_ = lesen(PROJEKT / "tools" / "oberflaeche.py")
     ende_ = start_[start_.index("    try:\n        server.serve_forever()"):start_.index('    print("\\nBeendet.")')]
     assert "finally:" in ende_ and 'bedienung.alles_anhalten("Die Oberfläche wurde beendet")' in ende_, ende_
@@ -13819,34 +13821,883 @@ def _():
     assert 'faelle = self.alles_anhalten("«Alles abschalten» in der Oberfläche")' in bedien_ and "sitzung.anhalten()" in bedien_ \
         and 'self.vermerken(fall, "Ermittlung angehalten", grund' in bedien_
     halt_ = quelltext[quelltext.index("    def anhalten(self) -> None:"):quelltext.index("    # ---- Rückfrage")]
-    for stelle in ('frage["ereignis"].set()', "prozess.terminate()", "prozess.wait(timeout=15)", "prozess.kill()"):
+    for stelle in ('frage["ereignis"].set()', "prozesswache.beenden(prozess)"):
         assert stelle in halt_, stelle
-    # Was terminate() und kill() je Plattform tun, steht in der Standardbibliothek: im Zweig für Windows TerminateProcess und «kill = terminate»
+    assert "prozess.terminate()" not in halt_ and "prozess.kill()" not in halt_, "Anhalten beendet den Baum über beenden, nicht den obersten Prozess allein"
+    wache_ = lesen(PROJEKT / "tools" / "ui" / "prozesswache.py")
+    beenden_ = wache_[wache_.index("def beenden("):wache_.index("def reste_beenden(")]
+    posix_ = beenden_[beenden_.index("        return schritte\n    if prozess.poll() is None:"):]
+    folge = ("prozess.terminate()", "prozess.wait(timeout=frist)", "gruppe_beenden(prozess.pid, gruppe_frist)", "prozess.kill()")
+    assert all(s in posix_ for s in folge), f"beenden unter Linux und macOS: es fehlt {[s for s in folge if s not in posix_]}"
+    stellen = [posix_.index(s) for s in folge]
+    assert stellen == sorted(stellen), f"Linux und macOS: erst SIGTERM an Claude Code und die Frist, dann die Gruppe, zuletzt SIGKILL an ihn selbst: {stellen}"
+    assert "windows_baum(prozess.pid)" in beenden_[:beenden_.index(posix_)] and '"/PID", str(pid), "/T", "/F"' in wache_, \
+        "beenden unter Windows: taskkill /PID … /T /F auf den ganzen Baum"
+    gruppe_ = wache_[wache_.index("def gruppe_beenden("):wache_.index("def _sekunden(")]
+    assert gruppe_.index("signal.SIGTERM") < gruppe_.index("signal.SIGKILL") and "gruppe_lebt(gruppe)" in gruppe_
+    assert (ui_prozesswache.FRIST, ui_prozesswache.GRUPPE_FRIST) == (15.0, 3.0)
+    # Was terminate() und kill() je Plattform tun, steht in der Standardbibliothek: im Zweig für Windows TerminateProcess und «kill = terminate».
+    # Deshalb taskkill: TerminateProcess träfe nur den obersten Prozess, bei claude.cmd also cmd.exe
     unterprozess = Path(subprocess.__file__).read_text(encoding="utf-8")
     zweig_ = unterprozess[unterprozess.index("    if _mswindows:\n        #\n        # Windows methods"):unterprozess.index("    else:\n        #\n        # POSIX methods")]
     assert "_winapi.TerminateProcess(self._handle, 1)" in zweig_ and "\n        kill = terminate\n" in zweig_, "subprocess: Zweig für Windows"
     assert (subprocess.Popen.kill is subprocess.Popen.terminate) == (os.name == "nt"), "kill und terminate sind nur unter Windows dasselbe"
     for text_ in (readme, doku):
         for stueck in ("hält der Server jede laufende Ermittlung an, bevor er endet", "unter Linux und macOS auch SIGTERM an den Server",
-                       "(`Popen.terminate()`: unter Linux und macOS SIGTERM, nach 15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit "
-                       "TerminateProcess, ohne Frist)",
+                       "(unter Linux und macOS zuerst SIGTERM an Claude Code und bis zu 15 Sekunden Frist, dann SIGTERM an seine ganze Prozessgruppe "
+                       "und nach bis zu 3 Sekunden SIGKILL; unter Windows sofort `taskkill /T /F` auf den ganzen Baum)",
                        "mit der Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen",
-                       "ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden)"):
+                       "ist seit Paket AE (02.12.2026) beantwortet: Die Prozesswache beendet sie"):
             assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+        # Bis Paket AE: nur der oberste Prozess, und der Absturz eine Frage für später
+        for alt_ in ("(`Popen.terminate()`: unter Linux und macOS SIGTERM, nach 15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit TerminateProcess, ohne Frist)",
+                     "ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden)"):
+            assert alt_ not in text_, f"Die Doku nennt noch «{alt_[:80]}»"
     # Bis zur Prüfung des Nachtrags 3 nannte die Doku nur die Signale, ohne Plattform
     assert "Claude Code mit SIGTERM beendet (nach 15 Sekunden ohne Ende mit SIGKILL)" not in readme \
         and "den Prozess von Claude Code mit SIGTERM, nach 15 Sekunden ohne Ende mit SIGKILL" not in doku
     assert "`tools/dienste.py aus` oder SIGTERM an den Server" not in readme and "`tools/dienste.py aus` oder SIGTERM an den Server" not in doku
     kopf_ = " ".join(quelltext[:quelltext.index('"""\nfrom __future__')].split())
-    assert ("Anhalten beendet den Prozess mit Popen.terminate(). Unter Linux und macOS ist das SIGTERM (Claude Code bricht den laufenden Schritt ab "
-            "und beendet laufende Befehle), nach 15 Sekunden ohne Ende SIGKILL. Unter Windows ist terminate() wie kill() TerminateProcess: Der Prozess "
-            "endet sofort, ohne Frist") in kopf_, "Kopf von tools/ui/sitzung.py"
-    assert "Anhalten beendet den Prozess (SIGTERM:" not in kopf_
+    # Entscheid 14 ist beantwortet, aber nicht ohne Grenzen (Nachbesserung vom 02.12.2026): Bis dahin hiess es ohne Einschränkung, nach einem
+    # Absturz laufe keine Ermittlung mehr weiter, und keine Doku nannte das Fenster zwischen dem Start von Claude Code und dem der Wache
+    for stueck in ("Anhalten beendet den ganzen Prozessbaum von Claude Code: Claude Code selbst, seine MCP-Server (etwa das Gateway) und die Befehle, "
+                   "die es gestartet hat", "Anhalten schickt zuerst SIGTERM an Claude Code allein (es bricht den laufenden Schritt ab und schliesst seine "
+                   "MCP-Server) und wartet bis zu 15 Sekunden, dann SIGTERM an die ganze Gruppe, nach bis zu 3 Sekunden SIGKILL an die Gruppe. Unter "
+                   "Windows taskkill /T /F, sofort und ohne Frist", "Damit ist Entscheid 14 von Paket AA beantwortet: Nach einem Absturz der Oberfläche "
+                   "beendet die Prozesswache die Ermittlung.", "Grenzen: Zwischen dem Start von Claude Code und dem der Wache liegen einige "
+                   "Millisekunden", "endet die Oberfläche genau dann, gibt es keine Wache", "Lässt sich die Wache nicht starten, meldet sie sich nicht "
+                   "bereit oder übernimmt sie nicht, sagt es das Fehlerprotokoll. Dann läuft eine Ermittlung nach einem Absturz weiter, bis jemand "
+                   "Claude Code von Hand beendet", "endet die Oberfläche schon vorher, übernimmt sie trotzdem"):
+        assert stueck in kopf_, f"Kopf von tools/ui/sitzung.py: «{stueck[:80]}» fehlt"
+    wache_kopf_ = " ".join(wache_[:wache_.index('"""\nfrom __future__')].split())
+    for stueck in ("Grenzen: Zwischen dem Start von Claude Code und dem Start der Wache vergehen einige Millisekunden", "Endet die Oberfläche "
+                   "genau dann, gibt es keine Wache, und nichts steht im Fehlerprotokoll", "Auch wenn die Oberfläche endet, bevor die Wache zum ersten "
+                   "Mal hinsieht"):
+        assert stueck in wache_kopf_, f"Kopf von tools/ui/prozesswache.py: «{stueck[:80]}» fehlt"
+    for text_ in (readme, doku):
+        for stueck in ("Zwischen dem Start von Claude Code und dem der Wache liegen einige Millisekunden", "gibt es keine Wache, und das "
+                       "Fehlerprotokoll sagt nichts", "meldet sie sich nicht bereit oder übernimmt sie nicht", "So übernimmt sie auch, wenn die "
+                       "Oberfläche schon endet, bevor die Wache zum ersten Mal hinsieht" if text_ is readme else "Damit übernimmt sie auch, wenn "
+                       "die Oberfläche schon endet, bevor die Wache zum ersten Mal hinsieht", "dort auch ihre Grenzen"):
+            assert stueck in text_, f"Die Doku nennt «{stueck[:80]}» nicht"
+    zeile = next(z for z in readme_roh.splitlines() if z.startswith("| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt)"))
+    for stueck in ("auch wenn die Oberfläche gleich nach dem Start abstürzte", "«… meldete sich nicht bereit»", "«… nicht übernommen» (sie war nicht "
+                   "sicher, welcher Prozess Claude Code ist", "in den wenigen Millisekunden zwischen dem Start von Claude Code und dem der Wache"):
+        assert stueck in zeile, f"Störungstabelle: «{stueck[:80]}» fehlt"
+    for name, text_ in (("README", readme), ("docs/OBERFLAECHE.md", doku), ("tools/ui/sitzung.py", " ".join(quelltext.split())),
+                        ("tools/ui/prozesswache.py", " ".join(wache_.split()))):
+        assert "läuft keine Ermittlung mehr weiter" not in text_, f"{name}: die Zusage ohne Grenzen steht noch da"
+    assert "Anhalten beendet den Prozess (SIGTERM:" not in kopf_ and "Anhalten beendet den Prozess mit Popen.terminate()" not in kopf_
     assert "hält die Sitzung sofort an, wie bisher" not in readme and "Endet der Server der Oberfläche geordnet" not in doku
     # Lauf 3 (01.12.2026, Frist von 6 Stunden): Der rapportfuehrer im Hintergrund meldete sich etwa zwölf Minuten nach dem Ende des Zugs der Führung
     # fertig und wurde nie gestoppt
     for text_ in (readme, doku):
         assert "etwa zwölf Minuten nach dem Ende des Zugs der Führung" in text_ and "viermal mit `SendMessage` fort" in text_
+
+
+# --------------------------------------------------------------------------- Prozessbaum der Ermittlung (Paket AE, tools/ui/prozesswache.py)
+
+# Das Kennzeichen eines Prozesses unter Windows: wann er erstellt wurde (GetProcessTimes), über einen Griff, ohne Griff der eigene Prozess.
+# Vergibt Windows eine Nummer neu, hat der neue Prozess ein anderes. Unter Linux und macOS ist es prozesswache.startzeit. Dieselbe Quelle
+# gilt im Test (Prozessblick) und in den gespielten Prozessen, die ihr Kennzeichen selbst melden
+BAUM_KENNUNG = r'''
+def windows_kennung(griff=None):
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.GetProcessTimes.restype = wintypes.BOOL
+    zeiten = [wintypes.FILETIME() for _ in range(4)]
+    if not kernel.GetProcessTimes(kernel.GetCurrentProcess() if griff is None else griff, *[ctypes.byref(z) for z in zeiten]):
+        return ""
+    return str((zeiten[0].dwHighDateTime << 32) | zeiten[0].dwLowDateTime)
+'''
+_baum_namen: dict = {}
+exec(BAUM_KENNUNG, _baum_namen)
+windows_kennung = _baum_namen["windows_kennung"]
+BAUM_CLAUDE = r'''
+"""Spielt Claude Code für die Tests zum Prozessbaum (Paket AE): startet einen Enkelprozess, der lange schläft und seine Nummer in eine
+Datei schreibt, und schreibt danach die eigene, je mit dem Kennzeichen des Prozesses (wann er startete). Beide enden von selbst, sobald
+die Datei «leben» im Ordner fehlt, spätestens nach 300 Sekunden: So räumt ein Test auf, ohne ein Signal zu schicken. Mit «--enkel» als
+erstem Argument spielt die Datei den Enkel."""
+import json, os, signal, subprocess, sys, time
+# KENNUNG
+
+
+def kennung():
+    if os.name == "nt":
+        return windows_kennung()
+    sys.path.insert(0, os.environ["OSINT_BAUM_PROJEKT"])
+    from tools.ui import prozesswache
+    return prozesswache.startzeit(os.getpid())
+
+
+def melden(ordner, name, **werte):
+    neu = os.path.join(ordner, name + ".neu")
+    with open(neu, "w") as f:
+        json.dump({**werte, "kennung": kennung()}, f)
+    os.replace(neu, os.path.join(ordner, name + ".json"))
+
+
+def warten(ordner):
+    ende = time.time() + 300
+    while os.path.exists(os.path.join(ordner, "leben")) and time.time() < ende:
+        time.sleep(0.1)
+
+
+if sys.argv[1:2] == ["--enkel"]:
+    ordner, zaeh = sys.argv[2], sys.argv[3] == "1"
+    if zaeh and os.name != "nt":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    melden(ordner, "enkel", enkel=os.getpid())
+    warten(ordner)
+    sys.exit(0)
+ordner = os.environ["OSINT_BAUM_ORDNER"]
+zaeh = os.environ.get("OSINT_BAUM_ZAEH") == "1"      # SIGTERM übergehen wie ein Programm, das nicht enden will (Linux und macOS)
+kurz = os.environ.get("OSINT_BAUM_KURZ") == "1"      # nach dem Start des Enkels von selbst enden
+if zaeh and os.name != "nt":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+enkel = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--enkel", ordner, "1" if zaeh else "0"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+ende = time.time() + 60
+while not os.path.exists(os.path.join(ordner, "enkel.json")) and time.time() < ende:
+    time.sleep(0.02)
+melden(ordner, "claude", claude=os.getpid())
+if not kurz:
+    warten(ordner)
+'''.replace("# KENNUNG\n", BAUM_KENNUNG)
+BAUM_OBERFLAECHE = r'''
+"""Spielt die Oberfläche für die Tests «Prozessbaum, Absturz …»: startet über die echte Sitzung (tools/ui/sitzung.py) das gespielte Claude
+Code samt Prozesswache und wartet, bis der Test sie hart beendet. Sobald Claude Code und die Wache gestartet sind, schreibt ein Faden ihre
+Nummern samt Kennzeichen in «start.json» (auch während die Sitzung noch auf die Meldung «bereit» der Wache wartet), nach dem Start
+schreibt sie «oberflaeche.json» mit dem Stand der Wache. Art (letztes Argument): «1» mit Wache; «0» ohne Wache (Gegenprobe); «frueh»: Unter
+Linux und macOS startet das Python der Wache erst, wenn die Datei «abgestuerzt» da ist, sie sieht also erst nach dem Absturz zum ersten
+Mal hin (unter Windows wie «1»); «frueh-ohne-start»: ebenso, aber ohne den Startzeitpunkt von Claude Code (Gegenprobe)."""
+import json, os, sys, threading, time
+from pathlib import Path
+# KENNUNG
+projekt, ordner, ablage, art = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+sys.path.insert(0, projekt)
+from tools.ui import bedienung, prozesswache, sitzung
+startzeit = prozesswache.startzeit
+
+
+def kennung(p=None):
+    if os.name == "nt":
+        return windows_kennung(None if p is None else int(p._handle))
+    return startzeit(os.getpid() if p is None else p.pid)
+
+
+def schreiben(name, werte):
+    neu = ordner / (name + ".neu")
+    neu.write_text(json.dumps(werte), encoding="utf-8")
+    os.replace(neu, ordner / (name + ".json"))
+
+
+if art == "0":
+    prozesswache.starten = lambda *a, **k: None       # die Gegenprobe: ohne Wache
+if art.startswith("frueh") and os.name != "nt":
+    spaet = ordner / "wache_spaet.sh"
+    spaet.write_text(f'#!/bin/sh\nwhile [ ! -e "{ordner / "abgestuerzt"}" ]; do sleep 0.05; done\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    spaet.chmod(0o755)
+    bedienung.python = lambda: str(spaet)
+if art == "frueh-ohne-start":
+    prozesswache.startzeit = lambda pid: ""           # die Gegenprobe: Die Oberfläche gibt der Wache keinen Startzeitpunkt mit
+b = bedienung.Bedienung(ablage)
+s = sitzung.Sitzung(b, "BAUM-0001", 0)
+
+
+def melden():
+    ende = time.time() + 120
+    while time.time() < ende:
+        wachen = list(prozesswache.LAUFENDE)
+        if s.prozess is not None and (wachen or art == "0"):
+            w = wachen[0] if wachen else None
+            schreiben("start", {"oberflaeche": os.getpid(), "eltern": os.getppid(), "kennung_oberflaeche": kennung(), "wurzel": s.prozess.pid,
+                                "kennung_wurzel": kennung(s.prozess), "wache": w.pid if w else 0, "kennung_wache": kennung(w) if w else ""})
+            return
+        time.sleep(0.01)
+
+
+threading.Thread(target=melden, daemon=True).start()
+s.starten("Probe")
+schreiben("oberflaeche", {"bereit": bool(getattr(s.wache, "bereit", False))})
+ende = time.time() + 300
+while (ordner / "leben").exists() and time.time() < ende:
+    time.sleep(0.1)
+'''.replace("# KENNUNG\n", BAUM_KENNUNG)
+
+
+class Prozessblick:
+    """Ob Prozesse noch laufen, ohne einen zu beenden und ohne os.kill. Linux: /proc (ein Zombie läuft nicht mehr). macOS: ps. Windows:
+    ein Griff je Prozess; solange er offen ist, vergibt Windows die Nummer nicht neu. Damit der Blick nie einen fremden Prozess hält, dessen
+    Nummer das System neu vergeben hat, hält er einen Prozess nur mit seinem Kennzeichen (windows_kennung, prozesswache.startzeit), wie ihn
+    der Prozess selbst oder sein Elternprozess gemeldet hat: Passt es nicht, gehört die Nummer einem anderen, der Blick hält ihn nicht und
+    zählt ihn als beendet. Ohne Kennzeichen nur Prozesse, deren Popen der Test oder die Sitzung in seinem Prozess hält: Unter Windows
+    hält Popen einen Griff, die Nummer gehört also sicher noch ihm. Nur was der Blick hält, beendet aufraeumen (unter Windows)."""
+
+    def __init__(self) -> None:
+        self.bekannt: set[int] = set()
+        self.griffe: dict[int, int] = {}
+        self.kennungen: dict[int, str] = {}
+        self.fremd: set[int] = set()
+
+    def halten(self, pid: int, kennung: str | None = None) -> None:
+        if not pid:
+            return
+        self.bekannt.add(pid)
+        if kennung is not None:
+            self.kennungen[pid] = str(kennung)
+        if WINDOWS and pid not in self.griffe and pid not in self.fremd:
+            import _winapi
+            try:
+                griff = _winapi.OpenProcess(0x00100000 | 0x00001000 | 0x00000001, False, pid)    # SYNCHRONIZE, Abfrage, TERMINATE
+            except OSError:
+                return          # schon beendet: Dann gibt es nichts zu halten
+            if kennung is not None and windows_kennung(griff) != str(kennung):
+                _winapi.CloseHandle(griff)      # die Nummer gehört inzwischen einem anderen Prozess: nicht halten, nie beenden
+                self.fremd.add(pid)
+                return
+            self.griffe[pid] = griff
+
+    def lebt(self, pid: int) -> bool:
+        if not pid:
+            return False
+        if WINDOWS:
+            import _winapi
+            return pid in self.griffe and _winapi.WaitForSingleObject(self.griffe[pid], 0) == 0x102      # WAIT_TIMEOUT: läuft noch
+        if pid in self.kennungen and ui_prozesswache.startzeit(pid) != self.kennungen[pid]:
+            return False        # zu Ende, und die Nummer gehört vielleicht schon einem anderen
+        if Path("/proc/self/stat").is_file():
+            try:
+                roh = Path(f"/proc/{pid}/stat").read_bytes()
+            except OSError:
+                return False
+            return roh[roh.rfind(b")") + 2:][:1] not in (b"Z", b"X", b"x")
+        zustand = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30).stdout.strip()
+        return bool(zustand) and not zustand.startswith("Z")
+
+    def warten(self, pids: list[int], sekunden: float) -> list[int]:
+        """Wartet, bis keiner der Prozesse mehr läuft, höchstens `sekunden`. Gibt zurück, welche noch laufen."""
+        ende = time.monotonic() + sekunden
+        while True:
+            rest = [p for p in pids if self.lebt(p)]
+            if not rest or time.monotonic() >= ende:
+                return rest
+            time.sleep(0.1)
+
+    def aufraeumen(self) -> None:
+        """Unter Windows: was noch läuft, über den eigenen Griff beenden (sicher derselbe Prozess), dann die Griffe schliessen."""
+        if WINDOWS:
+            import _winapi
+            for griff in self.griffe.values():
+                with contextlib.suppress(OSError):
+                    if _winapi.WaitForSingleObject(griff, 0) == 0x102:
+                        _winapi.TerminateProcess(griff, 1)
+                with contextlib.suppress(OSError):
+                    _winapi.CloseHandle(griff)
+        self.griffe.clear()
+
+
+def baum_vorbereiten() -> dict:
+    """Ein Ordner ausserhalb des Projekts mit dem Programm, das Claude Code spielt, und der Datei «leben». Unter Windows ist das Programm eine
+    .cmd-Datei, die Python startet, so wie claude.cmd node startet: Die Oberfläche startet sie über cmd /c (sitzung.programm)."""
+    ordner = Path(tempfile.mkdtemp(prefix="osint-baum-"))
+    (ordner / "leben").write_text("", encoding="utf-8")
+    skript = ordner / "claude_spiel.py"
+    skript.write_text(BAUM_CLAUDE, encoding="utf-8")
+    if WINDOWS:
+        # Das Python des Systems, nicht der Starter der Python-Umgebung: So ist der Baum genau cmd.exe, Claude Code und Enkel
+        python = getattr(sys, "_base_executable", None) or sys.executable
+        (ordner / "claude.cmd").write_text(f'@"{python}" "{skript}" %*\r\n', encoding="utf-8")
+        programm = str(ordner / "claude.cmd")
+    else:
+        programm = json.dumps([sys.executable, str(skript)])
+    return {"ordner": ordner, "programm": programm}
+
+
+def baum_lesen(ordner: Path, name: str, sekunden: float = 90, prozess: subprocess.Popen | None = None, fehler: Path | None = None) -> dict:
+    """Wartet auf eine der Dateien, in die die gespielten Prozesse ihre Nummern schreiben."""
+    ende = time.monotonic() + sekunden
+    while time.monotonic() < ende:
+        with contextlib.suppress(OSError, ValueError):
+            return json.loads((ordner / name).read_text(encoding="utf-8"))
+        if prozess is not None and prozess.poll() is not None:
+            break
+        time.sleep(0.05)
+    meldung = fehler.read_text(encoding="utf-8", errors="replace")[-3000:] if fehler is not None and fehler.is_file() else ""
+    raise AssertionError(f"{name} erschien nicht" + (f". Meldung: {meldung}" if meldung else ""))
+
+
+def baum_nummern(ordner: Path, blick: Prozessblick, **mehr) -> tuple[int, int]:
+    """Die Nummern des gespielten Claude Code und seines Enkels. Der Blick hält sie mit dem Kennzeichen, das sie selbst gemeldet haben."""
+    claude, enkel = baum_lesen(ordner, "claude.json", **mehr), baum_lesen(ordner, "enkel.json", **mehr)
+    blick.halten(int(claude["claude"]), claude["kennung"])
+    blick.halten(int(enkel["enkel"]), enkel["kennung"])
+    return int(claude["claude"]), int(enkel["enkel"])
+
+
+def baum_neu(ordner: Path) -> None:
+    for name in ("claude.json", "enkel.json", "oberflaeche.json", "start.json", "abgestuerzt"):
+        with contextlib.suppress(OSError):
+            (ordner / name).unlink()
+
+
+def baum_schluss(ordner: Path, blick: Prozessblick, gruppen: list[int]) -> None:
+    """Aufräumen in jedem Fall. Die Datei «leben» verschwindet, die gespielten Prozesse enden von selbst. Was danach noch läuft: unter
+    Windows über den eigenen Griff beendet (nur, was der Blick mit passendem Kennzeichen hält), unter Linux und macOS über die eigene
+    Gruppe eines gespielten Claude Code, nur solange darin ein Prozess lebt, den der Blick kennt. Ein fremder Prozess wird so nie getroffen."""
+    for leben in [ordner / "leben", *ordner.glob("*/leben")]:
+        with contextlib.suppress(OSError):
+            leben.unlink()
+    rest = blick.warten(sorted(blick.bekannt), 10)
+    if rest and not WINDOWS:
+        for gruppe in gruppen:
+            mitglieder = []
+            for pid in rest:
+                with contextlib.suppress(OSError):
+                    if blick.lebt(pid) and os.getpgid(pid) == gruppe:
+                        mitglieder.append(pid)
+            if mitglieder:
+                ui_prozesswache.gruppe_beenden(gruppe, 1)
+    blick.aufraeumen()
+    shutil.rmtree(ordner, ignore_errors=True)
+
+
+def baum_umgebung(**werte: str) -> dict:
+    """Setzt die Variablen für das gespielte Claude Code und gibt zurück, wie sie vorher waren (für baum_umgebung_zurueck)."""
+    alt = {k: os.environ.get(k) for k in ("OSINT_CLAUDE", "OSINT_BAUM_ORDNER", "OSINT_BAUM_ZAEH", "OSINT_BAUM_KURZ", "OSINT_BAUM_PROJEKT")}
+    for k in alt:
+        os.environ.pop(k, None)
+    os.environ.update({"OSINT_BAUM_PROJEKT": str(PROJEKT), **werte})
+    return alt
+
+
+def baum_umgebung_zurueck(alt: dict) -> None:
+    for k, w in alt.items():
+        if w is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = w
+
+
+@test("Prozessbaum, Anhalten (Paket AE): Anhalten beendet Claude Code samt dem Enkelprozess, den es gestartet hat, auf jedem System, unter "
+      "Windows auch, wenn Claude Code eine .cmd-Datei ist. Unter Linux und macOS führt Claude Code dafür seine eigene Prozessgruppe. Ein Baum, "
+      "der SIGTERM übergeht, endet nach der Frist mit SIGKILL an seine Gruppe. Gegenprobe: Das Anhalten bis Paket AE (Popen.terminate, ohne "
+      "eigene Gruppe) liess den Enkel leben")
+def _():
+    u = baum_vorbereiten()
+    ordner, blick, gruppen = u["ordner"], Prozessblick(), []
+    alt = baum_umgebung(OSINT_CLAUDE=u["programm"], OSINT_BAUM_ORDNER=str(ordner))
+    try:
+        # ---- 1. Über die echte Sitzung, wie «Anhalten» in der Oberfläche
+        s = ui_sitzung.Sitzung(ui_bedienung.Bedienung(ordner / "ablage"), "BAUM-0001", 0)
+        s.starten("Probe")
+        gruppen.append(s.prozess.pid)
+        claude, enkel = baum_nummern(ordner, blick)
+        assert s.wache is not None, "mit jedem Lauf startet die Prozesswache"
+        wache = s.wache.pid
+        blick.halten(s.prozess.pid)
+        blick.halten(wache)
+        assert blick.warten([s.prozess.pid, claude, enkel, wache], 0) == [s.prozess.pid, claude, enkel, wache], "vor dem Anhalten laufen Claude Code, Enkel und Wache"
+        if not WINDOWS:
+            assert os.getpgid(claude) == claude == s.prozess.pid != os.getpgrp(), "Claude Code führt seine eigene Gruppe"
+            assert os.getpgid(enkel) == claude, "der Enkel ist in der Gruppe von Claude Code"
+            assert os.getpgid(wache) == wache != os.getpgrp(), "die Wache läuft losgelöst, in ihrer eigenen Gruppe"
+            if sys.platform.startswith("linux"):
+                assert os.getsid(claude) == claude and os.getsid(wache) == wache != os.getsid(0), "beide als eigene Sitzung, ohne Terminal"
+        beginn = time.monotonic()
+        s.anhalten()
+        dauer = time.monotonic() - beginn
+        rest = blick.warten([s.prozess.pid, claude, enkel], 0)
+        assert s.prozess.poll() is not None and rest == [], f"nach dem Anhalten läuft noch: {rest} (Claude Code {s.prozess.pid}/{claude}, Enkel {enkel})"
+        assert dauer < ui_prozesswache.FRIST, f"wer SIGTERM befolgt, wartet nicht die ganze Frist ({dauer:.1f} Sekunden)"
+        assert blick.warten([wache], 15) == [], "mit dem Lauf endet auch seine Wache"
+        assert s.wache.wait(timeout=15) == 0, f"die Wache endet geordnet (Rückgabewert {s.wache.returncode})"
+        s.leser.join(timeout=20)
+        assert s.status == "angehalten" and "Ermittlung angehalten." in [z["text"] for z in s.verlauf], (s.status, s.verlauf[-3:])
+        # ---- 2. Ein Baum, der SIGTERM übergeht: Nach der Frist kommt SIGKILL an die Gruppe (hier mit Fristen von einer Sekunde)
+        baum_neu(ordner)
+        os.environ["OSINT_BAUM_ZAEH"] = "1"
+        p = subprocess.Popen(ui_sitzung.programm() + ["-p", "Probe"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             **ui_prozesswache.eigene_gruppe())
+        gruppen.append(p.pid)
+        blick.halten(p.pid)
+        claude, enkel = baum_nummern(ordner, blick)
+        schritte = ui_prozesswache.beenden(p, frist=1, gruppe_frist=1)
+        rest = blick.warten([p.pid, claude, enkel], 0)
+        assert p.poll() is not None and rest == [], (schritte, rest)
+        if WINDOWS:
+            assert schritte and schritte[0].startswith("taskkill /T /F"), schritte
+        else:
+            assert schritte == ["SIGTERM an Claude Code", "nach 1 Sekunde noch nicht beendet", "SIGTERM an die Prozessgruppe",
+                                "nach 1 Sekunde SIGKILL an die Prozessgruppe"], schritte
+        os.environ.pop("OSINT_BAUM_ZAEH")
+        # ---- 3. Gegenprobe: wie bis Paket AE, ohne eigene Gruppe, Popen.terminate() und nach 15 Sekunden kill(). Der Enkel lebt weiter
+        baum_neu(ordner)
+        p = subprocess.Popen(ui_sitzung.programm() + ["-p", "Probe"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        blick.halten(p.pid)
+        claude, enkel = baum_nummern(ordner, blick)
+        p.terminate()
+        try:
+            p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(timeout=10)
+        time.sleep(1)
+        assert blick.lebt(enkel), "Gegenprobe: Das Anhalten bis Paket AE liess den Enkel leben"
+        assert blick.lebt(claude) == WINDOWS, "unter Windows traf Popen.terminate() nur cmd.exe, das gespielte Claude Code lebte weiter"
+    finally:
+        baum_schluss(ordner, blick, gruppen)
+        baum_umgebung_zurueck(alt)
+
+
+def baum_absturz(art: str, ordner: Path, blick: Prozessblick, gruppen: list[int], helfer: list) -> dict:
+    """Startet die gespielte Oberfläche (BAUM_OBERFLAECHE) in der genannten Art, wartet, bis Claude Code, Enkel und Wache laufen (bei «1»
+    auch, bis die Wache «bereit» meldete), und beendet sie dann hart: SIGKILL, unter Windows TerminateProcess über den Griff von Popen.
+    Bei «frueh…» legt sie danach die Datei «abgestuerzt» an: Erst dann startet das Python der Wache (Linux, macOS). Gibt die Nummern zurück."""
+    import signal
+    baum_neu(ordner)
+    spiel = ordner / "oberflaeche_spiel.py"
+    spiel.write_text(BAUM_OBERFLAECHE, encoding="utf-8")
+    umgebung = {**{k: v for k, v in os.environ.items() if k not in ("OSINT_BAUM_ZAEH", "OSINT_BAUM_KURZ")},
+                "OSINT_CLAUDE": baum_programm(ordner), "OSINT_BAUM_ORDNER": str(ordner), "OSINT_BAUM_PROJEKT": str(PROJEKT)}
+    ablage = ordner / f"ablage-{art}"
+    fehler = ordner / f"spiel-{art}.txt"
+    with open(fehler, "wb") as fehlerkanal:
+        h = subprocess.Popen([sys.executable, "-X", "utf8", str(spiel), str(PROJEKT), str(ordner), str(ablage), art],
+                             env=umgebung, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=fehlerkanal)
+    helfer.append(h)
+    blick.halten(h.pid)             # der eigene Kindprozess: Popen hält ihn
+    start = baum_lesen(ordner, "start.json", 120, h, fehler)
+    oberflaeche, wurzel, wache = int(start["oberflaeche"]), int(start["wurzel"]), int(start["wache"])
+    # Unter Windows ist das Python einer venv ein Starter (Scripts\python.exe): Er startet das eigentliche Python als Kind. Die gespielte
+    # Oberfläche ist dann dieses Kind, und os.getpid() nennt seine Nummer, nicht die von Popen. Der Absturz muss das eigentliche Python
+    # treffen; den Starter zu beenden liesse es weiterlaufen. In der CI unter Windows (PR 41) scheiterte der Test daran: «(9544, 9076)».
+    # Das Kind wird mit seinem Kennzeichen gehalten, und sein Elternprozess muss der Starter sein, den der Test hält
+    if oberflaeche != h.pid:
+        assert WINDOWS and int(start.get("eltern") or 0) == h.pid, ("die gespielte Oberfläche ist weder Popen noch dessen Kind",
+                                                                    oberflaeche, h.pid, start.get("eltern"))
+        blick.halten(oberflaeche, start["kennung_oberflaeche"])
+        assert blick.lebt(oberflaeche), ("das eigentliche Python der gespielten Oberfläche lässt sich nicht halten", oberflaeche)
+    blick.halten(wurzel, start["kennung_wurzel"])
+    if wache:
+        blick.halten(wache, start["kennung_wache"])
+    gruppen.append(wurzel)
+    claude, enkel = baum_nummern(ordner, blick, prozess=h, fehler=fehler)
+    bereit = None
+    if art in ("1", "0"):
+        bereit = bool(baum_lesen(ordner, "oberflaeche.json", 120, h, fehler)["bereit"])
+    assert blick.warten([oberflaeche, wurzel, claude, enkel], 0) == [oberflaeche, wurzel, claude, enkel], "vor dem Absturz läuft alles"
+    # Der Absturz: SIGKILL an den Prozess der Oberfläche, unter Windows TerminateProcess. Sie räumt nichts mehr auf
+    if WINDOWS:
+        if oberflaeche != h.pid:    # zuerst das eigentliche Python, über den Griff des Blicks (sicher derselbe Prozess)
+            import _winapi
+            _winapi.TerminateProcess(blick.griffe[oberflaeche], 1)
+        h.kill()                    # Popen.kill ist unter Windows TerminateProcess
+    else:
+        h.send_signal(signal.SIGKILL)
+    h.wait(timeout=30)
+    (ordner / "abgestuerzt").write_text("", encoding="utf-8")
+    assert blick.warten([oberflaeche], 10) == [], "die gespielte Oberfläche ist beendet"
+    return {"oberflaeche": oberflaeche, "wurzel": wurzel, "wache": wache, "claude": claude, "enkel": enkel, "bereit": bereit, "ablage": ablage}
+
+
+def baum_eintraege(ablage: Path) -> list[dict]:
+    datei = ablage / "fehlerprotokoll.jsonl"
+    return [json.loads(z) for z in lesen(datei).splitlines() if z.strip()] if datei.is_file() else []
+
+
+def baum_programm(ordner: Path) -> str:
+    return str(ordner / "claude.cmd") if WINDOWS else json.dumps([sys.executable, str(ordner / "claude_spiel.py")])
+
+
+@test("Prozessbaum, Absturz der Oberfläche (Paket AE): Endet der Prozess der Oberfläche hart (SIGKILL, unter Windows TerminateProcess), beendet "
+      "die Prozesswache innert 20 Sekunden Claude Code samt Enkel und endet selbst; was sie tat, steht im Fehlerprotokoll der Oberfläche. "
+      "Die Oberfläche wartet beim Start, bis die Wache «bereit» meldet. Gegenprobe: Ohne Wache überlebt der Baum den Absturz")
+def _():
+    u = baum_vorbereiten()
+    ordner, blick, gruppen, helfer = u["ordner"], Prozessblick(), [], []
+    try:
+        for mit_wache in (True, False):
+            n = baum_absturz("1" if mit_wache else "0", ordner, blick, gruppen, helfer)
+            wurzel, claude, enkel, wache = n["wurzel"], n["claude"], n["enkel"], n["wache"]
+            if mit_wache:
+                assert wache > 0 and n["bereit"] is True, f"die Sitzung startete erst weiter, als die Wache «bereit» meldete: {n}"
+                rest = blick.warten([wurzel, claude, enkel, wache], 20)
+                assert rest == [], f"20 Sekunden nach dem Absturz läuft noch: {rest} (Claude Code {wurzel}/{claude}, Enkel {enkel}, Wache {wache})"
+                eintraege = baum_eintraege(n["ablage"])
+                treffer = [e for e in eintraege if "Die Prozesswache hat Claude Code samt seinen Prozessen beendet" in e["meldung"]]
+                assert len(treffer) == 1 and (treffer[0]["bereich"], treffer[0]["stufe"], treffer[0]["fall"]) == ("Ermittlung", "fehler", "BAUM-0001"), eintraege
+                assert treffer[0]["meldung"].startswith("Die Oberfläche endete, ohne die Ermittlung anzuhalten"), treffer[0]["meldung"]
+                assert ("taskkill /T /F" if WINDOWS else "SIGTERM an Claude Code") in treffer[0]["einzelheiten"] \
+                    and f"Prozess {wurzel}" in treffer[0]["einzelheiten"], treffer[0]
+            else:
+                assert wache == 0 and n["bereit"] is False, n
+                time.sleep(5)
+                assert blick.lebt(claude) and blick.lebt(enkel), "Gegenprobe: Ohne Wache überlebt der Baum den Absturz der Oberfläche"
+                assert "Prozesswache" not in json.dumps(baum_eintraege(n["ablage"]), ensure_ascii=False), baum_eintraege(n["ablage"])
+    finally:
+        baum_schluss(ordner, blick, gruppen)
+        for h in helfer:
+            if h.poll() is None:        # der eigene Kindprozess: sicher derselbe
+                h.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    h.wait(timeout=10)
+
+
+@test("Prozessbaum, Absturz gleich nach dem Start (Paket AE, Nachbesserung): Endet die Oberfläche, bevor die Prozesswache zum ersten Mal "
+      "nachsieht, übernimmt sie trotzdem: unter Linux und macOS über die geschlossene Leitung und den Startzeitpunkt von Claude Code, unter "
+      "Windows über die vererbten Griffe. Innert 20 Sekunden leben Claude Code, Enkel und Wache nicht mehr, und das Fehlerprotokoll sagt es. "
+      "Gegenprobe (Linux, macOS): Ohne Startzeitpunkt übernimmt die Wache nicht, sagt es, und der Baum überlebt")
+def _():
+    u = baum_vorbereiten()
+    ordner, blick, gruppen, helfer = u["ordner"], Prozessblick(), [], []
+    try:
+        # Unter Linux und macOS startet das Python der Wache erst nach dem Absturz (die Datei «abgestuerzt»): Sie sieht sicher erst danach
+        # hin. Unter Windows wird die Oberfläche beendet, sobald Wache und Claude Code laufen, ob die Wache schon hinsah oder nicht
+        n = baum_absturz("frueh", ordner, blick, gruppen, helfer)
+        wurzel, claude, enkel, wache = n["wurzel"], n["claude"], n["enkel"], n["wache"]
+        assert wache > 0, n
+        rest = blick.warten([wurzel, claude, enkel, wache], 20)
+        assert rest == [], f"20 Sekunden nach dem Absturz läuft noch: {rest} (Claude Code {wurzel}/{claude}, Enkel {enkel}, Wache {wache}): " \
+                           f"{baum_eintraege(n['ablage'])}"
+        eintraege = baum_eintraege(n["ablage"])
+        treffer = [e for e in eintraege if "Die Prozesswache hat Claude Code samt seinen Prozessen beendet" in e["meldung"]]
+        assert len(treffer) == 1 and (treffer[0]["stufe"], treffer[0]["fall"]) == ("fehler", "BAUM-0001"), eintraege
+        if not WINDOWS:
+            assert treffer[0]["meldung"].startswith("Die Oberfläche endete gleich nach dem Start der Ermittlung, bevor die Prozesswache zum "
+                                                    "ersten Mal nachsah"), treffer[0]["meldung"]
+            assert "SIGTERM an Claude Code" in treffer[0]["einzelheiten"] and f"Prozess {wurzel}" in treffer[0]["einzelheiten"], treffer[0]
+        assert not [e for e in eintraege if "nicht übernommen" in e["meldung"]], eintraege
+        if not WINDOWS:
+            # Gegenprobe: Ohne den Startzeitpunkt kann die Wache nicht sicher sein, welcher Prozess Claude Code ist. Sie beendet nichts
+            ordner2 = ordner / "ohne-start"
+            ordner2.mkdir()
+            (ordner2 / "leben").write_text("", encoding="utf-8")
+            shutil.copy2(ordner / "claude_spiel.py", ordner2 / "claude_spiel.py")
+            n = baum_absturz("frueh-ohne-start", ordner2, blick, gruppen, helfer)
+            assert blick.warten([n["wache"]], 20) == [], "die Wache endet, ohne zu übernehmen"
+            assert blick.lebt(n["claude"]) and blick.lebt(n["enkel"]), "Gegenprobe: Ohne Startzeitpunkt überlebt der Baum den Absturz"
+            eintraege = [e for e in baum_eintraege(n["ablage"]) if "Prozesswache" in e["meldung"]]
+            assert len(eintraege) == 1 and "nicht übernommen" in eintraege[0]["meldung"] and "ohne den Startzeitpunkt" in eintraege[0]["meldung"] \
+                and eintraege[0]["stufe"] == "hinweis", eintraege
+            with contextlib.suppress(OSError):
+                (ordner2 / "leben").unlink()
+    finally:
+        baum_schluss(ordner, blick, gruppen)
+        for h in helfer:
+            if h.poll() is None:        # der eigene Kindprozess: sicher derselbe
+                h.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    h.wait(timeout=10)
+
+
+@test("Prozessbaum, Ende von selbst (Paket AE): Endet Claude Code von selbst, während in seiner Gruppe noch ein Prozess lebt, beendet das Ende "
+      "des Laufs diesen Rest, unter Linux und macOS, und das Fehlerprotokoll sagt es. Die Prozesswache endet mit dem Lauf, auch unter Windows")
+def _():
+    u = baum_vorbereiten()
+    ordner, blick, gruppen = u["ordner"], Prozessblick(), []
+    alt = baum_umgebung(OSINT_CLAUDE=u["programm"], OSINT_BAUM_ORDNER=str(ordner), OSINT_BAUM_KURZ="1")
+    try:
+        b = ui_bedienung.Bedienung(ordner / "ablage")
+        s = ui_sitzung.Sitzung(b, "BAUM-0001", 0)
+        s.starten("Probe")
+        gruppen.append(s.prozess.pid)
+        assert s.wache is not None, "mit jedem Lauf startet die Prozesswache"
+        wache = s.wache.pid
+        blick.halten(s.prozess.pid)
+        blick.halten(wache)
+        claude, enkel = baum_nummern(ordner, blick)
+        assert s.prozess.wait(timeout=30) == 0
+        assert blick.warten([wache], 15) == [], "mit dem Lauf endet seine Wache"
+        assert s.wache.wait(timeout=15) == 0, f"die Wache endet geordnet (Rückgabewert {s.wache.returncode})"
+        if not WINDOWS:
+            assert blick.warten([enkel], 10) == [], "was in der Gruppe von Claude Code blieb, beendet das Ende des Laufs"
+            ende = time.monotonic() + 10
+            while time.monotonic() < ende and not any("in seiner Prozessgruppe lief aber noch etwas" in e["meldung"] for e in b.fehlerbuch.liste()):
+                time.sleep(0.1)
+            treffer = [e for e in b.fehlerbuch.liste() if "in seiner Prozessgruppe lief aber noch etwas" in e["meldung"]]
+            assert len(treffer) == 1 and (treffer[0]["fall"], treffer[0]["stufe"]) == ("BAUM-0001", "hinweis") \
+                and "SIGTERM an die Prozessgruppe" in treffer[0]["meldung"], b.fehlerbuch.liste()
+        s.leser.join(timeout=20)
+        assert s.status == "beendet", s.status
+    finally:
+        baum_schluss(ordner, blick, gruppen)
+        baum_umgebung_zurueck(alt)
+
+
+@test("Prozessbaum, Wege und Schranken (Paket AE): Anhalten, «Alles abschalten», das Ende der Oberfläche, tools/dienste.py aus und das fehlende "
+      "Gateway beenden Claude Code auf demselben Weg. Die Prozesswache braucht nur die Standardbibliothek, ruft unter Windows nie os.kill, "
+      "erbt keine Schlüssel, endet auf «ende» ohne etwas zu tun und beendet nichts, wenn sie nicht sicher ist, wen sie bewacht. Ein Zombie läuft nicht")
+def _():
+    import ast
+    wache_ = lesen(PROJEKT / "tools" / "ui" / "prozesswache.py")
+    baum = ast.parse(wache_)
+    # Nur Standardbibliothek; das Projekt selbst nur für das Fehlerprotokoll
+    module: set[str] = set()
+    for n in ast.walk(baum):
+        if isinstance(n, ast.Import):
+            module |= {a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            module.add((n.module or "").split(".")[0])
+    assert not {m for m in module if m not in sys.stdlib_module_names and m != "tools"}, module
+    # os.kill nur in der Wache unter Linux und macOS; unter Windows beendet os.kill(pid, 0) den Prozess
+    funktionen = {f.name: f for f in baum.body if isinstance(f, ast.FunctionDef)}
+    kill_in = {name for name, f in funktionen.items() for c in ast.walk(f)
+               if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "kill" and getattr(c.func.value, "id", "") == "os"}
+    assert kill_in == {"_posix"}, kill_in
+    windows_ = ast.get_source_segment(wache_, funktionen["_windows"])
+    assert "os.kill" not in windows_ and "killpg" not in windows_ and "WaitForSingleObject" in windows_ and "_griff_passt" in windows_
+    for name in ("lebt", "gruppe_lebt", "_an_gruppe", "gruppe_beenden"):
+        erste = funktionen[name].body[1]        # gleich nach dem Docstring: unter Windows nichts tun
+        assert isinstance(erste, ast.If) and ast.get_source_segment(wache_, erste.test).startswith("WINDOWS or ") \
+            and isinstance(erste.body[0], ast.Return), f"{name}: unter Windows nichts"
+    assert ui_prozesswache.eigene_gruppe() == ({} if WINDOWS else {"start_new_session": True})
+    # Die Wache startet losgelöst vom Terminal, unter Windows ohne Konsole und mit dem Python des Systems (sonst bekäme sie ein eigenes Fenster),
+    # mit vererbten Griffen nur für sie (handle_list), und nicht im Projektordner (unter Windows hielte sie ihn sonst fest)
+    starten_ = ast.get_source_segment(wache_, funktionen["starten"])
+    for stelle in ('(getattr(sys, "_base_executable", None) or sys.executable) if WINDOWS', '"creationflags": DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP',
+                   'lpAttributeList={"handle_list": list(griffe)}', '{"start_new_session": True}', "cwd=tempfile.gettempdir()", "close_fds=True",
+                   "stdin=subprocess.PIPE", "_winapi.CloseHandle(griff)"):
+        assert stelle in starten_, f"prozesswache.starten: «{stelle}» fehlt"
+    # Derselbe Weg überall: Claude Code startet in seiner Gruppe, Anhalten und das fehlende Gateway gehen über beenden, «Alles abschalten» und das
+    # Ende der Oberfläche über Sitzung.anhalten (Test «Aufträge im Hintergrund»), tools/dienste.py aus über die Bitte an die Oberfläche, und hart
+    # unter Windows mit /T (der Baum der Oberfläche enthält Claude Code), unter Linux und macOS mit SIGKILL an die Oberfläche: dann die Wache
+    sitz_ = lesen(PROJEKT / "tools" / "ui" / "sitzung.py")
+    start_ = sitz_[sitz_.index("    def starten(self, auftrag: str"):sitz_.index("    def _wache_starten(")]
+    stellen = [start_.index(s) for s in ("self.prozess = subprocess.Popen(befehl", "**prozesswache.eigene_gruppe())", "self.wache = wache = self._wache_starten(prozess)",
+                                         "target=self._ende_abwarten, args=(prozess, wache)")]
+    assert stellen == sorted(stellen), stellen
+    code_ = sitz_[sitz_.index('"""\nfrom __future__'):]        # ohne den Kopf, der Popen.terminate() als Grund nennt
+    assert "threading.Thread(target=prozesswache.beenden, args=(self.prozess,), daemon=True).start()" in code_ and ".terminate()" not in code_ \
+        and ".kill()" not in code_, "Claude Code endet nur über prozesswache.beenden, nie über seinen obersten Prozess allein"
+    ende_ = sitz_[sitz_.index("    def _ende_abwarten("):sitz_.index("    # ---- Ausgabe von Claude Code lesen")]
+    assert "prozesswache.reste_beenden(prozess.pid)" in ende_ and "prozesswache.verabschieden(wache)" in ende_ and "finally:" in ende_ \
+        and ende_.index("prozesswache.reste_beenden(prozess.pid)") < ende_.index("prozesswache.verabschieden(wache)"), \
+        "nach dem Ende eines Laufs: erst die Reste seiner Gruppe beenden, dann der Wache «ende» sagen, auch nach einem Fehler"
+    dienste_ = lesen(PROJEKT / "tools" / "dienste.py")
+    assert '"taskkill", "/PID", str(o["pid"]), "/T", "/F"' in dienste_ and 'os.kill(o["pid"], signal.SIGKILL)' in dienste_ and "Prozesswache" in dienste_
+    assert "bitte.with_name" in dienste_ and "oberflaeche_soll_enden" in lesen(PROJEKT / "tools" / "oberflaeche.py")
+    # Die Wache erbt keine Schlüssel: nur, was ein Python zum Laufen braucht
+    assert not [n for n in ui_prozesswache.UMGEBUNG if re.search(r"KEY|TOKEN|SECRET|PASS|AUTH", n)], ui_prozesswache.UMGEBUNG
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    ziel = subprocess.Popen([python, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            **ui_prozesswache.eigene_gruppe())
+    blick = Prozessblick()
+    blick.halten(ziel.pid)
+    schluessel = os.environ.get("ANTHROPIC_API_KEY")
+    try:
+        os.environ["ANTHROPIC_API_KEY"] = "sk-test-0000000000000000000001"
+        wache = ui_prozesswache.starten(ziel, fall="BAUM-0001")
+        assert wache is not None and wache in ui_prozesswache.LAUFENDE
+        blick.halten(wache.pid)
+        if Path(f"/proc/{wache.pid}/environ").is_file():       # Linux: die Umgebung des Prozesses, wie er sie beim Start bekam
+            # Unmittelbar nach dem Start kann sie noch leer sein: Mit vfork läuft der startende Prozess schon weiter, während das System
+            # den neuen erst einrichtet (am 02.12.2026 einmal so gesehen). Deshalb warten, bis sie dasteht
+            ende = time.monotonic() + 10
+            umgebung_ = b""
+            while time.monotonic() < ende and b"=" not in umgebung_:
+                umgebung_ = Path(f"/proc/{wache.pid}/environ").read_bytes()
+                time.sleep(0.02)
+            namen_ = sorted(z.split(b"=")[0].decode("ascii", "replace") for z in umgebung_.split(b"\0") if z)
+            assert b"ANTHROPIC_API_KEY" not in umgebung_ and b"PATH=" in umgebung_, f"die Wache erbt keinen Schlüssel: {namen_} ({len(umgebung_)} Bytes)"
+        # «ende» von der Oberfläche: Die Wache endet mit 0 und beendet nichts
+        time.sleep(1)
+        ui_prozesswache.verabschieden(wache, warten=15)
+        assert wache.returncode == 0 and wache not in ui_prozesswache.LAUFENDE and blick.lebt(ziel.pid), (wache.returncode, blick.lebt(ziel.pid))
+        # Eine Wache, die nicht sicher ist, wen sie bewacht (falsche Oberfläche, keine Leitung, unter Windows keine Griffe), beendet nichts
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(PROJEKT / "tools" / "ui" / "prozesswache.py"), "--oberflaeche", "1", "--claude",
+                            str(ziel.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        time.sleep(0.5)
+        assert r.returncode == 2 and blick.lebt(ziel.pid), (r.returncode, blick.lebt(ziel.pid))
+        # Endet Claude Code samt seiner Gruppe, während die Oberfläche noch lebt und nichts gesagt hat, endet die Wache von selbst, geordnet:
+        # Ihr Faden liest dann noch an der Leitung, und das gewöhnliche Ende von Python bräche daran ab (SIGABRT, Rückgabewert -6)
+        zweit = subprocess.Popen([python, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, **ui_prozesswache.eigene_gruppe())
+        blick.halten(zweit.pid)
+        try:
+            wache2 = ui_prozesswache.starten(zweit, fall="BAUM-0001")
+            time.sleep(1)
+            ui_prozesswache.beenden(zweit, frist=2, gruppe_frist=1)
+            assert wache2 is not None and wache2.wait(timeout=15) == 0, f"die Wache endet geordnet (Rückgabewert {wache2.returncode if wache2 else None})"
+            ui_prozesswache.verabschieden(wache2)       # danach schadet das «ende» nicht mehr
+        finally:
+            ui_prozesswache.beenden(zweit, frist=2, gruppe_frist=1)
+        # Ein beendeter Lauf bekommt keine Wache
+        fertig = subprocess.Popen([python, "-c", "pass"])
+        fertig.wait(timeout=30)
+        assert ui_prozesswache.starten(fertig) is None
+        # Ein Zombie (beendet, noch nicht abgeräumt) läuft nicht: Unter Linux zählt ihn weder lebt noch gruppe_lebt, os.kill(pid, 0) aber schon
+        if Path("/proc/self/stat").is_file():
+            zombie = subprocess.Popen([python, "-c", "pass"], **ui_prozesswache.eigene_gruppe())
+            ende = time.monotonic() + 30
+            while time.monotonic() < ende and Path(f"/proc/{zombie.pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[0] != b"Z":
+                time.sleep(0.02)
+            assert not ui_prozesswache.lebt(zombie.pid) and not ui_prozesswache.gruppe_lebt(zombie.pid) and ui_prozesswache.gruppe_beenden(zombie.pid) == [], \
+                "ein Zombie läuft nicht: weder lebt noch gruppe_lebt zählen ihn, und gruppe_beenden schickt ihm nichts"
+            os.kill(zombie.pid, 0)      # gibt es noch: Signal 0 meldet keinen Fehler
+            zombie.wait(timeout=10)
+        assert ui_prozesswache.lebt(ziel.pid, ziel.pid) == (not WINDOWS) and ui_prozesswache.gruppe_lebt(ziel.pid) == (not WINDOWS)
+        # Der Eintrag der Wache lässt sich auf jedem System bereinigen. Das Fehlerprotokoll liest den Benutzer über getpass.getuser(); ohne
+        # USERNAME griff das unter Windows auf das Modul pwd zurück, das es dort nicht gibt (CI, PR 41: «Ein Eintrag liess sich nicht
+        # bereinigen … (ModuleNotFoundError)»). Die Wache bekommt die Namen des Benutzers mit, und fehlt er doch, bleibt der Eintrag
+        assert {"USERNAME", "USER", "LOGNAME"} <= set(ui_prozesswache.UMGEBUNG), ui_prozesswache.UMGEBUNG
+        from tools.ui import fehlerbuch as fb
+        echt_getuser = fb.getpass.getuser
+
+        def ohne_pwd() -> str:
+            raise ModuleNotFoundError("No module named 'pwd'")
+        fb.getpass.getuser = ohne_pwd
+        try:
+            assert fb._benutzer() == "", "ohne Namen des Benutzers ist der Benutzer leer, kein Fehler"
+            assert "Prozess 4711" in fb.bereinigen("Prozess 4711 beendet")
+        finally:
+            fb.getpass.getuser = echt_getuser
+    finally:
+        if schluessel is None:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+        else:
+            os.environ["ANTHROPIC_API_KEY"] = schluessel
+        ui_prozesswache.beenden(ziel, frist=2, gruppe_frist=1)
+        blick.aufraeumen()
+
+
+@test("Prozessbaum, Startzeitpunkt, Bereitschaft und Fristen (Paket AE, Nachbesserung): Die Oberfläche gibt der Wache den Startzeitpunkt "
+      "von Claude Code mit (Linux /proc, macOS sysctl; derselbe, den der Prozess selbst liest) und wartet auf «bereit». Hat der Prozess mit der "
+      "Nummer einen anderen Startzeitpunkt, gilt er nicht als Claude Code. Meldet sich die Wache nicht bereit, sagt es das Fehlerprotokoll. "
+      "Nach SIGKILL an die Gruppe wartet gruppe_beenden, bis darin nichts mehr lebt. Der Blick der Tests hält und beendet keinen Prozess, "
+      "dessen Kennzeichen nicht passt")
+def _():
+    import signal
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    blick, ziele, ordner = Prozessblick(), [], Path(tempfile.mkdtemp(prefix="osint-baum-"))
+    try:
+        # ---- Der Startzeitpunkt: unter Linux und macOS lesbar, für den Prozess selbst und von aussen derselbe; unter Windows leer
+        ziel = subprocess.Popen([python, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **ui_prozesswache.eigene_gruppe())
+        ziele.append(ziel)
+        blick.halten(ziel.pid)
+        kind = subprocess.Popen([python, "-I", "-c", "import os, sys; sys.path.insert(0, sys.argv[1]); from tools.ui import prozesswache; "
+                                 "print(prozesswache.startzeit(os.getpid()), flush=True); sys.stdin.read()", str(PROJEKT)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            selbst = kind.stdout.readline().strip()
+            von_aussen = ui_prozesswache.startzeit(kind.pid)      # das Kind wartet auf seine Eingabe: Die Nummer gehört sicher ihm
+        finally:
+            kind.stdin.close()
+            kind.wait(timeout=30)
+        if WINDOWS:
+            assert ui_prozesswache.startzeit(ziel.pid) == "" and selbst == von_aussen == "", (selbst, von_aussen)
+        else:
+            anker = ui_prozesswache.startzeit(ziel.pid)
+            assert anker and anker == ui_prozesswache.startzeit(ziel.pid) and re.fullmatch(r"[0-9]+(\.[0-9]{6})?", anker), anker
+            assert selbst and selbst == von_aussen, f"der Prozess liest seinen Startzeitpunkt wie die Oberfläche von aussen: {selbst} / {von_aussen}"
+            if Path("/proc/self/stat").is_file():
+                roh = Path(f"/proc/{ziel.pid}/stat").read_bytes()
+                assert anker == roh[roh.rfind(b")") + 2:].split()[19].decode(), "Linux: Feld 22 von /proc/<pid>/stat"
+            else:
+                assert sys.platform == "darwin" and "." in anker, anker
+            assert ui_prozesswache.startzeit(0) == "" and ui_prozesswache.startzeit(-1) == ""
+        # ---- Die Wache bekommt ihn mit und meldet «bereit»; die Oberfläche hat darauf gewartet
+        wache = ui_prozesswache.starten(ziel, fall="BAUM-0001")
+        blick.halten(wache.pid)
+        assert wache is not None and wache.bereit is True, "die Wache meldet «bereit», und starten wartet darauf"
+        if not WINDOWS:
+            assert wache.args[wache.args.index("--claude-start") + 1] == ui_prozesswache.startzeit(ziel.pid), wache.args
+        ui_prozesswache.verabschieden(wache, warten=15)
+        assert wache.returncode == 0 and blick.lebt(ziel.pid)
+        if not WINDOWS:
+            # Ein anderer Startzeitpunkt als der mitgegebene: Die Nummer gehört dann nicht mehr Claude Code. Die Wache übernimmt nicht und
+            # beendet nie etwas, auch wenn der Prozess sonst wie Claude Code aussieht (Kind der Oberfläche, eigene Sitzung)
+            echt = ui_prozesswache.startzeit
+            ui_prozesswache.startzeit = lambda pid: "1"
+            try:
+                wache = ui_prozesswache.starten(ziel, fall="BAUM-0001")
+            finally:
+                ui_prozesswache.startzeit = echt
+            blick.halten(wache.pid)
+            assert wache.bereit is False and wache.wait(timeout=15) == 0 and blick.lebt(ziel.pid), (wache.bereit, wache.returncode)
+            ui_prozesswache.verabschieden(wache)
+            # Ist der Elternprozess nicht die genannte Oberfläche, die Leitung aber noch offen, ist die Oberfläche nicht beendet: Die Wache
+            # übernimmt nicht, auch mit dem richtigen Startzeitpunkt (nur ein Absturz schliesst die Leitung ohne «ende»)
+            fremd = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(PROJEKT / "tools" / "ui" / "prozesswache.py"), "--oberflaeche", "1",
+                                      "--claude", str(ziel.pid), "--claude-start", ui_prozesswache.startzeit(ziel.pid), "--ablage", str(ordner / "ablage")],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            blick.halten(fremd.pid)
+            try:
+                assert fremd.wait(timeout=30) == 2 and blick.lebt(ziel.pid), (fremd.returncode, blick.lebt(ziel.pid))
+                assert fremd.stdout.read() == b"", "ohne Übernahme kein «bereit»"
+            finally:
+                fremd.stdin.close()
+                fremd.stdout.close()
+            zeilen = [e["meldung"] for e in ui_bedienung.Bedienung(ordner / "ablage").fehlerbuch.liste()]
+            assert any("nicht übernommen" in z and "deren Leitung ist noch offen" in z for z in zeilen), zeilen
+        # ---- Meldet sich die Wache nicht bereit, sagt es das Fehlerprotokoll; übernahm sie nicht (2) oder gab es nichts zu bewachen (0), nicht
+        b = ui_bedienung.Bedienung(ordner / "ablage")
+        s = ui_sitzung.Sitzung(b, "BAUM-0001", 0)
+
+        class Unbereit:
+            pid, bereit = 4242, False
+
+            def __init__(self, code):
+                self.code = code
+
+            def poll(self):
+                return self.code
+        echt_starten = ui_prozesswache.starten
+        try:
+            for code in (None, 1, 0, 2):
+                ui_prozesswache.starten = lambda *a, code=code, **k: Unbereit(code)
+                s._wache_starten(ziel)
+        finally:
+            ui_prozesswache.starten = echt_starten
+        meldungen = [e["meldung"] for e in b.fehlerbuch.liste() if "nicht bereit" in e["meldung"]]
+        assert len(meldungen) == 2 and any("nach 10 Sekunden ohne Meldung" in m for m in meldungen) \
+            and any("Rückgabewert 1" in m for m in meldungen), meldungen
+        # ---- Nach SIGKILL an die Gruppe wartet gruppe_beenden, bis darin nichts mehr lebt (ein Prozess, der gerade rechnet, verarbeitet
+        # das Signal erst einen Augenblick später). Nachgestellt: Die Gruppe «lebt» nach SIGKILL noch dreimal
+        if not WINDOWS:
+            signale, nach_kill = [], []
+            echt_lebt, echt_an = ui_prozesswache.gruppe_lebt, ui_prozesswache._an_gruppe
+
+            def lebt_(gruppe):
+                if signal.SIGKILL in signale:
+                    nach_kill.append(gruppe)
+                    return len(nach_kill) <= 3
+                return True
+            ui_prozesswache.gruppe_lebt = lebt_
+            ui_prozesswache._an_gruppe = lambda gruppe, zeichen: signale.append(zeichen) is None
+            try:
+                schritte = ui_prozesswache.gruppe_beenden(424242, 0.2)
+            finally:
+                ui_prozesswache.gruppe_lebt, ui_prozesswache._an_gruppe = echt_lebt, echt_an
+            assert signale == [signal.SIGTERM, signal.SIGKILL] and len(nach_kill) == 4, (signale, nach_kill, schritte)
+            assert ui_prozesswache.KILL_FRIST == 2.0
+        # ---- Der Blick der Tests: Ein Kennzeichen, das nicht passt, heisst «die Nummer gehört einem anderen». Er hält den Prozess dann nicht,
+        # zählt ihn als beendet, und aufraeumen beendet ihn nicht (unter Windows über TerminateProcess). Mit dem passenden lebt er
+        richtig = windows_kennung(blick.griffe[ziel.pid]) if WINDOWS else ui_prozesswache.startzeit(ziel.pid)
+        assert richtig, "das Kennzeichen lässt sich lesen"
+        falsch = Prozessblick()
+        falsch.halten(ziel.pid, str(int(richtig.split(".")[0]) + 1))
+        assert not falsch.lebt(ziel.pid) and ziel.pid not in falsch.griffe, "ein fremdes Kennzeichen: nicht gehalten, gilt als beendet"
+        falsch.aufraeumen()
+        time.sleep(0.5)
+        assert ziel.poll() is None and blick.lebt(ziel.pid), "aufraeumen beendet keinen Prozess, dessen Kennzeichen nicht passte"
+        passend = Prozessblick()
+        passend.halten(ziel.pid, richtig)
+        assert passend.lebt(ziel.pid), "mit dem passenden Kennzeichen lebt er"
+        if WINDOWS:                     # nur loslassen, nicht beenden: ziel beendet der Test selbst
+            import _winapi
+            for griff in passend.griffe.values():
+                _winapi.CloseHandle(griff)
+        passend.griffe.clear()
+    finally:
+        for z in ziele:
+            ui_prozesswache.beenden(z, frist=2, gruppe_frist=1)
+        blick.aufraeumen()
+        shutil.rmtree(ordner, ignore_errors=True)
 
 
 @test("Oberfläche und Ermittlungsprotokoll an Lauf 2 der echten Probe vom 01.12.2026 (Claude Code 2.1.333): Ein Auftrag, den Claude Code "

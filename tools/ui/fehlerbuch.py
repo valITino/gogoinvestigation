@@ -111,7 +111,7 @@ def schluesselwerte() -> list[tuple[str, str]]:
 def _benutzer() -> str:
     try:
         return getpass.getuser()
-    except (KeyError, OSError):         # ein Konto ohne Eintrag im System
+    except (KeyError, OSError, ImportError):    # ein Konto ohne Eintrag im System; unter Windows ohne USERNAME fehlt das Modul pwd
         return ""
 
 
