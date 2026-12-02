@@ -229,7 +229,9 @@ mit Beleg (`.claude/settings.json` verbietet ihm `db/` und `tools/db.py`). Die A
 - Im Modus «nur lesen» gibt es sie nicht. Die Leiste hat keinen Eintrag, und der Weg `GET /api/falldb` antwortet mit HTTP 403 und
   «Die Fall-DB zeigt nur die bedienbare Oberfläche.». Keine lesende Ansicht zeigt Werte aus der Fall-DB. Der Rapport zeigt
   «Bezüge zu anderen Fällen» wie bisher aus der Rohdatei seines eigenen Falls. `tools/oberflaeche.py --selbstpruefung` prüft die
-  Absage.
+  Absage. Keine lesende Ansicht ändert etwas unter `db/`: Die Prüfung von `befunde.json`, die Rapport und offene Punkte zeigen, liest
+  dort nur die Namen der Dateien und wendet die Frist nicht an (Abschnitt «Frist», «Wann»; ein Selbsttest prüft, dass `db/` dabei
+  bytegleich bleibt).
 - In der bedienbaren Oberfläche gibt der Server den Inhalt nur per POST und nur gegen das Geheimnis des Starts heraus
   (`POST /api/falldb`), wie den Akten-Eingang und das Fehlerprotokoll. Ein Fenster ohne das Geheimnis sieht nur, wo die Fall-DB zu
   sehen ist.
@@ -277,16 +279,25 @@ So ist es umgesetzt:
   `2.5`, `drei`) gilt als 10, und `tools/db.py stand`, `tools/db.py frist`, die Ausgabe von `tools/rapport.py` und die Ansicht
   «Fall-DB» melden es. Wie beim Schalter `OSINT_FALL_DB` gilt ein Wert in der Umgebung des Terminals vor `.env`, und das Gateway
   nimmt den Wert vom Start der Ermittlung.
-- **Was herauskommt.** Die JSON-Datei des Falls (mit seiner gemerkten Vorgangsnummer) und sein MISP-Export unter `db/misp/`. Der
-  Index wird nachgeführt. Ein Export an einem selbst gewählten Ort (`--nach`) bleibt, wie beim Entfernen. Dazu jede Zeile des
-  Zugriffsprotokolls, die älter ist als die Frist. Eine Zeile ohne lesbare Zeit bleibt: Ihr Alter ist nicht bekannt.
+- **Was herauskommt.** Die JSON-Datei des Falls (mit seiner gemerkten Vorgangsnummer) und sein MISP-Export unter `db/misp/`. Ein
+  Export an einem selbst gewählten Ort (`--nach`) bleibt, wie beim Entfernen. Dazu jede Zeile des Zugriffsprotokolls, die älter ist
+  als die Frist. Eine Zeile ohne lesbare Zeit bleibt: Ihr Alter ist nicht bekannt.
+- **Der Index entsteht neu.** Nach jedem Herausnehmen (Frist, `tools/db.py entfernen`, `tools/fall.py loeschen`) baut die Fall-DB
+  den Suchindex aus den übrigen JSON-Dateien neu, in eine neue Datei, die die alte ersetzt. Nur die Zeilen des Falls zu löschen
+  genügt nicht: SQLite gibt gelöschte Zeilen bloss als freie Seiten frei, und dort blieben Werte, Titel und Fall-ID mit einfachen
+  Mitteln lesbar (etwa mit dem Befehl `strings`), über die Frist hinaus. Bis zum 02.12.2026 war es so (Befund der Gegenprüfung, ein
+  Selbsttest prüft jetzt die Bytes der Datei). Das Herausnehmen dauert deshalb so lange wie ein Neuaufbau (Tabelle unter «Im
+  Hintergrund»). Was das Dateisystem mit den Blöcken der alten Datei tut, liegt ausserhalb der Fall-DB, wie bei jeder gelöschten Datei.
 - **Wann.** Bei jedem Zugriff, der die Fall-DB ohnehin öffnet: `stand` (auch `fall_status` des Gateways), Aufnahme (Rapport,
   `tools/db.py aufnehmen`), Abgleich und Suche (`fall_bezuege`, `fall_suche`, `tools/db.py suchen` und `bezuege`), die Ansicht
-  «Fall-DB», die Prüfregel zu Bezügen in `tools/rapport.py`, der MISP-Export, der Neuaufbau und `tools/db.py frist`. Einen eigenen
-  Dienst gibt es nicht. Das kostet wenig: Von jedem Fall liest die Fall-DB nur die ersten 512 Bytes seiner Datei, darin steht das Datum
-  (die Datei ist nach Schlüsseln geordnet, `aufgenommen` kommt zuerst). Ein Prozess, der läuft (Gateway, Oberfläche), merkt es sich
-  und liest es erst wieder, wenn sich die Datei ändert. Vom Zugriffsprotokoll liest sie die erste Zeile, die älteste. Nur wenn sie
-  älter ist als die Frist, geht sie die ganze Datei durch.
+  «Fall-DB», `tools/rapport.py` vor seiner Prüfung (auch mit `--nur-pruefen`), der MISP-Export, der Neuaufbau und `tools/db.py frist`.
+  Nie dagegen die Oberfläche beim Anzeigen: Sie prüft `befunde.json` mit denselben Regeln (Rapport, offene Punkte), auch im Modus
+  «nur lesen», und ändert dabei nichts unter `db/`. Sie liest dort nur die Namen der Dateien, für die Prüfregel zu Bezügen. Bis zur
+  Nachbesserung vom 02.12.2026 wandte diese Prüfung die Frist selbst an, und die Oberfläche im Modus «nur lesen» konnte so einen
+  Fall herausnehmen (Befund der Gegenprüfung). Einen eigenen Dienst gibt es nicht. Das kostet wenig: Von jedem Fall liest die
+  Fall-DB nur die ersten 512 Bytes seiner Datei, darin steht das Datum (die Datei ist nach Schlüsseln geordnet, `aufgenommen` kommt
+  zuerst). Ein Prozess, der läuft (Gateway, Oberfläche), merkt es sich und liest es erst wieder, wenn sich die Datei ändert. Vom
+  Zugriffsprotokoll liest sie die erste Zeile, die älteste. Nur wenn sie älter ist als die Frist, geht sie die ganze Datei durch.
 - **Festgehalten.** Jedes Herausnehmen hinterlässt eine Zeile in `db/frist.jsonl`, ohne Inhalt: kein Wert, kein Titel, keine
   Vorgangsnummer. Beispiel:
 
@@ -296,7 +307,11 @@ So ist es umgesetzt:
   ```
 
   `herkunft` ist «aufgenommen», wenn das Datum aus dem Feld `aufgenommen` stammt. Fehlt es oder lässt es sich nicht lesen (eine von
-  Hand geänderte Datei), gilt die Änderungszeit der Datei, und dort steht «Änderungszeit der Datei».
+  Hand geänderte Datei), gilt die Änderungszeit der Datei, und dort steht «Änderungszeit der Datei». Ebenso, wenn `aufgenommen`
+  später ist als die Änderungszeit der Datei: Eine Aufnahme kann nicht nach dem Schreiben ihrer Datei liegen. Ein Datum in der Zukunft
+  (eine falsch gestellte Uhr beim Aufnehmen, eine Änderung von Hand) verlängert die Frist so nie über 10 Jahre ab dem Schreiben der
+  Datei hinaus. Bis zur Nachbesserung vom 02.12.2026 galt es unbesehen (Befund der Gegenprüfung). Wer die Datei später neu
+  schreibt, etwa beim Merken einer Vorgangsnummer, lässt `aufgenommen`, wie es ist: Dann ist es das frühere Datum und gilt.
 - **Ansehen.** `tools/db.py stand` nennt die Frist und den Fall, der als nächster herauskommt. `tools/db.py frist` nennt alle, der
   nächste zuerst, mit Datum der Aufnahme und Fälligkeit, und die älteste Zeile des Zugriffsprotokolls.
 - **Lässt sich ein fälliger Fall nicht herausnehmen** (keine Rechte), wird die Fall-DB nicht benutzt: `stand` meldet «nicht bereit»
@@ -307,10 +322,16 @@ So ist es umgesetzt:
   oder gezeigt wird nichts, und `tools/db.py stand` nennt ausgeschaltet keinen Fall. Geschrieben wird nur, wenn etwas fällig ist: Dann
   gehen Datei und Export des Falls, der Index fällt weg wie beim Entfernen, und die Zeile in `db/frist.jsonl` kommt dazu. Ausgelöst
   wird sie dort, wo die Fall-DB sonst geöffnet würde: `stand` (auch `fall_status`), die Ansicht «Fall-DB», das Ende von
-  `tools/rapport.py`, `tools/db.py stand` und `frist`. Ein Selbsttest überwacht dabei jeden Zugriff auf den Ordner.
+  `tools/rapport.py`, `tools/db.py stand` und `frist`. Ein Selbsttest überwacht dabei jeden Zugriff auf den Ordner. Eine ungültige oder
+  zu lange Einstellung der Frist melden ausgeschaltet `tools/db.py stand` und `frist`, die Ausgabe von `tools/rapport.py` und die
+  Ansicht «Fall-DB» wie eingeschaltet.
 - **Die Fallakte** unter `faelle/` berührt die Frist nicht. Wie lange eine Fallakte aufbewahrt wird, ist eine eigene Frage: Sie gehört
   der fallführenden Stelle und ihren Vorschriften. Löschen lässt sich eine Fallakte nur, wenn in ihr nichts abgefragt wurde
   (`tools/fall.py loeschen`), oder mit «Alles löschen» für den ganzen Arbeitsplatz.
+- **Sicherungen** erreicht die Frist nicht. «Alles löschen» und «Vollständig deinstallieren» legen `db/` vor dem Löschen in ein
+  Archiv ausserhalb des Projekts (Abschnitt «Aufbau»), mit den Fällen und ihren gemerkten Vorgangsnummern. Dieses Archiv gehört dem
+  Sachbearbeiter: Die Fall-DB sieht es nicht und nimmt darin nichts heraus. Wie lange es aufbewahrt wird, ist Sache der fallführenden
+  Stelle. Wird es zurückgespielt, gilt die Frist wieder: Der nächste Zugriff nimmt heraus, was fällig ist.
 - **Der Musterfall** hat seine eigene, vorübergehende Fall-DB. Seine Frist rechnet mit der gestellten Uhr des Musterfalls und der
   längsten Frist: Er fällt in jedem Jahr und an jedem Arbeitsplatz gleich aus.
 
@@ -332,7 +353,7 @@ Schalter setzt, wollte die Vorgabe ändern, und im Zweifel wird nichts über Fä
 | `fall_bezuege`, `fall_suche` | führen nichts aus und sagen weshalb, wie bei einer ausgeschalteten Quelle: Ergebnis `nicht_ausgefuehrt` mit dem Grund, kein Eintrag im Protokoll der Fallakte. Den Aufruf und die Absage hält der Sitzungs-Hook fest, das Ermittlungsprotokoll führt sie unter «nicht ausgeführt». |
 | `fall_status` | nennt unter `fall_db` den Zustand «aus» und sagt dem Team, was zu tun ist: kein Abgleich, kein Mangel, im Plan vermerken. |
 | `tools/db.py` | `stand` sagt «aus» und nennt die Frist, keinen Fall. `aufnehmen`, `suchen`, `bezuege`, `neu-aufbauen` und `misp` tun nichts und sagen, wie man einschaltet. `entfernen` geht weiter, ebenso die Frist (`frist` sagt, wie viel sie herausgenommen hat): Daten entfernen ist immer erlaubt. |
-| Oberfläche | Die Ansicht «Fall-DB» zeigt «⏻ ausgeschaltet», wie man die Fall-DB einschaltet und dass die Frist weiter gilt. |
+| Oberfläche | Die Ansicht «Fall-DB» zeigt «⏻ ausgeschaltet», wie man die Fall-DB einschaltet und dass die Frist weiter gilt, bei einer ungültigen oder zu langen Einstellung der Frist mit der Meldung dazu (seit der Nachbesserung vom 02.12.2026, vorher fehlte sie dort). |
 | Skills | `ermittlung` und `ermittlungsstandard` kennen den Fall: kein Abgleich, kein Mangel daraus, Vermerk im Plan, kein anderer Weg. |
 
 Was unter `db/` liegt, bleibt liegen und wird nicht gelesen, auch nicht für die Prüfregel im Rapport (ein Selbsttest überwacht jeden
@@ -465,9 +486,13 @@ Export nicht: Er bleibt bei Attributen, wie verlangt.
 - Wird ein Fall aus der Fall-DB genommen, bleiben die Zeilen des Zugriffsprotokolls, die seine Fall-ID oder einen seiner Werte nennen,
   bis zu ihrer eigenen Frist.
 - `db/frist.jsonl` wird nicht gekürzt: Es belegt, dass nach der Frist herausgenommen wurde, und nennt dafür nur Fall-ID und Daten.
-- Die Frist zählt ab dem Feld `aufgenommen`. Wer die JSON-Datei von Hand ändert und das Feld unlesbar macht, verschiebt die Frist auf
-  die Änderungszeit der Datei.
-- Die Frist rechnet mit der Uhr des Rechners. Geht sie falsch, geht die Frist mit.
+- Die Frist zählt ab dem Feld `aufgenommen`, höchstens ab der Änderungszeit der Datei. Wer die JSON-Datei von Hand ändert und das
+  Feld unlesbar macht oder in die Zukunft setzt, verschiebt die Frist auf die Änderungszeit der Datei.
+- Die Frist rechnet mit der Uhr des Rechners. Geht sie falsch, geht die Frist mit. Ein Datum der Aufnahme in der Zukunft verlängert
+  sie nicht über die Frist ab dem Schreiben der Datei hinaus (Abschnitt «Frist», «Festgehalten»).
+- Ersetzt eine neue Aufnahme einen Fall, führt die Fall-DB den Index nur für diesen Fall nach (schneller als ein Neuaufbau). Werte,
+  die die neue Fassung nicht mehr hat, können dann in freien Seiten des Index liegen bleiben, bis er neu entsteht, spätestens wenn
+  der Fall herausgenommen wird. Über die Frist des Falls hinaus bleiben sie so nicht.
 
 ## Entscheide des Eigentümers
 
@@ -478,7 +503,8 @@ Am 02.12.2026 hat der Eigentümer die offenen Fragen dieses Abschnitts beantwort
    kürzer einstellbar (`OSINT_FALL_DB_FRIST_JAHRE`), nie länger, auch bei ausgeschalteter Fall-DB. Frist vom Eigentümer am
    02.12.2026 festgelegt: während der Testphase unbegrenzt, danach höchstens 10 Jahre; Rechtsgrundlage: nicht genannt, Sache der
    fallführenden Stelle. **Offen:** die Rechtsgrundlage; wann die Testphase endet (das steht nirgends fest) und ob die Fälle aus der
-   Testphase dann aus der Fall-DB sollen; wie lange `db/frist.jsonl` bleibt; die Aufbewahrung der Fallakten unter `faelle/`.
+   Testphase dann aus der Fall-DB sollen; wie lange `db/frist.jsonl` bleibt; die Aufbewahrung der Fallakten unter `faelle/` und der
+   Sicherungen, die «Alles löschen» anlegt (die Frist erreicht sie nicht, Abschnitt «Frist»).
 2. **MISP-UUID.** Frage: «Welche MISP-UUID soll eure Organisation tragen?» Antwort: «"Case-XXXXXXXXXXXX" und die "X"s sind unsere
    interne Vorgangsnummern». Umgesetzt im Abschnitt «Vorgangsnummer»: Die UUID einer Organisation vergibt die MISP-Instanz, sie muss
    eine echte UUID sein und bleibt `OSINT_MISP_ORG_UUID` (wo man sie findet, steht dort). «Case-<Vorgangsnummer>» trägt das Ereignis

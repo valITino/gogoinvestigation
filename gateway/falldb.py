@@ -703,8 +703,10 @@ def misp_ablage(fall_id: str) -> Path:
 def entfernen(fall_id: str) -> bool:
     """Nimmt einen Fall aus der Fall-DB, samt seinem MISP-Ereignis unter db/misp/ (ein Export an einem selbst gewählten Ort bleibt) und
     seiner gemerkten Vorgangsnummer (sie steht in seiner JSON-Datei). Die Fallakte bleibt, wie sie ist. True, wenn er drin war.
+    Der Index entsteht danach neu, als neue Datei, die die alte ersetzt (``_neu_aufbauen``): Nachgeführt (DELETE) blieben Werte, Titel und
+    Fall-ID in den freien Seiten der alten Datei lesbar. Bis zum 02.12.2026 war es so (Befund der Gegenprüfung).
     Das geht auch bei ausgeschalteter Fall-DB: Daten entfernen ist immer erlaubt. Dann werden die übrigen Fälle nicht gelesen. Statt den
-    Index nachzuführen, fällt er weg (er enthielte den Fall noch). Nach dem Einschalten baut ihn der nächste Zugriff aus den JSON-Dateien neu."""
+    Index neu zu bauen, fällt er weg (er enthielte den Fall noch). Nach dem Einschalten baut ihn der nächste Zugriff aus den JSON-Dateien neu."""
     datei = _quellordner() / f"{fall_id_pruefen(fall_id)}.json"
     export = misp_ablage(fall_id)
     export_da = export.is_file()
@@ -720,11 +722,9 @@ def entfernen(fall_id: str) -> bool:
     if not datei.is_file() and not _indexdatei().is_file():
         return export_da
     with _sperre():
-        aktuell = _index_aktuell()
         war = datei.is_file()
         datei.unlink(missing_ok=True)
-        if not (aktuell and _nachfuehren(fall_id, None, b"")):
-            _neu_aufbauen()
+        _neu_aufbauen()         # nie nachführen: Die alte Datei mit ihren freien Seiten geht ganz
     return war or export_da
 
 
@@ -852,7 +852,9 @@ def _index_aktuell() -> bool:
 
 def _nachfuehren(fall_id: str, e: dict | None, roh: bytes) -> bool:
     """Bringt nur diesen einen Fall im Index auf den Stand (e None: herausnehmen) und hält den neuen Fingerabdruck fest. Nur unter
-    der Sperre rufen, und nur wenn der Index vor der Änderung der JSON-Datei aktuell war. False: Es ging nicht, ganz neu aufbauen."""
+    der Sperre rufen, und nur wenn der Index vor der Änderung der JSON-Datei aktuell war. False: Es ging nicht, ganz neu aufbauen.
+    Wer einen Fall herausnimmt (entfernen, Frist), ruft es nicht: SQLite gibt gelöschte Zeilen nur als freie Seiten frei, dort blieben die
+    Werte lesbar. Dann entsteht der Index neu (``_neu_aufbauen``)."""
     try:
         with contextlib.closing(sqlite3.connect(str(_indexdatei()))) as c:
             volltext = _meta(c).get("volltext") == "fts5"
@@ -1213,7 +1215,7 @@ def zugriffe_zahl() -> int:
 # Entscheid des Eigentümers vom 02.12.2026, auf die Frage, wie lange Fälle in der Fall-DB bleiben: «So lange, bis wir fertig getestet
 # haben. Danach bis zu 10 Jahren max.» Umgesetzt: Ein Fall bleibt höchstens FRIST_HOECHSTENS Jahre nach seiner letzten Aufnahme (Feld
 # «aufgenommen», gesetzt bei jedem erzeugten Rapport und bei tools/db.py aufnehmen). Danach nimmt der nächste Zugriff auf die Fall-DB ihn
-# heraus: seine JSON-Datei (mit der gemerkten Vorgangsnummer) und seinen MISP-Export unter db/misp/, und er führt den Index nach. Ebenso
+# heraus: seine JSON-Datei (mit der gemerkten Vorgangsnummer) und seinen MISP-Export unter db/misp/, und der Index entsteht neu. Ebenso
 # gehen die Zeilen des Zugriffsprotokolls, die älter sind als die Frist. Eine kürzere Frist stellt FRIST_EINSTELLUNG ein, eine längere
 # gibt es nicht. Jedes Herausnehmen hält eine Zeile in db/frist.jsonl fest, ohne Inhalt.
 #
@@ -1301,8 +1303,12 @@ def _kopf(datei: Path) -> bytes:
 
 def _aufnahme(datei: Path, ganz: bool) -> tuple[datetime, str] | None:
     """(Zeitpunkt der letzten Aufnahme, Herkunft) eines Falls. Herkunft «aufgenommen»: das Feld am Anfang seiner JSON-Datei. Steht es
-    dort nicht, mit ``ganz`` aus der ganzen Datei (nur bei eingeschalteter Fall-DB). Lässt es sich so nicht lesen, gilt die Änderungszeit
-    der Datei (Herkunft «Änderungszeit der Datei»). Je Prozess gemerkt, solange sich die Datei nicht ändert. None: Die Datei ist weg."""
+    dort nicht, mit ``ganz`` aus der ganzen Datei (nur bei eingeschalteter Fall-DB). Lässt es sich so nicht lesen, oder liegt es nach der
+    Änderungszeit der Datei, gilt diese (Herkunft «Änderungszeit der Datei»): Eine Aufnahme kann nicht später sein als das Schreiben ihrer
+    Datei. So verlängert ein Datum in der Zukunft (eine falsch gestellte Uhr beim Aufnehmen, eine Änderung von Hand) die Frist nie über die
+    Frist ab dem Schreiben hinaus. Bis zur Nachbesserung vom 02.12.2026 galt es unbesehen (Befund der Gegenprüfung). Wer die Datei
+    später neu schreibt (Vorgangsnummer merken), behält das frühere «aufgenommen»: Dann ist es das kleinere und gilt. Je Prozess
+    gemerkt, solange sich die Datei nicht ändert. None: Die Datei ist weg."""
     try:
         s = datei.stat()
     except OSError:
@@ -1325,9 +1331,10 @@ def _aufnahme(datei: Path, ganz: bool) -> tuple[datetime, str] | None:
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
             text = str(json.loads(datei.read_bytes()).get("aufgenommen") or "")
     zeit = _zeitpunkt(text)
-    if zeit is not None:
+    geschrieben = datetime.fromtimestamp(s.st_mtime, timezone.utc)
+    if zeit is not None and zeit <= geschrieben:
         return zeit, "aufgenommen"
-    return datetime.fromtimestamp(s.st_mtime, timezone.utc), "Änderungszeit der Datei"
+    return geschrieben, "Änderungszeit der Datei"
 
 
 def fristprotokoll() -> Path:
@@ -1342,10 +1349,10 @@ def _frist_festhalten(zeile: dict) -> None:
 
 def _faelle_herausnehmen(faellig: list[str], f: dict, an: bool) -> list[str]:
     """Nimmt die fälligen Fälle heraus, unter der Sperre und nach einem zweiten Blick auf ihr Datum (eine Aufnahme dazwischen hat es
-    erneuert): Datei, MISP-Export, Index. Ausgeschaltet fällt der Index weg wie bei ``entfernen``, ohne die übrigen Fälle zu lesen."""
+    erneuert): Datei, MISP-Export, Index. Der Index entsteht neu, als neue Datei (wie bei ``entfernen``, nie nachgeführt: sonst blieben
+    Werte, Titel und Fall-ID in seinen freien Seiten über die Frist hinaus). Ausgeschaltet fällt er weg, ohne die übrigen Fälle zu lesen."""
     entfernt = []
     with _sperre():
-        aktuell = an and _index_aktuell()
         for fall_id in faellig:
             datei = _quellordner() / f"{fall_id}.json"
             a = _aufnahme(datei, ganz=an)
@@ -1360,8 +1367,7 @@ def _faelle_herausnehmen(faellig: list[str], f: dict, an: bool) -> list[str]:
                                "herkunft": a[1], "frist_jahre": f["jahre"], "faellig": _zeit_text(_plus_jahre(a[0], f["jahre"])), "entfernt": weg})
             entfernt.append(fall_id)
         if entfernt and an:
-            if not (aktuell and all(_nachfuehren(x, None, b"") for x in entfernt)):
-                _neu_aufbauen()
+            _neu_aufbauen()
         elif entfernt:
             for rest in (_indexdatei(), _indexdatei().with_name(_indexdatei().name + ".neu")):
                 rest.unlink(missing_ok=True)

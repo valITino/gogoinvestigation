@@ -131,7 +131,8 @@ def cmd_frist(_: argparse.Namespace) -> int:
         print("Die Fall-DB enthält keinen Fall.")
     for x in r["faelle"]:
         print(f"  {x['fall']:<24} aufgenommen {_datum(x['aufgenommen'])}   fällig am {_datum(x['faellig'])}"
-              + ("   (Datum der Aufnahme nicht lesbar: es gilt die Änderungszeit der Datei)" if x["herkunft"] != "aufgenommen" else ""))
+              + ("   (Datum der Aufnahme nicht lesbar oder später als die Datei: es gilt die Änderungszeit der Datei)"
+                 if x["herkunft"] != "aufgenommen" else ""))
     if r["zugriffe_aelteste"]:
         print(f"Zugriffsprotokoll: älteste Zeile vom {_datum(r['zugriffe_aelteste'])}. Zeilen gehen nach derselben Frist.")
     print("Die Fallakten unter faelle/ berührt die Frist nicht: Ihre Aufbewahrung ist eine eigene Frage (docs/FALL_DB.md, «Frist»).")

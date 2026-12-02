@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 239 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 241 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1607,8 +1607,10 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   Zugriff auf die Fall-DB ihn von selbst heraus, samt MISP-Export und Vorgangsnummer, und hält es ohne Inhalt in `db/frist.jsonl`
   fest. Ebenso gehen Zeilen des Zugriffsprotokolls, die älter sind. Kürzer mit `OSINT_FALL_DB_FRIST_JAHRE` (1 bis 10), länger
   nie. Das gilt auch bei ausgeschalteter Fall-DB: Dann liest sie dafür nur das Datum der Aufnahme. Die Fallakten unter `faelle/`
-  berührt die Frist nicht. Eine Rechtsgrundlage hat der Eigentümer nicht genannt: Sie ist Sache der fallführenden Stelle.
-  `tools/db.py stand` nennt die Frist und den nächsten fälligen Fall, `tools/db.py frist` alle.
+  berührt die Frist nicht, ebenso wenig die Sicherungen, die «Alles löschen» anlegt. Eine Rechtsgrundlage hat der Eigentümer nicht
+  genannt: Sie ist Sache der fallführenden Stelle. Nach jedem Herausnehmen entsteht der Suchindex neu, damit keine Werte des Falls
+  in freien Seiten der alten Datei zurückbleiben. Die Oberfläche wendet die Frist beim Anzeigen nie an, im Modus «nur lesen» ändert
+  sie unter `db/` nichts. `tools/db.py stand` nennt die Frist und den nächsten fälligen Fall, `tools/db.py frist` alle.
 - **Der Abgleich.** `/ermittlung` ruft nach der IOC-Extraktion und vor dem Rapport `fall_bezuege` auf. Das Gateway vergleicht die
   Indikatoren mit allen anderen Fällen, ohne Abfrage nach aussen, und schreibt eine Auswertung mit Beleg `P-…` (Quelle «Fall-DB»).
   `fall_suche` sucht einen einzelnen Wert. **Stark**: derselbe Wert. **Abgeleitet**: der Rechner einer URL ist eine Domain des
@@ -1846,7 +1848,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 239 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 241 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -3321,6 +3323,31 @@ PowerShell 7:
   merkt sie sich). Das Gateway über echtes MCP-stdio mit einem fälligen Fall (geprüft im selben Prozess). Die bedienbare Oberfläche
   selbst (nur mit Attrappen). Ein Dateisystem mit grober Dateizeit (das Merken der Daten wartet zwei Sekunden ab, nicht nachgestellt).
   Windows und macOS (dort laufen die Selbsttests in der CI), Firefox, Safari, ein Bildschirmleser.
+- Paket AD, Nachbesserung (02.12.2026) nach der unabhängigen Prüfung, fünf Mängel, alle selbst nachgeprüft und bestätigt:
+  (1) Nach dem Herausnehmen eines Falls (Frist, `tools/db.py entfernen`, Löschen) führte die Fall-DB den Suchindex nur nach, mit
+  DELETE: Werte, Titel und Fall-ID blieben in freien Seiten von `db/index.sqlite` lesbar, über die Frist hinaus. Jetzt entsteht der
+  Index danach neu, als neue Datei. (2) Die Prüfung von `befunde.json` wandte die Frist selbst an, und die Oberfläche im Modus «nur
+  lesen» nahm beim Anzeigen des Rapports einen fälligen Fall heraus und schrieb `db/frist.jsonl`. Jetzt wendet `tools/rapport.py` die
+  Frist vor seiner Prüfung an (auch mit `--nur-pruefen`), die Oberfläche nie. (3) Ausgeschaltet meldeten die Ansicht «Fall-DB» und
+  die Ausgabe von `tools/rapport.py` eine ungültige oder zu lange Frist nicht. Jetzt tun sie es. (4) Ein Datum der Aufnahme in der
+  Zukunft verlängerte die Frist. Jetzt gilt die Änderungszeit der Datei, wenn sie früher ist. (5) `docs/FALL_DB.md` sagt, dass die
+  Sicherungen von «Alles löschen» die Frist nicht erreicht. Zwei neue Selbsttests (Herausnehmen ohne Reste, Frist und Oberfläche
+  «nur lesen»), erweitert: Frist (Bytes des Index nach jedem Zugriff, `tools/rapport.py --nur-pruefen` statt der Prüfung im Prozess,
+  Datum in der Zukunft, Meldung ausgeschaltet).
+  **Gesehen** (02.12.2026, Linux, Prüfumgebung, mit erfundenen Werten und künstlich gealterten Einträgen oder gestellter Uhr, nie
+  gewartet): die fünf Mängel vor der Korrektur mit den Proben der Prüfung und zwei eigenen; nach der Korrektur dieselben Proben ohne
+  Rest im Index, `db/` bytegleich nach `rapport.pruefen`, die Meldung in der Ansicht. Die Oberfläche im Modus «nur lesen» mit einem
+  fälligen Fall in einer Wegwerf-Fall-DB, in Chromium ohne Fenster durch Rapport, Ergebnisse und Dokumente: `db/` danach bytegleich
+  (vor der Korrektur löschte `rapport.pruefen`, das diese Ansichten rufen, den Fall in der eigenen Probe). 241 von 241 Selbsttests,
+  ebenso im vollen Chromium mit den Schriften der CI und in
+  `tools/pruefen.py`. 12 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, die unveränderte Kopie mit allen acht
+  betroffenen Tests grün. Der Musterfall blieb nach dem Neubau bytegleich. `tools/oberflaeche.py --selbstpruefung --nur-lesen`
+  bestanden.
+  **Nicht geprüft:** was das Dateisystem mit den Blöcken der alten Indexdatei tut (ausserhalb der Fall-DB, wie bei jeder gelöschten
+  Datei). Wie lange das Herausnehmen bei vielen Fällen dauert (es ist ein Neuaufbau; gemessen ist nur der Neuaufbau am 30.11.2026).
+  Ein Fall, den eine neue Aufnahme ersetzt: Werte, die die neue Fassung nicht mehr hat, können bis zum nächsten Neuaufbau in freien
+  Seiten bleiben, längstens bis der Fall herausgenommen wird (in `docs/FALL_DB.md` unter «Grenzen» vermerkt, nicht geändert). Windows
+  und macOS, Firefox, Safari, ein Bildschirmleser.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

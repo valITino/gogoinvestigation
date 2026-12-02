@@ -147,7 +147,8 @@ def aus_html() -> str:
     s = falldb.schalter()
     wie = f"{falldb.EINSTELLUNG}={s['wert']}"
     py = plattform.PY
-    jahre = falldb.frist()["jahre"]
+    f = falldb.frist()
+    jahre = f["jahre"]
     return ("<h2>Stand</h2><dl class='felder'><dt>Schalter</dt><dd>" + _marke("z-leer", "⏻ ausgeschaltet") + f' <span class="mono">{esc(wie)}</span>'
             + (' <span class="klein">(ein Wert, der weder an noch aus heisst, gilt als aus)</span>' if s["unbekannt"] else "")
             + (' <span class="klein">(aus der Umgebung des Terminals)</span>' if s.get("herkunft") == "Umgebung" else "") + "</dd></dl>"
@@ -158,6 +159,9 @@ def aus_html() -> str:
             "Abschnitt «Bezüge zu anderen Fällen» des Rapports steht dann «Fall-DB ausgeschaltet».</p>"
             f"<p class='klein'>Die Frist gilt auch ausgeschaltet: Ein Fall bleibt höchstens {jahre} {'Jahr' if jahre == 1 else 'Jahre'} nach seiner letzten "
             "Aufnahme, danach nimmt die Fall-DB ihn heraus. Dafür liest sie nur das Datum der Aufnahme jedes Falls.</p>"
+            # Eine ungültige oder zu lange Einstellung meldet die Seite auch ausgeschaltet, wie eingeschaltet (frist_html). Bis zur Nachbesserung
+            # vom 02.12.2026 fehlte die Meldung hier (Befund der Gegenprüfung)
+            + (f'<p class="banner">{esc(f["meldung"])}</p>' if f["meldung"] else "")
             + _einschalten_html(s)
             + am_terminal("<p class='klein'>Auch ausgeschaltet geht am Terminal: "
                           f"{_zusammen(py + ' tools/db.py stand')} (sagt «aus») und {_zusammen(py + ' tools/db.py entfernen <Fall-ID>')}: einen "

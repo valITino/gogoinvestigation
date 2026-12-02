@@ -21393,21 +21393,30 @@ def _():
         assert "203.0.113.150" not in text and "dbf-a-0001.example" not in text and "Gealtert" not in text and "Wegwerf" not in text, "ohne Inhalt"
         assert akte_abdruck(PROJEKT / "faelle" / "DBF-A-0001") == akte_a, "die Fallakte bleibt, wie sie ist"
         assert [b["dort"]["fall"] for b in falldb.bezuege_fall("DBF-C-0003")["bezuege"]] == ["DBF-B-0002"]
-        # Jeder Zugriff, der die Fall-DB ohnehin öffnet, nimmt heraus, was fällig ist: je ein gealterter Fall D davor
+        # Jeder Zugriff, der die Fall-DB ohnehin öffnet, nimmt heraus, was fällig ist: je ein gealterter Fall D davor. Danach steht er auch
+        # nicht mehr in den Bytes des Index (Nachbesserung vom 02.12.2026: Der Index entsteht neu, statt nur nachgeführt zu werden). Der
+        # Rapport wendet die Frist im Werkzeug an, vor seiner Prüfung (auch mit --nur-pruefen), nicht in der Prüfung, die die Oberfläche
+        # zum Anzeigen braucht (eigener Test «Oberfläche «nur lesen»»). Bis zur Nachbesserung stand hier rapport.pruefen
+        fallwerkzeug.schreiben(PROJEKT / "faelle" / "DBF-C-0003" / "befunde.json", {"fall_id": "DBF-C-0003", "befunde": [
+            {"id": "B-01", "titel": "Bezug", "art": "feststellung", "text": "Die IP-Adresse kam auch im Fall DBF-D-0004 vor."}]})
+
+        def rapport_nur_pruefen() -> None:
+            subprocess.run([sys.executable, str(PROJEKT / "tools" / "rapport.py"), "DBF-C-0003", "--nur-pruefen"], capture_output=True, text=True,
+                           encoding="utf-8", env=umgebung, timeout=120, stdin=subprocess.DEVNULL)
         for name, aufruf in (("aufnehmen", lambda: falldb.aufnehmen("DBF-C-0003")), ("suchen", lambda: falldb.suchen("203.0.113.150")),
                              ("bezuege_fall", lambda: falldb.bezuege_fall("DBF-C-0003")), ("uebersicht", falldb.uebersicht),
                              ("Abgleich im Gateway", lambda: asyncio.run(quellen_falldb.fall_bezuege("DBF-C-0003", zweck=zweck))),
                              ("Suche im Gateway", lambda: asyncio.run(quellen_falldb.fall_suche("DBF-C-0003", zweck=zweck, wert="203.0.113.150"))),
                              ("neu_aufbauen", falldb.neu_aufbauen), ("misp_ereignis", lambda: falldb.misp_ereignis("DBF-B-0002", vorgang="0000000000F2")),
                              ("Ansicht «Fall-DB»", lambda: falldb_seite.seite({})), ("tools/db.py stand", lambda: db("stand")),
-                             ("tools/db.py frist", lambda: db("frist")),
-                             ("Prüfregel im Rapport", lambda: rapport.pruefen({"fall_id": "DBF-C-0003", "befunde": [
-                                 {"id": "B-01", "titel": "Bezug", "art": "feststellung", "text": "Die IP-Adresse kam auch im Fall DBF-D-0004 vor."}]},
-                                 {}, True, PROJEKT / "faelle" / "DBF-C-0003"))):
+                             ("tools/db.py frist", lambda: db("frist")), ("tools/rapport.py --nur-pruefen", rapport_nur_pruefen)):
             falldb.eintrag_schreiben(gealterter_eintrag("DBF-D-0004", vor(10, 2)))
-            assert falldb.drin("DBF-D-0004")
+            assert falldb.drin("DBF-D-0004") and b"DBF-D-0004" in (ordner / "index.sqlite").read_bytes()
             aufruf()
             assert not falldb.drin("DBF-D-0004"), f"{name}: Der Fall nach der Frist ist noch in der Fall-DB"
+            rest = [p.name for p in ordner.rglob("*") if p.is_file() and (b"DBF-D-0004" in p.read_bytes() or b"Gealterter Fall" in p.read_bytes())
+                    and p.name != falldb.FRISTPROTOKOLL]
+            assert not rest, f"{name}: Fall-ID oder Titel des herausgenommenen Falls stehen noch in {rest}"
         assert sum(1 for z in jsonl_lesen(falldb.fristprotokoll()) if z.get("fall") == "DBF-D-0004") == 12
         # tools/db.py stand nennt die Frist und den nächsten fälligen Fall, tools/db.py frist alle, der nächste zuerst
         code, text = db("stand")
@@ -21436,6 +21445,27 @@ def _():
             assert "OSINT_FALL_DB_FRIST_JAHRE=15 ist länger als erlaubt" in falldb_seite.seite({})["html"]
         # Der 29. Februar: zehn Jahre später der 28. Februar, nie der 1. März
         assert falldb._plus_jahre(datetime(2016, 2, 29, 12, tzinfo=timezone.utc), 10) == datetime(2026, 2, 28, 12, tzinfo=timezone.utc)
+        # Ein Datum der Aufnahme in der Zukunft (eine falsch gestellte Uhr beim Aufnehmen, eine Änderung von Hand) verlängert die Frist nicht:
+        # Es gilt die Änderungszeit der Datei, wenn sie früher ist. Bis zur Nachbesserung vom 02.12.2026 galt das Datum unbesehen
+        falldb.eintrag_schreiben(gealterter_eintrag("DBF-Z-0009", vor(-30, 0), "203.0.113.159"))
+        geschrieben = datetime.fromtimestamp((ordner / "faelle" / "DBF-Z-0009.json").stat().st_mtime, timezone.utc)
+        z = next(x for x in falldb.frist_anwenden()["faelle"] if x["fall"] == "DBF-Z-0009")
+        assert z["herkunft"] == "Änderungszeit der Datei" and datetime.fromisoformat(z["faellig"]) == \
+            falldb._plus_jahre(geschrieben, 10).replace(microsecond=0), (z, geschrieben)
+        code, text = db("frist")
+        assert code == 0 and "später als die Datei: es gilt die Änderungszeit der Datei" in text, text
+        # Wer die Datei später neu schreibt (Vorgangsnummer merken), behält das frühere Datum der Aufnahme: Es ist das kleinere und gilt
+        falldb.eintrag_schreiben(gealterter_eintrag("DBF-Y-0010", vor(5, 0), "203.0.113.158"))
+        falldb.vorgang_merken("DBF-Y-0010", "0000000000F9")
+        y = next(x for x in falldb.frist_anwenden()["faelle"] if x["fall"] == "DBF-Y-0010")
+        assert y["herkunft"] == "aufgenommen" and datetime.fromisoformat(y["aufgenommen"]) == datetime.fromisoformat(vor(5, 0)), y
+        assert falldb.entfernen("DBF-Z-0009") and falldb.entfernen("DBF-Y-0010")
+        # Ausgeschaltet meldet die Ansicht eine zu lange Frist wie eingeschaltet (Nachbesserung vom 02.12.2026: vorher fehlte die Meldung dort)
+        with frist_einstellung("15"), falldb_schalter("aus"):
+            html_aus = falldb_seite.seite({})["html"]
+        assert "⏻ ausgeschaltet" in html_aus and "OSINT_FALL_DB_FRIST_JAHRE=15 ist länger als erlaubt" in html_aus, html_aus[-1500:]
+        with falldb_schalter("aus"):
+            assert "länger als erlaubt" not in falldb_seite.seite({})["html"], "ohne Einstellung keine Meldung"
         # Ausgeschaltet gilt die Frist weiter. Gelesen wird nur der Anfang der Dateien, geschrieben nur, was das Herausnehmen braucht
         falldb.eintrag_schreiben(gealterter_eintrag("DBF-H-0008", vor(10, 1)))
         bleibt = ordner / "faelle" / "DBF-C-0003.json"
@@ -21556,6 +21586,129 @@ def _():
     for stueck in ("«\"Case-XXXXXXXXXXXX\" und die \"X\"s sind unsere interne Vorgangsnummern»", "--vorgang", "--ersetzen", "Internal reference",
                    "OSINT_MISP_ORG_UUID"):
         assert stueck in doku, f"docs/FALL_DB.md: {stueck}"
+
+
+@test("Fall-DB, Herausnehmen ohne Reste (Nachbesserung zu Paket AD, 02.12.2026): Nach der Frist (die Uhr gestellt, die Datei unberührt), nach "
+      "entfernen und nach dem Löschen eines Falls entsteht der Index neu. Wert, Titel und Fall-ID stehen danach nirgends mehr unter db/, auch nicht "
+      "in freien Seiten von index.sqlite")
+def _():
+    from gateway import falldb
+    echte_uhr = falldb.jetzt
+    jetzt_ = echte_uhr()
+    with eigene_falldb("reste") as ordner, frist_einstellung(None):
+        index = ordner / "index.sqlite"
+
+        def eintrag(fall_id: str, titel: str, aufgenommen: datetime, werte: list[tuple[str, str]]) -> dict:
+            inds, _ = falldb.vergleichbar([{"id": f"I-{k + 1:02d}", "typ": t, "wert": w, "bewertung": "verdaechtig"} for k, (t, w) in enumerate(werte)])
+            return {"format": falldb.FORMAT, "fall_id": fall_id, "titel": titel, "eroeffnet": "2026-01-04T09:00:00+01:00",
+                    "aufgenommen": aufgenommen.isoformat(timespec="seconds"), "rapport": "geprueft", "befunde_stand": "", "indikatoren": inds, "ausgelassen": {}}
+
+        def reste(*stuecke: str) -> list[str]:
+            """Welche Stücke noch in einer Datei unter db/ stehen (ausser dem Protokoll der Frist, das die Fall-ID nennen soll), mit Dateiname."""
+            return [f"{s} in {p.name}" for p in sorted(ordner.rglob("*")) if p.is_file() and p.name != falldb.FRISTPROTOKOLL
+                    for s in stuecke if s.encode() in p.read_bytes()]
+        # 1. Frist, wie sie im Betrieb kommt: Die Zeit vergeht, die Dateien bleiben, wie sie sind. Der Index ist davor aktuell (so führte der
+        #    Weg bis zur Nachbesserung den Index nur nach, mit DELETE, und die Zeilen blieben als freie Seiten in der Datei)
+        werte_a = [("domain", "rest-frist-aaaa.example"), ("ip", "203.0.113.201"), ("url", "https://rest-frist-aaaa.example/pfad-reste-a")]
+        werte_b = [("domain", "rest-frist-bbbb.example"), ("ip", "203.0.113.202")]
+        falldb.eintrag_schreiben(eintrag("DBX-A-0001", "Titel Restprobe A", jetzt_ - timedelta(days=3), werte_a))
+        falldb.eintrag_schreiben(eintrag("DBX-B-0002", "Titel Restprobe B", jetzt_ - timedelta(days=2), werte_b))
+        falldb.eintrag_schreiben(eintrag("DBX-C-0003", "Titel bleibt", jetzt_, [("domain", "bleibt-cccc.example")]))
+        falldb.stand()
+        weg = ("rest-frist-aaaa.example", "203.0.113.201", "pfad-reste-a", "rest-frist-bbbb", "203.0.113.202", "DBX-A-0001", "DBX-B-0002",
+               "Restprobe A", "Restprobe B")
+        assert falldb._index_aktuell() and all(s.encode() in index.read_bytes() for s in weg), "die Probe braucht die Werte im Index"
+        dateien = {p.name: p.stat().st_mtime_ns for p in (ordner / "faelle").iterdir()}
+        falldb.jetzt = lambda: falldb._plus_jahre(jetzt_, 10) - timedelta(days=1)       # A und B fällig, C noch nicht
+        try:
+            s = falldb.stand()
+        finally:
+            falldb.jetzt = echte_uhr
+        assert falldb.faelle() == ["DBX-C-0003"] and s["faelle"] == 1, (falldb.faelle(), s)
+        assert {p.name: p.stat().st_mtime_ns for p in (ordner / "faelle").iterdir()} == {"DBX-C-0003.json": dateien["DBX-C-0003.json"]}
+        assert reste(*weg) == [], f"nach der Frist noch unter db/: {reste(*weg)}"
+        assert reste("bleibt-cccc.example", "DBX-C-0003") and [t["dort"]["fall"] for t in falldb.suchen("bleibt-cccc.example")["treffer"]] == ["DBX-C-0003"]
+        assert [z["fall"] for z in jsonl_lesen(falldb.fristprotokoll())] == ["DBX-A-0001", "DBX-B-0002"]
+        # 2. tools/db.py entfernen (falldb.entfernen), der Index davor aktuell
+        falldb.eintrag_schreiben(eintrag("DBX-D-0004", "Titel Restprobe D", jetzt_, [("domain", "rest-entfernen-dddd.example")]))
+        falldb.stand()
+        assert falldb._index_aktuell() and b"rest-entfernen-dddd.example" in index.read_bytes()
+        assert falldb.entfernen("DBX-D-0004")
+        assert reste("rest-entfernen-dddd", "DBX-D-0004", "Restprobe D") == [], reste("rest-entfernen-dddd", "DBX-D-0004", "Restprobe D")
+        # 3. Löschen eines Falls (tools/fall.py loeschen nimmt ihn über entfernen heraus)
+        db_fall("DBX-E-0005", [{"id": "I-01", "typ": "domain", "wert": "rest-loeschen-eeee.example"}], titel="Titel Restprobe E")
+        falldb.aufnehmen("DBX-E-0005")
+        falldb.stand()
+        assert b"rest-loeschen-eeee.example" in index.read_bytes()
+        fallwerkzeug.loeschen("DBX-E-0005", durch="Selbsttest")
+        assert reste("rest-loeschen-eeee", "DBX-E-0005", "Restprobe E") == [], reste("rest-loeschen-eeee", "DBX-E-0005", "Restprobe E")
+        assert falldb.faelle() == ["DBX-C-0003"] and falldb._index_aktuell()
+    doku = " ".join(lesen(REPO / "docs" / "FALL_DB.md").split())
+    assert "**Der Index entsteht neu.**" in doku and "freie Seiten" in doku and "Index wird nachgeführt" not in doku
+
+
+@test("Fall-DB, Frist und Oberfläche «nur lesen» (Nachbesserung zu Paket AD, 02.12.2026): Rapport, offene Punkte und Ergebnisse prüfen befunde.json "
+      "mit denselben Regeln, wenden die Frist aber nicht an. db/ bleibt bytegleich, auch mit einem fälligen Fall und alten Zeilen im "
+      "Zugriffsprotokoll. tools/rapport.py wendet sie vor seiner Prüfung an, auch mit --nur-pruefen, und meldet ausgeschaltet eine zu lange Frist")
+def _():
+    from gateway import falldb
+    jetzt_ = falldb.jetzt()
+    alt = (falldb._plus_jahre(jetzt_, -10) - timedelta(days=1)).isoformat(timespec="seconds")
+    with eigene_falldb("nurlesen") as ordner, frist_einstellung(None):
+        indikatoren = [{"id": "I-01", "typ": "ip", "wert": "203.0.113.172", "herkunft": "Rapport Ziff. 1", "bewertung": "unbekannt", "belege": [],
+                        "anonymisierung": {"wert": "nicht geprüft"}}]
+        befunde = {"fall_id": "DBN-A-0001", "zusammenfassung": ["Wegwerf-Fall für den Selbsttest."], "indikatoren": indikatoren, "luecken": ["keine"],
+                   "befunde": [{"id": "B-01", "titel": "Bezug", "art": "feststellung", "sicherheit": "mittel", "indikatoren": ["I-01"], "belege": [],
+                                "text": "Die IP-Adresse kam auch im Fall DBN-C-0003 vor.", "gegenpruefung": "bestaetigt",
+                                "erlaeuterung": "Einfach erklärt, wozu der Bezug dient und was nicht."}]}
+        pfad = db_fall("DBN-A-0001", [{k: v for k, v in indikatoren[0].items() if k in ("id", "typ", "wert", "herkunft")}], befunde=befunde)
+        # Der frische Fall zuerst: Jedes Schreiben wendet vorher die Frist an und nähme den gealterten gleich wieder heraus
+        falldb.eintrag_schreiben(gealterter_eintrag("DBN-C-0003", jetzt_.isoformat(timespec="seconds"), "203.0.113.173"))
+        falldb.eintrag_schreiben(gealterter_eintrag("DBN-B-0002", alt, "203.0.113.171"))
+        alte_zeile = {"zeit": alt, "art": "suche", "weg": "Oberfläche", "typ": None, "wert": "203.0.113.171", "treffer": 1, "ergebnis": "ok"}
+        plattform.text_schreiben(falldb.zugriffsprotokoll(), json.dumps(alte_zeile, ensure_ascii=False) + "\n")
+
+        def abdruck() -> dict:
+            return {str(p.relative_to(ordner)): (p.stat().st_size, p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "")
+                    for p in sorted(ordner.rglob("*"))}
+        vorher = abdruck()
+        assert falldb.drin("DBN-B-0002") and "faelle/DBN-B-0002.json" in vorher
+        # 1. Die Oberfläche im Modus «nur lesen», wie ein Agent sie startet: jede Ansicht des Falls, die befunde.json prüft
+        lesend = ui_server.starten(0)
+        threading.Thread(target=lesend.serve_forever, daemon=True).start()
+        try:
+            for ansicht in ("kopf", "uebersicht", "rapport", "ergebnisse", "indikatoren", "belege"):
+                status, _k, inhalt = ui_anfrage(lesend.server_address[1], f"/api/fall/DBN-A-0001/{ansicht}")
+                assert status == 200, (ansicht, status, inhalt[:300])
+                if ansicht == "rapport":        # dieselbe Prüfregel: Sie kennt die Fall-ID aus den Namen der Dateien unter db/
+                    assert "DBN-C-0003" in inhalt.decode("utf-8") and "fall_bezuege" in inhalt.decode("utf-8"), inhalt[:600]
+        finally:
+            lesend.shutdown()
+            lesend.server_close()
+        # Dieselben Wege im Prozess: die Prüfung selbst, die offenen Punkte
+        maengel, _h = rapport.pruefen(befunde, {}, True, pfad)
+        assert any("DBN-C-0003" in m for m in maengel), maengel
+        ui_seiten.offene_punkte(ui_daten.Fall("DBN-A-0001"))
+        assert abdruck() == vorher, "die Oberfläche hat beim Anzeigen unter db/ etwas geändert"
+        assert falldb.drin("DBN-B-0002") and jsonl_lesen(falldb.zugriffsprotokoll()) == [alte_zeile]
+        # 2. Das Werkzeug wendet die Frist an, vor seiner Prüfung: auch mit --nur-pruefen
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "rapport.py"), "DBN-A-0001", "--nur-pruefen"], capture_output=True, text=True,
+                           encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=120, stdin=subprocess.DEVNULL)
+        assert "DBN-C-0003" in r.stdout, r.stdout[-800:] + r.stderr[-800:]
+        assert not falldb.drin("DBN-B-0002") and falldb.drin("DBN-C-0003") and jsonl_lesen(falldb.zugriffsprotokoll()) == [], falldb.faelle()
+        assert [z.get("fall") for z in jsonl_lesen(falldb.fristprotokoll())] == ["DBN-B-0002", None], jsonl_lesen(falldb.fristprotokoll())
+        # 3. Ausgeschaltet und eine zu lange Frist: Die Ausgabe von tools/rapport.py meldet sie (vorher nur eingeschaltet)
+        for einstellung, gemeldet in (("15", True), (None, False)):
+            with frist_einstellung(einstellung), falldb_schalter("aus"), contextlib.redirect_stdout(io.StringIO()) as ausgabe:
+                code = rapport.main(["DBN-A-0001", "--entwurf"])
+            text = ausgabe.getvalue()
+            assert code == 0 and "Fall-DB:         ausgeschaltet" in text, text[-800:]
+            assert ("OSINT_FALL_DB_FRIST_JAHRE=15 ist länger als erlaubt" in text) is gemeldet, (einstellung, text[-800:])
+    doku = " ".join(lesen(REPO / "docs" / "FALL_DB.md").split())
+    for stueck in ("`tools/rapport.py` vor seiner Prüfung (auch mit `--nur-pruefen`)", "Nie dagegen die Oberfläche beim Anzeigen",
+                   "Keine lesende Ansicht ändert etwas unter `db/`", "**Sicherungen** erreicht die Frist nicht"):
+        assert stueck in doku, f"docs/FALL_DB.md: {stueck}"
+    assert "die Prüfregel zu Bezügen in `tools/rapport.py`, der MISP-Export" not in doku
 
 
 # --------------------------------------------------------------------------- Ausgabe

@@ -1258,7 +1258,9 @@ Werte und Fall-IDs in Festbreite. Die Tabellen bieten kein CSV an. Im Druck fall
   deinstallieren» sichern und löschen es mit `db/`.
 - **Ausgeschaltet** (`OSINT_FALL_DB=aus` in `.env`): Die Seite zeigt «⏻ ausgeschaltet», was das heisst und wie man die Fall-DB
   einschaltet, und liest nichts unter `db/` ausser dem Datum der Aufnahme jedes Falls: Die Frist gilt auch ausgeschaltet, und die
-  Seite sagt es (seit dem 02.12.2026, [FALL_DB.md](FALL_DB.md), «Frist»). Steht der Schalter in der Umgebung des Terminals, aus
+  Seite sagt es (seit dem 02.12.2026, [FALL_DB.md](FALL_DB.md), «Frist»), mit der Meldung, wenn die Einstellung der Frist ungültig
+  oder zu lang ist. Im Modus «nur lesen» wendet keine Ansicht die Frist an: Rapport und offene Punkte prüfen `befunde.json` und
+  ändern dabei nichts unter `db/`. Steht der Schalter in der Umgebung des Terminals, aus
   dem die Oberfläche gestartet wurde, gilt er vor `.env`: Dann sagt die Seite das und nennt den Weg über das Terminal.
 
 ### Fehlerprotokoll

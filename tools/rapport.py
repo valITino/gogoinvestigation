@@ -368,9 +368,9 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
 
     db = db_auswertungen(protokoll, pfad)
     eigener_fall = str(b.get("fall_id") or (pfad.name if pfad is not None else ""))
-    if falldb.eingeschaltet() and befunde:      # Die Regel unten kennt die Fall-IDs der Fall-DB: zuerst die Frist, ein abgelaufener Fall gilt nicht mehr
-        with contextlib.suppress(OSError, falldb.Fehler):
-            falldb.frist_anwenden()
+    # Die Frist der Fall-DB wendet main() vor dieser Prüfung an, nicht diese Funktion: Die Oberfläche ruft sie zum Anzeigen (Rapport, offene
+    # Punkte), auch im Modus «nur lesen», und ändert dabei nichts unter db/. Bis zur Nachbesserung vom 02.12.2026 stand die Frist hier (Befund
+    # der Gegenprüfung)
     for f in befunde:
         wo = f"Befund {f.get('id')}"
         art = f.get("art")
@@ -1189,6 +1189,9 @@ def main(argv: list[str]) -> int:
     b["_sha256"] = hashlib.sha256(roh).hexdigest()
     eintraege = belege_lesen(fall_id)
     kettenstand = kette_pruefen(fall_id)
+    if falldb.eingeschaltet():      # Die Prüfregel zu Bezügen kennt die Fall-IDs der Fall-DB: zuerst die Frist, ein abgelaufener Fall gilt nicht mehr
+        with contextlib.suppress(OSError, falldb.Fehler):
+            falldb.frist_anwenden()
     maengel, hinweise = pruefen(b, {e["id"]: e for e in eintraege}, entwurf, pfad)
     if not kettenstand["ok"]:
         maengel = [f"Abfrageprotokoll: {f}" for f in kettenstand["fehler"]] + maengel
@@ -1228,8 +1231,9 @@ def main(argv: list[str]) -> int:
           + (" (ENTWURF)" if entwurf and maengel else ""))
     print(f"Indikatorliste:  faelle/{fall_id}/rapport/indikatoren.csv")
     if not fall.get("muster") and not falldb.eingeschaltet():       # ausgeschaltet: nicht aufnehmen, und es sagen
+        frist_ = falldb.frist()         # eine ungültige oder zu lange Frist meldet die Ausgabe auch ausgeschaltet: Die Frist gilt weiter
         print(f"Fall-DB:         ausgeschaltet ({falldb.EINSTELLUNG}=aus). Der Fall wurde nicht aufgenommen. {falldb.einschalten()} "
-              f"Danach aufnehmen: {plattform.PY} tools/db.py aufnehmen {fall_id}")
+              f"Danach aufnehmen: {plattform.PY} tools/db.py aufnehmen {fall_id}" + (f" {frist_['meldung']}" if frist_["meldung"] else ""))
         with contextlib.suppress(OSError, falldb.Fehler):       # die Frist gilt auch ausgeschaltet (liest nur das Datum der Aufnahme)
             falldb.frist_anwenden()
     elif not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
