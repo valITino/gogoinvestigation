@@ -757,7 +757,8 @@ hinter dem Knopf «Chat» der Kopfzeile. Das Fach ist zu, bis man es öffnet. Ge
 - **Nachrichten.** Arbeitet die Sitzung nicht, setzt eine Nachricht sie fort. Arbeitet sie, wartet die Nachricht auf das
   Ende des laufenden Auftrags und lässt sich bis dahin zurücknehmen, oder sie unterbricht ihn («Jetzt unterbrechen und
   senden»). Strg+Eingabe löst den ersten Knopf aus.
-- **Anhalten, fortsetzen, neu starten.** Anhalten beendet den laufenden Schritt. Fortsetzen nimmt dieselbe Sitzung
+- **Anhalten, fortsetzen, neu starten.** Anhalten beendet den laufenden Schritt, und zwar Claude Code samt allem, was es
+  gestartet hat (unten unter «Anhalten und fortsetzen»). Fortsetzen nimmt dieselbe Sitzung
   wieder auf, auch nach einem Neustart der Oberfläche: Sie findet die letzte Sitzung zum Fall im Sitzungsprotokoll.
 - **Nach einer Aktualisierung beginnt die Ermittlung neu.** Wurden die Regeln des Arbeitsplatzes geändert, seit die
   frühere Sitzung begann (CLAUDE.md, ein Skill, ein Agent, die Einstellungen von Claude Code, etwa durch `git pull`),
@@ -1093,7 +1094,9 @@ temporären Ordner des Systems, in einem Ordner, der nur dem eigenen Konto gehö
 Die Oberfläche liest sie innert einer Sekunde und endet wie mit Strg+C: Sie hält ihre Ermittlungen an und vermerkt es.
 So geht es auf jedem System. Hat sie die Bitte angenommen, bekommt sie Zeit zum Aufräumen (bis zu einer weiteren
 Minute). Antwortet sie nach 20 Sekunden weiter, als wäre nichts gewesen, beendet das System den Prozess hart. Dann
-sagt die Zeile, dass das Ende einer laufenden Ermittlung nicht im Sitzungsprotokoll steht.
+sagt die Zeile, dass das Ende einer laufenden Ermittlung nicht im Sitzungsprotokoll steht. Claude Code endet trotzdem:
+Unter Windows trifft `taskkill /T` auch die Prozesse, die die Oberfläche gestartet hat, unter Linux und macOS beendet die
+Prozesswache die Ermittlung (unter «Ermittlung und Chat», «Anhalten und fortsetzen»).
 
 Hart beendet wird nur ein Prozess, der sich auf dem Port des Merkers eben noch als diese Oberfläche ausgewiesen hat:
 derselbe Prozess, dasselbe Projekt. Ein Merker von früher, dessen Prozessnummer inzwischen etwas anderem gehört,
@@ -1435,9 +1438,39 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   von Claude Code am Fehlerkanal und daran, dass eine Rückfrage für ein Werkzeug kommt, das beim Namen auf der
   Erlaubt-Liste steht. Den Wortlaut der Meldung kennt die Oberfläche nicht aus eigener Anschauung: Sie sucht nach
   «permissions.allow» zusammen mit «trust». Das zweite Zeichen hängt nicht am Wortlaut.
-- **Anhalten und fortsetzen.** Anhalten beendet den Prozess. Claude Code bricht dabei den laufenden Schritt ab. Was bis
-  dahin abgefragt wurde, steht im Protokoll. Fortsetzen nimmt dieselbe Sitzung wieder auf (`--resume`) und gibt ihr
-  den Auftrag weiterzumachen.
+- **Anhalten und fortsetzen.** Anhalten beendet Claude Code samt seinem Prozessbaum (Paket AE, 02.12.2026). Ein Prozess
+  ist ein laufendes Programm; Claude Code startet eigene Prozesse (die MCP-Server des Projekts wie das Gateway, Befehle,
+  Aufträge im Hintergrund), und Claude Code mit allem, was es und seine Kinder gestartet haben, ist sein Prozessbaum.
+  Claude Code bricht dabei den laufenden Schritt ab. Was bis dahin abgefragt wurde, steht im Protokoll. Fortsetzen nimmt
+  dieselbe Sitzung wieder auf (`--resume`) und gibt ihr den Auftrag weiterzumachen. Je System (`tools/ui/prozesswache.py`):
+  - *Linux und macOS.* Die Oberfläche startet Claude Code in einer eigenen Prozessgruppe (Prozesse, die gemeinsam ein
+    Signal bekommen; was Claude Code startet, erbt sie) und ohne Terminal. Anhalten schickt zuerst SIGTERM (die Bitte,
+    sich zu beenden) an Claude Code allein und wartet bis zu 15 Sekunden: So schliesst Claude Code seine MCP-Server
+    selbst, und das Gateway schreibt keinen Eintrag halb. Dann SIGTERM an die ganze Gruppe, nach bis zu 3 Sekunden
+    SIGKILL (sofortiges Ende). Endet Claude Code von selbst und lebt in seiner Gruppe noch etwas, beendet das Ende des
+    Laufs diesen Rest auf dieselbe Weise und hält es im Fehlerprotokoll fest.
+  - *Windows.* `taskkill /T /F` beendet den Baum sofort (`/T`: mit allen Nachkommen, `/F`: erzwungen). `Popen.terminate()`
+    allein träfe nur den obersten Prozess, bei `claude.cmd` also `cmd.exe`, und `node` liefe weiter. Einen sanfteren
+    Schritt davor gibt es nicht: Ctrl+Break an eine eigene Prozessgruppe erreichte nur Prozesse an derselben Konsole, die
+    MCP-Server, die `node` ohne Fenster startet, also nicht, und `cmd.exe` fragte bei einer `.cmd`-Datei «Terminate batch
+    job (Y/N)?». Claude Code endete unter Windows schon vorher sofort. Endet Claude Code von selbst, findet `taskkill /T`
+    einen Rest nicht mehr: Er hängt am Prozess, der ihn gestartet hat, und der ist dann beendet.
+  - *Nach einem Absturz.* Mit jedem Lauf startet eine Prozesswache, ein kleiner eigener Prozess, losgelöst vom Terminal
+    (Strg+C und ein geschlossenes Fenster treffen sie nicht). Endet die Oberfläche, ohne aufzuräumen (Absturz, `kill -9`,
+    Fenster zu, Task-Manager), beendet die Wache den Baum von Claude Code auf demselben Weg wie Anhalten, innert
+    Sekunden, und endet selbst. Sie merkt das Ende der Oberfläche an einer Leitung, deren anderes Ende nur die Oberfläche
+    hält; unter Linux und macOS auch daran, dass ihr Elternprozess wechselt; unter Windows an einem Griff (Handle) auf den
+    Prozess der Oberfläche, den diese ihr vererbt. Claude Code kennt sie unter Windows ebenso über einen vererbten Griff,
+    unter Linux und macOS über seine Gruppe. Einer blossen Prozessnummer traut sie nie, denn das System vergibt Nummern
+    neu; ist sie nicht sicher, wen sie bewacht, beendet sie nichts und sagt es im Fehlerprotokoll. Endet ein Lauf
+    geordnet, endet die Wache mit ihm, ohne etwas zu tun. Was sie nach einem Absturz tat, trägt sie ins Fehlerprotokoll
+    der Oberfläche ein (in der Ablage; der nächste Start zeigt es beim früheren Lauf). In die Fallakte schreibt sie nichts,
+    ins Sitzungsprotokoll auch nicht: Dort gilt jeder Eintrag der Oberfläche als Schritt des Sachbearbeiters. Das Ende
+    einer solchen Sitzung steht deshalb nicht im Sitzungsprotokoll.
+  - *Grenzen.* Was Claude Code selbst in eine eigene Gruppe oder Sitzung verlegt, erreichen unter Linux und macOS weder
+    Anhalten noch Wache. Ohne Terminal scheitert ein Befehl, der dort nach etwas fragt (etwa einem Passwort), statt im
+    Fenster der Oberfläche zu warten. Lässt sich die Wache nicht starten, läuft die Ermittlung trotzdem, und das
+    Fehlerprotokoll sagt es.
 - **Aufträge im Hintergrund.** Im Skriptbetrieb stoppt Claude Code einen Subagenten, der im Hintergrund arbeitet,
   10 Minuten nach dem letzten Zug der Führung. Gesehen am 01.12.2026 in Lauf 2 der Probe von Paket AA (Claude Code
   2.1.333, derselbe Befehl wie hier, am Terminal): Claude Code verschob den `rapportfuehrer` nach etwa zwei Minuten
@@ -1469,16 +1502,18 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   (`z=V>0&&this.backgroundWaitFirstIdle!==null&&v-this.backgroundWaitFirstIdle>=V`) hängt nicht an `lo`. Beim normalen
   Beenden («Alles abschalten», Strg+C im Terminal der Oberfläche, `tools/dienste.py aus`, unter Linux und macOS auch
   SIGTERM an den Server) hält der Server jede laufende Ermittlung an, bevor er endet (`alles_anhalten`): Er lehnt ihre
-  offenen Rückfragen ab, beendet den Prozess von Claude Code (`Popen.terminate()`: unter Linux und macOS SIGTERM, nach
-  15 Sekunden ohne Ende SIGKILL; unter Windows sofort mit TerminateProcess, ohne Frist) und vermerkt «Ermittlung angehalten»
-  mit dem Grund im Sitzungsprotokoll; fortsetzen lässt sie sich nach dem nächsten Start (gelesen in `tools/oberflaeche.py`,
-  `tools/ui/bedienung.py` und `tools/ui/sitzung.py` am 01.12.2026, nicht ausgeführt). Stürzt er ab oder wird er hart beendet, bleibt die Sitzung ohne Leser und arbeitet unbeobachtet weiter, bis sie von
-  selbst endet; ein Aufruf, der eine Rückfrage braucht, wird abgelehnt, weil `rueckfrage.py` die Oberfläche nicht
-  erreicht. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft. Das
-  ist im Programm gelesen, nicht gesehen. Entscheid 14 liegt dem Eigentümer mit diesem Befund wieder vor, mit der
-  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen; dass eine Ermittlung nach einem Absturz
-  der Oberfläche weiterläuft, ist eine eigene Frage für ein späteres Paket (etwa den Prozess an den Server binden). Eine
-  Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
+  offenen Rückfragen ab, beendet Claude Code samt seinem Prozessbaum (unter Linux und macOS zuerst SIGTERM an Claude Code und bis zu 15 Sekunden Frist,
+  dann SIGTERM an seine ganze Prozessgruppe und nach bis zu 3 Sekunden SIGKILL; unter Windows sofort `taskkill /T /F`
+  auf den ganzen Baum) und vermerkt «Ermittlung angehalten» mit dem Grund im Sitzungsprotokoll; fortsetzen lässt sie
+  sich nach dem nächsten Start (gelesen in `tools/oberflaeche.py`, `tools/ui/bedienung.py` und `tools/ui/sitzung.py`;
+  das Beenden des Baums prüfen Selbsttests, siehe «Anhalten und fortsetzen»). Stürzt der Server ab oder wird er hart
+  beendet, merkt Claude Code das nicht. Bis Paket AE (02.12.2026) arbeitete die Sitzung dann unbeobachtet weiter, bis sie
+  von selbst endete, und ein Aufruf, der eine Rückfrage brauchte, wurde abgelehnt, weil `rueckfrage.py` die Oberfläche
+  nicht erreichte (im Programm gelesen, nicht gesehen). Entscheid 14 lag dem Eigentümer mit diesem Befund wieder vor, mit der
+  Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen. Die 6 Stunden bleiben; dass eine
+  Ermittlung nach einem Absturz der Oberfläche weiterläuft, ist seit Paket AE (02.12.2026) beantwortet: Die Prozesswache beendet sie
+  (siehe «Anhalten und fortsetzen»). Eine Erkennung des Lesers durch Claude Code selbst gäbe es nur mit fortlaufender
+  Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
   In Lauf 3 der Probe von Paket AA (01.12.2026, derselbe Befehl am Terminal, mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`)
   verschob Claude Code den `rapportfuehrer` nach zwei Minuten in den Hintergrund. Er meldete sich etwa zwölf Minuten nach
   dem Ende des Zugs der Führung fertig, also später als die 10 Minuten, nach denen Claude Code ihn in Lauf 2 stoppte. Danach
@@ -1615,8 +1650,11 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
   an einem echten Terminal (er verlangt einen Menschen). Unter Windows und macOS prüft die CI denselben Selbsttest.
   Gesehen ist dort nichts. Unter Windows wartet der Helfer mit einer Abfrage an das System auf das Ende des Prozesses:
   Ob sie dort trägt, zeigt nur dieser Test.
-- **Anhalten unter Windows.** Dort beendet das System den Prozess hart. Ob Befehle, die Claude Code gerade ausführt,
-  dabei mit enden, ist nicht geprüft.
+- **Anhalten unter Windows und macOS, Prozesswache.** Unter Windows beendet `taskkill /T /F` den Baum hart. Dass dabei
+  auch die Prozesse enden, die Claude Code gestartet hat, und dass die Prozesswache nach einem harten Ende der Oberfläche
+  den Baum beendet, prüfen Selbsttests mit einem Programm, das Claude Code spielt (unter Windows als `.cmd`-Datei wie
+  `claude.cmd`). Gesehen sind sie am 02.12.2026 nur unter Linux; unter Windows und macOS laufen sie in der CI. Mit dem
+  echten Claude Code, seinen MCP-Servern und Befehlen ist es auf keinem System gesehen.
 - **Alles abschalten.** Geprüft am 19.11.2026 unter Linux, an einem echten Docker: Der Container von Web-Check wurde
   gestoppt und wieder gestartet, ein Container, der für Robin stand, wurde gestoppt, und eine laufende Oberfläche wurde
   von aussen gefunden, gebeten und endete selbst. Im Browser (Chromium) geprüft: der Knopf, mit und ohne laufende

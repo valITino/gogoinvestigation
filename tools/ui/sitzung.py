@@ -26,10 +26,18 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
     Werkzeugen der Erlaubt-Liste nicht mehr zu fragen. Das entscheidet der Sachbearbeiter, mit dem Geheimnis. Aktive
     Massnahmen und alles ausserhalb der Liste fragen weiter einzeln.
   - Das Geheimnis der Oberfläche steht nie in der Umgebung der Sitzung.
-  - Anhalten beendet den Prozess mit Popen.terminate(). Unter Linux und macOS ist das SIGTERM (Claude Code bricht den laufenden
-    Schritt ab und beendet laufende Befehle), nach 15 Sekunden ohne Ende SIGKILL. Unter Windows ist terminate() wie kill()
-    TerminateProcess: Der Prozess endet sofort, ohne Frist (subprocess, Zweig für Windows: kill = terminate). Fortsetzen
-    nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart der Oberfläche.
+  - Anhalten beendet den ganzen Prozessbaum von Claude Code: Claude Code selbst, seine MCP-Server (etwa das Gateway) und die
+    Befehle, die es gestartet hat (tools/ui/prozesswache.py, beenden). Unter Linux und macOS startet Claude Code dafür in einer
+    eigenen Prozessgruppe (start_new_session). Anhalten schickt zuerst SIGTERM an Claude Code allein (es bricht den laufenden
+    Schritt ab und schliesst seine MCP-Server) und wartet bis zu 15 Sekunden, dann SIGTERM an die ganze Gruppe, nach bis zu
+    3 Sekunden SIGKILL an die Gruppe. Unter Windows taskkill /T /F, sofort und ohne Frist: Popen.terminate() ist dort wie
+    kill() TerminateProcess (subprocess, Zweig für Windows: kill = terminate) und träfe nur cmd.exe, wenn Claude Code eine
+    .cmd-Datei ist; node liefe weiter. Fortsetzen nimmt dieselbe Sitzung wieder auf (--resume), auch nach einem Neustart
+    der Oberfläche.
+  - Endet Claude Code von selbst und läuft in seiner Gruppe noch etwas, räumt das Ende des Laufs es weg (Linux und macOS).
+  - Endet die Oberfläche ohne Aufräumen (Absturz, SIGKILL, Fenster zu, TerminateProcess), beendet die Prozesswache den Baum
+    wie beim Anhalten, innert Sekunden: ein kleiner eigener Prozess, den jeder Lauf mitstartet (tools/ui/prozesswache.py).
+    Damit ist Entscheid 14 von Paket AA beantwortet: Nach einem Absturz der Oberfläche läuft keine Ermittlung mehr weiter.
   - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
     am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0.
     Dass niemand mehr die Ausgabe liest, erkennt Claude Code so, wie die Oberfläche es startet, mit keinem Wert (Einzelauftrag im
@@ -65,7 +73,7 @@ from gateway import pflichtquellen, plattform, robin
 from gateway.akte import PROJEKT, SITZUNGEN, fall_daten, fall_pfad, jsonl_lesen
 from tools import schutzumfang
 from tools.pii_pruefung import bericht as pii_bericht, pruefen as pii_pruefen
-from tools.ui import bedienung as bedienung_modul, worte
+from tools.ui import bedienung as bedienung_modul, prozesswache, worte
 
 AKTIONEN = ("ermittlung_starten", "ermittlung_anhalten", "ermittlung_fortsetzen", "ermittlung_antworten", "ermittlung_nachricht",
             "ermittlung_nachricht_zurueck")
@@ -113,13 +121,13 @@ OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (e
 # hängt nicht an lo. Auch die anderen beiden Wege, auf denen Claude Code ohne Leser endet, gelten hier nicht: Bei EPIPE an der
 # Ausgabe beendet es sich nur in einer interaktiven Sitzung (wKa mit if(!Cl())return), und die Prüfung auf eine verwaiste Sitzung
 # (armOrphanCheck) läuft nur mit einem Terminal an der Eingabe (hier stdin=DEVNULL). Endet der Server der Oberfläche ohne geordnetes
-# Ende (Absturz, SIGKILL), läuft alles_anhalten nicht, und die Sitzung arbeitet unbeobachtet weiter, bis sie von selbst endet; jede
-# Rückfrage wird abgelehnt. Die 6 Stunden begrenzen dann nur, wie lange ein Subagent nach dem letzten Zug der Führung weiterläuft.
-# Eine Erkennung gäbe es nur mit fortlaufender Eingabe (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere
-# Änderung. Ob 6 Stunden bleiben, entscheidet der Eigentümer mit diesem Befund neu (Entscheid 14; Empfehlung: als Obergrenze für Aufträge
-# im Hintergrund lassen, und dass eine Ermittlung nach einem Absturz der Oberfläche weiterläuft, in einem späteren Paket angehen, etwa
-# den Prozess an den Server binden). In Lauf 3 (01.12.2026, mit 21600000) blieb der rapportfuehrer im Hintergrund länger als 10 Minuten
-# nach dem Zug der Führung am Werk und wurde nicht gestoppt.
+# Ende (Absturz, SIGKILL), läuft alles_anhalten nicht. Bis Paket AE (02.12.2026) arbeitete die Sitzung dann unbeobachtet weiter, bis
+# sie von selbst endete, und jede Rückfrage wurde abgelehnt. Seither beendet die Prozesswache ihren ganzen Baum (tools/ui/prozesswache.py).
+# Claude Code selbst merkt weiterhin nicht, dass niemand mehr liest: Eine Erkennung gäbe es nur mit fortlaufender Eingabe
+# (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere Änderung. Entscheid 14 ist damit beantwortet: Die 6 Stunden
+# bleiben eine Obergrenze für Aufträge im Hintergrund, und nach einem Absturz der Oberfläche läuft keine Ermittlung mehr weiter (die
+# Empfehlung von Paket AA, «den Prozess an den Server binden», ist so umgesetzt). In Lauf 3 (01.12.2026, mit 21600000) blieb der
+# rapportfuehrer im Hintergrund länger als 10 Minuten nach dem Zug der Führung am Werk und wurde nicht gestoppt.
 HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
 # Claude Code liest die Frist als ganze Zahl ab 0 (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>NM mit NM=N.int({min:0}); der Leser nimmt
@@ -390,6 +398,8 @@ class Sitzung:
         self.wartend: list[dict] = []           # Nachrichten des Sachbearbeiters, die auf das Ende des laufenden Auftrags warten
         self.karte = secrets.token_urlsafe(24)  # nur zum Fragen: Der MCP-Server der Sitzung weist sich damit aus
         self.prozess: subprocess.Popen | None = None
+        self.wache: subprocess.Popen | None = None     # die Prozesswache des laufenden Laufs (tools/ui/prozesswache.py)
+        self.gestoppt: set = set()                      # Läufe, die die Oberfläche selbst beendet (Anhalten, fehlendes Gateway)
         self.leser: threading.Thread | None = None     # liest die Ausgabe des laufenden Laufs und schliesst ihn ab
         self.ordner: Path | None = None
         self.sperre = threading.RLock()
@@ -472,8 +482,11 @@ class Sitzung:
             self.gewollt_beendet = False
             self.meldung, self.abbruch, self.unterlagen = "", "", ""
             try:
+                # Unter Linux und macOS in einer eigenen Prozessgruppe, ohne Terminal: So beendet Anhalten auch, was Claude Code
+                # gestartet hat (tools/ui/prozesswache.py, eigene_gruppe und beenden)
                 self.prozess = subprocess.Popen(befehl, cwd=str(PROJEKT), env=umgebung, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                                **prozesswache.eigene_gruppe())
             except OSError as e:
                 self.status, self.meldung = "fehler", f"Claude Code liess sich nicht starten ({type(e).__name__})."
                 self.notieren("oberfläche", self.meldung, "fehler")
@@ -482,10 +495,41 @@ class Sitzung:
             self.status = "laeuft"
             self.version += 1
             prozess, ordner = self.prozess, self.ordner
+            self.wache = wache = self._wache_starten(prozess)
         fehlerleser = threading.Thread(target=self._fehlerkanal, args=(prozess,), daemon=True)
         self.leser = threading.Thread(target=self._lesen, args=(prozess, ordner, fehlerleser), daemon=True)
         fehlerleser.start()
         self.leser.start()
+        threading.Thread(target=self._ende_abwarten, args=(prozess, wache), daemon=True).start()
+
+    def _wache_starten(self, prozess: subprocess.Popen) -> subprocess.Popen | None:
+        """Die Prozesswache zu diesem Lauf: Endet die Oberfläche ohne Aufräumen, beendet sie den Baum von Claude Code. Lässt sie sich
+        nicht starten, läuft die Ermittlung trotzdem, und das Fehlerprotokoll sagt, was dann fehlt."""
+        try:
+            return prozesswache.starten(prozess, fall=self.fall, lauf=str(getattr(self.bedienung, "sitzung", "") or ""),
+                                        ablage=getattr(self.bedienung, "ablage", None), python=bedienung_modul.python())
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            self.festhalten("fehler", "Die Prozesswache liess sich nicht starten. Stürzt die Oberfläche ab, läuft diese Ermittlung weiter, bis sie von "
+                                      "selbst endet", fehler=e)
+            return None
+
+    def _ende_abwarten(self, prozess: subprocess.Popen, wache: subprocess.Popen | None) -> None:
+        """Wartet auf das Ende eines Laufs von Claude Code. Lebt danach in seiner Prozessgruppe noch etwas, beendet es (Linux und
+        macOS) und hält das fest. Dann sagt es der Prozesswache, dass der Lauf aufgeräumt ist: Sie endet, ohne etwas zu tun.
+        Wartet nicht auf das Ende der Ausgabe: Ein Rest, der sie offen hält, soll das Aufräumen nicht aufhalten."""
+        try:
+            prozess.wait()
+            schritte = prozesswache.reste_beenden(prozess.pid)
+            with self.sperre:
+                selbst = prozess in self.gestoppt
+                self.gestoppt.discard(prozess)
+            if schritte and not selbst:
+                self.festhalten("hinweis", "Claude Code war zu Ende, in seiner Prozessgruppe lief aber noch etwas. Die Oberfläche hat es beendet: "
+                                + ", ".join(schritte) + ".")
+        except Exception as e:      # das Aufräumen darf scheitern, ohne die Oberfläche zu treffen
+            self.festhalten("fehler", "Nach dem Ende von Claude Code liess sich seine Prozessgruppe nicht aufräumen", fehler=e)
+        finally:
+            prozesswache.verabschieden(wache)
 
     # ---- Ausgabe von Claude Code lesen: eine JSON-Zeile je Ereignis
     def _wer(self, ereignis: dict) -> str:
@@ -655,10 +699,9 @@ class Sitzung:
                         self.notieren("oberfläche", self.abbruch, "fehler")
                         self.festhalten("fehler", self.abbruch, "Claude Code meldet beim Start diese MCP-Server: " + (", ".join(sorted(namen)) or "keinen"))
                         if self.prozess is not None and self.prozess.poll() is None:
-                            try:
-                                self.prozess.terminate()
-                            except OSError:
-                                pass
+                            # Derselbe Weg wie Anhalten, mit seinem ganzen Baum, in einem eigenen Faden: Dieser liest die Ausgabe weiter
+                            self.gestoppt.add(self.prozess)
+                            threading.Thread(target=prozesswache.beenden, args=(self.prozess,), daemon=True).start()
                         return
                 elif pflicht_server():
                     self.notieren("oberfläche", "Ob die Sitzung die Einstellungen des Projekts geladen hat, liess sich aus der Ausgabe von Claude Code nicht ablesen.")
@@ -843,13 +886,12 @@ class Sitzung:
             if prozess is None or prozess.poll() is not None:
                 raise bedienung_modul.Fehler("Es läuft keine Ermittlung.")
             self.gewollt_beendet = True
+            self.gestoppt.add(prozess)
             for frage in self.fragen_offen:     # offene Rückfragen gelten als abgelehnt
                 frage["ereignis"].set()
-        prozess.terminate()
-        try:
-            prozess.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            prozess.kill()
+        # Der ganze Baum: Claude Code, seine MCP-Server und Befehle (tools/ui/prozesswache.py, beenden). Linux und macOS: SIGTERM an
+        # Claude Code, bis zu 15 Sekunden Frist, dann SIGTERM an seine Gruppe, nach bis zu 3 Sekunden SIGKILL. Windows: taskkill /T /F
+        prozesswache.beenden(prozess)
         self.notieren("oberfläche", "Ermittlung angehalten.")
         self.verlauf_sichern()
 
