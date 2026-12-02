@@ -14006,7 +14006,7 @@ def melden():
         wachen = list(prozesswache.LAUFENDE)
         if s.prozess is not None and (wachen or art == "0"):
             w = wachen[0] if wachen else None
-            schreiben("start", {"oberflaeche": os.getpid(), "kennung_oberflaeche": kennung(), "wurzel": s.prozess.pid,
+            schreiben("start", {"oberflaeche": os.getpid(), "eltern": os.getppid(), "kennung_oberflaeche": kennung(), "wurzel": s.prozess.pid,
                                 "kennung_wurzel": kennung(s.prozess), "wache": w.pid if w else 0, "kennung_wache": kennung(w) if w else ""})
             return
         time.sleep(0.01)
@@ -14264,7 +14264,15 @@ def baum_absturz(art: str, ordner: Path, blick: Prozessblick, gruppen: list[int]
     blick.halten(h.pid)             # der eigene Kindprozess: Popen hält ihn
     start = baum_lesen(ordner, "start.json", 120, h, fehler)
     oberflaeche, wurzel, wache = int(start["oberflaeche"]), int(start["wurzel"]), int(start["wache"])
-    assert oberflaeche == h.pid, (oberflaeche, h.pid)
+    # Unter Windows ist das Python einer venv ein Starter (Scripts\python.exe): Er startet das eigentliche Python als Kind. Die gespielte
+    # Oberfläche ist dann dieses Kind, und os.getpid() nennt seine Nummer, nicht die von Popen. Der Absturz muss das eigentliche Python
+    # treffen; den Starter zu beenden liesse es weiterlaufen. In der CI unter Windows (PR 41) scheiterte der Test daran: «(9544, 9076)».
+    # Das Kind wird mit seinem Kennzeichen gehalten, und sein Elternprozess muss der Starter sein, den der Test hält
+    if oberflaeche != h.pid:
+        assert WINDOWS and int(start.get("eltern") or 0) == h.pid, ("die gespielte Oberfläche ist weder Popen noch dessen Kind",
+                                                                    oberflaeche, h.pid, start.get("eltern"))
+        blick.halten(oberflaeche, start["kennung_oberflaeche"])
+        assert blick.lebt(oberflaeche), ("das eigentliche Python der gespielten Oberfläche lässt sich nicht halten", oberflaeche)
     blick.halten(wurzel, start["kennung_wurzel"])
     if wache:
         blick.halten(wache, start["kennung_wache"])
@@ -14276,6 +14284,9 @@ def baum_absturz(art: str, ordner: Path, blick: Prozessblick, gruppen: list[int]
     assert blick.warten([oberflaeche, wurzel, claude, enkel], 0) == [oberflaeche, wurzel, claude, enkel], "vor dem Absturz läuft alles"
     # Der Absturz: SIGKILL an den Prozess der Oberfläche, unter Windows TerminateProcess. Sie räumt nichts mehr auf
     if WINDOWS:
+        if oberflaeche != h.pid:    # zuerst das eigentliche Python, über den Griff des Blicks (sicher derselbe Prozess)
+            import _winapi
+            _winapi.TerminateProcess(blick.griffe[oberflaeche], 1)
         h.kill()                    # Popen.kill ist unter Windows TerminateProcess
     else:
         h.send_signal(signal.SIGKILL)
