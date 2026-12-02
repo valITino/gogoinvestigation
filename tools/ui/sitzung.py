@@ -36,8 +36,14 @@ Der Weg: die Kommandozeile von Claude Code im Skriptbetrieb, mit fortlaufender J
     der Oberfläche.
   - Endet Claude Code von selbst und läuft in seiner Gruppe noch etwas, räumt das Ende des Laufs es weg (Linux und macOS).
   - Endet die Oberfläche ohne Aufräumen (Absturz, SIGKILL, Fenster zu, TerminateProcess), beendet die Prozesswache den Baum
-    wie beim Anhalten, innert Sekunden: ein kleiner eigener Prozess, den jeder Lauf mitstartet (tools/ui/prozesswache.py).
-    Damit ist Entscheid 14 von Paket AA beantwortet: Nach einem Absturz der Oberfläche läuft keine Ermittlung mehr weiter.
+    wie beim Anhalten, innert Sekunden: ein kleiner eigener Prozess, den jeder Lauf mitstartet (tools/ui/prozesswache.py). Der
+    Start wartet, bis sie «bereit» meldet; endet die Oberfläche schon vorher, übernimmt sie trotzdem (unter Linux und macOS über
+    den Startzeitpunkt von Claude Code, unter Windows über vererbte Griffe).
+    Damit ist Entscheid 14 von Paket AA beantwortet: Nach einem Absturz der Oberfläche beendet die Prozesswache die Ermittlung.
+    Grenzen: Zwischen dem Start von Claude Code und dem der Wache liegen einige Millisekunden (gemessen unter Linux: rund 2, unter
+    starker Last bis gegen 90); endet die Oberfläche genau dann, gibt es keine Wache. Lässt sich die Wache nicht starten, meldet sie
+    sich nicht bereit oder übernimmt sie nicht, sagt es das Fehlerprotokoll. Dann läuft eine Ermittlung nach einem Absturz weiter,
+    bis jemand Claude Code von Hand beendet.
   - Aufträge im Hintergrund: Im Skriptbetrieb stoppt Claude Code sie sonst 10 Minuten nach dem letzten Zug der Führung (gesehen
     am 01.12.2026, siehe HINTERGRUND_FRIST). Die Oberfläche setzt die Frist auf 6 Stunden (HINTERGRUND_STANDARD), nicht auf 0.
     Dass niemand mehr die Ausgabe liest, erkennt Claude Code so, wie die Oberfläche es startet, mit keinem Wert (Einzelauftrag im
@@ -125,8 +131,8 @@ OHNE_PROJEKT = ("Claude Code hat die Einstellungen des Projekts nicht geladen (e
 # sie von selbst endete, und jede Rückfrage wurde abgelehnt. Seither beendet die Prozesswache ihren ganzen Baum (tools/ui/prozesswache.py).
 # Claude Code selbst merkt weiterhin nicht, dass niemand mehr liest: Eine Erkennung gäbe es nur mit fortlaufender Eingabe
 # (--input-format stream-json) oder mit --sdk-url, eine eigene, grössere Änderung. Entscheid 14 ist damit beantwortet: Die 6 Stunden
-# bleiben eine Obergrenze für Aufträge im Hintergrund, und nach einem Absturz der Oberfläche läuft keine Ermittlung mehr weiter (die
-# Empfehlung von Paket AA, «den Prozess an den Server binden», ist so umgesetzt). In Lauf 3 (01.12.2026, mit 21600000) blieb der
+# bleiben eine Obergrenze für Aufträge im Hintergrund, und nach einem Absturz der Oberfläche beendet die Prozesswache die Ermittlung, mit
+# den Grenzen im Kopf des Moduls (die Empfehlung von Paket AA, «den Prozess an den Server binden», ist so umgesetzt). In Lauf 3 (01.12.2026, mit 21600000) blieb der
 # rapportfuehrer im Hintergrund länger als 10 Minuten nach dem Zug der Führung am Werk und wurde nicht gestoppt.
 HINTERGRUND_FRIST = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 HINTERGRUND_STANDARD = "21600000"       # 6 Stunden in Millisekunden (6 * 60 * 60 * 1000)
@@ -503,15 +509,23 @@ class Sitzung:
         threading.Thread(target=self._ende_abwarten, args=(prozess, wache), daemon=True).start()
 
     def _wache_starten(self, prozess: subprocess.Popen) -> subprocess.Popen | None:
-        """Die Prozesswache zu diesem Lauf: Endet die Oberfläche ohne Aufräumen, beendet sie den Baum von Claude Code. Lässt sie sich
-        nicht starten, läuft die Ermittlung trotzdem, und das Fehlerprotokoll sagt, was dann fehlt."""
+        """Die Prozesswache zu diesem Lauf: Endet die Oberfläche ohne Aufräumen, beendet sie den Baum von Claude Code. Wartet, bis sie
+        sich bereit meldet (prozesswache.starten, höchstens 10 Sekunden). Lässt sie sich nicht starten oder meldet sie sich nicht
+        bereit, läuft die Ermittlung trotzdem, und das Fehlerprotokoll sagt, was dann fehlt. Übernimmt sie nicht, sagt sie es selbst."""
         try:
-            return prozesswache.starten(prozess, fall=self.fall, lauf=str(getattr(self.bedienung, "sitzung", "") or ""),
-                                        ablage=getattr(self.bedienung, "ablage", None), python=bedienung_modul.python())
+            wache = prozesswache.starten(prozess, fall=self.fall, lauf=str(getattr(self.bedienung, "sitzung", "") or ""),
+                                         ablage=getattr(self.bedienung, "ablage", None), python=bedienung_modul.python())
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             self.festhalten("fehler", "Die Prozesswache liess sich nicht starten. Stürzt die Oberfläche ab, läuft diese Ermittlung weiter, bis sie von "
                                       "selbst endet", fehler=e)
             return None
+        # Rückgabewert 0: Claude Code war schon zu Ende, es gibt nichts zu bewachen. 2: Sie übernahm nicht und hat den Grund selbst eingetragen
+        code = None if wache is None or getattr(wache, "bereit", True) else wache.poll()
+        if wache is not None and not getattr(wache, "bereit", True) and code not in (0, 2):
+            wie = (f"nach {prozesswache.BEREIT_FRIST:g} Sekunden ohne Meldung" if code is None else f"sie endete mit Rückgabewert {code}")
+            self.festhalten("fehler", "Die Prozesswache meldete sich nicht bereit. Stürzt die Oberfläche ab, beendet sie diese Ermittlung womöglich "
+                                      f"nicht ({wie})")
+        return wache
 
     def _ende_abwarten(self, prozess: subprocess.Popen, wache: subprocess.Popen | None) -> None:
         """Wartet auf das Ende eines Laufs von Claude Code. Lebt danach in seiner Prozessgruppe noch etwas, beendet es (Linux und

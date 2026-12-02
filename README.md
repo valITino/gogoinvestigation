@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 241 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 243 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -1399,7 +1399,7 @@ Rechners):
   und Claude Code stoppt sie auch nicht. Bis Paket AE (02.12.2026) blieb so eine verwaiste Sitzung, die unbeobachtet
   weiterarbeitete, bis sie von selbst endete: Ein Auftrag, der im Hintergrund fertig wird, weckt die Führung für einen
   neuen Zug (gesehen in Lauf 2), und Rückfragen lehnt der MCP-Server der Oberfläche ab, weil er sie nicht erreicht. Seither
-  beendet die Prozesswache eine solche Sitzung innert Sekunden (nächster Punkt). Beim
+  beendet die Prozesswache eine solche Sitzung innert Sekunden (nächster Punkt, dort auch ihre Grenzen). Beim
   normalen Beenden («Alles abschalten», Strg+C, `tools/dienste.py aus`, unter Linux und macOS auch SIGTERM an den Server)
   hält der Server jede laufende Ermittlung an, bevor er endet: offene Rückfragen abgelehnt, Claude Code samt seinem
   Prozessbaum beendet (unter Linux und macOS zuerst SIGTERM an Claude Code und bis zu 15 Sekunden Frist, dann SIGTERM an seine ganze Prozessgruppe
@@ -1407,7 +1407,8 @@ Rechners):
   mit dem Grund im Sitzungsprotokoll. Der Weg ist im Code gelesen; das Beenden des Baums prüfen Selbsttests.
   Entscheid 14 war mit dieser Erkennung begründet und lag dem Eigentümer mit diesem Befund wieder vor, mit der
   Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen. Die 6 Stunden bleiben; dass eine
-  Ermittlung nach einem Absturz der Oberfläche weiterläuft, ist seit Paket AE (02.12.2026) beantwortet: Die Prozesswache beendet sie. Eine
+  Ermittlung nach einem Absturz der Oberfläche weiterläuft, ist seit Paket AE (02.12.2026) beantwortet: Die Prozesswache beendet sie
+  (mit den Grenzen unter «Prozessbaum und Prozesswache»). Eine
   Erkennung des Lesers gäbe es nur mit fortlaufender Eingabe oder `--sdk-url`; das wäre eine eigene, grössere Änderung,
   und vorher wäre zu prüfen, wie sie auf die Frist wirkt.
 - **Prozessbaum und Prozesswache** (Paket AE, 02.12.2026, Auftrag des Eigentümers). Ein *Prozess* ist ein laufendes
@@ -1429,17 +1430,27 @@ Rechners):
     Prozess, der sie gestartet hat, und der ist dann schon beendet.
   - *Stürzt die Oberfläche ab* (oder wird sie hart beendet: `kill -9`, Fenster zu, Task-Manager), beendet die
     *Prozesswache* den Baum auf demselben Weg, innert Sekunden. Sie ist ein kleiner eigener Prozess, den jeder Lauf von
-    Claude Code mitstartet, losgelöst vom Terminal. Das Ende der Oberfläche erkennt sie an einer Leitung, deren
+    Claude Code mitstartet, losgelöst vom Terminal. Der Start wartet, bis sie «bereit» meldet (höchstens 10 Sekunden).
+    Das Ende der Oberfläche erkennt sie an einer Leitung, deren
     anderes Ende nur die Oberfläche hält, unter Linux und macOS auch daran, dass ihr Elternprozess wechselt, unter
     Windows an einem Griff (Handle) auf den Prozess der Oberfläche. Einer Prozessnummer allein traut sie nie: Das
-    System vergibt Nummern neu. Endet der Lauf geordnet, endet die Wache mit ihm, ohne etwas zu tun. Was sie nach
+    System vergibt Nummern neu. Claude Code erkennt sie unter Linux und macOS zusätzlich an seinem *Startzeitpunkt*
+    (wann der Prozess gestartet wurde; ein neuer Prozess mit derselben Nummer hat einen anderen), den die Oberfläche ihr
+    mitgibt. So übernimmt sie auch, wenn die Oberfläche schon endet, bevor die Wache zum ersten Mal hinsieht (bis zur
+    Nachbesserung vom 02.12.2026 übernahm sie dann nicht); unter Windows gelten die vererbten Griffe auch dann. Endet der
+    Lauf geordnet, endet die Wache mit ihm, ohne etwas zu tun. Was sie nach
     einem Absturz tat, steht im Fehlerprotokoll der Oberfläche (beim nächsten Start unter «Fehlerprotokoll», beim
     früheren Lauf), nicht in der Fallakte und nicht im Sitzungsprotokoll: Dort gilt jeder Eintrag der Oberfläche als
     Schritt des Sachbearbeiters. Das Ende der Sitzung steht deshalb weiterhin nicht im Sitzungsprotokoll.
   - *Grenzen.* Was Claude Code selbst in eine eigene Gruppe oder Sitzung verlegt, erreicht unter Linux und macOS weder
     das Anhalten noch die Wache. Ein Befehl, der am Terminal nach etwas fragt (etwa einem Passwort), findet keines mehr
-    und scheitert, statt im Fenster der Oberfläche zu warten. Lässt sich die Wache nicht starten, läuft die Ermittlung
-    trotzdem, und das Fehlerprotokoll sagt, dass sie nach einem Absturz weiterliefe.
+    und scheitert, statt im Fenster der Oberfläche zu warten. Zwischen dem Start von Claude Code und dem der Wache liegen
+    einige Millisekunden (gemessen am 02.12.2026 unter Linux: rund 2, unter starker Last bis gegen 90): Stürzt die
+    Oberfläche genau dann ab, gibt es keine Wache, und das Fehlerprotokoll sagt nichts. Lässt sich die Wache nicht
+    starten, meldet sie sich nicht bereit oder übernimmt sie nicht (sie ist nicht sicher, wen sie bewacht, etwa weil
+    sich der Startzeitpunkt nicht lesen liess), läuft die Ermittlung trotzdem, und das Fehlerprotokoll sagt, dass sie
+    nach einem Absturz weiterliefe. In diesen Fällen ist Claude Code nach einem Absturz von Hand zu beenden
+    (Störungstabelle).
 - Gesehen am 01.12.2026 in Lauf 3 mit dem echten Claude Code 2.1.333: `/ermittlung` an einem erfundenen Fall, Hauptsitzung
   auf Opus 5.5 (`--model opus`), Befehl wie in der Oberfläche und mit ihrer Frist (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`),
   in rund 49 Minuten bis zu Abschlussrapport und Ermittlungsprotokoll. Fable 5.2 war in diesem Konto am Nutzungslimit
@@ -1804,7 +1815,7 @@ Was ihr wissen müsst:
 | Der Chat nimmt eine Nachricht nicht an: «sieht nach Personendaten aus» | Die PII-Prüfung sperrt jede Rufnummer und jedes Konto, sie sieht nicht, wem die Angabe gehört | Gehört sie zur Täterseite: «Trotzdem senden». Gehört sie zu Geschädigten: den Platzhalter verwenden |
 | Die Ermittlung meldet eine Angabe im Klartext | Im Dokument steht noch eine geschützte Angabe | Unter «Akten»: Dokument wählen, «Gewählte nachbessern», auf dem lokalen Bildschirm ersetzen, wieder aufnehmen |
 | Im Chat steht «Claude Code hat den Auftrag … gestoppt, bevor er fertig war», in «Wer arbeitet woran» «gestoppt», im Ermittlungsprotokoll (Abschnitt 6) «■ gestoppt» | Claude Code hat einen Subagenten im Hintergrund gestoppt. Im Skriptbetrieb tut es das ohne Angabe 10 Minuten nach dem letzten Zug der Führung (gesehen am 01.12.2026). Die Oberfläche setzt diese Frist auf 6 Stunden (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`), ausser die Variable ist in eurer Umgebung selbst mit einer Zahl gesetzt (nur Ziffern, Millisekunden). Ein Subagent, der länger als 6 Stunden nach dem letzten Zug der Führung arbeitet, wird also auch in der Oberfläche gestoppt. Das Fehlerprotokoll nennt, was Claude Code dazu am Fehlerkanal meldete | Die Ermittlung fortsetzen, am besten mit einer Nachricht, die den gestoppten Auftrag nennt: Sie übernimmt, was im Arbeitsstand liegt, und macht dort weiter. Habt ihr die Variable selbst gesetzt: entfernen oder höher setzen (Millisekunden, nur Ziffern), die Oberfläche neu starten. Reichen 6 Stunden nicht: die Variable in eurer Umgebung höher setzen (0 hiesse ohne Frist) |
-| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Seit Paket AE (02.12.2026) beendet die Prozesswache eine solche Sitzung samt ihren Prozessen innert Sekunden. Läuft sie trotzdem weiter, lief die Wache nicht (das Fehlerprotokoll sagt «Die Prozesswache liess sich nicht starten» oder «… nicht übernommen»), oder Claude Code hat den Prozess in eine eigene Gruppe verlegt. Von sich aus hält Claude Code sie nicht an: Claude Code merkt nicht, dass niemand mehr liest, mit der Frist von 6 Stunden wie mit 0 (so wie die Oberfläche es startet; im Programm gelesen, nicht gesehen). Ohne Wache arbeitet die Sitzung weiter, bis sie von selbst endet; ein Subagent im Hintergrund wird höchstens 6 Stunden nach dem letzten Zug der Führung gestoppt. Ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls, was die Prozesswache tat, im Fehlerprotokoll der Oberfläche |
+| Nach einem Absturz der Oberfläche (oder wenn ihr ihren Prozess hart beendet habt) läuft ein Prozess `claude` weiter, und im Protokoll des Falls kommen Schritte dazu | Seit Paket AE (02.12.2026) beendet die Prozesswache eine solche Sitzung samt ihren Prozessen innert Sekunden, auch wenn die Oberfläche gleich nach dem Start abstürzte. Läuft sie trotzdem weiter, lief die Wache nicht: Das Fehlerprotokoll sagt «Die Prozesswache liess sich nicht starten», «… meldete sich nicht bereit» oder «… nicht übernommen» (sie war nicht sicher, welcher Prozess Claude Code ist, etwa weil sich sein Startzeitpunkt nicht lesen liess; der Grund steht dabei). Steht dort nichts, stürzte die Oberfläche in den wenigen Millisekunden zwischen dem Start von Claude Code und dem der Wache ab, oder Claude Code hat den Prozess in eine eigene Gruppe verlegt. Von sich aus hält Claude Code sie nicht an: Claude Code merkt nicht, dass niemand mehr liest, mit der Frist von 6 Stunden wie mit 0 (so wie die Oberfläche es startet; im Programm gelesen, nicht gesehen). Ohne Wache arbeitet die Sitzung weiter, bis sie von selbst endet; ein Subagent im Hintergrund wird höchstens 6 Stunden nach dem letzten Zug der Führung gestoppt. Ein Aufruf, der eine Rückfrage braucht, wird abgelehnt | Den Prozess `claude` dieser Sitzung beenden (Task-Manager, unter Linux und macOS `ps` und `kill`), dann die Oberfläche neu starten. Was die Sitzung bis dahin tat, steht im Protokoll des Falls, was die Prozesswache tat, im Fehlerprotokoll der Oberfläche |
 | In der Oberfläche steht «abgebrochen», «Das hat nicht geklappt» oder eine Zahl neben «Fehlerprotokoll» | Eine Ermittlung, eine Ansicht oder ein Werkzeug ist gescheitert | Seite «Fehlerprotokoll» öffnen: Der Eintrag nennt Zeit, Bereich und Wortlaut. Für eine Rückfrage: «Alles kopieren» oder «Als Datei speichern», vor dem Weitergeben durchsehen |
 | Ein Werkzeug meldet «… ist an diesem Arbeitsplatz ausgeschaltet», oder `pruefen.py` führt eine Quelle als «ausgeschaltet» | Die Quelle steht in `OSINT_QUELLEN_AUS` | Oberfläche, Seite «Quellen»: «Einschalten». Es gilt für Ermittlungen, die danach starten oder fortgesetzt werden |
 | «Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet», im Rapport «Fall-DB ausgeschaltet» | In `.env` steht `OSINT_FALL_DB=aus` (oder ein Wert, der weder an noch aus heisst) | Die Zeile entfernen oder `OSINT_FALL_DB=an` setzen. Für eine Ermittlung gilt es ab ihrem nächsten Start oder Fortsetzen. Einen Fall, der in dieser Zeit fertig wurde, nimmt `python3 tools/db.py aufnehmen <Fall-ID>` nachträglich auf |
@@ -1864,7 +1875,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 241 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 243 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -3338,6 +3349,38 @@ PowerShell 7:
   verlegt (die erreicht dann weder Anhalten noch Wache), wie es sich ohne Terminal verhält; `node` unter `claude.cmd`
   spielte Python. Ein geschlossenes Terminalfenster (SIGHUP, unter Windows CTRL_CLOSE_EVENT) und ein Absturz mit offenem
   Browser sind nicht nachgestellt.
+- Paket AE, Nachbesserung (02.12.2026) nach einer unabhängigen Prüfung mit vier Mängeln. Alle vier stimmten und sind
+  behoben. (1) Endete die Oberfläche, bevor die Prozesswache zum ersten Mal nachsah, übernahm die Wache nicht (ihr
+  Elternprozess war schon ein anderer), und Claude Code samt Enkel lief weiter. Jetzt gibt die Oberfläche der Wache den
+  Startzeitpunkt von Claude Code mit (Linux `/proc`, macOS `sysctl`), und die Wache übernimmt auch dann, wenn ihre Leitung
+  ohne «ende» zu ist und der Prozess seine eigene Sitzung und diesen Startzeitpunkt hat. Sie meldet «bereit», der Start
+  wartet bis zu 10 Sekunden darauf, und bleibt die Meldung aus, steht es im Fehlerprotokoll. (2) Die Doku versprach ohne
+  Einschränkung, nach einem Absturz laufe keine Ermittlung mehr weiter: Jetzt nennen Kopf von `tools/ui/sitzung.py`, Kopf der
+  Wache, dieses README (auch die Störungstabelle) und `docs/OBERFLAECHE.md` die Grenzen. (3) Der Test «Ende von selbst»
+  konnte unter Windows einen fremden Prozess halten und beenden, wenn Windows die Nummer des schon beendeten gespielten
+  Claude Code neu vergeben hatte. Jetzt melden die gespielten Prozesse ihr Kennzeichen (Windows: Erstellungszeit, sonst den
+  Startzeitpunkt), und der Blick der Tests hält und beendet nur, was dazu passt. (4) Nach SIGKILL an die Gruppe kehrte
+  `gruppe_beenden` sofort zurück; jetzt wartet es bis zu 2 Sekunden, bis darin nichts mehr lebt. Zwei neue Selbsttests
+  («Prozessbaum, Absturz gleich nach dem Start», «Prozessbaum, Startzeitpunkt, Bereitschaft und Fristen»), drei erweitert
+  («Absturz der Oberfläche» beendet die Oberfläche erst nach «bereit», «Aufträge im Hintergrund» prüft die Grenzen in Kopf,
+  Doku und Störungstabelle, der Blick der Tests).
+  **Gesehen** (02.12.2026, Linux, Prüfumgebung): Vorher überlebte der Baum einen SIGKILL an die gespielte Oberfläche gleich
+  nach dem Start in 4 von 6 Läufen, und in 20 von 50 Läufen lebte direkt nach `beenden()` noch ein Prozess der Gruppe.
+  Nachher überlebte er in keinem Lauf: 20 Läufe mit SIGKILL 0 bis 15 Millisekunden, nachdem die gespielte Oberfläche den
+  Start der Wache gemeldet hatte (alle 20 vor ihrem ersten Blick, übernommen mit dem Startzeitpunkt), 20 mit 0 bis 120
+  Millisekunden, 20 mit 0 bis 60 Millisekunden unter Last (32 Dauerschleifen auf 4 Kernen); nach `beenden()` lebte in 0 von
+  50 Läufen noch etwas. Zwischen dem Start von Claude Code und dem der Wache lagen 1,3 bis 2,4 Millisekunden
+  (Median 1,7, 40 Läufe), unter Last 22 bis 88 (Median 40). Die sechs Tests «Prozessbaum» dreimal hintereinander unter Last
+  (16 Dauerschleifen auf 4 Kernen): je 6 von 6. 243 von 243 Selbsttests, ebenso im vollen Chromium mit den
+  Schriften der CI und in `tools/pruefen.py`; der Musterfall blieb bytegleich, `tools/oberflaeche.py --selbstpruefung
+  --nur-lesen` meldete 25 Seiten. 12 Gegenproben in Kopien ohne `.git`, in jeder eine Korrektur zurückgenommen (die Übernahme
+  nach dem ersten Blick, der mitgegebene Startzeitpunkt, «bereit» melden, darauf warten, die Prüfung des Startzeitpunkts im
+  gewöhnlichen Start, der Eintrag bei fehlender Meldung, die offene Leitung, die Frist nach SIGKILL, das Kennzeichen im Blick
+  der Tests, Kopf, Störungstabelle, `docs/OBERFLAECHE.md`): alle rot, unverändert grün.
+  **Nicht geprüft:** Windows und macOS (die Tests laufen dort in der CI): unter macOS der Startzeitpunkt über `sysctl`,
+  unter Windows das Kennzeichen über `GetProcessTimes`, der Blick der Tests mit Griffen und die Meldung «bereit» einer Wache
+  ohne Konsole. Unter Windows wartet `beenden()` nach `taskkill` nur auf den obersten Prozess; der Test «Anhalten» prüft
+  die übrigen dort ohne Frist. Das Fenster zwischen dem Start von Claude Code und dem der Wache bleibt (Grenzen oben).
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der

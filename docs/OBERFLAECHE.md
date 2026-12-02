@@ -1458,10 +1458,14 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   - *Nach einem Absturz.* Mit jedem Lauf startet eine Prozesswache, ein kleiner eigener Prozess, losgelöst vom Terminal
     (Strg+C und ein geschlossenes Fenster treffen sie nicht). Endet die Oberfläche, ohne aufzuräumen (Absturz, `kill -9`,
     Fenster zu, Task-Manager), beendet die Wache den Baum von Claude Code auf demselben Weg wie Anhalten, innert
-    Sekunden, und endet selbst. Sie merkt das Ende der Oberfläche an einer Leitung, deren anderes Ende nur die Oberfläche
+    Sekunden, und endet selbst. Der Start wartet, bis sie «bereit» meldet (höchstens 10 Sekunden). Sie merkt das Ende der
+    Oberfläche an einer Leitung, deren anderes Ende nur die Oberfläche
     hält; unter Linux und macOS auch daran, dass ihr Elternprozess wechselt; unter Windows an einem Griff (Handle) auf den
     Prozess der Oberfläche, den diese ihr vererbt. Claude Code kennt sie unter Windows ebenso über einen vererbten Griff,
-    unter Linux und macOS über seine Gruppe. Einer blossen Prozessnummer traut sie nie, denn das System vergibt Nummern
+    unter Linux und macOS über seine Gruppe und seinen Startzeitpunkt (wann der Prozess gestartet wurde; die Oberfläche gibt
+    ihn mit, ein neuer Prozess mit derselben Nummer hätte einen anderen). Damit übernimmt sie auch, wenn die Oberfläche
+    schon endet, bevor die Wache zum ersten Mal hinsieht (bis zur Nachbesserung vom 02.12.2026 übernahm sie dann nicht).
+    Einer blossen Prozessnummer traut sie nie, denn das System vergibt Nummern
     neu; ist sie nicht sicher, wen sie bewacht, beendet sie nichts und sagt es im Fehlerprotokoll. Endet ein Lauf
     geordnet, endet die Wache mit ihm, ohne etwas zu tun. Was sie nach einem Absturz tat, trägt sie ins Fehlerprotokoll
     der Oberfläche ein (in der Ablage; der nächste Start zeigt es beim früheren Lauf). In die Fallakte schreibt sie nichts,
@@ -1469,8 +1473,11 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
     einer solchen Sitzung steht deshalb nicht im Sitzungsprotokoll.
   - *Grenzen.* Was Claude Code selbst in eine eigene Gruppe oder Sitzung verlegt, erreichen unter Linux und macOS weder
     Anhalten noch Wache. Ohne Terminal scheitert ein Befehl, der dort nach etwas fragt (etwa einem Passwort), statt im
-    Fenster der Oberfläche zu warten. Lässt sich die Wache nicht starten, läuft die Ermittlung trotzdem, und das
-    Fehlerprotokoll sagt es.
+    Fenster der Oberfläche zu warten. Zwischen dem Start von Claude Code und dem der Wache liegen einige Millisekunden
+    (gemessen am 02.12.2026 unter Linux: rund 2, unter starker Last bis gegen 90): Stürzt die Oberfläche genau dann ab,
+    gibt es keine Wache, und das Fehlerprotokoll sagt nichts. Lässt sich die Wache nicht starten, meldet sie sich nicht
+    bereit oder übernimmt sie nicht, läuft die Ermittlung trotzdem, und das Fehlerprotokoll sagt es. In diesen Fällen ist
+    Claude Code nach einem Absturz von Hand zu beenden.
 - **Aufträge im Hintergrund.** Im Skriptbetrieb stoppt Claude Code einen Subagenten, der im Hintergrund arbeitet,
   10 Minuten nach dem letzten Zug der Führung. Gesehen am 01.12.2026 in Lauf 2 der Probe von Paket AA (Claude Code
   2.1.333, derselbe Befehl wie hier, am Terminal): Claude Code verschob den `rapportfuehrer` nach etwa zwei Minuten
@@ -1512,7 +1519,7 @@ claude -p "/ermittlung <Fall-ID>" --output-format stream-json --verbose
   nicht erreichte (im Programm gelesen, nicht gesehen). Entscheid 14 lag dem Eigentümer mit diesem Befund wieder vor, mit der
   Empfehlung, die 6 Stunden als Obergrenze für Aufträge im Hintergrund zu lassen. Die 6 Stunden bleiben; dass eine
   Ermittlung nach einem Absturz der Oberfläche weiterläuft, ist seit Paket AE (02.12.2026) beantwortet: Die Prozesswache beendet sie
-  (siehe «Anhalten und fortsetzen»). Eine Erkennung des Lesers durch Claude Code selbst gäbe es nur mit fortlaufender
+  (siehe «Anhalten und fortsetzen», dort auch ihre Grenzen). Eine Erkennung des Lesers durch Claude Code selbst gäbe es nur mit fortlaufender
   Eingabe oder `--sdk-url`, eine eigene, grössere Änderung.
   In Lauf 3 der Probe von Paket AA (01.12.2026, derselbe Befehl am Terminal, mit `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=21600000`)
   verschob Claude Code den `rapportfuehrer` nach zwei Minuten in den Hintergrund. Er meldete sich etwa zwölf Minuten nach
@@ -1653,8 +1660,9 @@ oder Brave, ohne Fenster). Das Dokument nennt am Schluss den Stand der Daten (le
 - **Anhalten unter Windows und macOS, Prozesswache.** Unter Windows beendet `taskkill /T /F` den Baum hart. Dass dabei
   auch die Prozesse enden, die Claude Code gestartet hat, und dass die Prozesswache nach einem harten Ende der Oberfläche
   den Baum beendet, prüfen Selbsttests mit einem Programm, das Claude Code spielt (unter Windows als `.cmd`-Datei wie
-  `claude.cmd`). Gesehen sind sie am 02.12.2026 nur unter Linux; unter Windows und macOS laufen sie in der CI. Mit dem
-  echten Claude Code, seinen MCP-Servern und Befehlen ist es auf keinem System gesehen.
+  `claude.cmd`). Gesehen sind sie am 02.12.2026 nur unter Linux; unter Windows und macOS laufen sie in der CI. Dass sich
+  unter macOS der Startzeitpunkt über `sysctl` lesen lässt und die Wache damit nach einem Absturz gleich nach dem Start
+  übernimmt, zeigt nur die CI. Mit dem echten Claude Code, seinen MCP-Servern und Befehlen ist es auf keinem System gesehen.
 - **Alles abschalten.** Geprüft am 19.11.2026 unter Linux, an einem echten Docker: Der Container von Web-Check wurde
   gestoppt und wieder gestartet, ein Container, der für Robin stand, wurde gestoppt, und eine laufende Oberfläche wurde
   von aussen gefunden, gebeten und endete selbst. Im Browser (Chromium) geprüft: der Knopf, mit und ohne laufende

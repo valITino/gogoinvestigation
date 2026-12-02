@@ -31,13 +31,22 @@ Welche Gruppe: Eine Prozessgruppe trägt die Nummer des Prozesses, der sie angel
 Prozess lebt, vergibt das System diese Nummer nicht neu (POSIX, fork: «The child process ID also shall not match any active
 process group ID»). Signale an die Gruppe gehen deshalb nur, solange darin ein Prozess lebt (gruppe_lebt): So erreichen sie
 nur den Baum von Claude Code. Ein Zombie (ein beendeter Prozess, den noch niemand abgeräumt hat) zählt dabei nicht als lebend.
+Nach SIGKILL an die Gruppe wartet gruppe_beenden bis zu 2 Sekunden (KILL_FRIST), bis darin nichts mehr lebt: Ein Prozess, der
+gerade rechnet, verarbeitet das Signal erst einen Augenblick später.
 Ein Rest bleibt: Stirbt der letzte Prozess der Gruppe zwischen der Prüfung und dem Signal, und bekommt ein neuer Prozess in
 diesem Augenblick dieselbe Nummer und legt damit eine Gruppe an, träfe ihn das Signal. Linux und macOS vergeben Nummern
 aufsteigend; dafür müsste der Zähler in dieser Zeit einmal ganz herum laufen.
 
+Der Startzeitpunkt (startzeit): Wann ein Prozess gestartet wurde, ändert sich, wenn das System seine Nummer einem neuen Prozess
+gibt. Die Oberfläche liest ihn für Claude Code, solange die Nummer sicher Claude Code gehört (Popen hat es noch nicht
+abgeräumt), und gibt ihn der Wache mit (--claude-start). Linux: Feld 22 von /proc/<Nummer>/stat, in Takten seit dem Start des
+Systems (meist hundert je Sekunde); macOS: sysctl KERN_PROC_PID, p_starttime, auf die Mikrosekunde. Unter Windows braucht die
+Wache ihn nicht, sie hält Griffe.
+
 Die Wache (main, ein eigener kleiner Prozess): Die Oberfläche startet sie mit jedem Lauf von Claude Code mit (starten),
 losgelöst vom Terminal: unter Linux und macOS als eigene Sitzung des Systems, unter Windows ohne Konsole (DETACHED_PROCESS).
-Ctrl+C im Terminal oder ein geschlossenes Fenster trifft sie so nicht. Sie kennt die Oberfläche und Claude Code.
+Ctrl+C im Terminal oder ein geschlossenes Fenster trifft sie so nicht. Sie kennt die Oberfläche und Claude Code. Hat sie
+geprüft, wen sie bewacht, meldet sie «bereit» an ihrer Ausgabe; starten wartet darauf bis zu 10 Sekunden (BEREIT_FRIST).
   - Endet die Oberfläche, auch hart (Absturz, SIGKILL, Fenster zu, TerminateProcess), beendet die Wache den Baum von Claude
     Code wie beim Anhalten und endet dann selbst. Erkannt wird das, ohne einer Prozessnummer zu trauen, die das System
     inzwischen neu vergeben haben könnte: An der Eingabe der Wache hängt eine Leitung (pipe), deren anderes Ende nur die
@@ -45,14 +54,23 @@ Ctrl+C im Terminal oder ein geschlossenes Fenster trifft sie so nicht. Sie kennt
     und macOS os.getppid(): Nach dem Ende der Oberfläche hat die Wache einen anderen Elternprozess. Unter Windows ein Griff
     (Handle) auf den Prozess der Oberfläche, den die Oberfläche ihr vererbt (WaitForSingleObject). Nie os.kill(pid, 0): Unter
     Windows beendet das den Prozess.
+  - Auch wenn die Oberfläche endet, bevor die Wache zum ersten Mal hinsieht (in den ersten Augenblicken nach dem Start oder
+    Fortsetzen; bis zur Nachbesserung vom 02.12.2026 übernahm die Wache dann nicht): Unter Linux und macOS übernimmt sie, wenn
+    ihre Leitung ohne «ende» zu ist und der Prozess mit der Nummer von Claude Code seine eigene Sitzung führt und den
+    Startzeitpunkt hat, den die Oberfläche mitgab. Unter Windows gilt der vererbte Griff auch dann.
   - Claude Code kennt sie unter Windows ebenfalls über einen vererbten Griff: Solange er offen ist, vergibt Windows die Nummer
-    nicht neu, taskkill trifft also Claude Code. Unter Linux und macOS über seine Gruppe (oben).
+    nicht neu, taskkill trifft also Claude Code. Unter Linux und macOS über seine Gruppe (oben) und den Startzeitpunkt.
   - Endet Claude Code samt seiner Gruppe, oder meldet die Oberfläche das Ende des Laufs («ende» an der Leitung), endet sie
     ohne etwas zu tun.
   - Sie beendet nie etwas ausserhalb des Baums von Claude Code. In die Fallakte schreibt sie nichts. Was sie nach einem Ende
     der Oberfläche getan hat, trägt sie ins Fehlerprotokoll der Oberfläche ein (in der Ablage, ausserhalb des Projekts; der
     nächste Start zeigt es unter «Fehlerprotokoll», beim früheren Lauf). Nicht ins Sitzungsprotokoll: Dort steht jeder
     Eintrag der Oberfläche als Schritt des Sachbearbeiters, und das hier ist keiner.
+  - Grenzen: Zwischen dem Start von Claude Code und dem Start der Wache vergehen einige Millisekunden (gemessen am 02.12.2026
+    unter Linux: rund 2, unter starker Last bis gegen 90). Endet die Oberfläche genau dann, gibt es keine Wache, und nichts
+    steht im Fehlerprotokoll. Lässt sich die Wache nicht starten, meldet sie sich
+    nicht bereit oder übernimmt sie nicht (sie ist nicht sicher, wen sie bewacht, etwa ohne Startzeitpunkt), steht das im
+    Fehlerprotokoll; Claude Code ist nach einem Absturz dann von Hand zu beenden.
 
 Nur Standardbibliothek. Die Wache startet tools/ui/sitzung.py, nie ein Mensch und nie ein Agent.
 """
@@ -62,6 +80,7 @@ import argparse
 import os
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,7 +94,10 @@ SKRIPT = Path(__file__).resolve()
 PROJEKT = SKRIPT.parents[2]
 FRIST = 15.0                # Sekunden nach SIGTERM an Claude Code allein, bevor die ganze Gruppe drankommt (wie bis Paket AD)
 GRUPPE_FRIST = 3.0          # Sekunden nach SIGTERM an die Gruppe, bevor SIGKILL folgt
+KILL_FRIST = 2.0            # so lange wartet gruppe_beenden nach SIGKILL, bis in der Gruppe nichts mehr lebt
 WINDOWS_FRIST = 10.0        # so lange wartet beenden() unter Windows nach taskkill auf das Ende von Claude Code
+BEREIT_FRIST = 10.0         # so lange wartet starten() auf die Meldung «bereit» der Wache
+ZU_FRIST = 5.0              # so lange wartet die Wache, die ihre Oberfläche schon beendet vorfindet, auf das Ende der Leitung
 TAKT = 0.25                 # so oft schaut die Wache nach
 # Windows: Zugriffsrechte, Rückgabewerte und Schalter beim Start (winnt.h, winbase.h)
 SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION = 0x00100000, 0x00001000
@@ -169,8 +191,8 @@ def _an_gruppe(gruppe: int, zeichen: int) -> bool:
 
 
 def gruppe_beenden(gruppe: int, frist: float = GRUPPE_FRIST) -> list[str]:
-    """SIGTERM an die Gruppe, bis zu `frist` Sekunden warten, dann SIGKILL. Nur, solange darin ein Prozess lebt (siehe oben).
-    Gibt zurück, was geschah. Unter Windows nichts."""
+    """SIGTERM an die Gruppe, bis zu `frist` Sekunden warten, dann SIGKILL und bis zu KILL_FRIST Sekunden warten, bis darin nichts
+    mehr lebt. Nur, solange darin ein Prozess lebt (siehe oben). Gibt zurück, was geschah. Unter Windows nichts."""
     if WINDOWS or not gruppe_lebt(gruppe):
         return []
     schritte = ["SIGTERM an die Prozessgruppe"] if _an_gruppe(gruppe, signal.SIGTERM) else []
@@ -181,11 +203,53 @@ def gruppe_beenden(gruppe: int, frist: float = GRUPPE_FRIST) -> list[str]:
         time.sleep(0.05)
     if gruppe_lebt(gruppe) and _an_gruppe(gruppe, signal.SIGKILL):
         schritte.append(f"nach {_sekunden(frist)} SIGKILL an die Prozessgruppe")
+        # SIGKILL wirkt, sobald der Prozess wieder an der Reihe ist: Wer gerade rechnet, lebt noch einen Augenblick
+        ende = time.monotonic() + KILL_FRIST
+        while gruppe_lebt(gruppe) and time.monotonic() < ende:
+            time.sleep(0.02)
     return schritte
 
 
 def _sekunden(zahl: float) -> str:
     return f"{zahl:g} {'Sekunde' if zahl == 1 else 'Sekunden'}"
+
+
+def startzeit(pid: int) -> str:
+    """Wann ein Prozess gestartet wurde, als Kennzeichen: Vergibt das System seine Nummer neu, hat der neue Prozess einen anderen
+    Startzeitpunkt. Linux: Feld 22 von /proc/<pid>/stat (Takte seit dem Start des Systems), macOS: sysctl KERN_PROC_PID,
+    p_starttime (Sekunden und Mikrosekunden). Leer, wenn es den Prozess nicht gibt oder es sich nicht lesen lässt, und unter
+    Windows (dort hält die Wache Griffe). Ein Zombie hat seinen Startzeitpunkt noch."""
+    if WINDOWS or pid <= 0:
+        return ""
+    if PROC:
+        try:
+            roh = Path(f"/proc/{pid}/stat").read_bytes()
+        except OSError:
+            return ""
+        teile = roh[roh.rfind(b")") + 2:].split()      # ab Feld 3 (Zustand): Feld 22 steht an Stelle 19
+        try:
+            return str(int(teile[19]))
+        except (IndexError, ValueError):
+            return ""
+    if sys.platform != "darwin":
+        return ""
+    try:
+        import ctypes
+        import ctypes.util
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                                ctypes.c_void_p, ctypes.c_size_t]
+        libc.sysctl.restype = ctypes.c_int
+        anfrage = (ctypes.c_int * 4)(1, 14, 1, pid)             # CTL_KERN, KERN_PROC, KERN_PROC_PID
+        puffer = ctypes.create_string_buffer(4096)              # struct kinfo_proc (648 Bytes)
+        groesse = ctypes.c_size_t(ctypes.sizeof(puffer))
+        if libc.sysctl(anfrage, 4, puffer, ctypes.byref(groesse), None, 0) != 0 or groesse.value < 16:
+            return ""                                           # ohne Fehler, aber leer: Den Prozess gibt es nicht
+        # kinfo_proc beginnt mit kp_proc (struct extern_proc), und das mit p_starttime: struct timeval {long tv_sec; int tv_usec}
+        sekunden, mikro = struct.unpack_from("=qi", puffer.raw, 0)
+        return f"{sekunden}.{mikro:06d}" if sekunden > 0 else ""
+    except (OSError, AttributeError, ValueError, TypeError, struct.error):
+        return ""
 
 
 def eigene_gruppe() -> dict:
@@ -229,8 +293,10 @@ def _griff_passt(griff: int, pid: int) -> bool:
 
 def beenden(prozess: subprocess.Popen, frist: float = FRIST, gruppe_frist: float = GRUPPE_FRIST) -> list[str]:
     """Beendet Claude Code samt seinem Baum (Anhalten, «Alles abschalten», Ende der Oberfläche). Linux und macOS: SIGTERM an
-    Claude Code, bis zu `frist` Sekunden warten, dann die Gruppe (gruppe_beenden). Windows: taskkill /T /F. Kehrt zurück, wenn
-    der Baum zu Ende ist oder die Fristen um sind. Gibt zurück, was geschah."""
+    Claude Code, bis zu `frist` Sekunden warten, dann die Gruppe (gruppe_beenden). Kehrt zurück, wenn in der Gruppe nichts mehr
+    lebt (ein Zombie zählt nicht) oder die Fristen um sind. Windows: taskkill /T /F, dann warten, bis Claude Code (der oberste
+    Prozess) zu Ende ist; den übrigen hat taskkill das Ende da schon gegeben (TerminateProcess wartet nicht auf das Ende, es
+    folgt einen Augenblick später). Gibt zurück, was geschah."""
     schritte: list[str] = []
     if WINDOWS:
         if prozess.poll() is None:      # Popen hält seinen Griff auf den Prozess: Die Nummer ist sicher noch seine
@@ -271,9 +337,10 @@ def reste_beenden(pid: int, frist: float = GRUPPE_FRIST) -> list[str]:
 
 
 def starten(claude: subprocess.Popen, fall: str = "", lauf: str = "", ablage: Path | str | None = None,
-            python: str | None = None) -> subprocess.Popen | None:
-    """Startet die Wache zu einem eben gestarteten Claude Code. None, wenn Claude Code schon zu Ende ist. Löst OSError aus, wenn
-    sie sich nicht starten lässt."""
+            python: str | None = None, bereit_frist: float = BEREIT_FRIST) -> subprocess.Popen | None:
+    """Startet die Wache zu einem eben gestarteten Claude Code und wartet bis zu `bereit_frist` Sekunden, bis sie meldet, dass sie
+    übernommen hat. Ob sie das tat, steht danach in `wache.bereit`. None, wenn Claude Code schon zu Ende ist. Löst OSError aus,
+    wenn sie sich nicht starten lässt."""
     if claude.poll() is not None:
         return None
     # Unter Windows das Python des Systems, wie beim Helfer von tools/loeschen.py: Der Starter einer Python-Umgebung (Scripts\python.exe)
@@ -281,6 +348,11 @@ def starten(claude: subprocess.Popen, fall: str = "", lauf: str = "", ablage: Pa
     ausfuehrbar = (getattr(sys, "_base_executable", None) or sys.executable) if WINDOWS else (python or sys.executable)
     befehl = [ausfuehrbar, "-I", "-X", "utf8", str(SKRIPT), "--oberflaeche", str(os.getpid()), "--claude", str(claude.pid),
               "--fall", str(fall or ""), "--lauf", str(lauf or "")]
+    # Der Startzeitpunkt von Claude Code, gelesen, solange Popen es nicht abgeräumt hat: Bis dahin gehört die Nummer sicher ihm. Damit
+    # erkennt die Wache Claude Code auch dann, wenn die Oberfläche schon vor ihrem ersten Blick endete
+    anker = startzeit(claude.pid)
+    if anker:
+        befehl += ["--claude-start", anker]
     if ablage:
         befehl += ["--ablage", str(ablage)]
     umgebung = {n: w for n, w in os.environ.items() if n.upper() in UMGEBUNG}
@@ -297,7 +369,7 @@ def starten(claude: subprocess.Popen, fall: str = "", lauf: str = "", ablage: Pa
                     "startupinfo": subprocess.STARTUPINFO(lpAttributeList={"handle_list": list(griffe)})}
         else:
             mehr = {"start_new_session": True}
-        wache = subprocess.Popen(befehl, cwd=tempfile.gettempdir(), env=umgebung, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        wache = subprocess.Popen(befehl, cwd=tempfile.gettempdir(), env=umgebung, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, close_fds=True, **mehr)
     finally:
         if griffe:
@@ -308,7 +380,32 @@ def starten(claude: subprocess.Popen, fall: str = "", lauf: str = "", ablage: Pa
                 except OSError:
                     pass
     LAUFENDE.add(wache)
+    wache.bereit = _bereit_abwarten(wache, bereit_frist)
     return wache
+
+
+def _bereit_abwarten(wache: subprocess.Popen, frist: float) -> bool:
+    """Wartet bis zu `frist` Sekunden auf die Zeile «bereit» an der Ausgabe der Wache. Falsch, wenn sie ohne endete (sie übernahm
+    nicht, oder Claude Code war schon zu Ende) oder die Frist um ist. Ein Faden liest; er schliesst die Leitung danach."""
+    gelesen: list[bytes] = []
+    fertig = threading.Event()
+
+    def lesen() -> None:
+        try:
+            if wache.stdout is not None:
+                gelesen.append(wache.stdout.readline().strip())
+        except (OSError, ValueError):
+            pass
+        finally:
+            fertig.set()
+            try:
+                if wache.stdout is not None:
+                    wache.stdout.close()
+            except (OSError, ValueError):
+                pass
+    threading.Thread(target=lesen, daemon=True).start()
+    fertig.wait(max(0.0, frist))
+    return gelesen[:1] == [b"bereit"]
 
 
 def verabschieden(wache: subprocess.Popen | None, warten: float = 5.0) -> None:
@@ -339,6 +436,7 @@ def _argumente(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Prozesswache einer Ermittlung. Startet tools/ui/sitzung.py, nie ein Mensch.")
     p.add_argument("--oberflaeche", type=int, required=True)
     p.add_argument("--claude", type=int, required=True)
+    p.add_argument("--claude-start", default="")
     p.add_argument("--fall", default="")
     p.add_argument("--lauf", default="")
     p.add_argument("--ablage", default="")
@@ -360,9 +458,10 @@ def festhalten(a: argparse.Namespace, stufe: str, meldung: str, einzelheiten: st
         pass
 
 
-def _bericht(a: argparse.Namespace, schritte: list[str], sekunden: float) -> None:
-    festhalten(a, "fehler", "Die Oberfläche endete, ohne die Ermittlung anzuhalten (Absturz oder hart beendet). Die Prozesswache hat Claude Code "
-                            "samt seinen Prozessen beendet.",
+def _bericht(a: argparse.Namespace, schritte: list[str], sekunden: float, frueh: bool = False) -> None:
+    anlass = ("Die Oberfläche endete gleich nach dem Start der Ermittlung, bevor die Prozesswache zum ersten Mal nachsah (Absturz oder hart "
+              "beendet)." if frueh else "Die Oberfläche endete, ohne die Ermittlung anzuhalten (Absturz oder hart beendet).")
+    festhalten(a, "fehler", f"{anlass} Die Prozesswache hat Claude Code samt seinen Prozessen beendet.",
                f"Claude Code: Prozess {a.claude}. Was die Prozesswache tat: {', '.join(schritte)} (in {sekunden:.1f} Sekunden). "
                "Was die Ermittlung bis dahin abgefragt hat, steht im Protokoll des Falls; ihr Ende steht nicht im Sitzungsprotokoll. "
                "Fortsetzen: Oberfläche starten, dort «Ermittlung».")
@@ -375,50 +474,87 @@ def _abgelehnt(a: argparse.Namespace, grund: str) -> int:
     return 2
 
 
+def _bereit() -> None:
+    """Meldet der Oberfläche an der Ausgabe, dass die Wache übernommen hat (starten wartet darauf)."""
+    try:
+        sys.stdout.buffer.write(b"bereit\n")
+        sys.stdout.buffer.flush()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _anders(a: argparse.Namespace) -> bool:
+    """Gehört die Nummer von Claude Code inzwischen einem anderen Prozess? Ja, wenn sich ein anderer Startzeitpunkt lesen lässt als
+    der, den die Oberfläche mitgab. Ohne mitgegebenen Startzeitpunkt nie."""
+    if not a.claude_start:
+        return False
+    jetzt = startzeit(a.claude)
+    return bool(jetzt) and jetzt != a.claude_start
+
+
+def _ist_claude(a: argparse.Namespace) -> bool:
+    """Läuft Claude Code noch: der Prozess mit seiner Nummer, mit eigener Sitzung und, wo mitgegeben, mit seinem Startzeitpunkt?"""
+    return lebt(a.claude, a.claude) and not _anders(a)
+
+
 def _posix(a: argparse.Namespace, ende: threading.Event, weg: threading.Event, wecker: threading.Event) -> int:
-    # Nur als Wache dieser Oberfläche und dieses Claude Code: Die Oberfläche hat sie gestartet (Elternprozess), die Eingabe ist
-    # ihre Leitung, und Claude Code führt seine eigene Sitzung (unter Linux auch: als Kind derselben Oberfläche). Sonst tut sie nichts
+    # Nur als Wache dieser Oberfläche und dieses Claude Code: Die Eingabe ist die Leitung der Oberfläche, und Claude Code führt seine
+    # eigene Sitzung (unter Linux auch: als Kind derselben Oberfläche) und hat den Startzeitpunkt, den die Oberfläche mitgab. Sonst tut sie nichts
     try:
         leitung = stat.S_ISFIFO(os.fstat(0).st_mode)
     except OSError:
         leitung = False
-    if os.getppid() != a.oberflaeche:
-        return _abgelehnt(a, "Ihr Elternprozess ist nicht die Oberfläche, die sie nennt (oder die Oberfläche war beim Start der Wache schon beendet)")
     if not leitung or a.claude <= 1 or a.claude in (os.getpid(), a.oberflaeche):
         return _abgelehnt(a, "Ihre Eingabe ist keine Leitung von der Oberfläche, oder die Nummer von Claude Code ist ungültig")
-    if PROC:
-        st = _stat(a.claude)
-        if st is None or st[0] in ("Z", "X", "x"):
-            return 0            # Claude Code ist schon zu Ende: Was in seiner Gruppe bleibt, räumt die Oberfläche weg (reste_beenden)
-        if st[1] != a.oberflaeche or not (st[2] == st[3] == a.claude):
-            return _abgelehnt(a, "Der Prozess mit dieser Nummer ist kein Kind der Oberfläche mit eigener Gruppe")
-    elif not lebt(a.claude, a.claude):
-        return 0 if not gruppe_lebt(a.claude) else _abgelehnt(a, "Der Prozess mit dieser Nummer führt keine eigene Gruppe")
-    if not gruppe_lebt(a.claude):
-        return 0
-    while True:
+    frueh = os.getppid() != a.oberflaeche
+    if frueh:
+        # Die Oberfläche, die die Wache gestartet hat, endete vor deren erstem Blick (Absturz gleich nach dem Start oder Fortsetzen). Die
+        # Wache übernimmt trotzdem, wenn sie sicher ist: Die Leitung ist ohne «ende» zu, und Claude Code erkennt sie am Startzeitpunkt
+        if not a.claude_start:
+            return _abgelehnt(a, "Die Oberfläche war beim Start der Wache schon beendet, und ohne den Startzeitpunkt von Claude Code ist nicht "
+                                 "sicher, welcher Prozess es ist")
+        wecker.wait(ZU_FRIST)
         if ende.is_set():
             return 0
-        if weg.is_set() or os.getppid() != a.oberflaeche:
-            break
-        if not gruppe_lebt(a.claude):       # Claude Code ist samt seiner Gruppe zu Ende
+        if not weg.is_set():
+            return _abgelehnt(a, "Ihr Elternprozess ist nicht die Oberfläche, die sie nennt, und deren Leitung ist noch offen")
+        if _anders(a):
+            return 0            # die Nummer gehört einem neueren Prozess: Claude Code samt seiner Gruppe ist längst zu Ende (oben)
+    else:
+        if PROC:
+            st = _stat(a.claude)
+            if st is None or st[0] in ("Z", "X", "x"):
+                return 0            # Claude Code ist schon zu Ende: Was in seiner Gruppe bleibt, räumt die Oberfläche weg (reste_beenden)
+            if st[1] != a.oberflaeche or not (st[2] == st[3] == a.claude):
+                return _abgelehnt(a, "Der Prozess mit dieser Nummer ist kein Kind der Oberfläche mit eigener Gruppe")
+        elif not lebt(a.claude, a.claude):
+            return 0 if not gruppe_lebt(a.claude) else _abgelehnt(a, "Der Prozess mit dieser Nummer führt keine eigene Gruppe")
+        if _anders(a) or not gruppe_lebt(a.claude):
             return 0
-        wecker.wait(TAKT)
-    if ende.is_set():
-        return 0
+        _bereit()
+        while True:
+            if ende.is_set():
+                return 0
+            if weg.is_set() or os.getppid() != a.oberflaeche:
+                break
+            if not gruppe_lebt(a.claude):       # Claude Code ist samt seiner Gruppe zu Ende
+                return 0
+            wecker.wait(TAKT)
+        if ende.is_set():
+            return 0
     beginn, schritte = time.monotonic(), []
-    if lebt(a.claude, a.claude):
+    if _ist_claude(a):
         try:
             os.kill(a.claude, signal.SIGTERM)
             schritte.append("SIGTERM an Claude Code")
         except (ProcessLookupError, PermissionError):
             pass
         frist = time.monotonic() + FRIST
-        while time.monotonic() < frist and lebt(a.claude, a.claude):
+        while time.monotonic() < frist and _ist_claude(a):
             time.sleep(0.1)
     schritte += gruppe_beenden(a.claude)
     if schritte:
-        _bericht(a, schritte, time.monotonic() - beginn)
+        _bericht(a, schritte, time.monotonic() - beginn, frueh)
     return 0
 
 
@@ -428,6 +564,10 @@ def _windows(a: argparse.Namespace, ende: threading.Event, weg: threading.Event,
     # Nur mit den Griffen, die die Oberfläche vererbt hat, und nur, wenn sie zu den genannten Prozessen gehören
     if not (ui and claude and _griff_passt(ui, a.oberflaeche) and _griff_passt(claude, a.claude)):
         return _abgelehnt(a, "Ihr fehlen die Griffe, die die Oberfläche vererbt, oder sie gehören zu anderen Prozessen")
+    # Die Griffe hat sie beim Erzeugen geerbt: Sie gelten auch, wenn die Oberfläche vor dem ersten Blick der Wache endete (frueh)
+    frueh = _winapi.WaitForSingleObject(ui, 0) == WAIT_OBJECT_0
+    if not frueh:
+        _bereit()
     while True:
         if ende.is_set():
             return 0
@@ -442,7 +582,7 @@ def _windows(a: argparse.Namespace, ende: threading.Event, weg: threading.Event,
         schritte.append("taskkill /T /F" if windows_baum(a.claude) else "taskkill /T /F meldete einen Fehler")
         _winapi.WaitForSingleObject(claude, int(WINDOWS_FRIST * 1000))
     if schritte:
-        _bericht(a, schritte, time.monotonic() - beginn)
+        _bericht(a, schritte, time.monotonic() - beginn, frueh)
     return 0
 
 
