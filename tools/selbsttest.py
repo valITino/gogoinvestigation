@@ -21668,11 +21668,12 @@ def _():
         alte_zeile = {"zeit": alt, "art": "suche", "weg": "Oberfläche", "typ": None, "wert": "203.0.113.171", "treffer": 1, "ergebnis": "ok"}
         plattform.text_schreiben(falldb.zugriffsprotokoll(), json.dumps(alte_zeile, ensure_ascii=False) + "\n")
 
+        # Schlüssel mit «/» auf jedem System: Unter Windows ergab str() «faelle\DBN-B-0002.json», und der Test scheiterte in der CI (PR 40)
         def abdruck() -> dict:
-            return {str(p.relative_to(ordner)): (p.stat().st_size, p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "")
+            return {p.relative_to(ordner).as_posix(): (p.stat().st_size, p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "")
                     for p in sorted(ordner.rglob("*"))}
         vorher = abdruck()
-        assert falldb.drin("DBN-B-0002") and "faelle/DBN-B-0002.json" in vorher
+        assert falldb.drin("DBN-B-0002") and "faelle/DBN-B-0002.json" in vorher, ("der gealterte Fall fehlt vor dem Anzeigen", sorted(vorher))
         # 1. Die Oberfläche im Modus «nur lesen», wie ein Agent sie startet: jede Ansicht des Falls, die befunde.json prüft
         lesend = ui_server.starten(0)
         threading.Thread(target=lesend.serve_forever, daemon=True).start()
@@ -21690,7 +21691,8 @@ def _():
         assert any("DBN-C-0003" in m for m in maengel), maengel
         ui_seiten.offene_punkte(ui_daten.Fall("DBN-A-0001"))
         assert abdruck() == vorher, "die Oberfläche hat beim Anzeigen unter db/ etwas geändert"
-        assert falldb.drin("DBN-B-0002") and jsonl_lesen(falldb.zugriffsprotokoll()) == [alte_zeile]
+        assert falldb.drin("DBN-B-0002") and jsonl_lesen(falldb.zugriffsprotokoll()) == [alte_zeile], (
+            "nach dem Anzeigen fehlt der gealterte Fall oder die alte Zeile", falldb.faelle(), jsonl_lesen(falldb.zugriffsprotokoll()))
         # 2. Das Werkzeug wendet die Frist an, vor seiner Prüfung: auch mit --nur-pruefen
         r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "rapport.py"), "DBN-A-0001", "--nur-pruefen"], capture_output=True, text=True,
                            encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=120, stdin=subprocess.DEVNULL)
