@@ -1444,15 +1444,17 @@ def _feld(name: str, wert: str, hilfe: str = "") -> str:
 def ergebnisse_seite(fall: daten.Fall, bedienbar: bool = False) -> str:
     """Alles, was die Ermittlung hinterlassen hat, an einem Ort (Bauplan 8.2): zuerst ein Satz zum Stand, dann je Unterlage ihr Stand und die Knöpfe
     «Ansehen», «PDF holen», «HTML holen», dann die Archive und das Protokoll der Sitzung. Gefüllt ist höchstens ein Knopf: «Alle Unterlagen neu
-    erzeugen», wenn Unterlagen fehlen oder älter sind als die Daten (bedienbar). Fehlt nur das PDF, lässt es sich bedienbar in der Zeile erzeugen."""
+    erzeugen», wenn Unterlagen fehlen, älter sind als die Daten oder ihr Stand sich nicht feststellen lässt (bedienbar; das Letzte seit dem
+    Entscheid des Eigentümers vom 02.12.2026). Fehlt nur das PDF, lässt es sich bedienbar in der Zeile erzeugen."""
     from tools.ui import formulare
     fid = quote(fall.id)
     dokumente = fall.dokumente()
-    veraltet = [d["titel"] for d in dokumente if d["html"] and d["aktuell"] is False]
     erzeugen = ""
     if bedienbar:
         erzeugen = formulare.formular("dokumente", "", "Alle Unterlagen neu erzeugen", verborgen={"fall": fall.id, "was": "alles"}, danach="neu-laden", klasse="klein-form")
-        if any(not d["html"] for d in dokumente) or veraltet:       # eine Unterlage fehlt oder ist veraltet: Erzeugen ist der nächste Schritt, der eine gefüllte Knopf
+        # Eine Unterlage fehlt, ist veraltet oder ihr Stand lässt sich nicht feststellen («? nicht feststellbar»): Erzeugen ist der nächste
+        # Schritt, der eine gefüllte Knopf. Bei «nicht feststellbar» seit dem 02.12.2026 (Entscheid des Eigentümers), vorher nicht gefüllt
+        if any(not d["html"] or d["aktuell"] is not True for d in dokumente):
             erzeugen = erzeugen.replace('<button type="submit">', '<button type="submit" class="haupt">', 1)
     h = [f'<div class="seitenkopf"><div><h1>Ergebnisse</h1>{unterlagen_stand(dokumente, bedienbar)}</div>{erzeugen}</div>']
     zeilen = []

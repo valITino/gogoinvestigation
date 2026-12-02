@@ -10,10 +10,12 @@ Schutz:
   - Jede Suche und jeder Abruf von Bezügen kommt als Zeile ins Zugriffsprotokoll db/zugriffe.jsonl (falldb.zugriff_festhalten), auch eine
     abgelehnte. Ein Geheimnis steht nie darin: Werte von Schlüsseln und das Geheimnis der Oberfläche ersetzt diese Datei vorher.
   - Die Tabellen bieten kein CSV an (data-ohne-csv): Was die Fall-DB verlässt, verlässt sie am Terminal (tools/db.py misp).
-  - Ist die Fall-DB ausgeschaltet (OSINT_FALL_DB=aus), liest die Ansicht nichts unter db/ und sagt, wie man sie einschaltet.
+  - Ist die Fall-DB ausgeschaltet (OSINT_FALL_DB=aus), liest die Ansicht unter db/ nur, was die Frist braucht (das Datum der Aufnahme am Anfang
+    jeder Datei, seit dem 02.12.2026), und sagt, wie man sie einschaltet.
 """
 from __future__ import annotations
 
+import contextlib
 from urllib.parse import quote
 
 from gateway import falldb, plattform
@@ -140,17 +142,26 @@ def _einschalten_html(s: dict) -> str:
 
 
 def aus_html() -> str:
-    """Die Seite bei ausgeschalteter Fall-DB: der Zustand, was das heisst, wie man sie einschaltet. Gelesen wird nichts unter db/."""
+    """Die Seite bei ausgeschalteter Fall-DB: der Zustand, was das heisst, wie man sie einschaltet. Gelesen wird unter db/ nur, was die Frist
+    braucht (seite() wendet sie vorher an): das Datum der Aufnahme am Anfang jeder Datei."""
     s = falldb.schalter()
     wie = f"{falldb.EINSTELLUNG}={s['wert']}"
     py = plattform.PY
+    f = falldb.frist()
+    jahre = f["jahre"]
     return ("<h2>Stand</h2><dl class='felder'><dt>Schalter</dt><dd>" + _marke("z-leer", "⏻ ausgeschaltet") + f' <span class="mono">{esc(wie)}</span>'
             + (' <span class="klein">(ein Wert, der weder an noch aus heisst, gilt als aus)</span>' if s["unbekannt"] else "")
             + (' <span class="klein">(aus der Umgebung des Terminals)</span>' if s.get("herkunft") == "Umgebung" else "") + "</dd></dl>"
             '<p class="banner auskunft">Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet. Solange sie aus ist, nimmt der Rapport keinen Fall auf, '
-            'die Ermittlung gleicht nicht mit anderen Fällen ab, und diese Seite liest nichts unter <span class="mono pfad">db/</span>. Was dort schon '
+            'die Ermittlung gleicht nicht mit anderen Fällen ab, und diese Seite liest unter <span class="mono pfad">db/</span> nur, was die Frist '
+            'braucht (unten). Was dort schon '
             "liegt, bleibt liegen. Im "
             "Abschnitt «Bezüge zu anderen Fällen» des Rapports steht dann «Fall-DB ausgeschaltet».</p>"
+            f"<p class='klein'>Die Frist gilt auch ausgeschaltet: Ein Fall bleibt höchstens {jahre} {'Jahr' if jahre == 1 else 'Jahre'} nach seiner letzten "
+            "Aufnahme, danach nimmt die Fall-DB ihn heraus. Dafür liest sie nur das Datum der Aufnahme jedes Falls.</p>"
+            # Eine ungültige oder zu lange Einstellung meldet die Seite auch ausgeschaltet, wie eingeschaltet (frist_html). Bis zur Nachbesserung
+            # vom 02.12.2026 fehlte die Meldung hier (Befund der Gegenprüfung)
+            + (f'<p class="banner">{esc(f["meldung"])}</p>' if f["meldung"] else "")
             + _einschalten_html(s)
             + am_terminal("<p class='klein'>Auch ausgeschaltet geht am Terminal: "
                           f"{_zusammen(py + ' tools/db.py stand')} (sagt «aus») und {_zusammen(py + ' tools/db.py entfernen <Fall-ID>')}: einen "
@@ -176,7 +187,21 @@ def stand_html(s: dict) -> str:
         html_ += (f'<p class="banner">{_marke("z-leer", "– nicht lesbar")} und deshalb nicht im Index: '
                   + ", ".join(f'<span class="fallid">{esc(f)}</span>' for f in s["unlesbar"])
                   + f". Neu aufnehmen bringt sie in Ordnung, am Terminal: {_zusammen(plattform.PY + ' tools/db.py aufnehmen <Fall-ID>')}.</p>")
-    return html_
+    return html_ + frist_html(s)
+
+
+def frist_html(s: dict) -> str:
+    """Die Frist (Entscheid des Eigentümers vom 02.12.2026): wie lange ein Fall bleibt, welcher als nächster herauskommt, und ob die
+    Einstellung ungültig ist (dann gilt die längste Frist). Die Vorgangsnummer eines Falls steht hier nie: Sie bleibt unter db/."""
+    f = s.get("frist") or {}
+    if not f:
+        return ""
+    jahre = f.get("jahre")
+    n = s.get("naechster")
+    return (f'<p class="klein falldb-frist">Frist: Ein Fall bleibt höchstens {esc(jahre)} {"Jahr" if jahre == 1 else "Jahre"} nach seiner letzten '
+            "Aufnahme in der Fall-DB. Danach nimmt sie ihn von selbst heraus, samt MISP-Export, und ebenso ältere Zeilen des Zugriffsprotokolls. "
+            + (f'Als Nächster fällig: <span class="fallid">{esc(n["fall"])}</span> am {esc(_datum(n["faellig"]))}.' if n else "Zurzeit ist kein Fall fällig.")
+            + "</p>" + (f'<p class="banner">{esc(f["meldung"])}</p>' if f.get("meldung") else ""))
 
 
 def _ueberschrift(text: str, mit_ergebnis: bool) -> str:
@@ -300,7 +325,9 @@ def terminal_html() -> str:
                (f"{py} tools/db.py aufnehmen <Fall-ID>", "einen Fall aufnehmen oder auf den Stand bringen"),
                (f"{py} tools/db.py entfernen <Fall-ID>", "einen Fall herausnehmen, mit Bestätigung (die Fallakte bleibt)"),
                (f"{py} tools/db.py neu-aufbauen", "den Suchindex aus den JSON-Dateien neu aufbauen"),
-               (f"{py} tools/db.py misp <Fall-ID>", "den Fall als Ereignis im MISP-Format ausgeben"))
+               (f"{py} tools/db.py frist", "wann welcher Fall nach der Frist herauskommt"),
+               (f"{py} tools/db.py misp <Fall-ID> --vorgang <Nummer>", "den Fall als Ereignis im MISP-Format ausgeben, mit «Case-<Vorgangsnummer>». "
+                                                                      "Die Nummer bleibt in der Fall-DB gemerkt, diese Seite zeigt sie nie"))
     return am_terminal("<p class='klein'>Aufnehmen, Herausnehmen, Neuaufbau und der Export im MISP-Format gehen nur am Terminal. Die Seite liest nur.</p>"
                        "<ul class='klein befehle'>" + "".join(f"<li>{_zusammen(b)}: {esc(w)}</li>" for b, w in befehle) + "</ul>")
 
@@ -322,6 +349,8 @@ def seite(angaben: dict, geheimnis: str = "") -> dict:
     """Die ganze Seite für das Fenster mit dem Geheimnis (POST /api/falldb). `angaben`: {"art": "suche", "wert", "typ"} oder
     {"art": "bezuege", "fall"} oder leer. Gibt {"titel", "html"} zurück."""
     if not falldb.eingeschaltet():
+        with contextlib.suppress(falldb.Fehler, OSError):     # die Frist gilt auch ausgeschaltet: Sie liest nur das Datum der Aufnahme
+            falldb.frist_anwenden()
         return {"titel": TITEL, "html": KOPF + aus_html()}
     art = str(angaben.get("art") or "")
     wert, typ = str(angaben.get("wert") or ""), str(angaben.get("typ") or "")

@@ -51,7 +51,7 @@ auf 127.0.0.1 und nimmt beide Namen an. Den Browser öffnet der Befehl über Pro
 |---|---|
 | Links: Leiste | Drei feste Gruppen, nichts springt. Oben «Fälle», «Neuer Fall» und «Fall-DB» (die beiden letzten nur bedienbar). Dazwischen der offene Fall: Fall-ID und Titel, unter «Ablauf» Fallübersicht, Akten, Freigaben, Ermittlung, Ergebnisse, unter «Nachschlagen» Rapport, Indikatoren, Belege (Rohdaten, ein Beleg und eine Rohdatei markieren diesen Eintrag), darunter Bedienen. Am Fuss angeheftet Quellen, Arbeitsplatz und Fehlerprotokoll, die Darstellung «System · Hell · Dunkel», der Modus (nur, wenn das Fenster nichts ändern darf: «Nur lesen» oder «Dieses Fenster liest nur») und die Fassung. «Neuer Fall», «Fall-DB», «Ermittlung», «Bedienen» und «Fehlerprotokoll» erscheinen nur, wenn die Oberfläche bedienbar ist. Hat ein Eintrag etwas zu sagen, steht es rechts daneben als Zeichen und Wort: «! 1» an «Fälle», wenn eine Rückfrage wartet, «✕ 2 ungeprüft» an «Akten», die erteilten Freigaben («0/3»), «! wartet auf dich» an «Ermittlung», «! veraltet» an «Ergebnisse», die Zahl der Indikatoren, die Zahl der Protokolleinträge an «Belege», an «Quellen» die bereiten von allen («14/28»; die Zahl kommt mit der Startseite, mit dem Fallband jedes Falls und mit der Seite «Quellen»). «Freigaben» zeigt die drei Freigaben des Falls, auch im Modus «nur lesen». Markiert ist der Eintrag der offenen Ansicht, mit Strich und Fläche, nie blau. |
 | Oben: Kopfzeile | In jeder Ansicht der Pfad, zum Beispiel «Fälle › MUSTER-2026-001 › Rapport», nach der Fall-ID leise der Titel des Falls. Im offenen Fall dazu das Feld «Im Fall suchen» und der Knopf «Arbeitsspur» mit der Zahl der Einträge (kamen seit dem Schliessen welche dazu, steht leise «+3» dahinter), bedienbar der Knopf «Chat». Ganz rechts, in jeder Ansicht, der Verweis «Begriffe» (`#/begriffe`, siehe «Begriffe und Zeichen»). In schmalen Fenstern steht vorne der Knopf «Menü»; unter 760 px bleibt «Begriffe» in der ersten Zeile neben dem Pfad. Darf das Fenster nichts ändern, steht darunter eine Zeile Auskunft. |
-| Reiter des Browsers | Das Zeichen der Oberfläche (Favicon, das kleine Bild im Reiter): ein blaues Quadrat mit weissem Fadenkreuz, in den Farben der Oberfläche, ohne Schrift. Es kommt als `favicon.svg` vom eigenen Server, wie Skript und Stil: Die Content-Security-Policy (die Regel, von wo die Seite etwas laden darf) erlaubt Bilder nur von dort (`img-src 'self'`) und musste dafür nicht gelockert werden. Seit dem 01.12.2026. |
+| Reiter des Browsers | Das Zeichen der Oberfläche (Favicon, das kleine Bild im Reiter): ein blaues Quadrat mit weissem Fadenkreuz, in den Farben der Oberfläche, ohne Schrift. Es kommt als `favicon.svg` vom eigenen Server, wie Skript und Stil: Die Content-Security-Policy (die Regel, von wo die Seite etwas laden darf) erlaubt Bilder nur von dort (`img-src 'self'`) und musste dafür nicht gelockert werden. Seit dem 01.12.2026. Motiv vom Eigentümer am 02.12.2026 bestätigt. |
 | Darunter: Fallband | Eine Zeile: wie der Fall steht, als Zeichen und Wort (zum Beispiel «✓ abgeschlossen» oder «! Akten ungeprüft»), die erteilten Freigaben mit «durch wen», wie viele der sechs Schritte erledigt sind, ein Satz zur Lage und ein Knopf zum nächsten Schritt. Der Knopf führt in eine Ansicht, er löst nichts aus. «laut Akte» heisst: Die Oberfläche kennt nur die Fallakte und keine Sitzung der Ermittlung (Modus «nur lesen», nach einem Neustart, oder die Ermittlung läuft an einem Terminal). |
 | Fallband, aufgeklappt | Ein Klick auf die Zeile öffnet die Einzelheiten: Fall-ID und Titel, der Satz zur Lage, die sechs Schritte (Fall angelegt, Indikatoren, Plan, Abfragen, Gegenprüfung, Rapport), je mit dem, woran die Oberfläche ihn erkennt (zum Beispiel «12 von 13 Befunden gegengeprüft»). Fehlt ein Schritt in der Akte, steht «nicht abgelegt». Hervorgehoben ist der nächste offene Schritt. Darunter die drei Freigaben (Aktive Massnahmen, Dark Web, Kontoabfragen: erteilt oder nicht, durch wen, wann, auf welcher Grundlage), der Stand der Protokollkette mit der Zeit des letzten Eintrags und, was sonst Aufmerksamkeit braucht. |
 | Mitte | Die Ansichten, siehe unten. In einer Unteransicht (Datenblatt, Beleg, Rohdatei, Dokument, Zurückführen, Suche) steht zuoberst «← zurück zu …»: dorthin, woher man kam, sonst zur übergeordneten Ansicht. Wer im Rapport aus einem Befund einen Beleg öffnet, kommt an den Befund zurück. |
@@ -900,8 +900,11 @@ Die Ansicht «Ergebnisse» sammelt, was die Ermittlung hinterlassen hat. Die Weg
 der Leiste:
 
 - **Stand:** der Satz unter dem Titel (siehe Ansicht 6). Rechts daneben «Alle Unterlagen neu erzeugen»: Es ruft die
-  Werkzeuge des Projekts auf. Fehlen Unterlagen oder sind sie älter als die Daten, ist dieser Knopf der gefüllte, sonst ist
-  auf der Seite keiner gefüllt.
+  Werkzeuge des Projekts auf. Fehlen Unterlagen, sind sie älter als die Daten oder lässt sich ihr Stand nicht feststellen
+  («? nicht feststellbar»), ist dieser Knopf der gefüllte, sonst ist auf der Seite keiner gefüllt. Bei «? nicht feststellbar»
+  seit dem 02.12.2026: Der Eigentümer folgte der Empfehlung («Gehe nach deiner Empfehlung.»), denn auch dann ist Erzeugen der
+  nächste Schritt. Vorher war der Knopf dort nicht gefüllt. Höchstens ein gefüllter Knopf je Bildschirm bleibt: Ist einer in der
+  Mitte gefüllt, nimmt das Fallband seinem Knopf die Füllung.
 - **Unterlagen:** Abschlussrapport, Ermittlungsprotokoll und Datenblätter, je mit Stand und den Knöpfen «Ansehen», «PDF
   holen», «HTML holen». Fehlt das PDF, steht in der Zeile «PDF erzeugen» (das Formular «Dokumente» mit `was=pdf`, wie
   «alle als PDF» unter «Bedienen»: `tools/pdf.py` erzeugt die PDF zu Abschlussrapport und Ermittlungsprotokoll,
@@ -1234,11 +1237,11 @@ Die Fall-DB ist das Gedächtnis des Arbeitsplatzes: die technischen Indikatoren 
 
 | Teil | Was |
 |---|---|
-| Stand | Zahl der Fälle und Indikatoren, zuletzt aufgenommen, Zustand des Index («✓ bereit», mit FTS5 oder dem Rückfall), Dateien, die nicht lesbar sind |
+| Stand | Zahl der Fälle und Indikatoren, zuletzt aufgenommen, Zustand des Index («✓ bereit», mit FTS5 oder dem Rückfall), Dateien, die nicht lesbar sind. Seit dem 02.12.2026 darunter die Frist (ein Fall bleibt höchstens 10 Jahre nach seiner letzten Aufnahme, kürzer, wenn eingestellt) und der Fall, der als nächster herauskommt, mit Datum. Ist die Einstellung der Frist ungültig, sagt es ein Banner. Eine Vorgangsnummer für den MISP-Export zeigt die Seite nie |
 | Wert suchen | ein Wert, auf Wunsch mit Typ. Die Treffer wie im Rapport: Stärke und Art des Bezugs, der andere Fall (Fall-ID, Titel, Aufnahme), Wert und Bewertung dort. Ein Platzhalter wird nicht gesucht, die Seite sagt es |
 | Bezüge eines Falls | eine Fall-ID. Die Bezüge seiner Indikatoren zu allen anderen Fällen |
 | Fälle in der Fall-DB | Fall-ID, Titel (Platzhalter als «[Platzhalter]»), Aufnahme, Rapport «✓ geprüft» oder «! Entwurf», Zahl der Indikatoren. Ein Klick auf die Fall-ID zeigt die Bezüge des Falls |
-| Am Terminal | die Befehle für Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export: Diese Schritte gibt es nur dort |
+| Am Terminal | die Befehle für Aufnehmen, Herausnehmen, Neuaufbau, Fristen und MISP-Export (mit `--vorgang`): Diese Schritte gibt es nur dort |
 
 Die zwei Formulare ändern nichts: Sie setzen die Adresse (`#/falldb/suche/<Wert>[/<Typ>]`, `#/falldb/bezuege/<Fall-ID>`), und
 die Seite holt das Ergebnis. Werte aus der Fall-DB stehen als Text da, nie als HTML und nie als Verweis, Kennungen auf einer Zeile,
@@ -1254,8 +1257,11 @@ Werte und Fall-IDs in Festbreite. Die Tabellen bieten kein CSV an. Im Druck fall
   Fall-ID»), nie der Wortlaut der Meldung. Nie ein Platzhalter, nie ein Geheimnis. «Alles löschen» und «Vollständig
   deinstallieren» sichern und löschen es mit `db/`.
 - **Ausgeschaltet** (`OSINT_FALL_DB=aus` in `.env`): Die Seite zeigt «⏻ ausgeschaltet», was das heisst und wie man die Fall-DB
-  einschaltet, und liest nichts unter `db/`. Steht der Schalter in der Umgebung des Terminals, aus dem die Oberfläche gestartet
-  wurde, gilt er vor `.env`: Dann sagt die Seite das und nennt den Weg über das Terminal.
+  einschaltet, und liest nichts unter `db/` ausser dem Datum der Aufnahme jedes Falls: Die Frist gilt auch ausgeschaltet, und die
+  Seite sagt es (seit dem 02.12.2026, [FALL_DB.md](FALL_DB.md), «Frist»), mit der Meldung, wenn die Einstellung der Frist ungültig
+  oder zu lang ist. Im Modus «nur lesen» wendet keine Ansicht die Frist an: Rapport und offene Punkte prüfen `befunde.json` und
+  ändern dabei nichts unter `db/`. Steht der Schalter in der Umgebung des Terminals, aus
+  dem die Oberfläche gestartet wurde, gilt er vor `.env`: Dann sagt die Seite das und nennt den Weg über das Terminal.
 
 ### Fehlerprotokoll
 
