@@ -368,6 +368,9 @@ def pruefen(b: dict, protokoll: dict[str, dict], entwurf: bool, pfad: Path | Non
 
     db = db_auswertungen(protokoll, pfad)
     eigener_fall = str(b.get("fall_id") or (pfad.name if pfad is not None else ""))
+    if falldb.eingeschaltet() and befunde:      # Die Regel unten kennt die Fall-IDs der Fall-DB: zuerst die Frist, ein abgelaufener Fall gilt nicht mehr
+        with contextlib.suppress(OSError, falldb.Fehler):
+            falldb.frist_anwenden()
     for f in befunde:
         wo = f"Befund {f.get('id')}"
         art = f.get("art")
@@ -1227,11 +1230,16 @@ def main(argv: list[str]) -> int:
     if not fall.get("muster") and not falldb.eingeschaltet():       # ausgeschaltet: nicht aufnehmen, und es sagen
         print(f"Fall-DB:         ausgeschaltet ({falldb.EINSTELLUNG}=aus). Der Fall wurde nicht aufgenommen. {falldb.einschalten()} "
               f"Danach aufnehmen: {plattform.PY} tools/db.py aufnehmen {fall_id}")
+        with contextlib.suppress(OSError, falldb.Fehler):       # die Frist gilt auch ausgeschaltet (liest nur das Datum der Aufnahme)
+            falldb.frist_anwenden()
     elif not fall.get("muster"):      # in die Fall-DB: Spätere Fälle finden seine Werte. Der Musterfall ist erfunden und bleibt draussen
         try:
             r = falldb.aufnehmen(fall_id, rapport="entwurf" if entwurf and maengel else "geprueft")
+            frist_ = falldb.frist()
             print(f"Fall-DB:         {'aufgenommen' if r['neu'] else 'auf den Stand gebracht'} ({r['indikatoren']} Indikatoren). "
-                  "Spätere Fälle finden seine Werte mit fall_bezuege.")
+                  f"Spätere Fälle finden seine Werte mit fall_bezuege. Er bleibt höchstens {frist_['jahre']} "
+                  f"{'Jahr' if frist_['jahre'] == 1 else 'Jahre'} ab heute in der Fall-DB, jede neue Aufnahme setzt die Frist neu."
+                  + (f" {frist_['meldung']}" if frist_["meldung"] else ""))
         except falldb.Fehler as e:
             print(f"Fall-DB:         nicht aufgenommen. {e}")
         except (OSError, sqlite3.Error) as e:

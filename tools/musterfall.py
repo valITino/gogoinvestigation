@@ -984,6 +984,10 @@ def main() -> int:
     # und der Musterfall fällt auf jedem Rechner gleich aus
     db_ordner = Path(tempfile.mkdtemp(prefix="musterfall-db-"))
     os.environ["OSINT_DB"] = str(db_ordner)
+    # Die Frist dieser Fall-DB (Entscheid des Eigentümers vom 02.12.2026) rechnet mit der gestellten Uhr des Musterfalls und der längsten
+    # Frist: Der frühere Fall (aufgenommen am 20.11.2025) bleibt so in jedem Jahr und an jedem Arbeitsplatz drin, auch wo dort eine kürzere gilt
+    os.environ[falldb.FRIST_EINSTELLUNG] = str(falldb.FRIST_HOECHSTENS)
+    falldb.jetzt = lambda: datetime(2026, 11, 12, 8, 2, 0, tzinfo=timezone.utc)
     try:
         falldb.eintrag_schreiben(frueherer_fall())
         return _ermitteln_und_erzeugen(pfad)

@@ -7,11 +7,20 @@
     python3 tools/db.py neu-aufbauen                       den Suchindex aus den JSON-Dateien neu aufbauen
     python3 tools/db.py suchen <Wert> [--typ TYP]          einen Wert in allen Fällen suchen
     python3 tools/db.py bezuege <Fall-ID>                  Bezüge eines Falls zu allen anderen Fällen
-    python3 tools/db.py misp <Fall-ID> [--nach DATEI] [--tlp amber]   der Fall als MISP-Ereignis (JSON)
+    python3 tools/db.py frist                              wann welcher Fall nach der Frist herauskommt
+    python3 tools/db.py misp <Fall-ID> [--vorgang NUMMER [--ersetzen]] [--nach DATEI] [--tlp amber]
+                                                           der Fall als MISP-Ereignis (JSON), mit «Case-<Vorgangsnummer>»
 
 Die Fall-DB liegt in db/ im Projekt und bleibt auf diesem Rechner (nicht im Repository):
 db/faelle/<Fall-ID>.json je Fall die technischen Indikatoren der Täterseite, db/index.sqlite der Suchindex daraus.
 Werte mit einem Platzhalter ([PERSON_01] …) kommen nie hinein und werden nie verglichen.
+
+Frist (Entscheid des Eigentümers vom 02.12.2026): Ein Fall bleibt höchstens 10 Jahre nach seiner letzten Aufnahme in der Fall-DB,
+kürzer mit OSINT_FALL_DB_FRIST_JAHRE (ganze Jahre 1 bis 10). Danach nimmt ihn der nächste Zugriff heraus, auch bei ausgeschalteter
+Fall-DB, und hält es in db/frist.jsonl fest. Die Fallakte unter faelle/ berührt das nicht.
+
+Vorgangsnummer (Entscheid vom 02.12.2026): Das MISP-Ereignis trägt «Case-<Vorgangsnummer>» (12 Zeichen, Ziffern und A bis Z). Einmal
+mit --vorgang mitgegeben, bleibt sie in der Fall-DB gemerkt (nur dort, nicht in der Fallakte). Eine andere ersetzt sie nur mit --ersetzen.
 
 tools/rapport.py nimmt jeden Fall auf, sobald sein Rapport erzeugt ist. Das Gateway gleicht mit fall_bezuege und fall_suche ab,
 mit Beleg im Protokoll der Fallakte. Dieses Werkzeug ist für den Sachbearbeiter: Agenten ist es in den Einstellungen verboten,
@@ -19,7 +28,8 @@ sie gleichen nur über das Gateway ab. Die Funktionen unten geben Daten zurück,
 bedienbaren Oberfläche verwendet sie (tools/ui/falldb_seite.py: stand, suchen, bezuege, uebersicht).
 
 Ausgeschaltet (OSINT_FALL_DB=aus in .env): «stand» sagt «aus», aufnehmen, suchen, bezuege, neu-aufbauen und misp tun nichts und sagen
-weshalb. Was unter db/ liegt, bleibt liegen und wird nicht gelesen. «entfernen» geht weiter: Daten entfernen ist immer erlaubt.
+weshalb. Was unter db/ liegt, bleibt liegen und wird nicht gelesen, ausser dem Datum der Aufnahme für die Frist. «entfernen» geht weiter,
+ebenso die Frist: Daten entfernen ist immer erlaubt.
 """
 from __future__ import annotations
 
@@ -45,7 +55,9 @@ aufnehmen = falldb.aufnehmen            # (Fall-ID) -> {"fall", "indikatoren", "
 neu_aufbauen = falldb.neu_aufbauen      # () -> {"faelle", "indikatoren", "unlesbar", "volltext"}
 suchen = falldb.suchen                  # (Wert, Typ=None) -> {"eingabe", "typen", "treffer": [...], "zahlen", "volltext"}
 bezuege = falldb.bezuege_fall           # (Fall-ID) -> {"fall", "verglichen", "ausgelassen", "fall_db", "zahlen", "bezuege": [...]}
-misp = falldb.misp_ereignis             # (Fall-ID, tlp=…) -> {"Event": {...}}
+misp = falldb.misp_ereignis             # (Fall-ID, tlp=…, vorgang=…) -> {"Event": {...}}
+vorgang_merken = falldb.vorgang_merken  # (Fall-ID, Nummer, ersetzen=False) -> {"vorgang", "neu", "ersetzt"}
+fristen = falldb.frist_anwenden         # () -> {"frist", "entfernt", "zugriffe_entfernt", "faelle": [{"fall", "aufgenommen", "faellig"}, …]}
 liste = falldb.faelle                   # () -> [Fall-ID, …]
 uebersicht = falldb.uebersicht          # () -> [{"fall", "titel" (Platzhalter verdeckt), "eroeffnet", "aufgenommen", "rapport", "indikatoren"}, …]
 
@@ -65,22 +77,64 @@ def _zeile(b: dict) -> str:
             f"{' Entwurf' if d.get('rapport') else ''}: {d['typ']} {d['wert']}, Bewertung dort {d['bewertung']}. {b['art']}")
 
 
+def _datum(text: object) -> str:
+    """«2036-12-02» aus einer Zeit in ISO 8601, sonst «–»."""
+    return str(text or "")[:10] or "–"
+
+
+def _frist_satz(f: dict) -> str:
+    return (f"Frist: {f['jahre']} {'Jahr' if f['jahre'] == 1 else 'Jahre'} ab der letzten Aufnahme, danach nimmt die Fall-DB einen Fall von "
+            "selbst heraus (samt MISP-Export und gemerkter Vorgangsnummer), ebenso ältere Zeilen des Zugriffsprotokolls.")
+
+
 def cmd_stand(_: argparse.Namespace) -> int:
     s = falldb.stand()
-    if s.get("aus"):        # ausgeschaltet: nichts unter db/ lesen, nur sagen, wie es steht
+    if s.get("aus"):        # ausgeschaltet: nichts unter db/ lesen ausser dem Datum der Aufnahme für die Frist, und keinen Fall nennen
         print(f"Fall-DB: aus. {s['grund']}\n  Was unter {falldb.ort()} liegt, bleibt liegen. Einen Fall herausnehmen geht weiter: "
-              f"{plattform.PY} tools/db.py entfernen <Fall-ID>")
+              f"{plattform.PY} tools/db.py entfernen <Fall-ID>\n  {_frist_satz(s['frist'])} Das gilt auch ausgeschaltet."
+              + (f"\n  {s['frist']['meldung']}" if s["frist"].get("meldung") else "")
+              + (f"\n  {s['frist_fehler']}" if s.get("frist_fehler") else ""))
         return 0
     if not s.get("bereit"):
         print(f"Fall-DB nicht bereit: {s.get('grund')}")
         return 1
     print(f"Fall-DB ({falldb.ort()}): {s['faelle']} Fälle, {s['indikatoren']} Indikatoren, "
           f"zuletzt aufgenommen {s['zuletzt_aufgenommen'] or '–'}, Volltext {'mit FTS5' if s['volltext'] else 'ohne FTS5 (Rückfall)'}.")
+    n = s["naechster"]
+    print(f"  {_frist_satz(s['frist'])} Als Nächster fällig: "
+          + (f"Fall {n['fall']} am {_datum(n['faellig'])} (aufgenommen {_datum(n['aufgenommen'])})." if n else "keiner (die Fall-DB ist leer).")
+          + f" Alle Fristen: {plattform.PY} tools/db.py frist")
+    if s["frist"].get("meldung"):
+        print(f"  {s['frist']['meldung']}")
     for f in falldb.faelle():
         e = falldb.eintrag_lesen(f) or {}
         print(f"  {f:<24} {len(e.get('indikatoren') or []):>4} Indikatoren   aufgenommen {str(e.get('aufgenommen') or '')[:16]}   {e.get('titel') or ''}")
     if s.get("unlesbar"):
         print(f"  Nicht lesbar und deshalb nicht im Index: {', '.join(s['unlesbar'])}")
+    return 0
+
+
+def cmd_frist(_: argparse.Namespace) -> int:
+    """Wann welcher Fall nach der Frist herauskommt, der nächste zuerst. Wendet die Frist dabei an. Ausgeschaltet nennt es keinen Fall."""
+    if not falldb.eingeschaltet():
+        r = falldb.frist_anwenden()
+        print(f"Fall-DB: aus. {_frist_satz(r['frist'])} Das gilt auch ausgeschaltet: Jetzt herausgenommen: {len(r['entfernt'])} "
+              f"{'Fall' if len(r['entfernt']) == 1 else 'Fälle'}, {r['zugriffe_entfernt']} Zeilen des Zugriffsprotokolls. Welche Fälle wann "
+              "fällig werden, zeigt dieser Befehl bei eingeschalteter Fall-DB." + (f"\n  {r['frist']['meldung']}" if r["frist"]["meldung"] else ""))
+        return 0
+    r = falldb.frist_anwenden()
+    print(_frist_satz(r["frist"]) + (f"\n  {r['frist']['meldung']}" if r["frist"]["meldung"] else ""))
+    if r["entfernt"] or r["zugriffe_entfernt"]:
+        print(f"Eben herausgenommen: {', '.join(r['entfernt']) or 'kein Fall'}; {r['zugriffe_entfernt']} Zeilen des Zugriffsprotokolls "
+              f"(festgehalten in {falldb.fristprotokoll()}).")
+    if not r["faelle"]:
+        print("Die Fall-DB enthält keinen Fall.")
+    for x in r["faelle"]:
+        print(f"  {x['fall']:<24} aufgenommen {_datum(x['aufgenommen'])}   fällig am {_datum(x['faellig'])}"
+              + ("   (Datum der Aufnahme nicht lesbar: es gilt die Änderungszeit der Datei)" if x["herkunft"] != "aufgenommen" else ""))
+    if r["zugriffe_aelteste"]:
+        print(f"Zugriffsprotokoll: älteste Zeile vom {_datum(r['zugriffe_aelteste'])}. Zeilen gehen nach derselben Frist.")
+    print("Die Fallakten unter faelle/ berührt die Frist nicht: Ihre Aufbewahrung ist eine eigene Frage (docs/FALL_DB.md, «Frist»).")
     return 0
 
 
@@ -140,13 +194,23 @@ def cmd_bezuege(a: argparse.Namespace) -> int:
 
 
 def cmd_misp(a: argparse.Namespace) -> int:
-    ereignis = falldb.misp_ereignis(a.fall, tlp=a.tlp or plattform.einstellung("OSINT_MISP_TLP", "amber"))
+    if a.ersetzen and not a.vorgang:
+        raise Fehler("--ersetzen gilt nur zusammen mit --vorgang <Nummer>: Es ersetzt die gemerkte Vorgangsnummer durch diese.")
+    # Zuerst das Ereignis (prüft Form, Konflikt und ob überhaupt eine Nummer da ist), dann merken: Scheitert der Export, bleibt alles, wie es war
+    ereignis = falldb.misp_ereignis(a.fall, tlp=a.tlp or plattform.einstellung("OSINT_MISP_TLP", "amber"), vorgang=a.vorgang, ersetzen=a.ersetzen)
+    gemerkt = falldb.vorgang_merken(a.fall, a.vorgang, ersetzen=a.ersetzen) if a.vorgang else None
     ziel = Path(a.nach).expanduser() if a.nach else falldb.misp_ablage(a.fall)
     ziel.parent.mkdir(parents=True, exist_ok=True)
     plattform.text_schreiben(ziel, json.dumps(ereignis, ensure_ascii=False, indent=2) + "\n")
     e = ereignis["Event"]
-    print(f"MISP-Ereignis geschrieben: {ziel}\n  {len(e['Attribute'])} Attribute, davon {sum(1 for x in e['Attribute'] if x['to_ids'])} mit to_ids, "
-          f"Verteilung: nur eigene Organisation, {e['Tag'][0]['name']}.")
+    case = next(x["value"] for x in e["Attribute"] if x["category"] == "Internal reference")
+    print(f"MISP-Ereignis geschrieben: {ziel}\n  Vorgang {case}, Ereignis-UUID {e['uuid']}. {len(e['Attribute'])} Attribute (eines davon der Verweis "
+          f"auf den Vorgang), davon {sum(1 for x in e['Attribute'] if x['to_ids'])} mit to_ids, Verteilung: nur eigene Organisation, {e['Tag'][0]['name']}.")
+    if gemerkt and gemerkt["ersetzt"]:
+        print(f"  Vorgangsnummer ersetzt (vorher {falldb.VORGANG_VORSATZ}{gemerkt['ersetzt']}). Ein Ereignis mit der alten Nummer, das schon in "
+              "einer MISP-Instanz liegt, bleibt dort: Es hat eine andere UUID.")
+    elif gemerkt and gemerkt["neu"]:
+        print("  Vorgangsnummer in der Fall-DB gemerkt (nicht in der Fallakte): Spätere Exporte dieses Falls brauchen --vorgang nicht mehr.")
     return 0
 
 
@@ -169,8 +233,12 @@ def main() -> int:
     x = sub.add_parser("bezuege", help="Bezüge eines Falls zu allen anderen Fällen")
     x.add_argument("fall")
     x.set_defaults(func=cmd_bezuege)
+    sub.add_parser("frist", help="wann welcher Fall nach der Frist herauskommt").set_defaults(func=cmd_frist)
     x = sub.add_parser("misp", help="den Fall als MISP-Ereignis ausgeben (JSON)")
     x.add_argument("fall")
+    x.add_argument("--vorgang", metavar="NUMMER", help="interne Vorgangsnummer, 12 Zeichen (Ziffern und A bis Z): Das Ereignis trägt "
+                                                        "«Case-<NUMMER>». Einmal angegeben, bleibt sie in der Fall-DB gemerkt")
+    x.add_argument("--ersetzen", action="store_true", help="eine schon gemerkte, andere Vorgangsnummer durch --vorgang ersetzen")
     x.add_argument("--nach", metavar="DATEI", help="Zieldatei (Vorgabe: db/misp/<Fall-ID>.json)")
     x.add_argument("--tlp", choices=tuple(falldb.TLP), help="TLP-Stufe als Tag (Vorgabe: amber, oder OSINT_MISP_TLP)")
     x.set_defaults(func=cmd_misp)

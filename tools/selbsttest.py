@@ -47,7 +47,7 @@ if "OSINT_SELBSTTEST" not in os.environ:
     python = str(venv) if venv.is_file() else sys.executable
     umgebung = {k: v for k, v in os.environ.items()
                 if not k.endswith(("_API_KEY", "_TOKEN")) and k not in ("OSINT_PROXY", "OSINT_PYTHON", "OSINT_ZEITZONE", "OSINT_SCHUTZ", "OSINT_STAND_PRUEFEN", "OSINT_DEBUG",
-                                                                     "OSINT_FALL_DB")}
+                                                                     "OSINT_FALL_DB", "OSINT_FALL_DB_FRIST_JAHRE")}
     # Ohne Eingabe: Mehrere Tests prüfen, dass ein Werkzeug ohne Terminal ablehnt. Wer die Selbsttests selbst an einem Terminal
     # startet, bekäme sonst dessen Eingabe vererbt: Vier Tests scheiterten dort, und einer wartete auf eine Bestätigung.
     code = subprocess.run([python, str(tmp / "tools" / "selbsttest.py")], stdin=subprocess.DEVNULL,
@@ -11357,9 +11357,11 @@ def _():
             assert f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in lesend and \
                 f'<a class="knopf" href="/fall/{fid}/dokument/{name}.pdf" download>{holen}' in ui_seiten.dokument_seite(f, name), name
         assert "noch kein PDF" not in Seite(lesend).text and not formen(bedienbar, "pdf") and len(formen(bedienbar, "alles")) == 1
+        assert not gefuellt(bedienbar), "alles aktuell, mit PDF: kein gefüllter Knopf"
         assert f'<a class="knopf" href="/fall/{fid}/dokument/Abschlussrapport.pdf" download>{holen}' in ui_seiten.rapport_seite(f)
         # 2a. Stand nicht feststellbar: Der Abschlussrapport nennt keinen Kettenwert. Grau mit «?» (Bauplan 5.6), nicht Gelb: im Satz, in der Zeile (der
-        # Grund klein daneben) und im Seitenkopf des Rapports. Bedienbar sagt der Satz, wie der aktuelle Stand entsteht
+        # Grund klein daneben) und im Seitenkopf des Rapports. Bedienbar sagt der Satz, wie der aktuelle Stand entsteht, und «Alle Unterlagen neu
+        # erzeugen» ist der eine gefüllte Knopf (Entscheid des Eigentümers vom 02.12.2026; bis dahin war er hier nicht gefüllt)
         rapport_datei = kopie / "rapport" / "Abschlussrapport.html"
         rapport_text = lesen(rapport_datei)
         ohne_kette, n = re.subn(r"Letzter Kettenwert: <span class='mono'>[0-9a-f]{64}</span>", "", rapport_text)
@@ -11372,6 +11374,10 @@ def _():
         assert '<span class="marke z-neutral">? Stand nicht feststellbar</span> <span class="klein unterlage-grund">Das Dokument nennt keinen Kettenwert. '\
             'Neu erzeugen.</span>' in lesend and lesend.count("z-neutral") == 2 and lesend.count("✓ entspricht dem Stand der Daten") == 2, Seite(lesend).text[:700]
         assert "Stand nicht feststellbar: Abschlussrapport. Mit «Alle Unterlagen neu erzeugen» entsteht der aktuelle Stand." in Seite(bedienbar).text
+        alles = formen(bedienbar, "alles")
+        assert gefuellt(bedienbar) == ["button"] and len(alles) == 1 and '<button type="submit" class="haupt">Alle Unterlagen neu erzeugen</button>' in alles[0], \
+            ("«? nicht feststellbar»: «Alle Unterlagen neu erzeugen» ist der gefüllte Knopf", gefuellt(bedienbar), alles)
+        assert not gefuellt(lesend), "nur lesen: nichts zu erzeugen, kein gefüllter Knopf"
         assert '<span class="marke z-neutral">? Abschlussrapport der Akte: Stand nicht feststellbar</span> <span class="klein">Das Dokument nennt keinen '\
             'Kettenwert. Neu erzeugen.</span>' in ui_seiten.rapport_kopf(f), ui_seiten.rapport_kopf(f)
         plattform.text_schreiben(rapport_datei, rapport_text)
@@ -12035,6 +12041,8 @@ def _():
                 if klasse != "zelle":
                     assert beispiel.startswith(zeichen), (zeichen, beispiel)
         assert "### 8. Begriffe und Zeichen" in doku and "| `#/begriffe` |" in doku and "favicon.svg" in doku
+        # Das Motiv hat der Eigentümer am 02.12.2026 bestätigt: Die Doku sagt es in der Zeile zum Favicon
+        assert "Motiv vom Eigentümer am 02.12.2026 bestätigt." in next(z for z in doku.splitlines() if "favicon.svg" in z and "Favicon" in z)
         # Das Skript: die Adresse ist bekannt, holt /api/begriffe, der Verweis steht in der Kopfzeile jeder Ansicht. Die Selbstprüfung ruft beide Wege ab
         assert '"klartext", "begriffe"].includes(a.ansicht)' in js and 'a.ansicht === "begriffe" ? "begriffe" : "faelle"' in js and \
             'zeile.append(el("a", { klasse: "kopf-begriffe", href: "#/begriffe", text: "Begriffe" }));' in js
@@ -20091,22 +20099,26 @@ def _():
         db_fall("DBL-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.88"}])
         falldb.aufnehmen("DBL-A-0001")
         assert [x["dort"]["fall"] for x in falldb.bezuege_fall("DBL-B-0002")["bezuege"]] == ["DBL-A-0001"]
-        # Ein MISP-Export am Vorgabeort (db/misp/) gehört zur Fall-DB und geht mit dem Fall. Bis zum 30.11.2026 blieb er liegen
-        def misp_am_vorgabeort(fall: str) -> Path:
-            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", fall], capture_output=True, text=True, encoding="utf-8",
-                               stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        # Ein MISP-Export am Vorgabeort (db/misp/) gehört zur Fall-DB und geht mit dem Fall. Bis zum 30.11.2026 blieb er liegen. Seit dem
+        # 02.12.2026 verlangt der Export die Vorgangsnummer (erfunden): Sie bleibt in der JSON-Datei des Falls gemerkt und geht mit ihm
+        def misp_am_vorgabeort(fall: str, vorgang: str) -> Path:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", fall, "--vorgang", vorgang], capture_output=True, text=True,
+                               encoding="utf-8", stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
             export = ordner / "misp" / f"{fall}.json"
             assert r.returncode == 0 and export.is_file() and "203.0.113.88" in lesen(export), (r.returncode, r.stdout, r.stderr)
+            assert falldb.vorgang(fall) == vorgang and f"Case-{vorgang}" in lesen(export)
             return export
-        export = misp_am_vorgabeort("DBL-A-0001")
+        export = misp_am_vorgabeort("DBL-A-0001", "0000000000A1")
         fallwerkzeug.loeschen("DBL-A-0001", durch="Selbsttest")
         assert "DBL-A-0001" not in falldb.faelle() and not falldb.bezuege_fall("DBL-B-0002")["bezuege"], "ein gelöschter Fall wird noch gefunden"
         assert not falldb.suchen("203.0.113.88")["treffer"]
         assert not export.exists(), "der MISP-Export eines gelöschten Falls liegt noch in der Fall-DB"
         assert not [p for p in ordner.rglob("*") if p.is_file() and "DBL-A-0001" in p.name], sorted(map(str, ordner.rglob("*")))
+        assert falldb.vorgang("DBL-A-0001") is None and not [p for p in ordner.rglob("*") if p.is_file() and b"0000000000A1" in p.read_bytes()], \
+            "die Vorgangsnummer eines gelöschten Falls steht noch in der Fall-DB"
         # tools/db.py entfernen: nur am Terminal, ohne Terminal bleibt alles
         falldb.aufnehmen("DBL-B-0002")
-        export = misp_am_vorgabeort("DBL-B-0002")
+        export = misp_am_vorgabeort("DBL-B-0002", "0000000000B2")
         anderswo = PROJEKT / "misp-selbst-gewaehlt.json"
         anderswo.write_text("{}", encoding="utf-8")
         r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "entfernen", "DBL-B-0002"], capture_output=True, text=True, encoding="utf-8",
@@ -20115,6 +20127,15 @@ def _():
         assert falldb.entfernen("DBL-B-0002") and "DBL-B-0002" not in falldb.faelle() and not falldb.entfernen("DBL-B-0002")
         assert not export.exists() and anderswo.is_file(), "entfernen: der Export unter db/misp/ geht mit, ein selbst gewählter Ort bleibt"
         anderswo.unlink()
+        # Die Vorgangsnummer ging mit: Neu aufgenommen trägt der Fall keine, und der Export ohne --vorgang verweigert
+        falldb.aufnehmen("DBL-B-0002")
+        assert falldb.vorgang("DBL-B-0002") is None and b"0000000000B2" not in b"".join(p.read_bytes() for p in ordner.rglob("*") if p.is_file())
+        try:
+            falldb.misp_ereignis("DBL-B-0002")
+        except falldb.Fehler as fehler:
+            assert "--vorgang" in str(fehler), str(fehler)
+        else:
+            raise AssertionError("nach dem Entfernen trug der Fall noch die alte Vorgangsnummer")
     # «Alles löschen»: db/ gehört in die Sicherung und wird danach gelöscht wie Fallakten und Sitzungsprotokolle
     assert "db" in loeschen.SICHERN_AUCH
     probe = PROJEKT / "db" / "faelle" / "SICHERUNGSPROBE.json"
@@ -20233,7 +20254,8 @@ def _():
             {"id": "I-12", "typ": "konto", "wert": "https://github.com/beispiel", "bewertung": "verdaechtig"},
             {"id": "I-13", "typ": "domain", "wert": "[ORG_01].example", "bewertung": "boesartig"}]})
         falldb.aufnehmen("DBM-A-0001")
-        e = falldb.misp_ereignis("DBM-A-0001")["Event"]
+        # Seit dem 02.12.2026 trägt jedes Ereignis die Vorgangsnummer (erfunden): «Case-<Nummer>» in info, als Attribut und in der UUID
+        e = falldb.misp_ereignis("DBM-A-0001", vorgang="000000000001")["Event"]
         # Pflicht ist, was die RFC mit MUST oder SHALL verlangt (RFC 2119: beides dasselbe). Gelesen am 30.11.2026 in raw.md der MISP-RFC
         assert {"uuid", "published", "info", "date", "timestamp", "publish_timestamp", "org_id", "orgc_id", "distribution",
                 "id", "threat_level_id", "analysis", "attribute_count"} <= set(falldb.MISP_PFLICHT_EREIGNIS), "SHALL-Felder des Ereignisses fehlen"
@@ -20247,37 +20269,40 @@ def _():
         assert e["distribution"] == "0" and e["Tag"] == [{"id": "0", "name": "tlp:amber", "colour": "#ffc000", "exportable": True}], (e["distribution"], e["Tag"])
         assert all(isinstance(e[f], str) for f in ("id", "threat_level_id", "analysis", "attribute_count", "timestamp", "org_id", "orgc_id")), \
             "die RFC verlangt diese Felder als JSON-Zeichenkette"
-        assert e["info"] == "DBM-A-0001: Phishing gegen [Platzhalter]" and "[ORG_01]" not in json.dumps(e), "kein Platzhalter im Export"
+        assert e["info"] == "Case-000000000001 (DBM-A-0001): Phishing gegen [Platzhalter]" and "[ORG_01]" not in json.dumps(e), "kein Platzhalter im Export"
         je = {a["comment"].split(", ")[1]: a for a in e["Attribute"]}
-        assert set(je) == {f"I-{k:02d}" for k in range(1, 13)} and e["attribute_count"] == "12", sorted(je)
+        assert set(je) == {f"I-{k:02d}" for k in range(1, 13)} | {"interne Vorgangsnummer"} and e["attribute_count"] == "13", sorted(je)
         for a in e["Attribute"]:
             for feld in falldb.MISP_PFLICHT_ATTRIBUT:
                 assert feld in a, f"Pflichtfeld {feld} fehlt im Attribut {a.get('comment')}"
-            assert a["distribution"] == "0" and isinstance(a["to_ids"], bool) and a["deleted"] is False and a["comment"].startswith("Fall DBM-A-0001, I-")
+            assert a["distribution"] == "0" and isinstance(a["to_ids"], bool) and a["deleted"] is False and \
+                (a["comment"].startswith("Fall DBM-A-0001, I-") or a["comment"] == "Fall DBM-A-0001, interne Vorgangsnummer"), a["comment"]
         typen = {i: (a["type"], a["category"]) for i, a in je.items()}
         assert typen == {"I-01": ("ip-dst", "Network activity"), "I-02": ("ip-src", "Network activity"), "I-03": ("domain", "Network activity"),
                          "I-04": ("url", "Network activity"), "I-05": ("sha256", "Payload delivery"), "I-06": ("email-src", "Payload delivery"),
                          "I-07": ("onion-address", "Network activity"), "I-08": ("btc", "Financial fraud"), "I-09": ("text", "Financial fraud"),
-                         "I-10": ("text", "Financial fraud"), "I-11": ("threat-actor", "Attribution"), "I-12": ("github-username", "Social network")}, typen
+                         "I-10": ("text", "Financial fraud"), "I-11": ("threat-actor", "Attribution"), "I-12": ("github-username", "Social network"),
+                         "interne Vorgangsnummer": ("text", "Internal reference")}, typen
+        assert je["interne Vorgangsnummer"]["value"] == "Case-000000000001" and je["interne Vorgangsnummer"]["to_ids"] is False
         assert {i for i, a in je.items() if a["to_ids"]} == {"I-01", "I-03", "I-05", "I-08"}, "to_ids nur bei «bösartig», und nur wo ein Typ für Erkennung taugt"
         assert "Belege: P-0001 P-0003" in je["I-01"]["comment"] and "ohne Beleg" in je["I-04"]["comment"] and "Ethereum" in je["I-09"]["comment"]
         # Typen mit fester Form bekommen den normalisierten Wert, ein Konto mit eigenem Typ nur den Namen. Wie es im Fall stand, sagt der Kommentar
         assert je["I-03"]["value"] == "kundenportal-sicher.example" and "im Fall geschrieben: Kundenportal-Sicher.EXAMPLE." in je["I-03"]["comment"], je["I-03"]
         assert je["I-12"]["value"] == "beispiel" and je["I-09"]["value"] == "0x52908400098527886E0F7030069857D2E4169EE7" and je["I-01"]["value"] == "203.0.113.7"
-        # Dieselbe UUID bei jedem Export: Eine MISP-Instanz aktualisiert das Ereignis, statt ein zweites anzulegen
-        zweites = falldb.misp_ereignis("DBM-A-0001", tlp="red")["Event"]
+        # Dieselbe UUID bei jedem Export desselben Vorgangs: Eine MISP-Instanz aktualisiert das Ereignis, statt ein zweites anzulegen
+        zweites = falldb.misp_ereignis("DBM-A-0001", tlp="red", vorgang="000000000001")["Event"]
         assert zweites["uuid"] == e["uuid"] and [a["uuid"] for a in zweites["Attribute"]] == [a["uuid"] for a in e["Attribute"]] and zweites["Tag"][0]["name"] == "tlp:red"
         for falsch in ("gelb", "tlp:orange"):
             try:
-                falldb.misp_ereignis("DBM-A-0001", tlp=falsch)
+                falldb.misp_ereignis("DBM-A-0001", tlp=falsch, vorgang="000000000001")
             except falldb.Fehler:
                 pass
             else:
                 raise AssertionError(f"TLP {falsch} angenommen")
         # Über das Werkzeug: Die Datei liegt, wo verlangt
         ziel = PROJEKT / "misp-probe.json"
-        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", "DBM-A-0001", "--nach", str(ziel), "--tlp", "green"],
-                           capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
+        r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), "misp", "DBM-A-0001", "--nach", str(ziel), "--tlp", "green", "--vorgang",
+                            "000000000001"], capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env={**os.environ, "OSINT_DB": str(ordner)})
         try:
             assert r.returncode == 0 and json.loads(lesen(ziel))["Event"]["Tag"][0]["name"] == "tlp:green", (r.returncode, r.stdout, r.stderr)
         finally:
@@ -20719,15 +20744,51 @@ def falldb_schalter(wert: str | None):
 
 
 @contextlib.contextmanager
-def nichts_gelesen(ordner: Path):
+def frist_einstellung(wert: str | None):
+    """OSINT_FALL_DB_FRIST_JAHRE für die Dauer eines Blocks (Paket AD, Frist der Fall-DB). None: ohne Eintrag (dann gelten zehn Jahre)."""
+    alt = os.environ.pop("OSINT_FALL_DB_FRIST_JAHRE", None)
+    if wert is not None:
+        os.environ["OSINT_FALL_DB_FRIST_JAHRE"] = wert
+    try:
+        yield
+    finally:
+        os.environ.pop("OSINT_FALL_DB_FRIST_JAHRE", None)
+        if alt is not None:
+            os.environ["OSINT_FALL_DB_FRIST_JAHRE"] = alt
+
+
+def gealterter_eintrag(fall_id: str, aufgenommen: str, wert: str = "203.0.113.150") -> dict:
+    """Ein Eintrag der Fall-DB mit zurückgesetztem Datum der letzten Aufnahme (künstlich gealtert: Die Frist wird nie mit Warten geprüft)."""
+    from gateway import falldb
+    indikatoren, _ = falldb.vergleichbar([{"id": "I-01", "typ": "ip", "wert": wert, "bewertung": "verdaechtig"}])
+    return {"format": falldb.FORMAT, "fall_id": fall_id, "titel": "Gealterter Fall (erfunden)", "eroeffnet": "2016-01-04T09:00:00+01:00",
+            "aufgenommen": aufgenommen, "rapport": "geprueft", "befunde_stand": "", "indikatoren": indikatoren, "ausgelassen": {}}
+
+
+def altern(ordner: Path, fall_id: str, aufgenommen: str) -> None:
+    """Setzt in der JSON-Datei eines Falls das Datum der letzten Aufnahme zurück, wie es eine Aufnahme vor so langer Zeit hinterlassen hätte."""
+    from gateway import falldb
+    datei = ordner / "faelle" / f"{fall_id}.json"
+    e = json.loads(lesen(datei))
+    e["aufgenommen"] = aufgenommen
+    falldb._json_schreiben(datei, e)
+
+
+@contextlib.contextmanager
+def nichts_gelesen(ordner: Path, frist: list[str] | None = None):
     """Hält fest, was während des Blocks unter `ordner` geöffnet, aufgelistet oder als Datenbank verbunden wird (open, os.open, os.scandir,
     os.listdir, sqlite3.connect). Dazu halten die Funktionen der Fall-DB, die Einträge oder den Index lesen, jeden Aufruf fest und scheitern.
-    Gibt die Liste der Zugriffe zurück: Bei ausgeschalteter Fall-DB muss sie leer bleiben."""
+    Gibt die Liste der Zugriffe zurück: Bei ausgeschalteter Fall-DB muss sie leer bleiben.
+    Ausgenommen ist nur, was die Frist liest (seit dem 02.12.2026, Entscheid des Eigentümers): das Auflisten der Dateien der Fälle
+    (falldb._fristdateien) und der Anfang einer Datei (falldb._kopf). Das kommt in `frist`, wenn gegeben, mit der Zahl der gelesenen Bytes
+    («kopf <Datei> <Bytes>»), sonst wie jeder andere Zugriff in die Liste der Zugriffe. Die Prüfung, dass es nur das ist, macht der Aufrufer
+    (frist_nur_kopf)."""
     import builtins
     import sqlite3
     from gateway import falldb
     wurzel = ordner.resolve()
     zugriffe: list[str] = []
+    in_frist = [0]
 
     def unter(p) -> bool:
         if isinstance(p, int):
@@ -20740,7 +20801,7 @@ def nichts_gelesen(ordner: Path):
     def wache(name: str, fn):
         def huelle(p=".", *a, **k):
             if unter(p):
-                zugriffe.append(f"{name} {p}")
+                (frist if in_frist[0] and frist is not None else zugriffe).append(f"{name} {p}")
             return fn(p, *a, **k)
         return huelle
 
@@ -20749,18 +20810,55 @@ def nichts_gelesen(ordner: Path):
             zugriffe.append(f"falldb.{name}")
             raise AssertionError(f"falldb.{name} bei ausgeschalteter Fall-DB")
         return huelle
+
+    def fristleser(name: str, fn):
+        def huelle(*a, **k):
+            in_frist[0] += 1
+            try:
+                r = fn(*a, **k)
+            finally:
+                in_frist[0] -= 1
+            if name == "_kopf" and frist is not None:
+                frist.append(f"kopf {a[0]} {len(r)}")
+            return r
+        return huelle
     echt = (builtins.open, io.open, os.open, os.scandir, os.listdir, sqlite3.connect)
     gesperrt = {n: getattr(falldb, n) for n in ("faelle", "_lesen", "eintrag_lesen", "_index_aktuell", "_neu_aufbauen", "_fingerabdruck", "_nachfuehren")}
+    leser = {n: getattr(falldb, n) for n in ("_fristdateien", "_kopf")}
     builtins.open, io.open, os.open = wache("open", echt[0]), wache("open", echt[1]), wache("os.open", echt[2])
     os.scandir, os.listdir, sqlite3.connect = wache("scandir", echt[3]), wache("listdir", echt[4]), wache("sqlite3", echt[5])
     for name in gesperrt:
         setattr(falldb, name, verboten(name))
+    for name, fn in leser.items():
+        setattr(falldb, name, fristleser(name, fn))
     try:
         yield zugriffe
     finally:
         builtins.open, io.open, os.open, os.scandir, os.listdir, sqlite3.connect = echt
-        for name, fn in gesperrt.items():
+        for name, fn in {**gesperrt, **leser}.items():
             setattr(falldb, name, fn)
+
+
+def frist_nur_kopf(frist: list[str], ordner: Path) -> list[str]:
+    """Was die Frist bei ausgeschalteter Fall-DB gelesen hat und nicht nur der Anfang einer Datei der Fälle oder des Zugriffsprotokolls ist:
+    erlaubt sind das Auflisten von db/faelle/, das Öffnen von db/faelle/<Fall-ID>.json und db/zugriffe.jsonl und davon höchstens KOPF Bytes.
+    Leer, wenn die Frist nichts anderes gelesen hat."""
+    from gateway import falldb
+    faelle_ = (ordner / "faelle").resolve()
+    fremd = []
+    for z in frist:
+        art, _, rest = z.partition(" ")
+        if art == "kopf":
+            pfad, _, n = rest.rpartition(" ")
+            if int(n) <= falldb.KOPF and (Path(pfad).resolve().parent == faelle_ or Path(pfad).resolve() == falldb.zugriffsprotokoll().resolve()):
+                continue
+        elif art in ("scandir", "listdir") and Path(rest).resolve() == faelle_:
+            continue
+        elif art == "open" and (Path(rest).resolve().parent == faelle_ and rest.endswith(".json")
+                                or Path(rest).resolve() == falldb.zugriffsprotokoll().resolve()):
+            continue
+        fremd.append(z)
+    return fremd
 
 
 def falldb_gedruckt_leer(html_: str) -> list[str]:
@@ -20803,8 +20901,9 @@ def _():
         vorher = db_abdruck(ordner)
         vorher_transport, aufrufe = kern.transport, []
         kern.transport = httpx.MockTransport(lambda anfrage: aufrufe.append(anfrage) or httpx.Response(500))
+        frist_gelesen: list[str] = []       # seit dem 02.12.2026: Die Frist gilt auch ausgeschaltet und liest den Anfang jeder Datei, sonst nichts
         try:
-            with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+            with falldb_schalter("aus"), nichts_gelesen(ordner, frist_gelesen) as zugriffe:
                 s = falldb.stand()
                 assert s["bereit"] is False and s["aus"] and "OSINT_FALL_DB=aus" in s["grund"] and "Einschalten" in s["grund"], s
                 for name, aufruf in (("suchen", lambda: falldb.suchen("203.0.113.45")), ("suchen mit Platzhalter", lambda: falldb.suchen("[ORG_01]")),
@@ -20826,6 +20925,9 @@ def _():
                     assert r["ergebnis"] == "nicht_ausgefuehrt" and r["ausgeschaltet"] == falldb.QUELLE and "protokoll_id" not in r and "belege" not in r, r
                     assert "OSINT_FALL_DB=aus" in r["fehler"] and "kein Mangel" in r["fehler"] and "Nicht umgehen" in r["fehler"], r["fehler"]
             assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
+            assert frist_nur_kopf(frist_gelesen, ordner) == [], f"die Frist las mehr als den Anfang der Dateien: {frist_nur_kopf(frist_gelesen, ordner)[:6]}"
+            assert any(z.startswith(f"kopf {ordner / 'faelle' / 'DBS-A-0001.json'} ") for z in frist_gelesen), \
+                f"die Frist lief ausgeschaltet nicht (stand, fall_status): {frist_gelesen[:6]}"
         finally:
             kern.transport = vorher_transport
         assert not aufrufe and not (pfad_b / "protokoll" / "abfragen.jsonl").exists(), "nichts ging hinaus, nichts steht im Protokoll der Fallakte"
@@ -20915,12 +21017,16 @@ def _():
             hinweis = next(h for h in hinweise if "DBA-A-0001" in h)
             assert "Fall-DB ist ausgeschaltet" in hinweis and "sonst streichen" in hinweis and "unter 'belege'" not in hinweis, hinweis
         assert zugriffe == [], f"bei ausgeschalteter Fall-DB gelesen: {zugriffe[:6]}"
-        # Erzeugen: nicht aufgenommen, und die Ausgabe sagt es
+        # Erzeugen: nicht aufgenommen, und die Ausgabe sagt es. Die Frist gilt auch ausgeschaltet (seit dem 02.12.2026): Ein Fall, dessen
+        # letzte Aufnahme mehr als 10 Jahre zurückliegt (künstlich gealtert), kommt am Ende des Rapports heraus
         fallwerkzeug.schreiben(pfad_b / "befunde.json", befunde_mit(befund("Die IP-Adresse ist im Eingangsdokument genannt.")))
+        falldb.eintrag_schreiben(gealterter_eintrag("DBA-C-0003", (falldb._plus_jahre(falldb.jetzt(), -10) - timedelta(days=1)).isoformat(timespec="seconds"),
+                                                    "203.0.113.131"))
         with falldb_schalter("aus"), contextlib.redirect_stdout(io.StringIO()) as ausgabe:
             code = rapport.main(["DBA-B-0002", "--entwurf"])
         assert code == 0 and "Fall-DB:         ausgeschaltet (OSINT_FALL_DB=aus). Der Fall wurde nicht aufgenommen." in ausgabe.getvalue(), ausgabe.getvalue()[-600:]
         assert not falldb.drin("DBA-B-0002") and rapport.FALL_DB_AUS in lesen(pfad_b / "rapport" / "Abschlussrapport.html")
+        assert not falldb.drin("DBA-C-0003") and falldb.drin("DBA-A-0001"), "ausgeschaltet: Die Frist lief am Ende des Rapports nicht"
         # Ein Abgleich von vorher: Er steht mit Vermerk, und die Regel kennt die Fall-ID aus ihm
         pid = asyncio.run(quellen_falldb.fall_bezuege("DBA-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"))["protokoll_id"]
         with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
@@ -21124,9 +21230,12 @@ def _():
             assert "ORG_01" not in lesen(protokoll) and "PERSON_03" not in lesen(protokoll)
             # 8. Ausgeschaltet: der Zustand, wie man sie einschaltet, nichts gelesen, nichts ins Zugriffsprotokoll
             vorher = lesen(protokoll)
-            with falldb_schalter("aus"), nichts_gelesen(ordner) as zugriffe:
+            frist_gelesen: list[str] = []       # die Frist gilt auch ausgeschaltet (seit dem 02.12.2026): nur der Anfang der Dateien
+            with falldb_schalter("aus"), nichts_gelesen(ordner, frist_gelesen) as zugriffe:
                 d = post({"art": "suche", "wert": "203.0.113.140"})
             assert zugriffe == [], zugriffe[:6]
+            assert frist_nur_kopf(frist_gelesen, ordner) == [] and any(z.startswith("kopf ") for z in frist_gelesen), frist_gelesen[:6]
+            assert "Die Frist gilt auch ausgeschaltet" in d["html"], d["html"][-800:]
             assert "⏻ ausgeschaltet" in d["html"] and "OSINT_FALL_DB=an" in d["html"] and "tools/db.py entfernen" in d["html"] and "DBO-A-0001" not in d["html"]
             assert lesen(protokoll) == vorher and d["titel"] == "Fall-DB"
         # 9. Das Zugriffsprotokoll liegt in der Fall-DB (db/) und geht mit ihr in die Sicherung von «Alles löschen» und «Vollständig deinstallieren»
@@ -21232,6 +21341,221 @@ def _():
             env_datei.write_bytes(alt_datei)
     # Im Prozess der Selbsttests ist das Gateway geladen: Dort gilt die Umgebung allein, wie im Gateway
     assert falldb.NUR_UMGEBUNG is True and "falldb.NUR_UMGEBUNG = True" in lesen(PROJEKT / "gateway" / "kern.py")
+
+
+# --------------------------------------------------------------------------- Paket AD: Entscheide des Eigentümers vom 02.12.2026
+
+@test("Fall-DB, Frist (Entscheid vom 02.12.2026): Ein Fall bleibt höchstens 10 Jahre nach seiner letzten Aufnahme. Danach nimmt jeder Zugriff ihn "
+      "heraus (stand, aufnehmen, Abgleich, Suche, Ansicht, MISP, Neuaufbau, tools/db.py), samt MISP-Export und Vorgangsnummer, und hält es ohne Inhalt in "
+      "db/frist.jsonl fest, ebenso ältere Zeilen des Zugriffsprotokolls. Kürzer einstellbar, länger nie. Auch ausgeschaltet, dann nur mit dem Datum "
+      "der Aufnahme. Die Fallakte bleibt")
+def _():
+    from gateway import falldb, quellen_falldb
+    from tools.ui import falldb_seite
+    jetzt_ = falldb.jetzt()
+
+    def vor(jahre: int, tage: int) -> str:          # vor so vielen Jahren, und so viele Tage mehr (negativ: weniger)
+        return (falldb._plus_jahre(jetzt_, -jahre) - timedelta(days=tage)).isoformat(timespec="seconds")
+    zweck = "Abgleich der Indikatoren aus der Extraktion mit früheren Fällen"
+    with eigene_falldb("frist") as ordner, frist_einstellung(None):
+        umgebung = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+        def db(*argumente: str, **mehr: str) -> tuple[int, str]:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), *argumente], capture_output=True, text=True, encoding="utf-8",
+                               env={**umgebung, **mehr}, timeout=120, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout + r.stderr
+        for fall in ("DBF-A-0001", "DBF-B-0002", "DBF-C-0003"):
+            db_fall(fall, [{"id": "I-01", "typ": "ip", "wert": "203.0.113.150"}, {"id": "I-02", "typ": "domain", "wert": f"{fall.lower()}.example"}])
+            falldb.aufnehmen(fall)
+        code, text = db("misp", "DBF-A-0001", "--vorgang", "0000000000F1")
+        assert code == 0 and falldb.misp_ablage("DBF-A-0001").is_file(), text
+        akte_a = akte_abdruck(PROJEKT / "faelle" / "DBF-A-0001")
+        # Gealtert: A vor 10 Jahren und einem Tag (fällig), B vor 10 Jahren weniger einem Tag (noch nicht). Im Zugriffsprotokoll zwei alte Zeilen
+        altern(ordner, "DBF-A-0001", vor(10, 1))
+        altern(ordner, "DBF-B-0002", vor(10, -1))
+        alt_zeile = {"zeit": vor(10, 3), "art": "suche", "weg": "Oberfläche", "typ": None, "wert": "203.0.113.150", "treffer": 2, "ergebnis": "ok"}
+        neu_zeile = {**alt_zeile, "zeit": vor(0, 1), "wert": "bleibt.example"}
+        falldb.ort().mkdir(parents=True, exist_ok=True)
+        plattform.text_schreiben(falldb.zugriffsprotokoll(), "".join(json.dumps(z, ensure_ascii=False) + "\n" for z in (alt_zeile, alt_zeile, neu_zeile)))
+        s = falldb.stand()
+        assert falldb.faelle() == ["DBF-B-0002", "DBF-C-0003"] and s["faelle"] == 2, (falldb.faelle(), s)
+        assert not falldb.misp_ablage("DBF-A-0001").exists(), "der MISP-Export geht mit dem Fall"
+        assert not [p for p in ordner.rglob("*") if p.is_file() and b"0000000000F1" in p.read_bytes()], "die Vorgangsnummer geht mit dem Fall"
+        assert s["frist"] == {"jahre": 10} and s["naechster"]["fall"] == "DBF-B-0002" and datetime.fromisoformat(s["naechster"]["faellig"]) == \
+            falldb._plus_jahre(datetime.fromisoformat(vor(10, -1)), 10), s
+        assert [z["wert"] for z in jsonl_lesen(falldb.zugriffsprotokoll())] == ["bleibt.example"], "ältere Zeilen des Zugriffsprotokolls gehen nach der Frist"
+        zeilen = jsonl_lesen(falldb.fristprotokoll())
+        assert [(z["art"], z.get("fall"), z.get("zeilen")) for z in zeilen] == [("fall", "DBF-A-0001", None), ("zugriffsprotokoll", None, 2)], zeilen
+        assert set(zeilen[0]) == {"zeit", "art", "fall", "aufgenommen", "herkunft", "frist_jahre", "faellig", "entfernt"} and zeilen[0]["frist_jahre"] == 10 \
+            and zeilen[0]["entfernt"] == ["Eintrag", "MISP-Export"] and zeilen[0]["herkunft"] == "aufgenommen" \
+            and datetime.fromisoformat(zeilen[0]["aufgenommen"]) == datetime.fromisoformat(vor(10, 1)), zeilen[0]
+        text = lesen(falldb.fristprotokoll())
+        assert "203.0.113.150" not in text and "dbf-a-0001.example" not in text and "Gealtert" not in text and "Wegwerf" not in text, "ohne Inhalt"
+        assert akte_abdruck(PROJEKT / "faelle" / "DBF-A-0001") == akte_a, "die Fallakte bleibt, wie sie ist"
+        assert [b["dort"]["fall"] for b in falldb.bezuege_fall("DBF-C-0003")["bezuege"]] == ["DBF-B-0002"]
+        # Jeder Zugriff, der die Fall-DB ohnehin öffnet, nimmt heraus, was fällig ist: je ein gealterter Fall D davor
+        for name, aufruf in (("aufnehmen", lambda: falldb.aufnehmen("DBF-C-0003")), ("suchen", lambda: falldb.suchen("203.0.113.150")),
+                             ("bezuege_fall", lambda: falldb.bezuege_fall("DBF-C-0003")), ("uebersicht", falldb.uebersicht),
+                             ("Abgleich im Gateway", lambda: asyncio.run(quellen_falldb.fall_bezuege("DBF-C-0003", zweck=zweck))),
+                             ("Suche im Gateway", lambda: asyncio.run(quellen_falldb.fall_suche("DBF-C-0003", zweck=zweck, wert="203.0.113.150"))),
+                             ("neu_aufbauen", falldb.neu_aufbauen), ("misp_ereignis", lambda: falldb.misp_ereignis("DBF-B-0002", vorgang="0000000000F2")),
+                             ("Ansicht «Fall-DB»", lambda: falldb_seite.seite({})), ("tools/db.py stand", lambda: db("stand")),
+                             ("tools/db.py frist", lambda: db("frist")),
+                             ("Prüfregel im Rapport", lambda: rapport.pruefen({"fall_id": "DBF-C-0003", "befunde": [
+                                 {"id": "B-01", "titel": "Bezug", "art": "feststellung", "text": "Die IP-Adresse kam auch im Fall DBF-D-0004 vor."}]},
+                                 {}, True, PROJEKT / "faelle" / "DBF-C-0003"))):
+            falldb.eintrag_schreiben(gealterter_eintrag("DBF-D-0004", vor(10, 2)))
+            assert falldb.drin("DBF-D-0004")
+            aufruf()
+            assert not falldb.drin("DBF-D-0004"), f"{name}: Der Fall nach der Frist ist noch in der Fall-DB"
+        assert sum(1 for z in jsonl_lesen(falldb.fristprotokoll()) if z.get("fall") == "DBF-D-0004") == 12
+        # tools/db.py stand nennt die Frist und den nächsten fälligen Fall, tools/db.py frist alle, der nächste zuerst
+        code, text = db("stand")
+        assert code == 0 and "Frist: 10 Jahre ab der letzten Aufnahme" in text and "Als Nächster fällig: Fall DBF-B-0002" in text, text
+        code, text = db("frist")
+        assert code == 0 and text.index("DBF-B-0002") < text.index("DBF-C-0003") and "fällig am" in text and "faelle/ berührt die Frist nicht" in text, text
+        # Die Ansicht nennt die Frist und den nächsten fälligen Fall, nie eine Vorgangsnummer
+        html = falldb_seite.seite({})["html"]
+        assert "Frist: Ein Fall bleibt höchstens 10 Jahre" in html and '<span class="fallid">DBF-B-0002</span> am' in html and "0000000000F2" not in html, html[:1500]
+        # Kürzer einstellbar: 3 Jahre. Länger nie: 15, 0, -2, «drei», 2.5 gelten als 10 und werden gemeldet, in tools/db.py und in der Ansicht
+        with frist_einstellung("3"):
+            assert falldb.frist() == {"jahre": 3, "wert": "3", "gueltig": True, "meldung": ""}
+            falldb.eintrag_schreiben(gealterter_eintrag("DBF-E-0005", vor(3, 1)))
+            falldb.eintrag_schreiben(gealterter_eintrag("DBF-F-0006", vor(3, -1)))
+            falldb.stand()
+            assert not falldb.drin("DBF-E-0005") and falldb.drin("DBF-F-0006") and not falldb.drin("DBF-B-0002"), falldb.faelle()
+        for wert in ("15", "0", "-2", "drei", "2.5", "11"):
+            with frist_einstellung(wert):
+                f = falldb.frist()
+                assert (f["jahre"], f["gueltig"]) == (10, False) and f"OSINT_FALL_DB_FRIST_JAHRE={wert}" in f["meldung"] and "10 Jahre" in f["meldung"], (wert, f)
+                falldb.eintrag_schreiben(gealterter_eintrag("DBF-G-0007", vor(10, 1)))
+                assert falldb.stand()["frist"]["meldung"] == f["meldung"] and not falldb.drin("DBF-G-0007"), f"{wert}: länger als 10 Jahre"
+        code, text = db("stand", OSINT_FALL_DB_FRIST_JAHRE="15")
+        assert code == 0 and "OSINT_FALL_DB_FRIST_JAHRE=15 ist länger als erlaubt" in text and "Frist: 10 Jahre" in text, text
+        with frist_einstellung("15"):
+            assert "OSINT_FALL_DB_FRIST_JAHRE=15 ist länger als erlaubt" in falldb_seite.seite({})["html"]
+        # Der 29. Februar: zehn Jahre später der 28. Februar, nie der 1. März
+        assert falldb._plus_jahre(datetime(2016, 2, 29, 12, tzinfo=timezone.utc), 10) == datetime(2026, 2, 28, 12, tzinfo=timezone.utc)
+        # Ausgeschaltet gilt die Frist weiter. Gelesen wird nur der Anfang der Dateien, geschrieben nur, was das Herausnehmen braucht
+        falldb.eintrag_schreiben(gealterter_eintrag("DBF-H-0008", vor(10, 1)))
+        bleibt = ordner / "faelle" / "DBF-C-0003.json"
+        bleibt_vorher = (bleibt.read_bytes(), bleibt.stat().st_mtime_ns)
+        assert len(bleibt_vorher[0]) > falldb.KOPF, "die Probe braucht eine Datei, die länger ist als der Anfang, den die Frist liest"
+        frist_gelesen: list[str] = []
+        with falldb_schalter("aus"), nichts_gelesen(ordner, frist_gelesen) as zugriffe:
+            s = falldb.stand()
+        assert s["aus"] and s["frist"] == {"jahre": 10} and not falldb.drin("DBF-H-0008") and falldb.drin("DBF-C-0003"), (s, falldb.faelle())
+        assert frist_nur_kopf(frist_gelesen, ordner) == [], frist_nur_kopf(frist_gelesen, ordner)
+        schreiben = {str(ordner / n) for n in ("index.lock", "frist.lock", "frist.jsonl")}
+        assert all(z.split(" ", 1)[0] == "open" and z.split(" ", 1)[1] in schreiben for z in zugriffe), f"ausgeschaltet mehr als das Herausnehmen: {zugriffe}"
+        assert (bleibt.read_bytes(), bleibt.stat().st_mtime_ns) == bleibt_vorher and not (ordner / "index.sqlite").exists(), \
+            "ausgeschaltet fällt der Index weg wie bei entfernen, die übrigen Fälle bleiben unberührt"
+        assert jsonl_lesen(falldb.fristprotokoll())[-1]["fall"] == "DBF-H-0008"
+        code, text = db("stand", OSINT_FALL_DB="aus")
+        assert code == 0 and "Fall-DB: aus" in text and "Frist: 10 Jahre" in text and "auch ausgeschaltet" in text and "DBF-C-0003" not in text, text
+    # Die Selbsttests laufen ohne die Frist des Arbeitsplatzes, der Musterfall mit seiner gestellten Uhr und der längsten Frist
+    start = lesen(REPO / "tools" / "selbsttest.py").split('if "OSINT_SELBSTTEST" not in os.environ:', 1)[1].split("code = subprocess.run", 1)[0]
+    assert '"OSINT_FALL_DB_FRIST_JAHRE"' in start
+    muster = lesen(REPO / "tools" / "musterfall.py")
+    assert "os.environ[falldb.FRIST_EINSTELLUNG] = str(falldb.FRIST_HOECHSTENS)" in muster and "falldb.jetzt = lambda: datetime(2026, 11, 12" in muster
+    # Doku: Vorlage der Schlüsseldatei, docs/FALL_DB.md mit dem Entscheid im Wortlaut, README
+    vorlage = lesen(REPO / ".env.example")
+    assert "# OSINT_FALL_DB_FRIST_JAHRE=" in vorlage and not re.search(r"^OSINT_FALL_DB_FRIST_JAHRE=", vorlage, re.M)
+    doku = " ".join(lesen(REPO / "docs" / "FALL_DB.md").split())
+    for stueck in ("## Entscheide des Eigentümers", "Frist vom Eigentümer am 02.12.2026 festgelegt: während der Testphase unbegrenzt, danach höchstens "
+                   "10 Jahre; Rechtsgrundlage: nicht genannt, Sache der fallführenden Stelle", "«So lange, bis wir fertig getestet haben. Danach bis zu "
+                   "10 Jahren max.»", "db/frist.jsonl", "OSINT_FALL_DB_FRIST_JAHRE", "tools/db.py frist"):
+        assert stueck in doku, f"docs/FALL_DB.md: {stueck}"
+    assert "## Offene Entscheide" not in doku and "OSINT_FALL_DB_FRIST_JAHRE" in lesen(REPO / "README.md")
+
+
+@test("Fall-DB, Vorgangsnummer im MISP-Export (Entscheid vom 02.12.2026): --vorgang mit 12 Zeichen (Ziffern und A bis Z, klein wird gross, alles "
+      "andere abgewiesen), info beginnt mit «Case-<Nummer>», UUIDv5 aus «Case-<Nummer>», Attribut «Internal reference». Gemerkt nur in der "
+      "JSON-Datei unter db/, nie in Fallakte, Index, Gateway oder Oberfläche. Ohne Nummer verweigert der Export, eine andere ersetzt nur --ersetzen, "
+      "dieselbe nie zwei Fälle")
+def _():
+    import uuid
+    from gateway import falldb, quellen_falldb
+    from tools.ui import falldb_seite
+    with eigene_falldb("vorgang") as ordner:
+        umgebung = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+        def db(*argumente: str) -> tuple[int, str]:
+            r = subprocess.run([sys.executable, str(PROJEKT / "tools" / "db.py"), *argumente], capture_output=True, text=True, encoding="utf-8",
+                               env=umgebung, timeout=120, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout + r.stderr
+
+        def export(fall: str) -> dict:
+            return json.loads(lesen(falldb.misp_ablage(fall)))["Event"]
+        pfad_a = db_fall("DBV-A-0001", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.160", "bewertung": "boesartig"}], titel="Vorgang-Probe")
+        pfad_b = db_fall("DBV-B-0002", [{"id": "I-01", "typ": "ip", "wert": "203.0.113.160"}])
+        falldb.aufnehmen("DBV-A-0001")
+        falldb.aufnehmen("DBV-B-0002")
+        # 1. Ohne Nummer: verweigert, mit dem Weg über --vorgang, und kein Ersatz durch die Fall-ID
+        code, text = db("misp", "DBV-A-0001")
+        assert code == 2 and "--vorgang" in text and "keine Vorgangsnummer" in text and not falldb.misp_ablage("DBV-A-0001").exists(), text
+        # 2. Die Form: genau 12 Zeichen, Ziffern und A bis Z. Alles andere abgewiesen, mit Meldung, nichts gemerkt
+        for falsch in ("00000000001", "0000000000001", "00000-000001", "0000000000Ä1", "Case-000000000001", "000000 000001", "00000000000é", "0000/0000001"):
+            code, text = db("misp", "DBV-A-0001", "--vorgang", falsch)
+            assert code == 2 and "FEHLER" in text and "12 Zeichen" in text and falldb.vorgang("DBV-A-0001") is None, (falsch, text)
+        assert "nicht erlaubte: «-»" in db("misp", "DBV-A-0001", "--vorgang", "00000-000001")[1]
+        assert "ohne «Case-» davor" in db("misp", "DBV-A-0001", "--vorgang", "Case-000000000001")[1]
+        assert falldb.vorgang_pruefen(" abcdef000001 ") == "ABCDEF000001"
+        # 3. Klein geschrieben wird gross. Das Ereignis: info, UUID aus «Case-<Nummer>», das Attribut «Internal reference»
+        code, text = db("misp", "DBV-A-0001", "--vorgang", "abcdef000001")
+        assert code == 0 and "Vorgang Case-ABCDEF000001" in text and "gemerkt" in text, text
+        e = export("DBV-A-0001")
+        assert e["info"] == "Case-ABCDEF000001 (DBV-A-0001): Vorgang-Probe" and e["uuid"] == str(uuid.uuid5(falldb._NAMENSRAUM, "Case-ABCDEF000001")), e["info"]
+        ref = [a for a in e["Attribute"] if a["category"] == "Internal reference"]
+        assert len(ref) == 1 and (ref[0]["type"], ref[0]["value"], ref[0]["to_ids"]) == ("text", "Case-ABCDEF000001", False) and e["attribute_count"] == "2", ref
+        assert all(feld in ref[0] for feld in falldb.MISP_PFLICHT_ATTRIBUT) and all(feld in e for feld in falldb.MISP_PFLICHT_EREIGNIS)
+        # 4. Gemerkt nur in der JSON-Datei des Falls in der Fall-DB: nicht in der Fallakte (fall.json, Protokoll), nicht im Index
+        assert json.loads(lesen(ordner / "faelle" / "DBV-A-0001.json"))["vorgang"] == "ABCDEF000001"
+        assert not [p for p in pfad_a.rglob("*") if p.is_file() and b"ABCDEF000001" in p.read_bytes()], "die Vorgangsnummer steht in der Fallakte"
+        assert b"ABCDEF000001" not in (ordner / "index.sqlite").read_bytes() and "ABCDEF000001" not in json.dumps(falldb.abbild())
+        # 5. Später ohne --vorgang: die gemerkte, dasselbe Ereignis. Ein neuer Rapport (Aufnahme) behält sie
+        uuid_vorher = e["uuid"]
+        falldb.aufnehmen("DBV-A-0001")
+        assert falldb.vorgang("DBV-A-0001") == "ABCDEF000001"
+        code, text = db("misp", "DBV-A-0001")
+        assert code == 0 and export("DBV-A-0001")["uuid"] == uuid_vorher and "gemerkt" not in text, text
+        # 6. Eine andere Nummer wird nicht still überschrieben. Ersetzen nur ausdrücklich, dann ein anderes Ereignis
+        code, text = db("misp", "DBV-A-0001", "--vorgang", "000000000002")
+        assert code == 2 and "--ersetzen" in text and "nicht still überschrieben" in text and falldb.vorgang("DBV-A-0001") == "ABCDEF000001", text
+        assert export("DBV-A-0001")["uuid"] == uuid_vorher, "der abgewiesene Export hat die Datei überschrieben"
+        code, text = db("misp", "DBV-A-0001", "--ersetzen")
+        assert code == 2 and "nur zusammen mit --vorgang" in text, text
+        code, text = db("misp", "DBV-A-0001", "--vorgang", "000000000002", "--ersetzen")
+        assert code == 0 and "ersetzt (vorher Case-ABCDEF000001)" in text and falldb.vorgang("DBV-A-0001") == "000000000002", text
+        assert export("DBV-A-0001")["uuid"] == str(uuid.uuid5(falldb._NAMENSRAUM, "Case-000000000002")) != uuid_vorher
+        # 7. Dieselbe Nummer nie für zwei Fälle: Dasselbe Ereignis würde das eine mit dem anderen überschreiben
+        code, text = db("misp", "DBV-B-0002", "--vorgang", "000000000002")
+        assert code == 2 and "DBV-A-0001" in text and falldb.vorgang("DBV-B-0002") is None and not falldb.misp_ablage("DBV-B-0002").exists(), text
+        # 8. Nie in der Oberfläche, nie im Gateway (Abgleich, Suche und ihre Rohdateien in der Fallakte)
+        for angaben in ({}, {"art": "bezuege", "fall": "DBV-B-0002"}, {"art": "bezuege", "fall": "DBV-A-0001"}, {"art": "suche", "wert": "203.0.113.160"}):
+            assert "000000000002" not in falldb_seite.seite(angaben)["html"], angaben
+        for fn, mehr in ((quellen_falldb.fall_bezuege, {}), (quellen_falldb.fall_suche, {"wert": "203.0.113.160"})):
+            r = asyncio.run(fn("DBV-B-0002", zweck="Abgleich der Indikatoren aus der Extraktion mit früheren Fällen", **mehr))
+            assert r["ergebnis"] == "ok" and "000000000002" not in json.dumps(r, ensure_ascii=False), r
+        for pfad in (pfad_a, pfad_b):
+            assert not [p for p in pfad.rglob("*") if p.is_file() and b"000000000002" in p.read_bytes()], f"die Vorgangsnummer steht in der Fallakte {pfad.name}"
+        # 9. Die UUID der Organisation bleibt eine echte UUID: Eine Vorgangsnummer dort ergibt eine klare Meldung
+        alt = os.environ.get("OSINT_MISP_ORG_UUID")
+        os.environ["OSINT_MISP_ORG_UUID"] = "Case-000000000002"
+        try:
+            falldb.misp_ereignis("DBV-A-0001")
+        except falldb.Fehler as fehler:
+            assert "gehört zum Ereignis eines Falls" in str(fehler) and "--vorgang" in str(fehler), str(fehler)
+        else:
+            raise AssertionError("eine Vorgangsnummer als UUID der Organisation wurde angenommen")
+        finally:
+            os.environ.pop("OSINT_MISP_ORG_UUID", None)
+            if alt is not None:
+                os.environ["OSINT_MISP_ORG_UUID"] = alt
+    doku = " ".join(lesen(REPO / "docs" / "FALL_DB.md").split())
+    for stueck in ("«\"Case-XXXXXXXXXXXX\" und die \"X\"s sind unsere interne Vorgangsnummern»", "--vorgang", "--ersetzen", "Internal reference",
+                   "OSINT_MISP_ORG_UUID"):
+        assert stueck in doku, f"docs/FALL_DB.md: {stueck}"
 
 
 # --------------------------------------------------------------------------- Ausgabe

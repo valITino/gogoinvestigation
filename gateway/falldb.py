@@ -27,11 +27,20 @@ Rapport, Werkzeug). Ist der Index älter als die JSON-Dateien, fehlt er oder ist
 Zugriff neu auf.
 
 Ausschalten (Einstellung OSINT_FALL_DB=aus): Dann nimmt niemand einen Fall auf, niemand sucht oder vergleicht, und was schon
-unter db/ liegt, bleibt liegen und wird nicht gelesen (``Ausgeschaltet``). Nur das Entfernen eines Falls geht weiter: Daten
-entfernen ist immer erlaubt.
+unter db/ liegt, bleibt liegen und wird nicht gelesen (``Ausgeschaltet``). Nur das Entfernen eines Falls und die Frist gehen weiter:
+Daten entfernen ist immer erlaubt. Die Frist liest dafür nur das Datum der Aufnahme am Anfang jeder Datei.
 
     db/zugriffe.jsonl          das Zugriffsprotokoll der Oberfläche: je Suche und je Abruf von Bezügen eine Zeile mit Zeit, Art,
                                Typ, gesuchtem Wert oder Fall-ID und Zahl der Treffer (``zugriff_festhalten``). Nie ein Geheimnis.
+    db/frist.jsonl             je Herausnehmen nach Frist eine Zeile: Fall-ID, letzte Aufnahme, Frist, Zeitpunkt. Nie ein Inhalt.
+
+Frist (Entscheid des Eigentümers vom 02.12.2026): Ein Fall bleibt höchstens zehn Jahre nach seiner letzten Aufnahme in der Fall-DB,
+kürzer, wenn OSINT_FALL_DB_FRIST_JAHRE es sagt. Danach nimmt der nächste Zugriff ihn heraus, samt MISP-Export, und ebenso die Zeilen
+des Zugriffsprotokolls, die älter sind (``frist_anwenden``). Das gilt auch bei ausgeschalteter Fall-DB: Daten entfernen ist immer
+erlaubt, und gelesen wird dafür nur das Datum der Aufnahme am Anfang jeder Datei.
+
+Vorgangsnummer (Entscheid vom 02.12.2026): Das MISP-Ereignis eines Falls trägt «Case-<Vorgangsnummer>» (``misp_ereignis``). Die Nummer
+steht nur in der JSON-Datei des Falls unter db/ (``vorgang_merken``), nie in der Fallakte, im Index oder in der Oberfläche.
 """
 from __future__ import annotations
 
@@ -42,6 +51,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,7 +146,7 @@ def aus_meldung() -> str:
     s = schalter()
     wie = f"{EINSTELLUNG}={s['wert']}" + (" (ein unbekannter Wert gilt als aus)" if s["unbekannt"] else "")
     return (f"Die Fall-DB ist an diesem Arbeitsplatz ausgeschaltet ({wie}). Es wird nichts aufgenommen, gesucht oder verglichen, und was "
-            "schon unter db/ liegt, wird nicht gelesen. " + einschalten())
+            "schon unter db/ liegt, wird nicht gelesen, ausser dem Datum der Aufnahme für die Frist. " + einschalten())
 
 
 def _verlangt_an() -> None:
@@ -623,6 +633,8 @@ def eintrag_pruefen(eintrag: dict) -> dict:
     """Prüft einen Eintrag vor dem Schreiben. Auch was nicht aus einer Fallakte kommt (Musterfall, Selbsttest), hält sich an
     dieselben Regeln: kein Platzhalter, nur bekannte Typen, normalisiert wie hier."""
     fall_id_pruefen(str(eintrag.get("fall_id") or ""))
+    if "vorgang" in eintrag and not (isinstance(eintrag["vorgang"], str) and _VORGANG_GEMERKT.fullmatch(eintrag["vorgang"])):
+        raise Fehler(f"{eintrag['fall_id']}: Die gemerkte Vorgangsnummer ist nicht in der Form der Fall-DB (12 Zeichen, Ziffern und A bis Z).")
     for i in eintrag.get("indikatoren") or []:
         grund, normal = _einordnen(i)           # prüft auch den Wert auf Platzhalter
         if grund == "platzhalter" or platzhalter(i.get("normal")):
@@ -643,26 +655,43 @@ def _json_schreiben(datei: Path, daten: dict) -> None:
     os.replace(neu, datei)
 
 
+def _ablegen(eintrag: dict) -> None:
+    """Schreibt einen geprüften Eintrag und führt den Index nach: nur diesen Fall, wenn der Index vorher aktuell war, sonst ganz neu.
+    Nur unter der Sperre rufen."""
+    aktuell = _index_aktuell()
+    datei = _quellordner() / f"{eintrag['fall_id']}.json"
+    _json_schreiben(datei, eintrag)
+    if not (aktuell and _nachfuehren(eintrag["fall_id"], eintrag, datei.read_bytes())):
+        _neu_aufbauen()
+
+
 def eintrag_schreiben(eintrag: dict) -> dict:
     """Legt einen Eintrag ab (ersetzt einen früheren desselben Falls) und bringt den Index auf den Stand: nur diesen Fall, wenn
-    der Index vorher aktuell war, sonst ganz neu. Bei ausgeschalteter Fall-DB: Ausgeschaltet, es wird nichts geschrieben."""
+    der Index vorher aktuell war, sonst ganz neu. Vorher gilt die Frist für die übrigen Fälle. Bei ausgeschalteter Fall-DB:
+    Ausgeschaltet, es wird nichts geschrieben."""
     _verlangt_an()
     eintrag_pruefen(eintrag)
+    frist_anwenden()
     with _sperre():
-        aktuell = _index_aktuell()
-        datei = _quellordner() / f"{eintrag['fall_id']}.json"
-        _json_schreiben(datei, eintrag)
-        if not (aktuell and _nachfuehren(eintrag["fall_id"], eintrag, datei.read_bytes())):
-            _neu_aufbauen()
+        _ablegen(eintrag)
     return eintrag
 
 
 def aufnehmen(fall_id: str, *, rapport: str = "geprueft", zeit: str | None = None) -> dict:
     """Nimmt einen Fall in die Fall-DB auf oder bringt ihn auf den Stand. Gibt zurück: Fall, Zahl der Indikatoren, was ausgelassen
-    ist (Zahlen je Grund), ob er neu ist. Bei ausgeschalteter Fall-DB: Ausgeschaltet, bevor die Fallakte gelesen wird."""
+    ist (Zahlen je Grund), ob er neu ist. Bei ausgeschalteter Fall-DB: Ausgeschaltet, bevor die Fallakte gelesen wird.
+    Zuerst gilt die Frist: Ein Fall, dessen Frist abgelaufen ist, kommt neu hinein, ohne die Vorgangsnummer von damals. Sonst bleibt
+    die gemerkte Vorgangsnummer stehen, und die Aufnahme setzt die Frist neu in Gang (sie zählt ab der letzten Aufnahme)."""
     _verlangt_an()
-    neu = not (_quellordner() / f"{fall_id_pruefen(fall_id)}.json").is_file()
-    e = eintrag_schreiben(eintrag_bauen(fall_id, rapport=rapport, zeit=zeit))
+    fall_id_pruefen(fall_id)
+    frist_anwenden()
+    neu = not (_quellordner() / f"{fall_id}.json").is_file()
+    e = eintrag_pruefen(eintrag_bauen(fall_id, rapport=rapport, zeit=zeit))
+    with _sperre():
+        alt = eintrag_lesen(fall_id) or {}
+        if isinstance(alt.get("vorgang"), str) and _VORGANG_GEMERKT.fullmatch(alt["vorgang"]):
+            e["vorgang"] = alt["vorgang"]
+        _ablegen(e)
     return {"fall": fall_id, "indikatoren": len(e["indikatoren"]), "ausgelassen": e["ausgelassen"], "neu": neu, "aufgenommen": e["aufgenommen"]}
 
 
@@ -672,8 +701,8 @@ def misp_ablage(fall_id: str) -> Path:
 
 
 def entfernen(fall_id: str) -> bool:
-    """Nimmt einen Fall aus der Fall-DB, samt seinem MISP-Ereignis unter db/misp/ (ein Export an einem selbst gewählten Ort bleibt).
-    Die Fallakte bleibt, wie sie ist. True, wenn er drin war.
+    """Nimmt einen Fall aus der Fall-DB, samt seinem MISP-Ereignis unter db/misp/ (ein Export an einem selbst gewählten Ort bleibt) und
+    seiner gemerkten Vorgangsnummer (sie steht in seiner JSON-Datei). Die Fallakte bleibt, wie sie ist. True, wenn er drin war.
     Das geht auch bei ausgeschalteter Fall-DB: Daten entfernen ist immer erlaubt. Dann werden die übrigen Fälle nicht gelesen. Statt den
     Index nachzuführen, fällt er weg (er enthielte den Fall noch). Nach dem Einschalten baut ihn der nächste Zugriff aus den JSON-Dateien neu."""
     datei = _quellordner() / f"{fall_id_pruefen(fall_id)}.json"
@@ -841,8 +870,10 @@ def _nachfuehren(fall_id: str, e: dict | None, roh: bytes) -> bool:
 
 
 def neu_aufbauen() -> dict:
-    """Baut den Index aus den JSON-Dateien neu. Gibt zurück: Zahl der Fälle und Indikatoren, unlesbare Dateien, ob mit Volltext."""
+    """Baut den Index aus den JSON-Dateien neu, nachdem die Frist angewandt ist. Gibt zurück: Zahl der Fälle und Indikatoren, unlesbare
+    Dateien, ob mit Volltext."""
     _verlangt_an()
+    frist_anwenden()
     with _sperre():
         return _neu_aufbauen()
 
@@ -852,17 +883,21 @@ def _meta(c: sqlite3.Connection) -> dict[str, str]:
 
 
 @contextlib.contextmanager
-def _index():
-    """Eine Verbindung zum Index, der auf dem Stand der JSON-Dateien ist. Fehlt er, ist er veraltet oder beschädigt, wird er
-    vorher neu aufgebaut. Gibt None, wenn die Fall-DB keinen Fall enthält (dann gibt es nichts zu vergleichen). Lässt er sich weder
-    lesen noch neu aufbauen (kein Platz, keine Rechte, ein Ordner, wo die Datei liegen sollte), kommt Fehler mit dem Grund. Bei
+def _index(frist: bool = True):
+    """Eine Verbindung zum Index, der auf dem Stand der JSON-Dateien ist. Vorher gilt die Frist (``frist_anwenden``; False: Der Aufrufer
+    hat sie eben angewandt). Fehlt der Index, ist er veraltet oder beschädigt, wird er vorher neu aufgebaut. Gibt None, wenn die Fall-DB
+    keinen Fall enthält (dann gibt es nichts zu vergleichen). Lässt er sich weder lesen noch neu aufbauen (kein Platz, keine Rechte, ein
+    Ordner, wo die Datei liegen sollte), kommt Fehler mit dem Grund, ebenso, wenn ein fälliger Fall sich nicht herausnehmen lässt. Bei
     ausgeschalteter Fall-DB kommt Ausgeschaltet, bevor etwas unter db/ gelesen wird."""
     _verlangt_an()
+    if frist:
+        frist_anwenden()
     try:
         c = None
         if faelle():
             if not _index_aktuell():
-                neu_aufbauen()
+                with _sperre():
+                    _neu_aufbauen()
             c = sqlite3.connect(str(_indexdatei()))
     except (sqlite3.Error, OSError) as e:
         raise Fehler(f"Der Index der Fall-DB lässt sich nicht lesen ({type(e).__name__}). Neu aufbauen: tools/db.py neu-aufbauen",
@@ -882,24 +917,34 @@ def _index():
 
 def stand(ohne: str | None = None) -> dict:
     """Der Stand der Fall-DB, für fall_status, Rapport und Oberfläche: bereit, Zahl der Fälle (und der anderen, ohne ``ohne``),
-    Zahl der Indikatoren, wann zuletzt aufgenommen, ob mit Volltext. Ändert nichts, ausser einen veralteten Index neu zu bauen.
-    Bei ausgeschalteter Fall-DB: {"bereit": False, "aus": True, "grund": …}, ohne etwas unter db/ zu lesen."""
+    Zahl der Indikatoren, wann zuletzt aufgenommen, ob mit Volltext, die Frist und der Fall, der als nächster fällig wird
+    ("frist": {"jahre", "meldung"}, "naechster": {"fall", "aufgenommen", "faellig"} oder None). Ändert nichts, ausser einen veralteten
+    Index neu zu bauen und herauszunehmen, was nach der Frist fällig ist.
+    Bei ausgeschalteter Fall-DB: {"bereit": False, "aus": True, "grund": …, "frist": …}. Gelesen wird dann nur das Datum der Aufnahme
+    jedes Falls, für die Frist, und kein Fall genannt."""
     if not eingeschaltet():
-        return {"bereit": False, "aus": True, "grund": aus_meldung()}
+        aus = {"bereit": False, "aus": True, "grund": aus_meldung(), "frist": _frist_kurz(frist())}
+        try:
+            frist_anwenden()
+        except Fehler as e:
+            aus["frist_fehler"] = str(e)
+        return aus
     try:
-        with _index() as c:
+        f = frist_anwenden()
+        with _index(frist=False) as c:
             if c is None:
                 return {"bereit": True, "faelle": 0, "andere_faelle": 0, "indikatoren": 0, "zuletzt_aufgenommen": None,
-                        "volltext": volltext_moeglich(), "unlesbar": []}
+                        "volltext": volltext_moeglich(), "unlesbar": [], "frist": _frist_kurz(f["frist"]), "naechster": None}
             zeilen = c.execute("SELECT fall_id, aufgenommen FROM faelle").fetchall()
             n = c.execute("SELECT COUNT(*) FROM indikatoren").fetchone()[0]
             m = _meta(c)
-    except Fehler as e:         # _index wandelt jeden Fehler beim Lesen und Aufbauen des Index in Fehler mit Grund
+    except Fehler as e:         # _index wandelt jeden Fehler beim Lesen und Aufbauen des Index in Fehler mit Grund, frist_anwenden ebenso
         return {"bereit": False, "grund": str(e)}
     andere = [z for z in zeilen if z["fall_id"] != ohne]
     return {"bereit": True, "faelle": len(zeilen), "andere_faelle": len(andere), "indikatoren": n,
             "zuletzt_aufgenommen": max((z["aufgenommen"] for z in andere), default=None), "volltext": m.get("volltext") == "fts5",
-            "unlesbar": [f for f in (m.get("unlesbar") or "").split(",") if f]}
+            "unlesbar": [f for f in (m.get("unlesbar") or "").split(",") if f], "frist": _frist_kurz(f["frist"]),
+            "naechster": (f["faelle"] or [None])[0]}
 
 
 def uebersicht() -> list[dict]:
@@ -1007,6 +1052,7 @@ def bezuege_fall(fall_id: str) -> dict:
     ausgeschalteter Fall-DB."""
     fall_id_pruefen(fall_id)
     _verlangt_an()
+    frist_anwenden()            # vor dem Eintrag des Falls selbst: Ist seine Frist abgelaufen, gilt er nicht mehr
     try:
         akte.fall_daten(fall_id)
     except FileNotFoundError:
@@ -1162,6 +1208,314 @@ def zugriffe_zahl() -> int:
         return 0
 
 
+# --------------------------------------------------------------------------- Frist
+#
+# Entscheid des Eigentümers vom 02.12.2026, auf die Frage, wie lange Fälle in der Fall-DB bleiben: «So lange, bis wir fertig getestet
+# haben. Danach bis zu 10 Jahren max.» Umgesetzt: Ein Fall bleibt höchstens FRIST_HOECHSTENS Jahre nach seiner letzten Aufnahme (Feld
+# «aufgenommen», gesetzt bei jedem erzeugten Rapport und bei tools/db.py aufnehmen). Danach nimmt der nächste Zugriff auf die Fall-DB ihn
+# heraus: seine JSON-Datei (mit der gemerkten Vorgangsnummer) und seinen MISP-Export unter db/misp/, und er führt den Index nach. Ebenso
+# gehen die Zeilen des Zugriffsprotokolls, die älter sind als die Frist. Eine kürzere Frist stellt FRIST_EINSTELLUNG ein, eine längere
+# gibt es nicht. Jedes Herausnehmen hält eine Zeile in db/frist.jsonl fest, ohne Inhalt.
+#
+# Auch bei ausgeschalteter Fall-DB (OSINT_FALL_DB=aus): Das Ausschalten soll keinen Fall länger aufbewahren, als der Eigentümer erlaubt,
+# und Daten entfernen ist immer erlaubt (wie tools/db.py entfernen). Gelesen wird dann nur, was die Frist braucht: das Datum der Aufnahme am
+# Anfang jeder JSON-Datei (KOPF Bytes, die Datei ist nach Schlüsseln geordnet und «aufgenommen» kommt zuerst) und die Zeit der ersten
+# Zeile des Zugriffsprotokolls. Verglichen, gesucht, gezeigt oder geschrieben wird nichts, ausser es ist etwas fällig.
+
+FRIST_EINSTELLUNG = "OSINT_FALL_DB_FRIST_JAHRE"
+FRIST_HOECHSTENS = 10
+FRISTPROTOKOLL = "frist.jsonl"
+KOPF = 512              # so viele Bytes liest die Frist vom Anfang einer Datei der Fall-DB
+_AUFGENOMMEN = re.compile(rb'^\s*"aufgenommen"\s*:\s*"([^"\\]{1,64})"', re.M)
+_ZEILE_ZEIT = re.compile(rb'^\{"zeit":\s*"([^"\\]{1,64})"', re.M)
+# Datei -> ((Grösse, Änderungszeit, Inode), Datum am Anfang), je Prozess. Gemerkt wird nur, was älter ist als FRISCH Sekunden: Zwei
+# Schreibvorgänge im selben Takt der Dateizeit (je nach Dateisystem einige Millisekunden) hätten sonst dieselbe Änderungszeit
+_GEMERKT: dict[str, tuple[tuple[int, int, int], str | None]] = {}
+FRISCH = 2.0
+
+
+def jetzt() -> datetime:
+    """Die Uhr der Frist. Der Musterfall stellt sie, wie seine übrige Uhr."""
+    return datetime.now(timezone.utc)
+
+
+def frist() -> dict:
+    """Die Frist in ganzen Jahren: {"jahre", "wert" (wie eingestellt), "gueltig", "meldung"}. Ohne Eintrag FRIST_HOECHSTENS. Eine ganze
+    Zahl von 1 bis FRIST_HOECHSTENS gilt. Ein grösserer oder ungültiger Wert (0, negativ, keine ganze Zahl) gilt als FRIST_HOECHSTENS, und
+    «meldung» sagt es: Länger als zehn Jahre bleibt nie ein Fall. Gelesen wie der Schalter (im Gateway die Umgebung vom Start)."""
+    roh = (os.environ.get(FRIST_EINSTELLUNG, "") if NUR_UMGEBUNG else plattform.einstellung(FRIST_EINSTELLUNG, "")).strip()
+    if not roh:
+        return {"jahre": FRIST_HOECHSTENS, "wert": "", "gueltig": True, "meldung": ""}
+    if re.fullmatch(r"\d{1,4}", roh) and 1 <= int(roh) <= FRIST_HOECHSTENS:
+        return {"jahre": int(roh), "wert": roh, "gueltig": True, "meldung": ""}
+    gross = re.fullmatch(r"\+?\d+", roh) is not None and int(roh) > FRIST_HOECHSTENS
+    return {"jahre": FRIST_HOECHSTENS, "wert": roh[:40], "gueltig": False,
+            "meldung": f"{FRIST_EINSTELLUNG}={roh[:40]} ist {'länger als erlaubt' if gross else 'keine ganze Zahl von 1 bis ' + str(FRIST_HOECHSTENS)}. "
+                       f"Es gilt die längste Frist, {FRIST_HOECHSTENS} Jahre: Länger bleibt kein Fall in der Fall-DB."}
+
+
+def _frist_kurz(f: dict) -> dict:
+    return {"jahre": f["jahre"], **({"meldung": f["meldung"]} if f["meldung"] else {})}
+
+
+def _plus_jahre(d: datetime, jahre: int) -> datetime:
+    """Derselbe Kalendertag ``jahre`` später (oder früher). Der 29. Februar wird zum 28.: So wird die Frist nie länger."""
+    if not 1 <= d.year + jahre <= 9999:
+        return (datetime.max if jahre > 0 else datetime.min).replace(tzinfo=timezone.utc)
+    try:
+        return d.replace(year=d.year + jahre)
+    except ValueError:
+        return d.replace(year=d.year + jahre, day=28)
+
+
+def _zeitpunkt(text: object) -> datetime | None:
+    """Ein Zeitpunkt aus ISO 8601 («2026-12-02T10:15:07+01:00»). Ohne Zone gilt UTC. None, wenn er sich nicht lesen lässt."""
+    try:
+        d = datetime.fromisoformat(str(text or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _zeit_text(d: datetime) -> str:
+    try:
+        zone = plattform.zeitzone(plattform.einstellung("OSINT_ZEITZONE", "Europe/Zurich"))
+    except plattform.Zeitzonenfehler:
+        zone = None
+    if d in (datetime.max.replace(tzinfo=timezone.utc), datetime.min.replace(tzinfo=timezone.utc)):
+        return d.isoformat(timespec="seconds")
+    return d.astimezone(zone).isoformat(timespec="seconds")
+
+
+def _fristdateien() -> list[Path]:
+    """Die JSON-Dateien der Fälle, nur die Namen (wie ``faelle``)."""
+    ordner = _quellordner()
+    return sorted(p for p in ordner.glob("*.json") if akte.FALL_RE.match(p.stem)) if ordner.is_dir() else []
+
+
+def _kopf(datei: Path) -> bytes:
+    """Die ersten KOPF Bytes einer Datei, ungepuffert gelesen. Mehr liest die Frist nicht, solange dort steht, was sie braucht."""
+    with open(datei, "rb", buffering=0) as f:
+        return f.read(KOPF)
+
+
+def _aufnahme(datei: Path, ganz: bool) -> tuple[datetime, str] | None:
+    """(Zeitpunkt der letzten Aufnahme, Herkunft) eines Falls. Herkunft «aufgenommen»: das Feld am Anfang seiner JSON-Datei. Steht es
+    dort nicht, mit ``ganz`` aus der ganzen Datei (nur bei eingeschalteter Fall-DB). Lässt es sich so nicht lesen, gilt die Änderungszeit
+    der Datei (Herkunft «Änderungszeit der Datei»). Je Prozess gemerkt, solange sich die Datei nicht ändert. None: Die Datei ist weg."""
+    try:
+        s = datei.stat()
+    except OSError:
+        return None
+    schluessel = (s.st_size, s.st_mtime_ns, s.st_ino)
+    merk = _GEMERKT.get(str(datei))
+    if merk and merk[0] == schluessel:
+        text = merk[1]
+    else:
+        try:
+            m = _AUFGENOMMEN.search(_kopf(datei))
+        except OSError:
+            m = None
+        text = m.group(1).decode("ascii", "replace") if m else None
+        if time.time() - s.st_mtime > FRISCH:
+            _GEMERKT[str(datei)] = (schluessel, text)
+        else:
+            _GEMERKT.pop(str(datei), None)
+    if _zeitpunkt(text) is None and ganz:
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            text = str(json.loads(datei.read_bytes()).get("aufgenommen") or "")
+    zeit = _zeitpunkt(text)
+    if zeit is not None:
+        return zeit, "aufgenommen"
+    return datetime.fromtimestamp(s.st_mtime, timezone.utc), "Änderungszeit der Datei"
+
+
+def fristprotokoll() -> Path:
+    """db/frist.jsonl: je Herausnehmen nach Frist eine Zeile. Es liegt in der Fall-DB und geht mit ihr (tools/loeschen.py)."""
+    return ort() / FRISTPROTOKOLL
+
+
+def _frist_festhalten(zeile: dict) -> None:
+    with plattform.dateisperre(fristprotokoll()):
+        plattform.zeile_anhaengen(fristprotokoll(), json.dumps({"zeit": _zeit_text(jetzt()), **zeile}, ensure_ascii=False))
+
+
+def _faelle_herausnehmen(faellig: list[str], f: dict, an: bool) -> list[str]:
+    """Nimmt die fälligen Fälle heraus, unter der Sperre und nach einem zweiten Blick auf ihr Datum (eine Aufnahme dazwischen hat es
+    erneuert): Datei, MISP-Export, Index. Ausgeschaltet fällt der Index weg wie bei ``entfernen``, ohne die übrigen Fälle zu lesen."""
+    entfernt = []
+    with _sperre():
+        aktuell = an and _index_aktuell()
+        for fall_id in faellig:
+            datei = _quellordner() / f"{fall_id}.json"
+            a = _aufnahme(datei, ganz=an)
+            if a is None or _plus_jahre(a[0], f["jahre"]) > jetzt():
+                continue
+            export = misp_ablage(fall_id)
+            weg = ["Eintrag"] + (["MISP-Export"] if export.is_file() else [])
+            datei.unlink(missing_ok=True)
+            export.unlink(missing_ok=True)
+            _GEMERKT.pop(str(datei), None)
+            _frist_festhalten({"art": "fall", "fall": VERDECKT if platzhalter(fall_id) else fall_id, "aufgenommen": _zeit_text(a[0]),
+                               "herkunft": a[1], "frist_jahre": f["jahre"], "faellig": _zeit_text(_plus_jahre(a[0], f["jahre"])), "entfernt": weg})
+            entfernt.append(fall_id)
+        if entfernt and an:
+            if not (aktuell and all(_nachfuehren(x, None, b"") for x in entfernt)):
+                _neu_aufbauen()
+        elif entfernt:
+            for rest in (_indexdatei(), _indexdatei().with_name(_indexdatei().name + ".neu")):
+                rest.unlink(missing_ok=True)
+    return entfernt
+
+
+def _zugriffe_kuerzen(f: dict, jetzt_: datetime) -> tuple[int, str | None]:
+    """Nimmt die Zeilen des Zugriffsprotokolls heraus, die älter sind als die Frist. Zuerst nur der Anfang der Datei: Ist die erste Zeile
+    (die älteste) jünger, ist nichts fällig. (Zahl der entfernten Zeilen, Zeit der ältesten Zeile danach)."""
+    datei = zugriffsprotokoll()
+    if not datei.is_file():
+        return 0, None
+    erste = _ZEILE_ZEIT.search(_kopf(datei))
+    zeit = _zeitpunkt(erste.group(1).decode("ascii", "replace")) if erste else None
+    if zeit is not None and _plus_jahre(zeit, f["jahre"]) > jetzt_:
+        return 0, _zeit_text(zeit)
+    weg, aelteste = 0, None
+    with plattform.dateisperre(datei):
+        bleiben = []
+        for z in datei.read_bytes().splitlines(keepends=True):
+            m = _ZEILE_ZEIT.match(z)
+            t = _zeitpunkt(m.group(1).decode("ascii", "replace")) if m else None
+            if t is not None and _plus_jahre(t, f["jahre"]) <= jetzt_:
+                weg += 1
+                continue
+            bleiben.append(z)       # eine Zeile ohne lesbare Zeit bleibt: Ihr Alter ist nicht bekannt
+            if t is not None and aelteste is None:
+                aelteste = t
+        if weg:
+            neu = datei.with_name(datei.name + ".neu")
+            neu.write_bytes(b"".join(bleiben))
+            os.replace(neu, datei)
+    if weg:
+        _frist_festhalten({"art": "zugriffsprotokoll", "zeilen": weg, "frist_jahre": f["jahre"],
+                           "aelter_als": _zeit_text(_plus_jahre(jetzt_, -f["jahre"]))})
+    return weg, _zeit_text(aelteste) if aelteste else None
+
+
+def frist_anwenden() -> dict:
+    """Wendet die Frist an: Fälle, deren letzte Aufnahme die Frist hinter sich hat, und Zeilen des Zugriffsprotokolls, die älter sind,
+    kommen heraus (je eine Zeile in db/frist.jsonl). Läuft bei jedem Zugriff, der die Fall-DB ohnehin öffnet (stand, aufnehmen, Abgleich,
+    Suche, Ansicht, MISP-Export), ohne eigenen Dienst: Von jedem Fall liest sie nur den Anfang seiner Datei, und nur, wenn sie sich seit dem
+    letzten Mal in diesem Prozess geändert hat. Auch bei ausgeschalteter Fall-DB (siehe oben).
+    Gibt zurück: {"frist": frist(), "entfernt": [Fall-ID …], "zugriffe_entfernt": Zahl, "faelle": [{"fall", "aufgenommen", "herkunft",
+    "faellig"} …] (die verbleibenden, der nächste fällige zuerst), "zugriffe_aelteste": Zeit der ältesten Zeile oder None}.
+    Wirft Fehler, wenn sich ein fälliger Fall nicht herausnehmen lässt: Dann wird die Fall-DB nicht benutzt."""
+    f = frist()
+    an = eingeschaltet()
+    jetzt_ = jetzt()
+    try:
+        faellig, bleiben = [], []
+        for datei in _fristdateien():
+            a = _aufnahme(datei, ganz=an)
+            if a is None:
+                continue
+            bis = _plus_jahre(a[0], f["jahre"])
+            if bis <= jetzt_:
+                faellig.append(datei.stem)
+            else:
+                bleiben.append({"fall": datei.stem, "aufgenommen": _zeit_text(a[0]), "herkunft": a[1], "faellig": _zeit_text(bis), "_bis": bis})
+        entfernt = _faelle_herausnehmen(faellig, f, an) if faellig else []
+        zugriffe, aelteste = _zugriffe_kuerzen(f, jetzt_)
+    except (OSError, sqlite3.Error) as e:
+        raise Fehler(f"Die Frist der Fall-DB lässt sich nicht anwenden ({type(e).__name__}): Ein Fall oder Zeilen des Zugriffsprotokolls "
+                     "sind fällig und lassen sich nicht herausnehmen, oder die Fall-DB lässt sich nicht lesen. Bis das behoben ist, wird sie "
+                     "nicht benutzt.", "anderer Grund") from e
+    bleiben.sort(key=lambda x: (x["_bis"], x["fall"]))
+    return {"frist": f, "entfernt": entfernt, "zugriffe_entfernt": zugriffe,
+            "faelle": [{k: v for k, v in x.items() if k != "_bis"} for x in bleiben], "zugriffe_aelteste": aelteste}
+
+
+# --------------------------------------------------------------------------- Vorgangsnummer
+#
+# Entscheid des Eigentümers vom 02.12.2026, auf die Frage nach der MISP-UUID der Organisation: «"Case-XXXXXXXXXXXX" und die "X"s sind
+# unsere interne Vorgangsnummern». Die UUID einer Organisation vergibt die MISP-Instanz, sie bleibt OSINT_MISP_ORG_UUID. «Case-<Nummer>»
+# gehört zum Ereignis eines Falls: in «info», als Attribut «Internal reference» und als Grundlage seiner UUID. Die Nummer steht nur in
+# der JSON-Datei des Falls unter db/, wohin kein Agent kommt: nicht in fall.json, nicht im Protokoll der Fallakte, nicht im Index und
+# nicht in der Oberfläche. Wer den Fall herausnimmt (Frist, entfernen, Löschen), nimmt sie mit.
+
+VORGANG_VORSATZ = "Case-"
+VORGANG_LAENGE = 12
+_VORGANG_GEMERKT = re.compile(r"[0-9A-Z]{12}")
+_VORGANG_EINGABE = re.compile(r"[0-9A-Za-z]{12}")
+
+
+def vorgang_pruefen(wert: object) -> str:
+    """Die Vorgangsnummer in der Form des Exports: genau 12 Zeichen, Ziffern 0 bis 9 und Buchstaben A bis Z. Kleinbuchstaben werden
+    gross geschrieben, Leerraum davor und danach fällt weg. Alles andere weist sie mit einer Meldung ab (Fehler)."""
+    text = str(wert or "").strip()
+    if _VORGANG_EINGABE.fullmatch(text):
+        return text.upper()
+    if text.casefold().startswith(VORGANG_VORSATZ.casefold()):
+        raise Fehler(f"Die Vorgangsnummer ohne «{VORGANG_VORSATZ}» davor angeben: Das setzt der Export selbst. Erwartet sind genau "
+                     f"{VORGANG_LAENGE} Zeichen, Ziffern und Buchstaben A bis Z.")
+    fremd = sorted({z for z in text if not ("0" <= z <= "9" or "A" <= z.upper() <= "Z" and z.isascii())})
+    raise Fehler(f"Die Vorgangsnummer besteht aus genau {VORGANG_LAENGE} Zeichen, nur Ziffern 0 bis 9 und Buchstaben A bis Z (ohne Umlaute). "
+                 f"Angegeben: {len(text)} Zeichen" + (", darunter nicht erlaubte: " + " ".join(f"«{z}»" for z in fremd[:6]) if fremd else "") + ".")
+
+
+def vorgang(fall_id: str) -> str | None:
+    """Die gemerkte Vorgangsnummer eines Falls (ohne «Case-»), oder None. Liest seine JSON-Datei unter db/."""
+    v = (eintrag_lesen(fall_id) or {}).get("vorgang")
+    return v if isinstance(v, str) and _VORGANG_GEMERKT.fullmatch(v) else None
+
+
+def _vorgang_bei(nummer: str, ausser: str) -> str | None:
+    """Der andere Fall der Fall-DB, der diese Vorgangsnummer schon trägt, oder None."""
+    for f in faelle():
+        if f != ausser and vorgang(f) == nummer:
+            return f
+    return None
+
+
+def _vorgang_klaeren(fall_id: str, gemerkt: str | None, wert: object, ersetzen: bool) -> str:
+    """Welche Vorgangsnummer gilt: die angegebene (geprüft) oder, ohne Angabe, die gemerkte. Fehler, wenn keine da ist (kein Ersatz durch
+    die Fall-ID), wenn eine andere gemerkt ist und ``ersetzen`` fehlt, oder wenn ein anderer Fall dieselbe trägt."""
+    if wert in (None, ""):
+        if not gemerkt:
+            raise Fehler(f"Für Fall {fall_id} ist keine Vorgangsnummer gemerkt. Das MISP-Ereignis trägt «{VORGANG_VORSATZ}<Vorgangsnummer>»: "
+                         f"einmal mitgeben, mit tools/db.py misp {fall_id} --vorgang <{VORGANG_LAENGE} Zeichen>. Sie bleibt in der Fall-DB "
+                         "gemerkt (nicht in der Fallakte), spätere Exporte nehmen sie von dort.")
+        return gemerkt
+    nummer = vorgang_pruefen(wert)
+    if gemerkt and gemerkt != nummer and not ersetzen:
+        raise Fehler(f"Fall {fall_id} trägt schon die Vorgangsnummer {VORGANG_VORSATZ}{gemerkt}. Sie wird nicht still überschrieben. Ersetzen "
+                     f"nur ausdrücklich: tools/db.py misp {fall_id} --vorgang {nummer} --ersetzen. Ein Ereignis, das mit der alten Nummer schon "
+                     "in einer MISP-Instanz liegt, bleibt dort: Es hat eine andere UUID.")
+    anderer = _vorgang_bei(nummer, fall_id)
+    if anderer:
+        raise Fehler(f"Die Vorgangsnummer {VORGANG_VORSATZ}{nummer} trägt schon Fall {anderer}. Dasselbe MISP-Ereignis (dieselbe UUID) für "
+                     "zwei Fälle würde das eine mit dem anderen überschreiben. Nummer prüfen.")
+    return nummer
+
+
+def vorgang_merken(fall_id: str, wert: object, *, ersetzen: bool = False) -> dict:
+    """Merkt die Vorgangsnummer eines Falls in seiner JSON-Datei unter db/ (Feld «vorgang»). Eine andere, schon gemerkte ersetzt sie nur mit
+    ``ersetzen``. Gibt {"vorgang", "neu", "ersetzt" (die alte oder None)} zurück. Bei ausgeschalteter Fall-DB: Ausgeschaltet."""
+    _verlangt_an()
+    fall_id_pruefen(fall_id)
+    frist_anwenden()
+    with _sperre():
+        e = eintrag_lesen(fall_id)
+        if not e:
+            raise Fehler(f"Fall {fall_id} steht nicht in der Fall-DB. Er kommt hinein, sobald sein Rapport erzeugt ist, oder mit: tools/db.py "
+                         f"aufnehmen {fall_id}", "unbekannter Fall")
+        alt = e.get("vorgang") if isinstance(e.get("vorgang"), str) else None
+        nummer = _vorgang_klaeren(fall_id, alt, wert, ersetzen)
+        if nummer == alt:
+            return {"vorgang": nummer, "neu": False, "ersetzt": None}
+        e["vorgang"] = nummer
+        _ablegen(eintrag_pruefen(e))
+    return {"vorgang": nummer, "neu": alt is None, "ersetzt": alt}
+
+
 # --------------------------------------------------------------------------- Export im MISP-Format
 
 # MISP core format (draft-dulaunoy-misp-core-format, github.com/MISP/misp-rfc, gelesen am 30.11.2026), Typen und Kategorien laut
@@ -1169,7 +1523,9 @@ def zugriffe_zahl() -> int:
 # Transaktionen und Telegram kennt MISP keinen eigenen Typ: Sie gehen als «text» mit einer Angabe im Kommentar hinaus.
 TLP = {"clear": "#ffffff", "white": "#ffffff", "green": "#339900", "amber": "#ffc000", "amber+strict": "#ffc000", "red": "#cc0033"}
 VERTEILUNG_EIGENE_ORGANISATION = "0"
-_NAMENSRAUM = uuid.UUID("6f1c6a0e-3b8e-5d55-9c1a-4f2f0d8b7a11")      # fest: Dieselbe Fall-ID gibt bei jedem Export dieselbe UUID
+# Fest: Derselbe Vorgang («Case-<Nummer>») gibt bei jedem Export dieselbe Ereignis-UUID. Bis zum 02.12.2026 folgte sie aus Organisation
+# und Fall-ID: Ein früherer Export desselben Falls trägt deshalb eine andere UUID
+_NAMENSRAUM = uuid.UUID("6f1c6a0e-3b8e-5d55-9c1a-4f2f0d8b7a11")
 _KONTO_TYP = {"x": "twitter-id", "github": "github-username", "jabber": "jabber-id"}
 
 
@@ -1216,12 +1572,19 @@ def _unix(zeit: str) -> str:
     return str(int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()))
 
 
-def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", org_uuid: str = "") -> dict:
+def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", org_uuid: str = "", vorgang: str | None = None,
+                  ersetzen: bool = False) -> dict:
     """Der Fall als MISP-Ereignis (MISP core format, JSON): je Indikator ein Attribut. Verteilung «nur eigene Organisation»
     (0), TLP als Tag. to_ids nur für Indikatoren mit der Bewertung «bösartig». Der Kommentar nennt Fall, Indikator und Belege.
     Grundlage ist der Eintrag des Falls in der Fall-DB: Was dort nicht steht (Platzhalter, Geschädigtenseite), geht nie hinaus.
-    Bei ausgeschalteter Fall-DB: Ausgeschaltet, der Eintrag wird nicht gelesen."""
+
+    Vorgangsnummer (Entscheid vom 02.12.2026): ``vorgang`` oder, ohne Angabe, die gemerkte (``vorgang_merken``). Fehlt sie, kommt Fehler
+    mit dem Hinweis auf --vorgang, nie ein Ersatz durch die Fall-ID. Das Ereignis trägt dann «Case-<Nummer>» am Anfang von «info», ein
+    Attribut der Kategorie «Internal reference» (Typ «text», to_ids false) und eine UUID, die nur aus «Case-<Nummer>» folgt (UUIDv5 aus
+    einem festen Namensraum): Derselbe Vorgang ergibt bei jedem Export dasselbe Ereignis. Diese Funktion merkt nichts, das tut
+    ``vorgang_merken`` (tools/db.py misp ruft beide). Bei ausgeschalteter Fall-DB: Ausgeschaltet, der Eintrag wird nicht gelesen."""
     _verlangt_an()
+    frist_anwenden()
     e = eintrag_lesen(fall_id)
     if not e:
         raise Fehler(f"Fall {fall_id} steht nicht in der Fall-DB. Er kommt hinein, sobald sein Rapport erzeugt ist, oder mit: tools/db.py aufnehmen {fall_id}")
@@ -1233,10 +1596,19 @@ def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", o
     try:
         uuid.UUID(org_uuid)
     except ValueError as fehler:
+        if org_uuid.casefold().startswith(VORGANG_VORSATZ.casefold()):
+            raise Fehler(f"OSINT_MISP_ORG_UUID ist die UUID der eigenen Organisation, wie die MISP-Instanz sie vergeben hat. Eine Vorgangsnummer "
+                         f"({VORGANG_VORSATZ}…) gehört zum Ereignis eines Falls: tools/db.py misp {fall_id} --vorgang <Nummer>.") from fehler
         raise Fehler(f"'{org_uuid}' ist keine UUID (OSINT_MISP_ORG_UUID).") from fehler
-    ereignis_uuid = str(uuid.uuid5(_NAMENSRAUM, f"ereignis|{org_uuid}|{fall_id}"))
+    gemerkt = e.get("vorgang") if isinstance(e.get("vorgang"), str) and _VORGANG_GEMERKT.fullmatch(e["vorgang"]) else None
+    case = VORGANG_VORSATZ + _vorgang_klaeren(fall_id, gemerkt, vorgang, ersetzen)
+    ereignis_uuid = str(uuid.uuid5(_NAMENSRAUM, case))
     zeit = _unix(e.get("aufgenommen") or "")
-    attribute = []
+    # Der Verweis auf den Vorgang zuerst: Kategorie «Internal reference», Typ «text», nie für die Erkennung (to_ids false)
+    attribute = [{"uuid": str(uuid.uuid5(uuid.UUID(ereignis_uuid), f"vorgang|{case}")), "id": "0", "event_id": "0", "type": "text",
+                  "category": "Internal reference", "value": case, "to_ids": False, "distribution": VERTEILUNG_EIGENE_ORGANISATION,
+                  "sharing_group_id": "0", "timestamp": zeit, "deleted": False, "disable_correlation": False,
+                  "comment": f"Fall {fall_id}, interne Vorgangsnummer"}]
     for i in e["indikatoren"]:
         typ, kategorie, zusatz = _misp_typ(i)
         # Für die Typen mit fester Form geht der normalisierte Wert hinaus (MISP prüft die Form und vergleicht Werte), für ein Konto mit
@@ -1254,7 +1626,7 @@ def misp_ereignis(fall_id: str, *, tlp: str = "amber", organisation: str = "", o
                           "disable_correlation": False, "comment": kommentar})
     datum = str(e.get("eroeffnet") or e.get("aufgenommen") or "")[:10]
     return {"Event": {
-        "uuid": ereignis_uuid, "id": "0", "info": f"{fall_id}: {verdeckt(e.get('titel') or fall_id)}"[:256], "date": datum,
+        "uuid": ereignis_uuid, "id": "0", "info": f"{case} ({fall_id}): {verdeckt(e.get('titel') or fall_id)}"[:256], "date": datum,
         "threat_level_id": "4", "analysis": "2" if e.get("rapport") == "geprueft" else "1", "distribution": VERTEILUNG_EIGENE_ORGANISATION,
         "sharing_group_id": "0", "published": False, "publish_timestamp": "0", "timestamp": zeit, "org_id": "0", "orgc_id": "0",
         "attribute_count": str(len(attribute)), "extends_uuid": "",
