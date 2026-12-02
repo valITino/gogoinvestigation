@@ -14532,6 +14532,21 @@ def _():
             os.kill(zombie.pid, 0)      # gibt es noch: Signal 0 meldet keinen Fehler
             zombie.wait(timeout=10)
         assert ui_prozesswache.lebt(ziel.pid, ziel.pid) == (not WINDOWS) and ui_prozesswache.gruppe_lebt(ziel.pid) == (not WINDOWS)
+        # Der Eintrag der Wache lässt sich auf jedem System bereinigen. Das Fehlerprotokoll liest den Benutzer über getpass.getuser(); ohne
+        # USERNAME griff das unter Windows auf das Modul pwd zurück, das es dort nicht gibt (CI, PR 41: «Ein Eintrag liess sich nicht
+        # bereinigen … (ModuleNotFoundError)»). Die Wache bekommt die Namen des Benutzers mit, und fehlt er doch, bleibt der Eintrag
+        assert {"USERNAME", "USER", "LOGNAME"} <= set(ui_prozesswache.UMGEBUNG), ui_prozesswache.UMGEBUNG
+        from tools.ui import fehlerbuch as fb
+        echt_getuser = fb.getpass.getuser
+
+        def ohne_pwd() -> str:
+            raise ModuleNotFoundError("No module named 'pwd'")
+        fb.getpass.getuser = ohne_pwd
+        try:
+            assert fb._benutzer() == "", "ohne Namen des Benutzers ist der Benutzer leer, kein Fehler"
+            assert "Prozess 4711" in fb.bereinigen("Prozess 4711 beendet")
+        finally:
+            fb.getpass.getuser = echt_getuser
     finally:
         if schluessel is None:
             os.environ.pop("ANTHROPIC_API_KEY", None)

@@ -104,8 +104,10 @@ SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION = 0x00100000, 0x00001000
 WAIT_OBJECT_0, WAIT_TIMEOUT = 0x0, 0x102
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x00000008, 0x00000200, 0x08000000
 # Was die Wache aus der Umgebung braucht, um zu laufen und ins Fehlerprotokoll zu schreiben. Schlüssel erbt sie nicht
+# Mit den Namen des Benutzers: Das Fehlerprotokoll ersetzt ihn durch «‹Benutzer›» und liest ihn über getpass.getuser(). Ohne USERNAME
+# griff das unter Windows auf das Modul pwd zurück, das es dort nicht gibt, und der Eintrag der Wache liess sich nicht bereinigen (CI, PR 41)
 UMGEBUNG = ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL",
-            "COMSPEC", "PATHEXT", "OSINT_PROJEKT")
+            "COMSPEC", "PATHEXT", "OSINT_PROJEKT", "USERNAME", "USER", "LOGNAME")
 PROC = Path("/proc/self/stat").is_file()       # Linux: Zustand und Gruppe jedes Prozesses stehen unter /proc
 # Die Wachen dieses Prozesses, bis ihr Lauf zu Ende ist. Nicht loslassen: Räumte Python das Objekt weg, schlösse sich die Leitung,
 # und die Wache hielte die Oberfläche für beendet
