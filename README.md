@@ -232,7 +232,7 @@ Einrichtung in der Regel ohne Administratorrechte aus. Fehlt Git for Windows, ka
 4. Web-Check per Docker auf `127.0.0.1:3000` starten und das Robin-Abbild laden, falls Docker läuft.
 5. Claude Code: MCP-Server freischalten, Mythos freischalten, wenn ihr es erklärt habt
    (`.claude/settings.local.json`), Anmeldung prüfen.
-6. Musterfall bauen und die Einrichtung mit 243 Selbsttests prüfen.
+6. Musterfall bauen und die Einrichtung mit 247 Selbsttests prüfen.
 
 Auf Wunsch folgen die Anmeldung bei Claude Code und die Testabfragen. Während längerer Arbeiten läuft eine Zeile mit,
 die sagt, was gerade geschieht. Am Ende steht, wo ihr steht: ob der Arbeitsplatz einsatzbereit ist, was neu
@@ -501,7 +501,10 @@ Weitere Einstellungen in `.env`: `OSINT_PROXY` (alle Abfragen über einen Proxy 
 Adresse zurückführen), `OSINT_ZEITZONE`, `OSINT_USER_AGENT`, `OSINT_MYTHOS`, `OSINT_RIPESTAT_APP`, `OSINT_LISTEN`, `OSINT_STAND_PRUEFEN`
 (mit `0` fragen Oberfläche und Prüfung nicht beim Git-Server nach einer neueren Fassung), `OSINT_FALL_DB` (mit `aus` ist
 die [Fall-DB](#fall-db-bezüge-zwischen-fällen) ausgeschaltet: kein Aufnehmen, kein Abgleich, keine Suche; ohne Eintrag ist sie an),
-und für eigene Instanzen der Block-Explorer `KRYPTO_BITCOIN_API`, `KRYPTO_ETHEREUM_API` (je Kette), `KRYPTO_TRON_API`.
+`OSINT_FALL_DB_FRIST_JAHRE` (verkürzt die Frist der Fall-DB auf ganze Jahre von 1 bis 10; ohne Eintrag 10, länger nie),
+`OSINT_MISP_ORGANISATION`, `OSINT_MISP_ORG_UUID` und `OSINT_MISP_TLP` (Name, UUID der eigenen Organisation, wie die MISP-Instanz
+sie vergeben hat, und TLP-Stufe für den MISP-Export), und für eigene Instanzen der Block-Explorer `KRYPTO_BITCOIN_API`,
+`KRYPTO_ETHEREUM_API` (je Kette), `KRYPTO_TRON_API`.
 
 **Quellen ausschalten.** `OSINT_QUELLEN_AUS` nennt die Quellen, die an diesem Arbeitsplatz nicht gefragt werden sollen:
 ihre Namen aus der Tabelle, durch Komma getrennt. Die Oberfläche setzt den Eintrag auf der Seite «Quellen». Das Gateway
@@ -1643,6 +1646,15 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   (`192.168.1.1`, `127.0.0.1`), die Seite der Geschädigten, Texte aus Eingangsdokumenten, Rohdaten, Klartexte, der Musterfall.
 - **Wann ein Fall hineinkommt.** Sobald sein Rapport erzeugt ist: `tools/rapport.py` nimmt ihn auf oder bringt ihn auf den Stand.
   Wird ein Fall mit `tools/fall.py loeschen` entfernt, verschwindet er auch aus der Fall-DB, samt seinem MISP-Export unter `db/misp/`.
+- **Wie lange er bleibt** (Entscheid des Eigentümers vom 02.12.2026: «So lange, bis wir fertig getestet haben. Danach bis zu 10
+  Jahren max.»). Höchstens 10 Jahre nach seiner letzten Aufnahme, jede neue Aufnahme setzt die Frist neu. Danach nimmt der nächste
+  Zugriff auf die Fall-DB ihn von selbst heraus, samt MISP-Export und Vorgangsnummer, und hält es ohne Inhalt in `db/frist.jsonl`
+  fest. Ebenso gehen Zeilen des Zugriffsprotokolls, die älter sind. Kürzer mit `OSINT_FALL_DB_FRIST_JAHRE` (1 bis 10), länger
+  nie. Das gilt auch bei ausgeschalteter Fall-DB: Dann liest sie dafür nur das Datum der Aufnahme. Die Fallakten unter `faelle/`
+  berührt die Frist nicht, ebenso wenig die Sicherungen, die «Alles löschen» anlegt. Eine Rechtsgrundlage hat der Eigentümer nicht
+  genannt: Sie ist Sache der fallführenden Stelle. Nach jedem Herausnehmen entsteht der Suchindex neu, damit keine Werte des Falls
+  in freien Seiten der alten Datei zurückbleiben. Die Oberfläche wendet die Frist beim Anzeigen nie an, im Modus «nur lesen» ändert
+  sie unter `db/` nichts. `tools/db.py stand` nennt die Frist und den nächsten fälligen Fall, `tools/db.py frist` alle.
 - **Der Abgleich.** `/ermittlung` ruft nach der IOC-Extraktion und vor dem Rapport `fall_bezuege` auf. Das Gateway vergleicht die
   Indikatoren mit allen anderen Fällen, ohne Abfrage nach aussen, und schreibt eine Auswertung mit Beleg `P-…` (Quelle «Fall-DB»).
   `fall_suche` sucht einen einzelnen Wert. **Stark**: derselbe Wert. **Abgeleitet**: der Rechner einer URL ist eine Domain des
@@ -1658,9 +1670,12 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   während jeder Ermittlung ohnehin läuft. 5'000 erfundene Fälle mit 150'000 Indikatoren gleicht es in 64 bis 74 ms ab (gemessen am
   30.11.2026).
 - **Für den Sachbearbeiter.** `python3 tools/db.py stand`, `suchen <Wert>`, `bezuege <Fall-ID>`, `aufnehmen`, `entfernen` (nur am
-  Terminal), `neu-aufbauen` und `misp <Fall-ID>`: der Fall als Ereignis im MISP-Format (Verteilung nur eigene Organisation, TLP als
-  Tag, Vorgabe amber), damit sich später eine MISP-Instanz füttern lässt. Agenten ist `tools/db.py` verboten, ebenso Lesen und
-  Schreiben unter `db/`.
+  Terminal), `neu-aufbauen`, `frist` und `misp <Fall-ID> --vorgang <Nummer>`: der Fall als Ereignis im MISP-Format (Verteilung nur
+  eigene Organisation, TLP als Tag, Vorgabe amber), damit sich später eine MISP-Instanz füttern lässt. Seit dem 02.12.2026 trägt es
+  «Case-<Vorgangsnummer>» (Entscheid des Eigentümers): 12 Zeichen, Ziffern und A bis Z, am Anfang von `info`, als Attribut «Internal
+  reference» und als Grundlage der Ereignis-UUID. Einmal angegeben, bleibt die Nummer in der Fall-DB gemerkt (nur dort, nicht in der
+  Fallakte und nicht in der Oberfläche). Ohne Nummer verweigert der Export, eine andere ersetzt sie nur mit `--ersetzen`. Agenten ist
+  `tools/db.py` verboten, ebenso Lesen und Schreiben unter `db/`.
 - **In der Oberfläche** (seit dem 01.12.2026). Die bedienbare Oberfläche hat die Seite «Fall-DB»: Stand, die Fälle darin, die
   Suche nach einem Wert und die Bezüge eines Falls, nur lesend. Aufnehmen, Herausnehmen, Neuaufbau und MISP-Export bleiben am
   Terminal. Im Modus «nur lesen» gibt es die Seite nicht (der Weg antwortet mit 403): So startet ein Agent die Oberfläche, und
@@ -1674,9 +1689,11 @@ das Gedächtnis des Arbeitsplatzes (Auftrag des Eigentümers vom 30.11.2026). Ei
   man sie einschaltet. Was unter `db/` liegt, bleibt liegen und wird nicht gelesen. Herausnehmen geht weiter. Kein Abgleich ist
   dann kein Mangel der Ermittlung. Eine Ermittlung nimmt den Schalter, wie er bei ihrem Start stand (wie die Schalter der
   Quellen), Rapport, `tools/db.py` und Oberfläche lesen ihn bei jedem Aufruf. Steht er in der Umgebung des Terminals, gilt er
-  vor `.env`. Offen für den Eigentümer: eine Frist, nach der Fälle aus der Fall-DB fallen, die UUID der eigenen Organisation im
-  MISP-Export, Aufbewahrung und Umfang des Zugriffsprotokolls, die Prüfregel zu Fall-IDs bei ausgeschalteter Fall-DB
-  ([docs/FALL_DB.md](docs/FALL_DB.md)).
+  vor `.env`.
+- **Entscheide des Eigentümers** (02.12.2026, Wortlaut in [docs/FALL_DB.md](docs/FALL_DB.md)): die Frist und die Vorgangsnummer
+  im MISP-Export, wie oben. Offen bleiben die Rechtsgrundlage der Frist, das Ende der Testphase, die echte UUID der eigenen
+  Organisation in `OSINT_MISP_ORG_UUID`, der Umfang des Zugriffsprotokolls (Terminal, Name des Sachbearbeiters) und die Prüfregel zu
+  Fall-IDs bei ausgeschalteter Fall-DB.
 
 ## Quellen
 
@@ -1875,7 +1892,7 @@ PowerShell 7:
 
 - Die Einrichtung ohne Rückfragen in einem frischen Klon, unter Windows über `setup.ps1` und über `setup.cmd`.
   Dabei installiert sie Claude Code selbst, unter Linux und macOS auch `pdftotext`.
-- 243 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
+- 247 Selbsttests ohne Netz (`python3 tools/selbsttest.py`): Gateway über echtes MCP-stdio, Protokollkette samt
   Manipulationserkennung, Cache, Freigaben, Berechtigungen, Hook-Starter (unter Windows in
   Git Bash), Sitzungs-Hook samt Aufzeichnung von Modell und Effort, Dateisperre und gleichzeitige Hooks, PII-Prüfung,
   Prüfregeln des Rapports, Zuteilung, Rückfall und Freischaltung der Modelle, Übereinstimmung der Agenten mit den
@@ -3314,6 +3331,67 @@ PowerShell 7:
   Wechsel des Schalters während einer Sitzung: geprüft ist ein eigener Prozess, der `gateway.kern` lädt wie das Gateway. Der
   Druckdialog selbst (das Druckbild kommt aus der Emulation der Druckmedien). Ein echtes Claude Code, Windows und macOS,
   Firefox, Safari, ein Bildschirmleser.
+- Paket AD (gebaut am 02.12.2026): die Entscheide des Eigentümers vom 02.12.2026 ([docs/FALL_DB.md](docs/FALL_DB.md),
+  «Entscheide des Eigentümers»). (1) **Frist der Fall-DB:** Ein Fall bleibt höchstens 10 Jahre nach seiner letzten Aufnahme;
+  danach nimmt jeder Zugriff, der die Fall-DB ohnehin öffnet, ihn heraus, samt MISP-Export und gemerkter Vorgangsnummer, und ebenso
+  die Zeilen des Zugriffsprotokolls, die älter sind. Jedes Herausnehmen steht ohne Inhalt in `db/frist.jsonl`. Kürzer mit
+  `OSINT_FALL_DB_FRIST_JAHRE` (1 bis 10), ein grösserer oder ungültiger Wert gilt als 10 und wird gemeldet. `tools/db.py stand`
+  nennt Frist und nächsten fälligen Fall, `tools/db.py frist` alle. Entscheid dieser Sitzung: Die Frist gilt auch bei
+  ausgeschalteter Fall-DB, weil das Ausschalten keinen Fall länger aufbewahren soll, als der Eigentümer erlaubt; gelesen wird dafür
+  nur das Datum am Anfang jeder Datei (512 Bytes). Die Fallakten berührt sie nicht. (2) **Vorgangsnummer im MISP-Export:**
+  `tools/db.py misp <Fall-ID> --vorgang <12 Zeichen>`; das Ereignis trägt «Case-<Nummer>» in `info`, als Attribut «Internal
+  reference» und als Grundlage einer UUIDv5. Die Nummer bleibt nur in der JSON-Datei des Falls unter `db/` gemerkt; ohne Nummer
+  verweigert der Export, eine andere ersetzt nur `--ersetzen`, dieselbe Nummer für zwei Fälle wird abgewiesen. `OSINT_MISP_ORG_UUID`
+  bleibt die UUID der Organisation, die Doku sagt, wo sie in MISP steht. (3) **«Alle Unterlagen neu erzeugen»** ist auch bei «? nicht
+  feststellbar» der gefüllte Knopf. (4) **Favicon:** Motiv bestätigt, in docs/OBERFLAECHE.md vermerkt. Zwei neue Selbsttests (Frist,
+  Vorgangsnummer); erweitert: Ergebnisse (B1), Favicon (B4), Löschen, MISP-Format, Schalter «aus», Rapport bei ausgeschalteter
+  Fall-DB, Oberfläche «Fall-DB». Die Hilfe `nichts_gelesen` der Selbsttests hält die Lesezugriffe der Frist getrennt fest und prüft,
+  dass sie nur den Anfang der Dateien lesen.
+  **Gesehen** (02.12.2026, Linux, Prüfumgebung, mit erfundenen Werten: Dokumentationsbereich 203.0.113.0/24, `example.com`,
+  Vorgangsnummern wie `000000000001`; das Alter der Fälle künstlich zurückgesetzt, nie gewartet): 239 von 239 Selbsttests bestanden,
+  ebenso im vollen Chromium mit den Schriften der CI und in `tools/pruefen.py`. 35 Gegenproben, in jeder eine Korrektur
+  zurückgenommen: alle rot, die unveränderte Kopie mit allen zehn betroffenen Tests grün (im ersten Durchgang zerbrach eine
+  Gegenprobe die Syntax und lief gar nicht; berichtigt, dann der ganze Durchgang wiederholt). Der Musterfall blieb nach dem Neubau
+  bytegleich.
+  `tools/oberflaeche.py --selbstpruefung --nur-lesen`: 25 Seiten, die Fall-DB sagt ab. In Chromium ohne Fenster (Modus «nur lesen»,
+  die bedienbaren Seiten als Antworten aus `tools/ui/falldb_seite.py` und `tools/ui/seiten.py` eingesetzt, jede Anfrage ausser GET
+  und HEAD abgebrochen): die Seite «Fall-DB» in zehn Zuständen (Stand, Suchen, Bezüge, leer, ausgeschaltet …), hell und dunkel,
+  bei 1440 und 700 px, dazu ohne Geheimnis, im Modus «nur lesen» und im Druck: mit der Zeile zur Frist und dem Satz zur Frist bei
+  ausgeschalteter Fall-DB, 94 von 94 Messungen gut (kein Querüberlauf, keine Kennung über zwei Zeilen, höchstens ein gefüllter Knopf,
+  kein CSV, jede Marke mit Zeichen, mit Tab jedes Ziel mit Rahmen, im Fenster, unter nichts); «Ergebnisse» mit «? nicht
+  feststellbar» in denselben vier Darstellungen: in der Mitte genau ein gefüllter Knopf, «Alle Unterlagen neu erzeugen», kein
+  Querüberlauf, und im Bild (hell, 1440 px) der Knopf des Fallbands ohne Füllung.
+  **Nicht geprüft:** eine echte MISP-Instanz (ob sie das Ereignis mit «Internal reference» annimmt, und der Menüpfad zur UUID der
+  Organisation: keine Instanz bereit, keine Abfrage nach aussen). Die Frist mit echt verstrichener Zeit (nur künstlich gealterte
+  Einträge). Wie lange die Frist bei vielen Fällen braucht (nicht gemessen; gelesen werden je Fall 512 Bytes, ein laufender Prozess
+  merkt sie sich). Das Gateway über echtes MCP-stdio mit einem fälligen Fall (geprüft im selben Prozess). Die bedienbare Oberfläche
+  selbst (nur mit Attrappen). Ein Dateisystem mit grober Dateizeit (das Merken der Daten wartet zwei Sekunden ab, nicht nachgestellt).
+  Windows und macOS (dort laufen die Selbsttests in der CI), Firefox, Safari, ein Bildschirmleser.
+- Paket AD, Nachbesserung (02.12.2026) nach der unabhängigen Prüfung, fünf Mängel, alle selbst nachgeprüft und bestätigt:
+  (1) Nach dem Herausnehmen eines Falls (Frist, `tools/db.py entfernen`, Löschen) führte die Fall-DB den Suchindex nur nach, mit
+  DELETE: Werte, Titel und Fall-ID blieben in freien Seiten von `db/index.sqlite` lesbar, über die Frist hinaus. Jetzt entsteht der
+  Index danach neu, als neue Datei. (2) Die Prüfung von `befunde.json` wandte die Frist selbst an, und die Oberfläche im Modus «nur
+  lesen» nahm beim Anzeigen des Rapports einen fälligen Fall heraus und schrieb `db/frist.jsonl`. Jetzt wendet `tools/rapport.py` die
+  Frist vor seiner Prüfung an (auch mit `--nur-pruefen`), die Oberfläche nie. (3) Ausgeschaltet meldeten die Ansicht «Fall-DB» und
+  die Ausgabe von `tools/rapport.py` eine ungültige oder zu lange Frist nicht. Jetzt tun sie es. (4) Ein Datum der Aufnahme in der
+  Zukunft verlängerte die Frist. Jetzt gilt die Änderungszeit der Datei, wenn sie früher ist. (5) `docs/FALL_DB.md` sagt, dass die
+  Sicherungen von «Alles löschen» die Frist nicht erreicht. Zwei neue Selbsttests (Herausnehmen ohne Reste, Frist und Oberfläche
+  «nur lesen»), erweitert: Frist (Bytes des Index nach jedem Zugriff, `tools/rapport.py --nur-pruefen` statt der Prüfung im Prozess,
+  Datum in der Zukunft, Meldung ausgeschaltet).
+  **Gesehen** (02.12.2026, Linux, Prüfumgebung, mit erfundenen Werten und künstlich gealterten Einträgen oder gestellter Uhr, nie
+  gewartet): die fünf Mängel vor der Korrektur mit den Proben der Prüfung und zwei eigenen; nach der Korrektur dieselben Proben ohne
+  Rest im Index, `db/` bytegleich nach `rapport.pruefen`, die Meldung in der Ansicht. Die Oberfläche im Modus «nur lesen» mit einem
+  fälligen Fall in einer Wegwerf-Fall-DB, in Chromium ohne Fenster durch Rapport, Ergebnisse und Dokumente: `db/` danach bytegleich
+  (vor der Korrektur löschte `rapport.pruefen`, das diese Ansichten rufen, den Fall in der eigenen Probe). 241 von 241 Selbsttests,
+  ebenso im vollen Chromium mit den Schriften der CI und in
+  `tools/pruefen.py`. 12 Gegenproben, in jeder eine Korrektur zurückgenommen: alle rot, die unveränderte Kopie mit allen acht
+  betroffenen Tests grün. Der Musterfall blieb nach dem Neubau bytegleich. `tools/oberflaeche.py --selbstpruefung --nur-lesen`
+  bestanden.
+  **Nicht geprüft:** was das Dateisystem mit den Blöcken der alten Indexdatei tut (ausserhalb der Fall-DB, wie bei jeder gelöschten
+  Datei). Wie lange das Herausnehmen bei vielen Fällen dauert (es ist ein Neuaufbau; gemessen ist nur der Neuaufbau am 30.11.2026).
+  Ein Fall, den eine neue Aufnahme ersetzt: Werte, die die neue Fassung nicht mehr hat, können bis zum nächsten Neuaufbau in freien
+  Seiten bleiben, längstens bis der Fall herausgenommen wird (in `docs/FALL_DB.md` unter «Grenzen» vermerkt, nicht geändert). Windows
+  und macOS, Firefox, Safari, ein Bildschirmleser.
 - Paket AE (02.12.2026, Auftrag des Eigentümers vom selben Tag): der Prozessbaum der Ermittlung beim Anhalten und nach einem
   Absturz der Oberfläche. Bis dahin beendete «Anhalten» nur den obersten Prozess (`Popen.terminate()`, nach 15 Sekunden
   `kill()`): unter Linux und macOS nur Claude Code, unter Windows bei `claude.cmd` nur `cmd.exe`. Was Claude Code gestartet
@@ -3381,6 +3459,18 @@ PowerShell 7:
   unter Windows das Kennzeichen über `GetProcessTimes`, der Blick der Tests mit Griffen und die Meldung «bereit» einer Wache
   ohne Konsole. Unter Windows wartet `beenden()` nach `taskkill` nur auf den obersten Prozess; der Test «Anhalten» prüft
   die übrigen dort ohne Frist. Das Fenster zwischen dem Start von Claude Code und dem der Wache bleibt (Grenzen oben).
+- Paket AE, Korrekturen nach der Windows-CI (02.12.2026). (1) Unter Windows startet das Python der virtuellen Umgebung das
+  eigentliche Python als Kind, mit einer anderen Nummer. Der Test «Absturz der Oberfläche» beendete deshalb nur den Starter,
+  nicht die gespielte Oberfläche. Jetzt meldet die gespielte Oberfläche auch die Nummer ihres Elternprozesses, und der Test
+  beendet unter Windows zuerst das eigentliche Python. (2) In der CI (Stand 2811334) bestanden unter Windows 240 von 242
+  Selbsttests. Die beiden Absturz-Tests scheiterten, weil die Wache nichts ins Fehlerprotokoll schreiben konnte. Dort stand
+  nur «Ein Eintrag liess sich nicht bereinigen … (ModuleNotFoundError)». Das Fehlerprotokoll liest den Namen des
+  Benutzers über `getpass.getuser()`, um ihn zu ersetzen. Der Wache fehlte `USERNAME`, und `getpass` griff unter Windows auf
+  das Modul `pwd` zurück, das es dort nicht gibt. Jetzt erbt die Wache `USERNAME`, `USER` und `LOGNAME`, und
+  `fehlerbuch._benutzer()` fängt auch diesen Fehler ab. Der Test «Prozessbaum, Wege und Schranken» prüft beides.
+  **Gesehen** (02.12.2026, Linux, Prüfumgebung): 243 von 243 Selbsttests, ebenso im vollen Chromium mit den Schriften der
+  CI. Zwei Gegenproben (je eine der beiden Korrekturen zu (2) zurückgenommen) sind rot. Ob die Absturz-Tests unter Windows
+  und macOS nun bestehen, zeigt die CI.
 - Acht gelten der Bedienung der Oberfläche (`tools/ui/bedienung.py`, `tools/ui/sitzung.py`, `tools/ui/paket.py`), Stand
   17.11.2026, seit dem 19.11.2026 mit «Alles abschalten», «Risiko übernehmen», «nachbessern», dem Fehlerprotokoll, der Verwaltung der Quellen und «Alles löschen», seit dem 30.11.2026 mit «Vollständig deinstallieren»: Jede der 34 ändernden Aktionen antwortet ohne Geheimnis, mit falschem Geheimnis und mit dem Startcode an
   seiner Stelle mit 403 und ändert nichts. Eine Datei nimmt der Server erst an, wenn das Geheimnis stimmt. Der
